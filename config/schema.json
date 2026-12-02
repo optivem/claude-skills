@@ -5,13 +5,21 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
-    "$schema": { "type": "string" },
+    "$schema": {
+      "type": "string"
+    },
     "workspaceRoot": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "Folder whose direct subfolders are the git repos covered by the *-all skills and cross-repo work. null = the parent folder of the current repo."
     },
     "repoBoard": {
-      "enum": ["auto", "none"],
+      "enum": [
+        "auto",
+        "none"
+      ],
       "description": "auto = use the repo's first open linked GitHub project as its board (skipped when there is none). none = this repo opts out: skills never read or move items on any board."
     },
     "statuses": {
@@ -19,32 +27,73 @@
       "additionalProperties": false,
       "description": "Status option names on the repo board, by role. intake and queue may be the same status.",
       "properties": {
-        "intake": { "type": "string", "description": "Where new issues land." },
-        "queue": { "type": "string", "description": "The ordered list of what to work on next (board order)." },
-        "active": { "type": "string", "description": "Work in progress." },
-        "done": { "type": "string", "description": "Finished work." }
+        "intake": {
+          "type": "string",
+          "description": "Where new issues land."
+        },
+        "queue": {
+          "type": "string",
+          "description": "The ordered list of what to work on next (board order)."
+        },
+        "active": {
+          "type": "string",
+          "description": "Work in progress."
+        },
+        "done": {
+          "type": "string",
+          "description": "Finished work."
+        },
+        "review": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional. Where solve-issues moves an issue while it waits for CI or a person's check, before it is closed. null = no review step."
+        }
       }
     },
     "dependencyBoard": {
-      "type": ["integer", "null"],
+      "type": [
+        "integer",
+        "null"
+      ],
       "description": "Number of an owner-level project that holds every open issue to show dependencies across repos. null = skip."
     },
     "strategyRepo": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "pattern": "^[^/]+/[^/]+$",
       "description": "Private owner/repo for strategy, product, roadmap and client issues. null = no special routing."
     },
     "commitCommand": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "Custom commit + pull + push command accepting --repo, --paths, --yes, --all and a message. null = plain git."
     },
     "syncCommand": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "Custom pull + push command for the workspace. null = plain git."
     },
     "actionsStatusCommand": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "Custom command reporting CI status across the workspace. null = gh run list per repo."
+    },
+    "triageLabel": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Optional label meaning 'not yet triaged'. create-issue and fix-bug add it to new issues; issue-triager works from issues carrying it. null = triage works from the intake status."
     }
   }
 }

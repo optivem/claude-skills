@@ -62,8 +62,9 @@ Once Phase 2 has shown the user the root cause and proposed fix, **do not pause 
    - **Why**: the failure (run link or command, the first real error) and the root cause pinned to `file:line`.
    - **Done when**: the verification the fix must pass (e.g. the failing test/run goes green, plus the repo's verification gate).
    - **Steps**: the proposed change(s), per file and per language.
-3. Put the new issue in its repo board's intake status (and on the dependency board, if the `dependencyBoard` setting is non-null), exactly as Phase 4 of `/optivem:create-issue` does, with the target repo's plugin settings (see the plugin README → Settings; load them with `bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<target clone dir>"`). If the repo opted out (`repoBoard` is `none`) or has no open board, just file the issue and say so once.
-4. Report the issue URL and the exact command to fix it:
+3. If the `triageLabel` setting is non-null, add that label to the new issue, creating it in the repo first if it is missing, as `/optivem:create-issue` does.
+4. Put the new issue in its repo board's intake status (and on the dependency board, if the `dependencyBoard` setting is non-null), exactly as Phase 4 of `/optivem:create-issue` does, with the target repo's plugin settings (see the plugin README → Settings; load them with `bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<target clone dir>"`). If the repo opted out (`repoBoard` is `none`) or has no open board, just file the issue and say so once.
+5. Report the issue URL and the exact command to fix it:
 
    > Filed <owner/repo>#<N>. Fix it with:
    > `/optivem:solve-issues <owner/repo>#<N>`

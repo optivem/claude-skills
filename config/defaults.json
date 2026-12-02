@@ -6,8 +6,10 @@
     "intake": "Todo",
     "queue": "Todo",
     "active": "In Progress",
-    "done": "Done"
+    "done": "Done",
+    "review": null
   },
+  "triageLabel": null,
   "dependencyBoard": null,
   "strategyRepo": null,
   "commitCommand": null,

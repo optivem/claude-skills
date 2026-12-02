@@ -52,8 +52,9 @@ A repo's board is its first open linked GitHub project. Its `Status` field plays
 | `queue` | Todo | Ordered list of what to work on next, in board order. `/optivem:issue-triager` moves issues here from intake, or closes them |
 | `active` | In Progress | `/optivem:solve-issues` with no arguments takes the top of the queue and moves it here while working |
 | `done` | Done | Closed work |
+| `review` (optional) | none | Where `/optivem:solve-issues` moves an issue while it waits for CI or a person's check |
 
-When `intake` and `queue` are the same status (as in GitHub's default board), the triager only closes, merges or marks issues done. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
+When `intake` and `queue` are the same status (as in GitHub's default board), the triager only closes, merges or marks issues done. If you mark untriaged work with a label instead of a column, set `triageLabel`: new issues get the label, and the triager works from the labelled issues. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
 
 ## Settings
 
@@ -68,11 +69,12 @@ Later wins, key by key: plugin defaults ([`config/defaults.json`](config/default
 bash <plugin-dir>/scripts/config.sh [repo-dir]
 ```
 
-Example `~/.claude/optivem.json` for a board with Inbox / Next / Now / Done and a custom commit tool:
+Example `~/.claude/optivem.json` for a Backlog / Ready / In Progress / In Review / Done board with a `needs-triage` label and a custom commit tool:
 
 ```json
 {
-  "statuses": { "intake": "Inbox", "queue": "Next", "active": "Now", "done": "Done" },
+  "statuses": { "intake": "Backlog", "queue": "Ready", "active": "In Progress", "review": "In Review", "done": "Done" },
+  "triageLabel": "needs-triage",
   "commitCommand": "gh my-tool commit",
   "syncCommand": "gh my-tool sync",
   "actionsStatusCommand": "gh my-tool actions status",
@@ -91,7 +93,8 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 |---|---|---|
 | `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that the `*-all` skills and cross-repo work cover |
 | `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
-| `statuses` | `{ "intake": "Todo", "queue": "Todo", "active": "In Progress", "done": "Done" }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
+| `statuses` | `{ "intake": "Todo", "queue": "Todo", "active": "In Progress", "done": "Done", "review": null }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
+| `triageLabel` | `null`: triage works from the intake status | Label meaning "not yet triaged". New issues get it, and the triager works from the issues carrying it |
 | `commitCommand` | `null`: plain `git` (stage the given paths, `git commit`, `git pull --rebase`, `git push`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
 | `syncCommand` | `null`: `git pull --rebase` then `git push` in each repo | Custom command used to sync the workspace |
 | `actionsStatusCommand` | `null`: `gh run list` per repo in the workspace | Custom command used to report CI status across the workspace |

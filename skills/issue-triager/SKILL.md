@@ -16,6 +16,7 @@ Load the target repo's plugin settings (see the plugin README → Settings): `CF
 
 - If `repoBoard` is `none`, the repo opted out of the board workflow: never read or move board items. Say so once and stop (unless `--all` was given); suggest `--all`, or listing open issues by label (`gh issue list -R <repo> --label <label>`).
 - Otherwise the board is the repo's first open linked project. No open board → say so once and stop the same way.
+- **`triageLabel` set** (e.g. `needs-triage`): the triage set is the open issues carrying that label, whatever their status, and the label works without a board. For each kept issue, the outcome is one of: remove the label and leave it in intake (accepted, not next), remove the label and move it to the queue, or close it. With no board or opted out, only the label and the closes apply, so don't stop.
 - **intake == queue** (GitHub's default board: both `Todo`): there is no separate queue to fill. Triage only closes, merges and marks done; it moves nothing to another status. It may still reorder items within that one status if the user asks.
 
 Read the board's items once, in board order (works for org- and user-owned projects):
@@ -27,7 +28,7 @@ read BOARD_ID BOARD < <(gh api graphql -f query="query{repository(owner:\"$OWNER
 gh api graphql -f query="query{node(id:\"$BOARD_ID\"){... on ProjectV2{items(first:100, orderBy:{field:POSITION, direction:ASC}){nodes{id fieldValueByName(name:\"Status\"){... on ProjectV2ItemFieldSingleSelectValue{name}} content{... on Issue{number title state}}}}}}}"
 ```
 
-Keep the open issues whose Status is the intake status (the triage set) and those in the queue status (the current order, needed for the queue decision; the same set when intake == queue). Use `pageInfo`/`after` if the board has more than 100 items.
+Keep the open issues whose Status is the intake status (the triage set; with `triageLabel` set, use `gh issue list -R <repo> --label <triageLabel> --state open` instead) and those in the queue status (the current order, needed for the queue decision; the same set when intake == queue). Use `pageInfo`/`after` if the board has more than 100 items.
 
 ## Process
 
