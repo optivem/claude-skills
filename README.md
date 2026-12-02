@@ -17,10 +17,12 @@ To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then th
 
 ```
 /plugin marketplace update claude-skills
-/plugin update optivem@claude-skills
+/reload-plugins
 ```
 
-Then restart Claude Code (or run `/reload-plugins`) to load the new version. Outside a session, the same commands work as `claude plugin marketplace update claude-skills` and `claude plugin update optivem@claude-skills`. After an update that adds settings, run `/optivem:setup` again.
+Updating the marketplace also updates the installed plugin (it reports "1 plugin bumped"), and `/reload-plugins` loads the new version. To update the plugin by itself, run `/plugin`, open **Installed**, and update `optivem` there. Outside a session, run `claude plugin marketplace update claude-skills` or `claude plugin update optivem@claude-skills`. After an update that adds settings, run `/optivem:setup` again.
+
+Don't type `/plugin update optivem@claude-skills` in a session. The `/plugin` slash command has no `update` argument, so it opens the plugin browser on **Discover**. The cursor starts on the top result there, and pressing Enter installs that plugin (for example Superpowers).
 
 ### Check the installed version
 
