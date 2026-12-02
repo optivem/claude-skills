@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Show the installed optivem plugin version and the latest version on main, or update the plugin.
 # The installed version is this copy's .claude-plugin/plugin.json (the plugin cache, when run as a skill).
-# The latest version is the same file on the main branch of the manifest's `repository`.
+# The latest version is the same file at the current commit of main in the manifest's `repository` (read by SHA, so a CDN-cached copy is never used).
 # Usage: version.sh           print installed=<v>, latest=<v>, status=up-to-date|update-available
 #        version.sh update    update the plugin, print old=<v>, installed=<v>, new_settings=<keys> (if any); then run /reload-plugins
 set -euo pipefail
@@ -14,14 +14,17 @@ usage() { echo "Usage: version.sh [update]" >&2; exit 2; }
 jqr() { jq -er "$@" | tr -d '\r'; }
 
 check() {
-  local installed repo raw url latest
+  local installed repo slug sha raw url latest
   installed="$(jqr '.version' "$manifest")" || { echo "optivem: no version in $manifest" >&2; exit 1; }
   repo="$(jqr '.repository' "$manifest")" || { echo "optivem: no repository in $manifest" >&2; exit 1; }
-  url="$(printf '%s' "$repo" | sed -E 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#https://raw.githubusercontent.com/\1/main/.claude-plugin/plugin.json#')"
-  case "$url" in
-    https://raw.githubusercontent.com/*) ;;
-    *) echo "optivem: repository '$repo' in $manifest is not a github.com URL; cannot find the latest version" >&2; exit 1 ;;
-  esac
+  slug="$(printf '%s' "$repo" | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')"
+  [ -n "$slug" ] || { echo "optivem: repository '$repo' in $manifest is not a github.com URL; cannot find the latest version" >&2; exit 1; }
+  # raw.githubusercontent.com caches a branch URL for minutes after a push, so read main's current
+  # commit first (ls-remote is not cached) and fetch the manifest at that commit.
+  sha="$(GIT_TERMINAL_PROMPT=0 git ls-remote "https://github.com/$slug.git" refs/heads/main | cut -f1)" \
+    || { echo "optivem: 'git ls-remote https://github.com/$slug.git' failed (check your network connection, or that the repository is public)" >&2; exit 1; }
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "optivem: no main branch found in https://github.com/$slug.git; cannot find the latest version" >&2; exit 1; }
+  url="https://raw.githubusercontent.com/$slug/$sha/.claude-plugin/plugin.json"
   raw="$(curl -fsSL "$url")" || { echo "optivem: could not fetch $url (check your network connection, or that the repository is public)" >&2; exit 1; }
   latest="$(printf '%s' "$raw" | jqr '.version')" || { echo "optivem: no version in $url (the manifest on main may be malformed)" >&2; exit 1; }
   echo "installed=$installed"
