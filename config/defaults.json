@@ -4,10 +4,12 @@
   "repoBoard": "auto",
   "statuses": {
     "backlog": "Backlog",
+    "selected": null,
     "ready": "Ready",
     "inProgress": "In Progress",
     "done": "Done",
-    "inReview": null
+    "inReview": null,
+    "inAcceptanceTesting": null
   },
   "dependencyBoard": null,
   "strategyRepo": null,

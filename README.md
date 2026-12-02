@@ -49,17 +49,19 @@ Plus one agent, `issue-worker`, that implements a single issue on behalf of `sol
 
 ### The board workflow
 
-A repo's board is its first open linked GitHub project. Its `Status` field plays four roles, named by the `statuses` setting:
+A repo's board is its first open linked GitHub project. Its `Status` field plays these roles, named by the `statuses` setting, in board order:
 
 | Role | Default | What happens there |
 |---|---|---|
 | `backlog` | Backlog | New issues land here (`/optivem:create-issue`, `/optivem:fix-bug`) |
-| `ready` | Ready | Ordered list of what to work on next, in board order. `/optivem:issue-triager` moves issues here from intake, or closes them |
-| `inProgress` | In Progress | `/optivem:solve-issues` with no arguments takes the top of the queue and moves it here while working |
-| `done` | Done | Closed work |
+| `selected` (optional) | none | Chosen to do soon, not yet refined, in board order. `/optivem:issue-triager` moves chosen issues here |
+| `ready` | Ready | Refined and ready to start, in board order. Without `selected`, `/optivem:issue-triager` moves chosen issues straight here; with it, `/optivem:solve-issues` refines the top of `selected` (Why / Done when / Steps on the issue) and moves it here |
+| `inProgress` | In Progress | `/optivem:solve-issues` with no arguments takes the top of `ready` and moves it here while working |
 | `inReview` (optional) | none | Where `/optivem:solve-issues` moves an issue while it waits for CI or a person's check |
+| `inAcceptanceTesting` (optional) | none | Where `/optivem:solve-issues` moves an issue, after review, while it goes through acceptance testing (an acceptance stage, QA or sign-off) |
+| `done` | Done | Closed work |
 
-Set `inReview` (e.g. `"In Review"`) to turn on the review step. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), the triager only closes, merges or marks issues done; add a separate Ready column to let it move issues forward. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
+The optional roles are off until you set them, e.g. `"selected": "Selected"`, `"inReview": "In Review"`, `"inAcceptanceTesting": "In Acceptance Testing"`. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), the triager only closes, merges or marks issues done; add a separate Ready column to let it move issues forward. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
 
 ## Settings
 
@@ -97,7 +99,7 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 |---|---|---|
 | `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that the `*-all` skills and cross-repo work cover |
 | `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
-| `statuses` | `{ "backlog": "Backlog", "ready": "Ready", "inProgress": "In Progress", "done": "Done", "inReview": null }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
+| `statuses` | `{ "backlog": "Backlog", "selected": null, "ready": "Ready", "inProgress": "In Progress", "done": "Done", "inReview": null, "inAcceptanceTesting": null }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
 | `commitCommand` | `null`: plain `git` (stage the given paths, `git commit`, `git pull --rebase`, `git push`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
 | `syncCommand` | `null`: `git pull --rebase` then `git push` in each repo | Custom command used to sync the workspace |
 | `actionsStatusCommand` | `null`: `gh run list` per repo in the workspace | Custom command used to report CI status across the workspace |
