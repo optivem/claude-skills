@@ -7,7 +7,7 @@
     "ready": "Ready",
     "inProgress": "In Progress",
     "done": "Done",
-    "inReview": "In Review"
+    "inReview": null
   },
   "dependencyBoard": null,
   "strategyRepo": null,

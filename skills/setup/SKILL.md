@@ -38,7 +38,7 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
   ```
 
   - **No open linked project:** keep `repoBoard: "auto"`. The board steps will be skipped, so nothing needs setting.
-  - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. ready: Next, Ready, Todo, Up next. inProgress: Now, In Progress, Doing. done: Done, Closed. inReview (optional, `statuses.inReview`): In Review, Review, QA. Leave out any role whose name equals the default. If the board has no review status, set `inReview: null`.
+  - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. ready: Next, Ready, Todo, Up next. inProgress: Now, In Progress, Doing. done: Done, Closed. inReview (optional, `statuses.inReview`): In Review, Review, QA. Leave out any role whose name equals the default. If the board has a review status, set `inReview` to it.
   - **Statuses describe something else** (e.g. In Review / Waiting on author, a review or support queue), or the board is driven by automation: recommend `repoBoard: "none"` for this repo, so the skills never move its items.
 - **One column for backlog and ready** (e.g. GitHub's basic Todo board): say that the triager can then only close and merge, and recommend adding a separate Ready column.
 - **Where each value belongs:** a value that holds for all of the user's repos goes in `~/.claude/optivem.json`. One that applies to this repo only, such as `repoBoard: "none"` or statuses that differ from the user's usual ones, goes in `<repo>/.claude/optivem.json`. To judge "usual", look at the boards of two or three sibling repos in the workspace.

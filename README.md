@@ -57,9 +57,9 @@ A repo's board is its first open linked GitHub project. Its `Status` field plays
 | `ready` | Ready | Ordered list of what to work on next, in board order. `/optivem:issue-triager` moves issues here from intake, or closes them |
 | `inProgress` | In Progress | `/optivem:solve-issues` with no arguments takes the top of the queue and moves it here while working |
 | `done` | Done | Closed work |
-| `inReview` (optional) | In Review | Where `/optivem:solve-issues` moves an issue while it waits for CI or a person's check |
+| `inReview` (optional) | none | Where `/optivem:solve-issues` moves an issue while it waits for CI or a person's check |
 
-Set `inReview` to `null` if your board has no review column. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), the triager only closes, merges or marks issues done; add a separate Ready column to let it move issues forward. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
+Set `inReview` (e.g. `"In Review"`) to turn on the review step. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), the triager only closes, merges or marks issues done; add a separate Ready column to let it move issues forward. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
 
 ## Settings
 
@@ -74,11 +74,11 @@ Later wins, key by key: plugin defaults ([`config/defaults.json`](config/default
 bash <plugin-dir>/scripts/config.sh [repo-dir]
 ```
 
-Example `~/.claude/optivem.json` for an Inbox / Next / Now / Done board with no review column, and a custom commit tool:
+Example `~/.claude/optivem.json` for an Inbox / Next / Now / In Review / Done board and a custom commit tool:
 
 ```json
 {
-  "statuses": { "backlog": "Inbox", "ready": "Next", "inProgress": "Now", "inReview": null },
+  "statuses": { "backlog": "Inbox", "ready": "Next", "inProgress": "Now", "inReview": "In Review" },
   "commitCommand": "gh my-tool commit",
   "syncCommand": "gh my-tool sync",
   "actionsStatusCommand": "gh my-tool actions status",
@@ -97,7 +97,7 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 |---|---|---|
 | `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that the `*-all` skills and cross-repo work cover |
 | `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
-| `statuses` | `{ "backlog": "Backlog", "ready": "Ready", "inProgress": "In Progress", "done": "Done", "inReview": "In Review" }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
+| `statuses` | `{ "backlog": "Backlog", "ready": "Ready", "inProgress": "In Progress", "done": "Done", "inReview": null }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
 | `commitCommand` | `null`: plain `git` (stage the given paths, `git commit`, `git pull --rebase`, `git push`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
 | `syncCommand` | `null`: `git pull --rebase` then `git push` in each repo | Custom command used to sync the workspace |
 | `actionsStatusCommand` | `null`: `gh run list` per repo in the workspace | Custom command used to report CI status across the workspace |
