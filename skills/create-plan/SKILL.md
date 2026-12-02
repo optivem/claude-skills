@@ -132,7 +132,7 @@ When the user signals the plan is ready, **do not commit automatically.** Ask:
   ```
   Otherwise use plain git:
   ```bash
-  git -C "$REPO_ROOT" add -- "<plan file path>" && git -C "$REPO_ROOT" commit -m "Add plan: <human-readable title>" && git -C "$REPO_ROOT" pull --rebase && git -C "$REPO_ROOT" push
+  OPTIVEM_ALLOW_RAW_GIT=1 git -C "$REPO_ROOT" add -- "<plan file path>" && git -C "$REPO_ROOT" commit -m "Add plan: <human-readable title>" && git -C "$REPO_ROOT" pull --rebase && git -C "$REPO_ROOT" push
   ```
 - **not yet** → leave the file uncommitted and stop. Mention the user can run `/optivem:commit` later, or resume refining.
 

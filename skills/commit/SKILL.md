@@ -33,9 +33,9 @@ The workspace is the `workspaceRoot` setting, or when it is null the parent fold
 For each repo that has changes:
 
 1. Stage: with `--paths`, `git -C <repo> add -- <paths>`; otherwise `git -C <repo> add -u` (tracked files only), plus `git -C <repo> add -A` if `--include-untracked` was given.
-2. Commit: `git -C <repo> commit -m "<message>"`.
-3. Integrate: `git -C <repo> pull --rebase` (rebases only your unpushed commits; on any conflict stop, run `git -C <repo> rebase --abort`, and report it. Never resolve conflicts on your own).
-4. Push: `git -C <repo> push`. Never force-push.
+2. Commit: `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> commit -m "<message>"`.
+3. Integrate: `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> pull --rebase` (rebases only your unpushed commits; on any conflict stop, run `git -C <repo> rebase --abort`, and report it. Never resolve conflicts on your own).
+4. Push: `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> push`. Never force-push.
 
 Never sweep up changes made by others: if a repo has changes you did not make in this session, list them and ask before committing that repo, unless `--paths` limits the commit to your files.
 

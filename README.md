@@ -53,6 +53,18 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 
 Plus one agent, `issue-worker`, that implements a single issue on behalf of `solve-issues` and `execute-plan` when a run has several issues or a broad change; a single small issue is done in the session itself, which costs fewer tokens.
 
+### Hooks
+
+The plugin ships `PreToolUse` hooks (`hooks/hooks.json`) that enforce three rules at zero token cost. A blocked call fails with a message naming the right tool. They cannot be turned off.
+
+| Blocks | Instead |
+|---|---|
+| Raw `git commit`, `git push`, `git pull` (Bash and PowerShell tools, also `git -C <dir> ...`) | `/optivem:commit` or `/optivem:sync` |
+| `Agent` calls with `isolation: "worktree"` | Run the agent without worktree isolation |
+| `gh api` calls on a `/contents/` path | Clone the repo locally and read the files there |
+
+Other git commands (`status`, `log`, `diff`, `fetch`, `add`, `rebase --continue`, ...) and `gh optivem commit` are not affected. To allow raw git, start the command line with `OPTIVEM_ALLOW_RAW_GIT=1` (PowerShell: `$env:OPTIVEM_ALLOW_RAW_GIT=1;`); the single leading prefix allows every git command on that line. The plugin's own plain-git fallbacks use it; otherwise Claude uses it only when you explicitly ask for a single git operation.
+
 ## Prerequisites
 
 | Needed by | Prerequisite |

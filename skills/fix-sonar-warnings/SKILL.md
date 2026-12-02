@@ -201,7 +201,7 @@ When all fixes for the repo are verified:
      ```
    - Otherwise plain git:
      ```bash
-     git -C <repo> add -- <files the run changed> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push
+     OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> add -- <files the run changed> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push
      ```
 
 ### Phase 6: Report
