@@ -13,7 +13,7 @@ Set up the plugin's settings for this user and, optionally, for one repo. Work o
 Check these and report each as ok or missing, with the fix:
 - `git --version`, `jq --version`
 - `gh auth status`: logged in, with the `repo` and `project` scopes (fix: `gh auth refresh -s project`)
-- Duplicate skills: local files in `~/.claude/commands/` or `~/.claude/skills/` with the same name as a plugin skill (README → "Moving from local copies"). Recommend moving them to a backup folder.
+- Duplicate skills: local files in `~/.claude/commands/` or `~/.claude/skills/` with the same name as a plugin skill, so each skill would exist twice. Recommend moving them to a backup folder.
 - An old `## optivem plugin settings` section in any `CLAUDE.md`: its values are the starting point in step 3, and once the JSON file is written, recommend removing the section.
 
 Stop only if `gh` isn't logged in or `jq` is missing. Everything else is reported and setup continues.

@@ -2,6 +2,26 @@
 
 Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, trunk-based development, packaged as an installable Claude Code plugin named `optivem`.
 
+## Install
+
+```
+/plugin marketplace add optivem/claude-skills
+/plugin install optivem@claude-skills
+```
+
+Skills then run as `/optivem:<skill>`, e.g. `/optivem:solve-issues`. Run `/optivem:setup` first: it checks prerequisites and creates your settings.
+
+To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then the same install command.
+
+### Update
+
+```
+/plugin marketplace update claude-skills
+/plugin update optivem@claude-skills
+```
+
+Then restart Claude Code (or run `/reload-plugins`) to load the new version. Outside a session, the same commands work as `claude plugin marketplace update claude-skills` and `claude plugin update optivem@claude-skills`. After an update that adds settings, run `/optivem:setup` again.
+
 ## What's inside
 
 | Skill | What it does |
@@ -17,21 +37,6 @@ Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, t
 | `token-audit` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |
 
 Plus one agent, `issue-worker`, that implements a single issue on behalf of `solve-issues` and `execute-plan`.
-
-## Install
-
-```
-/plugin marketplace add optivem/claude-skills
-/plugin install optivem@claude-skills
-```
-
-Skills then run as `/optivem:<skill>`, e.g. `/optivem:solve-issues`. Run `/optivem:setup` first: it checks prerequisites and creates your settings.
-
-To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then the same install command.
-
-### Moving from local copies
-
-If you had these skills as local files in `~/.claude/commands/` or `~/.claude/skills/`, delete those copies after installing so each skill exists only once: `solve-issues`, `create-issue`, `issue-triager`, `fix-bug`, `create-plan`, `refine-plan`, `review-plan`, `explain-plan`, `execute-plan`, `coordinate-plans`, `fix-sonar-warnings`, `commit`, `sync`, `commit-push-all` (or `github-commit-push-all`), `sync-all` (or `github-sync-all`), `check-actions` (or `github-check-actions-all`). Then update any `CLAUDE.md` rule that names them to the `/optivem:` form.
 
 ## Prerequisites
 
