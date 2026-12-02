@@ -25,7 +25,7 @@ The plan file path can be:
 
 Resolve the workspace root from the `workspaceRoot` setting in the plugin settings (see the plugin README → Settings), defaulting to the parent folder of the current repo:
 ```bash
-CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh")
+CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh")
 WORKSPACE_ROOT=$(jq -r '.workspaceRoot // empty' <<<"$CFG")
 WORKSPACE_ROOT="${WORKSPACE_ROOT:-$(cd "$(git rev-parse --show-toplevel)/.." && pwd)}"
 ```
@@ -42,7 +42,7 @@ Plan files are processed by removal: each item is deleted from the plan as soon 
 
 Every commit in this skill stages only the files the item (or batch) changed in one repo, and references the plan's issue as `(<owner>/<repo>#N)`, never with `Fixes`/`Closes` keywords:
 
-Resolve the command per target repo: `jq -r '.commitCommand // empty'` on `bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" <clone-dir>` (a repo's own settings override the user's).
+Resolve the command per target repo: `jq -r '.commitCommand // empty'` on `bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" <clone-dir>` (a repo's own settings override the user's).
 
 - With a non-null `commitCommand`: `<commitCommand> --repo <repo-name> --yes --paths "<space-separated files>" "<message>"` (`--yes` is required because the agent shell has no TTY).
 - Without it, plain git: `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report; never force-push.

@@ -14,7 +14,7 @@ Commit, pull and push. `$ARGUMENTS` supports:
 
 A commit message is required whenever a repo has changes. If none is given, look at the diff, suggest a message, and wait for approval. Never invent one silently.
 
-Load the plugin settings once (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh")`, then read single values with `jq -r '.<key> // empty' <<<"$CFG"`.
+Load the plugin settings once (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh")`, then read single values with `jq -r '.<key> // empty' <<<"$CFG"`.
 
 ## With a configured command
 

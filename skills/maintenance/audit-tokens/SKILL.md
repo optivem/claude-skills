@@ -9,7 +9,7 @@ Find token waste in skill-like files and propose behaviour-preserving edits.
 ## Scope
 
 `$ARGUMENTS` lists files, folders or globs. If none are given, audit:
-- this plugin's `skills/*/SKILL.md` and `agents/*.md` (this skill included),
+- this plugin's `skills/*/*/SKILL.md` and `agents/*.md` (this skill included),
 - `~/.claude/skills/`, `~/.claude/commands/`, `~/.claude/agents/`, `~/.claude/CLAUDE.md`,
 - the current repo's `.claude/` folder and `CLAUDE.md`.
 

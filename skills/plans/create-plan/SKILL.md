@@ -123,7 +123,7 @@ When the user signals the plan is ready, **do not commit automatically.** Ask:
   ```bash
   REPO_ROOT="$(git rev-parse --show-toplevel)"
   REPO="$(basename "$REPO_ROOT")"
-  CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "$REPO_ROOT")
+  CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" "$REPO_ROOT")
   COMMIT_CMD=$(jq -r '.commitCommand // empty' <<<"$CFG")
   $COMMIT_CMD --repo "$REPO" --yes --paths "<plan file path, relative to the repo root>" "Add plan: <human-readable title>"
   ```

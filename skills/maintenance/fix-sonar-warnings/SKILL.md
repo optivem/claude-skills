@@ -16,7 +16,7 @@ The target repo is provided as `$ARGUMENTS`. If no argument is given:
 `$ARGUMENTS` may contain:
 - A local repo folder name (e.g. `my-service`) — resolved under the workspace root (the `workspaceRoot` setting; when null, the parent folder of the current repo, `"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`).
 
-The plugin settings (see the plugin README → Settings) are read with `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" [repo-dir])` and `jq -r '.<key> // empty' <<<"$CFG"`; pass the target repo's dir once it is resolved, so its own settings apply.
+The plugin settings (see the plugin README → Settings) are read with `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" [repo-dir])` and `jq -r '.<key> // empty' <<<"$CFG"`; pass the target repo's dir once it is resolved, so its own settings apply.
 - An absolute path to a repo directory.
 - `--min-severity <LEVEL>` where `<LEVEL>` ∈ {BLOCKER, CRITICAL, MAJOR, MINOR, INFO} — a severity floor. Only issues at or above this level are fixed; everything below is ignored entirely (not deferred, not reported as skipped — filtered out before any work). Default when omitted: INFO (i.e. fix everything). This is the only knob that actually reduces token cost on a partial run, because it cuts the issue list *before* deciding which subagents to launch (Phase 4) — a project whose every issue falls below the floor gets no subagent at all.
 

@@ -12,9 +12,9 @@ Triage the **backlog** status of a repo's board: classify each issue as done, ob
 
 ## Repo board
 
-Load the target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<target clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **backlog** (where new issues land, e.g. Inbox), **selected** (optional: issues chosen to do soon, not yet refined) and **ready** (refined, can start). The **queue** this skill fills is `statuses.selected` when it is set, otherwise `statuses.ready`: the user's ordered work list, at most ~5, top = next to do, in board order. Done is `statuses.done`.
+Load the target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" "<target clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **backlog** (where new issues land, e.g. Inbox), **selected** (optional: issues chosen to do soon, not yet refined) and **ready** (refined, can start). The **queue** this skill fills is `statuses.selected` when it is set, otherwise `statuses.ready`: the user's ordered work list, at most ~5, top = next to do, in board order. Done is `statuses.done`.
 
-The board is the repo's first open linked project. All board steps go through `bash "${CLAUDE_SKILL_DIR}/../../scripts/board.sh" -C <target clone dir> <command>` (written `bash "$BOARD"` below; the script's header documents the commands).
+The board is the repo's first open linked project. All board steps go through `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <target clone dir> <command>` (written `bash "$BOARD"` below; the script's header documents the commands).
 
 - Exit code **3** means the repo opted out of the board workflow (`repoBoard: none`); exit code **4** means it has no open board. Either way, never read or move board items: say so once and stop (unless `--all` was given); suggest `--all`, or listing open issues by label (`gh issue list -R <repo> --label <label>`).
 - **intake == queue** (e.g. GitHub's basic board, with both set to `Todo`): there is no separate queue to fill. Triage only closes, merges and marks done; it moves nothing to another status. It may still reorder items within that one status if the user asks.
@@ -32,7 +32,7 @@ bash "$BOARD" -C <target clone dir> list selected   # or list ready     # the qu
 
 2. **For each issue**, read the title and body. Extract the claim being made (what the issue wants done). Be careful: titles are often shorthand — the body usually has the real scope.
 
-3. **Compare against current repo state.** Evidence comes from local clones under the workspace root (`bash "${CLAUDE_SKILL_DIR}/../../scripts/workspace.sh"` lists them, one `<owner/repo> <path>` line each). Start with the target repo's own clone, then scan the other repos under the workspace root that are relevant to the issue: repos the issue text names or links (`owner/repo#N`, repo names, paths), and repos the target repo depends on (e.g. workflow `uses:`, package manifests, submodules).
+3. **Compare against current repo state.** Evidence comes from local clones under the workspace root (`bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh"` lists them, one `<owner/repo> <path>` line each). Start with the target repo's own clone, then scan the other repos under the workspace root that are relevant to the issue: repos the issue text names or links (`owner/repo#N`, repo names, paths), and repos the target repo depends on (e.g. workflow `uses:`, package manifests, submodules).
 
    Use Glob/Grep/Read on the local copies. Do **not** use `gh api` to read files from external repos.
 

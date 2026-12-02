@@ -21,7 +21,7 @@ Several unrelated ideas → one issue each, drafted together and approved togeth
 
 ## Settings
 
-Load the plugin settings (see the plugin README → Settings) for the target repo once it is picked: `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<target clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. Before the target repo is known (Phase 1 routing), load them without a dir. This skill uses:
+Load the plugin settings (see the plugin README → Settings) for the target repo once it is picked: `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" "<target clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. Before the target repo is known (Phase 1 routing), load them without a dir. This skill uses:
 
 - `strategyRepo`: if non-null, strategy items are filed there (Phase 1). If null, skip that routing rule.
 - `dependencyBoard`: if non-null, every new issue is also added to that owner-level project (Phase 4). If null, skip that step.
@@ -88,12 +88,12 @@ A repo's **repo board** is its first open linked project, whose Status field has
 1. **Repo board → intake.** Add the issue to the repo's open board in the intake status:
 
    ```bash
-   bash "${CLAUDE_SKILL_DIR}/../../scripts/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog
+   bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog
    ```
 
    Exit code **3** means the repo opted out (`repoBoard: none`), exit code **4** that it has no open board: the issue stays off the repo board; say so once and go to step 2. Any other failure (e.g. `statuses.backlog` missing on the board) is loud: pass the script's message on, which names the setting key to fix; never fall back to another status.
 2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `gh project item-add <dependencyBoard> --owner <owner> --url <issue-url>`. Don't set a Status.
-3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "${CLAUDE_SKILL_DIR}/../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
+3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
 Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:triage-issues <repo>` to triage it (when the repo has a board), `/optivem:solve-issues <owner/repo>#<N>`, or `/optivem:create-plan <owner/repo>#<N>` if the issue is big. If a board step fails, say so. Never report the issue as on the board when it isn't.
 

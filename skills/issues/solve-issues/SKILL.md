@@ -20,9 +20,9 @@ Every question you ask (which issues, an open decision, closing) shows the optio
 
 ### Repo board
 
-Load each target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **backlog** (new issues), **selected** (optional: chosen, not yet refined), **ready** (refined, can start; the user's ordered work list, in board order), **inProgress**, **inReview** (optional, code review), **inAcceptance** (optional, pipeline acceptance tests), **inQa** (optional, manual testing) and **done**. backlog and ready may be the same status.
+Load each target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" "<clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **backlog** (new issues), **selected** (optional: chosen, not yet refined), **ready** (refined, can start; the user's ordered work list, in board order), **inProgress**, **inReview** (optional, code review), **inAcceptance** (optional, pipeline acceptance tests), **inQa** (optional, manual testing) and **done**. backlog and ready may be the same status.
 
-The **repo board** is the repo's first open linked GitHub project. All board steps go through `bash "${CLAUDE_SKILL_DIR}/../../scripts/board.sh" -C <clone dir> <command>` (written `bash "$BOARD"` below; the script's header documents the commands). Exit code **3** means the repo opted out (`repoBoard: none`): never read or move its board items. Exit code **4** means it has no open board: skip every board step. Say either once. Read the queue in board order:
+The **repo board** is the repo's first open linked GitHub project. All board steps go through `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <clone dir> <command>` (written `bash "$BOARD"` below; the script's header documents the commands). Exit code **3** means the repo opted out (`repoBoard: none`): never read or move its board items. Exit code **4** means it has no open board: skip every board step. Say either once. Read the queue in board order:
 
 ```bash
 bash "$BOARD" -C <clone dir> list ready      # <item-id> <ref> <title>, open issues only
@@ -36,7 +36,7 @@ The run takes every open issue in `ready`, then, if `statuses.selected` is set, 
 
 To set an item's Status: `bash "$BOARD" -C <clone dir> move <item-id | owner/repo#N> <role>`, with the role key (e.g. `inProgress`). An issue not yet on the board is added. If the script fails because a status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
 
-Map each issue's repo to its local clone with `bash "${CLAUDE_SKILL_DIR}/../../scripts/workspace.sh"` (one `<owner/repo> <path>` line per repo in the workspace). If there is no local clone, say so and skip that issue.
+Map each issue's repo to its local clone with `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh"` (one `<owner/repo> <path>` line per repo in the workspace). If there is no local clone, say so and skip that issue.
 
 ## Phase 1: Pre-flight (per issue, before any code change)
 
@@ -80,7 +80,7 @@ Then ask **once**, batched: which issues are in scope (with your recommendation)
 4. **Propose closing** the issues that are done and not left in **inAcceptance** or **inQa**: *"Close <owner/repo>#N, #M? (yes / not yet)"*. On yes: `gh issue close <N> -R <owner/repo> --comment "Done in <sha(s)>."`.
    If the board has an "Item closed" workflow it moves the item to the done status. If the board still shows it in progress or in review, set it to `statuses.done` yourself (no board or opted out: skip).
 5. **Blocked or partly done**: unassign yourself (`--remove-assignee @me`), set its board Status back to the **ready** status (never leave it active; no board or opted out: skip), and propose a comment that records what was done and what remains, so the next session on any computer can resume from the issue.
-   - **Waiting on another issue or a release**: propose a native "blocked by" link rather than leaving the wait in prose. On approval: `bash "${CLAUDE_SKILL_DIR}/../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. If no issue tracks the release or blocker yet, propose one with `/optivem:create-issue`.
+   - **Waiting on another issue or a release**: propose a native "blocked by" link rather than leaving the wait in prose. On approval: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. If no issue tracks the release or blocker yet, propose one with `/optivem:create-issue`.
    - **Remaining work belongs to another repo**: propose filing it as an issue in that repo (via `/optivem:create-issue`, as a follow-up blocked by this issue). Then propose closing this issue once its own repo's part is done, with a comment linking the follow-up. A leftover checkbox here is invisible to other repos (and to the dependency board, if the `dependencyBoard` setting is set). Example: a `my-org/cli` issue that shipped its part but still has "migrate the api repo's config" unticked → a `my-org/api` issue blocked by it, and the `my-org/cli` issue closes.
 6. **New work found**: list it as proposed issues (title, repo, one line), to file with `/optivem:create-issue` on approval. `/optivem:create-issue` puts them in the repo board's intake status (and on the dependency board, when that setting is set).
 

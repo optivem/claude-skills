@@ -12,7 +12,7 @@ Set up the plugin's settings for this user and, optionally, for one repo. Work o
 
 Check these and report each as ok or missing, with the fix:
 - `git --version`, `jq --version`
-- Plugin version: run `bash "${CLAUDE_SKILL_DIR}/../../scripts/version.sh"` and report the installed and latest version. If they differ, offer to update (recommended: yes). On yes, run `bash "${CLAUDE_SKILL_DIR}/../../scripts/version.sh" update`, then tell the user to run `/reload-plugins` (a skill can't reload itself). A failed version check is reported but doesn't stop setup.
+- Plugin version: run `bash "${CLAUDE_SKILL_DIR}/../../../scripts/version.sh"` and report the installed and latest version. If they differ, offer to update (recommended: yes). On yes, run `bash "${CLAUDE_SKILL_DIR}/../../../scripts/version.sh" update`, then tell the user to run `/reload-plugins` (a skill can't reload itself). A failed version check is reported but doesn't stop setup.
 - `gh auth status`: logged in, with the `repo` and `project` scopes (fix: `gh auth refresh -s project`)
 - Duplicate skills: local files in `~/.claude/commands/` or `~/.claude/skills/` with the same name as a plugin skill, so each skill would exist twice. Recommend moving them to a backup folder.
 - An old `## optivem plugin settings` section in any `CLAUDE.md`: its values are the starting point in step 3, and once the JSON file is written, recommend removing the section.
@@ -22,23 +22,23 @@ Stop only if `gh` isn't logged in or `jq` is missing. Everything else is reporte
 ## 2. Current state
 
 ```bash
-bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<repo-dir>"
+bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" "<repo-dir>"
 ```
 
 Show which of `~/.claude/optivem.json` and `<repo>/.claude/optivem.json` exist, and the effective settings. If both files exist and nothing below suggests a change, say so and stop.
 
 ## 3. Work out values
 
-Detect, then turn each finding into one recommendation. Keys and defaults are in `${CLAUDE_SKILL_DIR}/../../config/schema.json`.
+Detect, then turn each finding into one recommendation. Keys and defaults are in `${CLAUDE_SKILL_DIR}/../../../config/schema.json`.
 
-- **Repo board** (`repoBoard`, `statuses`): find the repo's board and its Status options with `bash "${CLAUDE_SKILL_DIR}/../../scripts/board.sh" -C "<repo-dir>" find` (prints `number=`, `title=`, `owner=` and one `status=<name>` line per option). Exit code 3 means the repo already has `repoBoard: "none"`.
+- **Repo board** (`repoBoard`, `statuses`): find the repo's board and its Status options with `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C "<repo-dir>" find` (prints `number=`, `title=`, `owner=` and one `status=<name>` line per option). Exit code 3 means the repo already has `repoBoard: "none"`.
 
   - **No open linked project** (exit code 4): keep `repoBoard: "auto"`. The board steps will be skipped, so nothing needs setting.
   - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. selected (optional): Selected, Next, Up next, Committed. ready: Ready, Refined, Todo, Next (when there is no separate selected column). inProgress: Now, In Progress, Doing. inReview (optional): In Review, Code Review, Review. inAcceptance (optional): In Acceptance, Acceptance. inQa (optional): In QA, QA, Testing. done: Done, Closed. Leave out any role whose name equals the default. Set each optional role the board has a status for.
   - **Statuses describe something else** (e.g. In Review / Waiting on author, a review or support queue), or the board is driven by automation: recommend `repoBoard: "none"` for this repo, so the skills never move its items.
 - **One column for backlog and ready** (e.g. GitHub's basic Todo board): say that `triage-issues` can then only close and merge, and recommend adding a separate Ready column.
 - **Where each value belongs:** a value that holds for all of the user's repos goes in `~/.claude/optivem.json`. One that applies to this repo only, such as `repoBoard: "none"` or statuses that differ from the user's usual ones, goes in `<repo>/.claude/optivem.json`. To judge "usual", look at the boards of two or three sibling repos in the workspace.
-- **Workspace** (`workspaceRoot`): count the git repos `bash "${CLAUDE_SKILL_DIR}/../../scripts/workspace.sh"` lists (with `workspaceRoot` null, the parent folder of the current repo). If there are several, keep the default (`null`). Otherwise ask where the repos live.
+- **Workspace** (`workspaceRoot`): count the git repos `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh"` lists (with `workspaceRoot` null, the parent folder of the current repo). If there are several, keep the default (`null`). Otherwise ask where the repos live.
 - **Custom commands** (`commitCommand`, `syncCommand`, `actionsStatusCommand`): check `gh extension list` and the old `CLAUDE.md` section for a tool with commit, sync or actions-status subcommands. Recommend it if found, otherwise plain git (`null`).
 - **Dependency board** (`dependencyBoard`): list the owner's open projects (`gh project list --owner "$OWNER"`). Recommend one only if it is clearly not a repo board (e.g. it holds issues from many repos); otherwise `null`.
 - **Strategy repo** (`strategyRepo`): ask only if the owner has a private repo whose name suggests strategy or planning. Otherwise `null`.

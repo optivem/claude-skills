@@ -5,7 +5,7 @@ description: Check GitHub Actions status across every repo in the workspace and 
 
 Report the latest GitHub Actions status of every repo in the workspace.
 
-Load the plugin settings once (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh")`, then read single values with `jq -r '.<key> // empty' <<<"$CFG"`.
+Load the plugin settings once (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh")`, then read single values with `jq -r '.<key> // empty' <<<"$CFG"`.
 
 ## With a configured command
 

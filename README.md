@@ -48,18 +48,20 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 
 ## What's inside
 
-| Skill | What it does |
-|---|---|
-| `setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you |
-| `update` | Update the plugin to the latest version and say whether to run `setup` again. Only runs when you type `/optivem:update` |
-| `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue |
-| `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue |
-| `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5) |
-| `fix-failure` | Root-cause a failure (CI run, log, stack trace), file it, and optionally solve it |
-| `create-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
-| `commit`, `sync`, `check-actions` | Commit, sync and check CI across one repo or the whole workspace (`commit "message"`, `sync --all`) |
-| `fix-sonar-warnings` | Fix open SonarCloud issues for a project |
-| `audit-tokens` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |
+Skills are grouped in folders by area under `skills/`; the folder doesn't change the command name (`/optivem:<name>`).
+
+| Folder | Skill | What it does |
+|---|---|---|
+| `issues/` | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue |
+| | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue |
+| | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5) |
+| | `fix-failure` | Root-cause a failure (CI run, log, stack trace), file it, and optionally solve it |
+| `plans/` | `create-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
+| `git/` | `commit`, `sync`, `check-actions` | Commit, sync and check CI across one repo or the whole workspace (`commit "message"`, `sync --all`) |
+| `maintenance/` | `setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you |
+| | `update` | Update the plugin to the latest version and say whether to run `setup` again. Only runs when you type `/optivem:update` |
+| | `audit-tokens` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |
+| | `fix-sonar-warnings` | Fix open SonarCloud issues for a project |
 
 Plus one agent, `issue-worker`, that implements a single issue on behalf of `solve-issues` and `execute-plan` when a run has several issues or a broad change; a single small issue is done in the session itself, which costs fewer tokens.
 
