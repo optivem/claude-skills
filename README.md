@@ -112,8 +112,8 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 | `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that the `*-all` skills and cross-repo work cover |
 | `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
 | `statuses` | `{ "backlog": "Backlog", "selected": null, "ready": "Ready", "inProgress": "In Progress", "inReview": null, "inAcceptance": null, "inQa": null, "done": "Done" }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
-| `commitCommand` | `null`: plain `git` (stage the given paths, `git commit`, `git pull --rebase`, `git push`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
-| `syncCommand` | `null`: `git pull --rebase` then `git push` in each repo | Custom command used to sync the workspace |
+| `commitCommand` | `null`: plain `git` (stage the given paths, `git commit`, `git pull` (merge), `git push`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
+| `syncCommand` | `null`: `git pull` (merge) then `git push` in each repo | Custom command used to sync the workspace |
 | `actionsStatusCommand` | `null`: `gh run list` per repo in the workspace | Custom command used to report CI status across the workspace |
 | `strategyRepo` | `null`: no special routing | Private `owner/repo` that receives strategy, product, roadmap and client issues, never a public repo |
 | `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |

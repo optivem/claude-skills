@@ -22,7 +22,7 @@ The repos: without `--all`, the current repo. With `--all`, the direct subfolder
 For each repo:
 
 1. Skip it (and say why) if it has uncommitted changes (suggest `/optivem:commit` first), is in a detached HEAD state, or its branch has no upstream.
-2. `git -C <repo> pull --rebase`. On a conflict, run `git -C <repo> rebase --abort`, record it, and move on to the next repo. Never resolve conflicts on your own.
+2. `git -C <repo> pull` (a merge, never `--rebase`, which can silently drop commits on conflict). On a conflict, run `git -C <repo> merge --abort`, record it, and move on to the next repo. Never resolve conflicts on your own.
 3. `git -C <repo> push` if the branch is ahead of its upstream. Never force-push.
 
 ## Report
