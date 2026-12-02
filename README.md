@@ -28,10 +28,12 @@ In a session, run `/plugin` and open **Installed**. In a terminal, run `claude p
 
 ```
 ❯ optivem@claude-skills
-  Version: 0.9.0
+  Version: 0.9.1
 ```
 
 The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
+
+`/optivem:setup` shows the installed and the latest version, and offers to update when they differ.
 
 ## What's inside
 

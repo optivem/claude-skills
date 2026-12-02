@@ -12,6 +12,7 @@ How to develop and publish the `optivem` plugin.
 | `agents/` | Agents the skills delegate to (`issue-worker`) |
 | `config/defaults.json`, `config/schema.json` | Default settings and their schema |
 | `scripts/config.sh` | Merges defaults, `~/.claude/optivem.json` and `<repo>/.claude/optivem.json`; skills call it as `${CLAUDE_SKILL_DIR}/../../scripts/config.sh` |
+| `scripts/version.sh` | Prints the installed and the latest plugin version; `version.sh update` updates the plugin. The `setup` skill calls it |
 
 ## Develop
 
