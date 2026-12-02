@@ -14,9 +14,9 @@ If the `syncCommand` setting is non-null, run it for the current repo and report
 ## Default: plain git
 
 ```bash
-git pull --rebase && git push
+git pull && git push
 ```
 
-If the working tree has uncommitted changes, `pull --rebase` refuses: report that and suggest `/optivem:commit` first. On a rebase conflict, stop, run `git rebase --abort`, and report it. Never resolve conflicts on your own and never force-push.
+If the working tree has uncommitted changes, report that and suggest `/optivem:commit` first. Pull is a merge, never `--rebase` (a rebase can silently drop commits on conflict). On a merge conflict, stop, run `git merge --abort`, and report it. Never resolve conflicts on your own and never force-push.
 
 Report whether anything was pulled or pushed.

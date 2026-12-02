@@ -33,7 +33,7 @@ For each repo that has changes:
 
 1. Stage: with `--paths`, `git -C <repo> add -- <paths>`; otherwise `git -C <repo> add -u` (tracked files only), plus `git -C <repo> add -A` if `--include-untracked` was given.
 2. Commit: `git -C <repo> commit -m "<message>"`.
-3. Integrate: `git -C <repo> pull --rebase` (rebases only your unpushed commits; on any conflict stop, run `git -C <repo> rebase --abort`, and report it. Never resolve conflicts on your own).
+3. Integrate: `git -C <repo> pull` (a merge, never `--rebase`, which can silently drop commits on conflict; on any conflict stop, run `git -C <repo> merge --abort`, and report it. Never resolve conflicts on your own).
 4. Push: `git -C <repo> push`. Never force-push.
 
 Never sweep up changes made by others: if a repo has changes you did not make in this session, list them and ask before committing that repo, unless `--paths` limits the commit to your files.

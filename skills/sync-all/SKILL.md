@@ -16,7 +16,7 @@ If the `syncCommand` setting is non-null, run it once for the whole workspace an
 The workspace is the `workspaceRoot` setting, or when it is null the parent folder of the current repo (`"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). For each direct subfolder that contains a `.git` folder:
 
 1. Skip it (and say why) if it has uncommitted changes, is in a detached HEAD state, or its branch has no upstream.
-2. `git -C <repo> pull --rebase`. On a conflict, run `git -C <repo> rebase --abort`, record it, and move on to the next repo.
+2. `git -C <repo> pull` (merge, never `--rebase`). On a conflict, run `git -C <repo> merge --abort`, record it, and move on to the next repo.
 3. `git -C <repo> push` if the branch is ahead of its upstream. Never force-push.
 
 ## Report
