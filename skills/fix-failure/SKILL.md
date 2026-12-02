@@ -1,16 +1,16 @@
 ---
-name: fix-bug
-description: Take a failure — an error log, a stack trace, or a link to a failing GitHub Actions run — root-cause it to file:line, propose a fix, then file it as a GitHub issue. Produces a diagnosis and an issue, not the fix itself; use /optivem:solve-issues afterward to implement.
+name: fix-failure
+description: Take a failure — an error log, a stack trace, or a link to a failing GitHub Actions run — root-cause it to file:line, propose a fix, file it as a GitHub issue, then offer to solve that issue right away via /optivem:solve-issues.
 argument-hint: "[run URL | run id | log path | pasted error]"
 ---
 
-Take a failure — an error log, a stack trace, or a link to a failing GitHub Actions run — root-cause it, propose a fix, then file it as a GitHub issue. No code changes: this skill produces a *diagnosis* and an *issue*, not the fix itself. Use `/optivem:solve-issues` afterward to implement.
+Take a failure — an error log, a stack trace, or a link to a failing GitHub Actions run — root-cause it, propose a fix, then file it as a GitHub issue. The cause isn't always a code bug: it can be config, a missing secret or a flaky runner. This skill itself makes no code changes: it produces a *diagnosis* and an *issue*, then offers to hand the issue to `/optivem:solve-issues`.
 
 ## When to use which command
 
-- `/optivem:fix-bug` (this one) — you have a **failure to diagnose**: a CI/workflow run that failed, a pasted error log, or a stack trace. It finds the root cause (pinned to `file:line`), proposes a fix, and files the issue. General-purpose — any repo, any language.
+- `/optivem:fix-failure` (this one) — you have a **failure to diagnose**: a CI/workflow run that failed, a pasted error log, or a stack trace. It finds the root cause (pinned to `file:line`), proposes a fix, and files the issue. General-purpose — any repo, any language.
 - `/optivem:create-issue`: file a bug you already understand, without the diagnosis.
-- `/optivem:solve-issues`: implements the issue `/optivem:fix-bug` filed.
+- `/optivem:solve-issues`: implements the issue `/optivem:fix-failure` filed; this skill offers to run it for you.
 
 ## Input
 
@@ -53,7 +53,7 @@ State, concisely:
 - **Proposed fix** — the concrete change(s), each with the file it lives in. If the cause spans languages, list the change per language. If there's more than one reasonable approach, lead with a **recommended** one and say why in a sentence; don't bury the user in an options matrix.
 - **Scope** — every file/language the fix touches, and any verification the fix should end with (the repo's verification gate from its CLAUDE.md, plus the failing test or run).
 
-## Phase 3: File the issue, then hand back the solve command
+## Phase 3: File the issue, then offer to solve it
 
 Once Phase 2 has shown the user the root cause and proposed fix, **do not pause for confirmation**: file the issue straight away. (This skill deliberately skips the confirm gate that `/optivem:create-issue` uses, and *only* for the bug issue filed here.)
 
@@ -63,16 +63,15 @@ Once Phase 2 has shown the user the root cause and proposed fix, **do not pause 
    - **Done when**: the verification the fix must pass (e.g. the failing test/run goes green, plus the repo's verification gate).
    - **Steps**: the proposed change(s), per file and per language.
 3. Put the new issue in its repo board's intake status: `bash "${CLAUDE_SKILL_DIR}/../../scripts/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog`. Exit code 3 (opted out, `repoBoard: none`) or 4 (no open board): the issue stays off the board; say so once. Any other failure: pass the script's message on (it names the setting key to fix). If the `dependencyBoard` setting is non-null (`bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<target clone dir>"`), also add the issue there, as Phase 4 of `/optivem:create-issue` does.
-4. Report the issue URL and the exact command to fix it:
+4. Report the issue URL and ask: *"Filed <owner/repo>#<N>. Solve it now? (yes, recommended: the diagnosis is fresh / no)"*.
+   - **Yes**: run `/optivem:solve-issues <owner/repo>#<N>` on that issue; it does the work from there.
+   - **No**: stop at the issue. The user can run `/optivem:solve-issues <owner/repo>#<N>` later.
 
-   > Filed <owner/repo>#<N>. Fix it with:
-   > `/optivem:solve-issues <owner/repo>#<N>`
-
-`/optivem:fix-bug` stops once the issue is filed. If the diagnosis turns up separate follow-up work that is not this bug, propose it via `/optivem:create-issue` (which asks for approval) rather than filing it here.
+Until the user says yes, `/optivem:fix-failure` makes no code changes. If the diagnosis turns up separate follow-up work that is not this bug, propose it via `/optivem:create-issue` (which asks for approval) rather than filing it here.
 
 ## Rules
 
-- **No code changes and no plan file.** Output is a diagnosis + an issue. If the fix is obvious, capture it as issue steps; don't implement it here. Use `/optivem:solve-issues` afterward.
+- **No code changes and no plan file in this skill.** Output is a diagnosis + an issue. If the fix is obvious, capture it as issue steps; the fix itself happens only through `/optivem:solve-issues`, after the user says yes.
 - **Pin the root cause to `file:line` before proposing anything.** Never propose a fix from the log/trace alone.
 - **Reproduce locally before concluding** when the repo allows it, and report the result. Inability to reproduce is a finding, not a dead end.
 - **Fix all languages.** In multi-language repos, check every parallel implementation and fold the missing ones into the issue.

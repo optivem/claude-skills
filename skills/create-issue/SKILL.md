@@ -10,7 +10,7 @@ Turn an idea, a bug, a backlog item or a hand-off into a GitHub issue in the rep
 
 - `/optivem:create-issue` (this one): you have an **idea, a bug or a hand-off** and no issue yet.
 - `/optivem:solve-issues`: an issue **already exists** and you want it done.
-- `/optivem:fix-bug`: you have a **failure to diagnose** (CI run, log, stack trace). It root-causes it and then files the issue itself.
+- `/optivem:fix-failure`: you have a **failure to diagnose** (CI run, log, stack trace). It root-causes it and then files the issue itself.
 - `/optivem:create-plan`: one **big** issue (multi-session, multi-repo, or decisions to record as you go) needs a working plan file. Small issues never need one.
 
 ## Input

@@ -55,7 +55,7 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue |
 | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue |
 | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5) |
-| `fix-bug` | Root-cause a failure (CI run, log, stack trace) and file or fix it |
+| `fix-failure` | Root-cause a failure (CI run, log, stack trace), file it, and optionally solve it |
 | `create-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
 | `commit`, `sync`, `check-actions` | Commit, sync and check CI across one repo or the whole workspace (`commit "message"`, `sync --all`) |
 | `fix-sonar-warnings` | Fix open SonarCloud issues for a project |
@@ -90,7 +90,7 @@ A repo's board is its first open linked GitHub project. Its `Status` field plays
 
 | Role | Default | What happens there |
 |---|---|---|
-| `backlog` | Backlog | New issues land here (`/optivem:create-issue`, `/optivem:fix-bug`) |
+| `backlog` | Backlog | New issues land here (`/optivem:create-issue`, `/optivem:fix-failure`) |
 | `selected` (optional) | none | Chosen to do soon, not yet refined, in board order. `/optivem:triage-issues` moves chosen issues here |
 | `ready` | Ready | Refined and ready to start, in board order. Without `selected`, `/optivem:triage-issues` moves chosen issues straight here; with it, `/optivem:solve-issues` refines the issues in `selected` (Why / Done when / Steps on the issue) and moves them here |
 | `inProgress` | In Progress | `/optivem:solve-issues` with no arguments takes the queue (`ready`, then `selected`) and moves each issue here while working |
