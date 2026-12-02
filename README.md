@@ -22,6 +22,17 @@ To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then th
 
 Then restart Claude Code (or run `/reload-plugins`) to load the new version. Outside a session, the same commands work as `claude plugin marketplace update claude-skills` and `claude plugin update optivem@claude-skills`. After an update that adds settings, run `/optivem:setup` again.
 
+### Check the installed version
+
+In a session, run `/plugin` and open **Installed**. In a terminal, run `claude plugin list`, which prints:
+
+```
+❯ optivem@claude-skills
+  Version: 0.7.0
+```
+
+The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
+
 ## What's inside
 
 | Skill | What it does |
