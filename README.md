@@ -56,7 +56,7 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue |
 | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5) |
 | `fix-bug` | Root-cause a failure (CI run, log, stack trace) and file or fix it |
-| `create-plan`, `explain-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
+| `create-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
 | `commit`, `sync`, `check-actions` | Commit, sync and check CI across one repo or the whole workspace (`commit "message"`, `sync --all`) |
 | `fix-sonar-warnings` | Fix open SonarCloud issues for a project |
 | `audit-tokens` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |

@@ -164,7 +164,7 @@ After marking pickup, check whether the plan has a `## TL;DR` block near the top
 - **If it already exists, leave it untouched.** Do not re-derive it each run — that wastes tokens and risks drifting from the author's wording.
 - **If it's missing,** synthesize one from the plan body (primarily its `## Problem` / `## Goal` sections) and insert it immediately after the H1 title and the pickup marker line, before the first detailed section. Keep it to the two-line shape above — a high-level digest, not a restatement of the plan.
 
-This is the same block `/optivem:explain-plan` reads, so populating it here means a later `/optivem:explain-plan` is a pure read. The insertion rides along with the plan-file edits you commit during execution; no separate commit step is needed.
+The insertion rides along with the plan-file edits you commit during execution; no separate commit step is needed.
 
 ---
 

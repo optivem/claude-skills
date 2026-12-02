@@ -12,7 +12,6 @@ Turn one **big** GitHub issue into a working plan file, then discuss it with the
 - `/optivem:solve-issues` — implement **small** issues directly from the issue, with no plan file.
 - `/optivem:create-plan` (this one) — a **big issue** is about to be worked on and needs a working plan. Creates the file, then iterates with you. Outputs a new `plans/*.md` in the **issue's repo**.
 - `/optivem:execute-plan` — **implement** an existing plan (code changes + commits).
-- `/optivem:explain-plan` — fast, high-level read of an existing plan's *why* and *end result*.
 - `/optivem:coordinate-plans` — several plans are in flight; work out their dependencies, conflicts and which can run in parallel.
 
 If the user invoked `/optivem:create-plan` but a plan file for this issue already exists, point that out and offer to continue discussing it here, or `/optivem:execute-plan` (its pre-flight settles open questions). If the issue is small (one session, one repo, no decisions to record), recommend `/optivem:solve-issues` instead of a plan.
@@ -75,7 +74,7 @@ What we get out of this — the goals and deliverables:
 ```
 
 - **`**Issue:**`** is mandatory: the plan is the working document for that issue, and the issue stays the source of truth.
-- **`## TL;DR`** is mandatory and goes first — `/optivem:explain-plan` and `/optivem:execute-plan` key off this exact block, so populating it here means a later `/optivem:explain-plan` is a pure read.
+- **`## TL;DR`** is mandatory and goes first: it tells a reader what the plan is for at a glance, and `/optivem:execute-plan` keys off this exact block.
 - **`## Outcomes`** is the user's headline ask: goals and what you walk away with, stated as results ("dark mode persists across reloads"), not tasks ("add a toggle"). This is what the user reviews first.
 - **`## ▶ Next executable step (resume here)`** is the **resume contract**: it lets the user re-enter the plan any time with just `/clear` + `/optivem:execute-plan <this file>` — no custom prompt. It always names the *single* next concrete unit, fully grounded. `/optivem:execute-plan` keeps it current (replaces it as each unit completes). Mandatory on every plan; for a trivial linear plan it can simply mirror the first open Step.
 - **`## Steps`** is the how. Keep steps coarse at creation time; the discussion sharpens them.
