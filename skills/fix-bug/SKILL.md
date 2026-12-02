@@ -62,7 +62,7 @@ Once Phase 2 has shown the user the root cause and proposed fix, **do not pause 
    - **Why**: the failure (run link or command, the first real error) and the root cause pinned to `file:line`.
    - **Done when**: the verification the fix must pass (e.g. the failing test/run goes green, plus the repo's verification gate).
    - **Steps**: the proposed change(s), per file and per language.
-3. Put the new issue in its repo board's intake status (and on the dependency board, if the `dependencyBoard` setting is non-null), exactly as Phase 4 of `/optivem:create-issue` does, with the target repo's plugin settings (see the plugin README → Settings; load them with `bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<target clone dir>"`). If the repo opted out (`repoBoard` is `none`) or has no open board, just file the issue and say so once.
+3. Put the new issue in its repo board's intake status: `bash "${CLAUDE_SKILL_DIR}/../../scripts/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog`. Exit code 3 (opted out, `repoBoard: none`) or 4 (no open board): the issue stays off the board; say so once. Any other failure: pass the script's message on (it names the setting key to fix). If the `dependencyBoard` setting is non-null (`bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<target clone dir>"`), also add the issue there, as Phase 4 of `/optivem:create-issue` does.
 4. Report the issue URL and the exact command to fix it:
 
    > Filed <owner/repo>#<N>. Fix it with:

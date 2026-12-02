@@ -31,19 +31,14 @@ Show which of `~/.claude/optivem.json` and `<repo>/.claude/optivem.json` exist, 
 
 Detect, then turn each finding into one recommendation. Keys and defaults are in `${CLAUDE_SKILL_DIR}/../../config/schema.json`.
 
-- **Repo board** (`repoBoard`, `statuses`): find the repo's open linked projects and their Status options:
+- **Repo board** (`repoBoard`, `statuses`): find the repo's board and its Status options with `bash "${CLAUDE_SKILL_DIR}/../../scripts/board.sh" -C "<repo-dir>" find` (prints `number=`, `title=`, `owner=` and one `status=<name>` line per option). Exit code 3 means the repo already has `repoBoard: "none"`.
 
-  ```bash
-  read OWNER REPO < <(gh repo view --json owner,name -q '"\(.owner.login) \(.name)"')
-  gh api graphql -f query="query{repository(owner:\"$OWNER\",name:\"$REPO\"){projectsV2(first:5){nodes{number title closed field(name:\"Status\"){... on ProjectV2SingleSelectField{options{name}}}}}}}"
-  ```
-
-  - **No open linked project:** keep `repoBoard: "auto"`. The board steps will be skipped, so nothing needs setting.
+  - **No open linked project** (exit code 4): keep `repoBoard: "auto"`. The board steps will be skipped, so nothing needs setting.
   - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. selected (optional): Selected, Next, Up next, Committed. ready: Ready, Refined, Todo, Next (when there is no separate selected column). inProgress: Now, In Progress, Doing. inReview (optional): In Review, Code Review, Review. inAcceptance (optional): In Acceptance, Acceptance. inQa (optional): In QA, QA, Testing. done: Done, Closed. Leave out any role whose name equals the default. Set each optional role the board has a status for.
   - **Statuses describe something else** (e.g. In Review / Waiting on author, a review or support queue), or the board is driven by automation: recommend `repoBoard: "none"` for this repo, so the skills never move its items.
 - **One column for backlog and ready** (e.g. GitHub's basic Todo board): say that `triage-issues` can then only close and merge, and recommend adding a separate Ready column.
 - **Where each value belongs:** a value that holds for all of the user's repos goes in `~/.claude/optivem.json`. One that applies to this repo only, such as `repoBoard: "none"` or statuses that differ from the user's usual ones, goes in `<repo>/.claude/optivem.json`. To judge "usual", look at the boards of two or three sibling repos in the workspace.
-- **Workspace** (`workspaceRoot`): count the git repos in the parent folder of the current repo. If there are several, keep the default (`null`). Otherwise ask where the repos live.
+- **Workspace** (`workspaceRoot`): count the git repos `bash "${CLAUDE_SKILL_DIR}/../../scripts/workspace.sh"` lists (with `workspaceRoot` null, the parent folder of the current repo). If there are several, keep the default (`null`). Otherwise ask where the repos live.
 - **Custom commands** (`commitCommand`, `syncCommand`, `actionsStatusCommand`): check `gh extension list` and the old `CLAUDE.md` section for a tool with commit, sync or actions-status subcommands. Recommend it if found, otherwise plain git (`null`).
 - **Dependency board** (`dependencyBoard`): list the owner's open projects (`gh project list --owner "$OWNER"`). Recommend one only if it is clearly not a repo board (e.g. it holds issues from many repos); otherwise `null`.
 - **Strategy repo** (`strategyRepo`): ask only if the owner has a private repo whose name suggests strategy or planning. Otherwise `null`.
@@ -61,7 +56,7 @@ Ask once for any value you couldn't work out, each with a recommended answer. Th
 
 - Write the approved files. Create `<repo>/.claude/` if needed. Never overwrite a file without the confirmed diff.
 - Re-run `config.sh`. It must succeed, and the effective settings must match what was approved.
-- For every status name in the effective `statuses`, check that it exists on the repo board (unless `repoBoard` is `"none"` or there is no board). Report any that are missing.
+- For every status name in the effective `statuses`, check that it exists on the repo board (unless `repoBoard` is `"none"` or there is no board): compare them with the `status=` lines of `board.sh find`. Report any that are missing.
 - A repo-level file is shared with everyone who works on the repo: mention that it should be committed (`/optivem:commit`).
 - If an old `CLAUDE.md` settings section exists, offer to remove it now.
 

@@ -85,33 +85,15 @@ Create issues one at a time in a stable order, so references between them can us
 
 A repo's **repo board** is its first open linked project, whose Status field has an intake status (`statuses.backlog`, e.g. Inbox) where new issues land. If the `dependencyBoard` setting is non-null, that owner-level project shows dependencies across repos; its Status is unused. Approval to create covers these steps.
 
-1. **Repo board → intake.** If `repoBoard` is `none`, the repo opted out: don't add the issue to any board or set a status; say so once and go to step 2. Otherwise find the repo's open board (works for org- and user-owned projects):
+1. **Repo board → intake.** Add the issue to the repo's open board in the intake status:
 
    ```bash
-   read OWNER REPO < <(gh repo view <owner/repo> --json owner,name -q '"\(.owner.login) \(.name)"')
-   BOARD=$(gh api graphql -f query="query{repository(owner:\"$OWNER\",name:\"$REPO\"){projectsV2(first:5){nodes{id number closed}}}}" \
-     --jq '[.data.repository.projectsV2.nodes[] | select(.closed|not)][0].number')
+   bash "${CLAUDE_SKILL_DIR}/../../scripts/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog
    ```
 
-   No open board → just create the issue, skip this step and say so once. Otherwise add the issue and set Status to the intake status:
-
-   ```bash
-   ITEM=$(gh project item-add "$BOARD" --owner "$OWNER" --url <issue-url> --format json --jq .id)
-   gh project field-list "$BOARD" --owner "$OWNER" --format json   # Status field id + the option id named statuses.backlog
-   PID=$(gh project view "$BOARD" --owner "$OWNER" --format json --jq .id)
-   gh project item-edit --id "$ITEM" --project-id "$PID" --field-id <status-field-id> --single-select-option-id <intake-option-id>
-   ```
-
-   Look up the field and option ids once per board per run, not once per issue, by option name. If the board's Status field has no option named `statuses.backlog`, stop and say so loudly, naming the missing status and the setting key to fix (`statuses.backlog`); never fall back to another status.
-2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `gh project item-add <dependencyBoard> --owner "$OWNER" --url <issue-url>`. Don't set a Status.
-3. **Blocked by.** For each blocking issue from the draft, add a native link (the API takes the blocker's numeric `id`, not its number):
-
-   ```bash
-   BLOCKER_ID=$(gh api repos/<owner>/<blocker-repo>/issues/<M> --jq .id)
-   gh api -X POST repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by -F issue_id="$BLOCKER_ID"
-   ```
-
-   For a sub-issue of a parent, use `gh api -X POST repos/<owner>/<parent-repo>/issues/<P>/sub_issues -F sub_issue_id=<child id>` instead.
+   Exit code **3** means the repo opted out (`repoBoard: none`), exit code **4** that it has no open board: the issue stays off the repo board; say so once and go to step 2. Any other failure (e.g. `statuses.backlog` missing on the board) is loud: pass the script's message on, which names the setting key to fix; never fall back to another status.
+2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `gh project item-add <dependencyBoard> --owner <owner> --url <issue-url>`. Don't set a Status.
+3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "${CLAUDE_SKILL_DIR}/../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
 Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:triage-issues <repo>` to triage it (when the repo has a board), `/optivem:solve-issues <owner/repo>#<N>`, or `/optivem:create-plan <owner/repo>#<N>` if the issue is big. If a board step fails, say so. Never report the issue as on the board when it isn't.
 

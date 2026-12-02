@@ -13,6 +13,11 @@ How to develop and publish the `optivem` plugin.
 | `config/defaults.json`, `config/schema.json` | Default settings and their schema |
 | `scripts/config.sh` | Merges defaults, `~/.claude/optivem.json` and `<repo>/.claude/optivem.json`; skills call it as `${CLAUDE_SKILL_DIR}/../../scripts/config.sh` |
 | `scripts/version.sh` | Prints the installed and the latest plugin version; `version.sh update` updates the plugin. The `setup` skill calls it |
+| `scripts/board.sh` | The repo board: `find`, `list <status>` (board order), `move <item> <status>`, `position <item> [after]`. Takes a status role key or name; exits 3 when the repo opted out (`repoBoard: none`), 4 when it has no open board |
+| `scripts/workspace.sh` | Lists the git repos in the workspace (`workspaceRoot`, or the parent folder of the current repo) as `<owner/repo> <path>` |
+| `scripts/link.sh` | Native issue links: `blocked-by <issue> <blocker>`, `sub-issue <parent> <child>` |
+
+**Deterministic steps go in `scripts/`; skills keep only the judgment** (what to write, what to ask, how to explain a failure). A command sequence that runs the same way every time (a `gh` query, an id lookup, a board move) belongs in a script that fails loudly with an actionable message, so every skill runs it the same way and it can be tested without Claude. Skills call scripts as `${CLAUDE_SKILL_DIR}/../../scripts/<name>.sh`.
 
 ## Develop
 

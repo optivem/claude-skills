@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Read and move items on a repo's board: the repo's first open linked GitHub project (org- or user-owned).
+# Status names come from the plugin settings (config.sh `statuses.*`).
+#
+# Usage: board.sh [-C <clone-dir>] [-R <owner/repo>] <command> [args]
+#   find                      print the board: number=, id=, owner=, title=, url=, then one status=<name> per Status option
+#   list <status>             print the open issues in that status, in board order: <item-id> <ref> <title>
+#                             (<ref> is #N for the repo's own issues, owner/repo#N for others)
+#   move <item> <status>      set the item's Status
+#   position <item> [after]   put the item right after another item; no [after] = top of the board
+#
+# <status> is a role key from `statuses.*` (backlog, selected, ready, inProgress, inReview, inAcceptance, inQa, done),
+# which resolves to its configured name, or a literal Status name (e.g. Ready).
+# <item> is a board item id (PVTI_...) or an issue: #N, N, owner/repo#N or an issue URL. An issue not yet on the
+# board is added to it.
+# -C picks the clone whose settings and GitHub repo are used (default: the current directory);
+# -R overrides the GitHub repo.
+#
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 3 the repo opted out (repoBoard: none), 4 the repo has no open board.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+usage() { sed -n '5,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+die() { echo "optivem: $*" >&2; exit 1; }
+# jq on Windows ends lines with CRLF; strip the CR so values compare cleanly.
+jqr() { jq -r "$@" | tr -d '\r'; }
+gql() { gh api graphql "$@" | tr -d '\r'; }
+
+dir=. slug=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
+    -R) [ -n "${2:-}" ] || usage; slug="$2"; shift 2 ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) break ;;
+  esac
+done
+[ $# -ge 1 ] || usage
+cmd="$1"; shift
+case "$cmd:$#" in
+  find:0|list:1|move:2|position:1|position:2) ;;
+  *) usage ;;
+esac
+
+cfg="$(bash "$here/config.sh" "$dir")"
+if [ -z "$slug" ]; then
+  slug="$(cd "$dir" && gh repo view --json nameWithOwner -q .nameWithOwner | tr -d '\r')" \
+    || die "could not resolve the GitHub repo of '$dir' (run it in a clone, or pass -R owner/repo)"
+fi
+if [ "$(jqr '.repoBoard // "auto"' <<<"$cfg")" = none ]; then
+  echo "optivem: $slug opted out of the board workflow (repoBoard: none); skip every board step" >&2
+  exit 3
+fi
+
+# --- the board -------------------------------------------------------------
+boards="$(gql -f owner="${slug%%/*}" -f name="${slug#*/}" -f query='
+query($owner:String!,$name:String!){repository(owner:$owner,name:$name){projectsV2(first:20){nodes{
+  id number title url closed owner{... on Organization{login} ... on User{login}}
+  field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}}}}')" \
+  || die "could not read the projects of $slug (check 'gh auth status' has the project scope: gh auth refresh -s project)"
+board="$(jq -c '[.data.repository.projectsV2.nodes[] | select(.closed | not)][0] // empty' <<<"$boards" | tr -d '\r')"
+if [ -z "$board" ]; then
+  echo "optivem: $slug has no open linked project, so there is no repo board; skip every board step" >&2
+  exit 4
+fi
+board_id="$(jqr '.id' <<<"$board")"
+board_no="$(jqr '.number' <<<"$board")"
+board_name="board #$board_no ($(jqr '.title' <<<"$board"))"
+field_id="$(jqr '.field.id // empty' <<<"$board")"
+[ -n "$field_id" ] || die "$board_name has no single-select Status field; add one, or set repoBoard to \"none\" for $slug"
+
+# Resolve a role key or a Status name to the option id; sets status_name and status_opt.
+resolve_status() {
+  local arg="$1" key="" options
+  if jq -e --arg k "$arg" '.statuses | has($k)' <<<"$cfg" >/dev/null; then
+    key="$arg"
+    status_name="$(jqr --arg k "$key" '.statuses[$k] // empty' <<<"$cfg")"
+    [ -n "$status_name" ] || die "statuses.$key is not set, so there is no '$key' status; set it in ~/.claude/optivem.json or <repo>/.claude/optivem.json (/optivem:setup)"
+  else
+    status_name="$arg"
+    key="$(jqr --arg n "$arg" '[.statuses | to_entries[] | select(.value == $n) | .key][0] // empty' <<<"$cfg")"
+  fi
+  status_opt="$(jqr --arg n "$status_name" '[.field.options[] | select(.name == $n) | .id][0] // empty' <<<"$board")"
+  [ -z "$status_opt" ] || return 0
+  options="$(jqr '[.field.options[].name] | join(", ")' <<<"$board")"
+  if [ -n "$key" ]; then
+    die "status '$status_name' (statuses.$key) is not an option of the Status field on $board_name. Options: $options. Fix statuses.$key in ~/.claude/optivem.json or <repo>/.claude/optivem.json (/optivem:setup), or add the status to the board"
+  fi
+  die "'$status_name' is neither a status role ($(jqr '.statuses | keys_unsorted | join(", ")' <<<"$cfg")) nor an option of the Status field on $board_name. Options: $options"
+}
+
+# Resolve an item id or an issue ref to a board item id, adding the issue to the board if needed.
+resolve_item() {
+  local arg="$1" repo num node
+  case "$arg" in
+    PVTI_*) echo "$arg"; return ;;
+    https://github.com/*/issues/*) repo="$(sed -E 's#^https://github\.com/([^/]+/[^/]+)/issues/.*#\1#' <<<"$arg")"; num="${arg##*/issues/}"; num="${num%%[/?#]*}" ;;
+    */*#*) repo="${arg%%#*}"; num="${arg#*#}" ;;
+    \#*) repo="$slug"; num="${arg#\#}" ;;
+    *) repo="$slug"; num="$arg" ;;
+  esac
+  [[ "$num" =~ ^[0-9]+$ ]] || die "'$arg' is not a board item id (PVTI_...) or an issue (#N, owner/repo#N, issue URL)"
+  node="$(gh api "repos/$repo/issues/$num" --jq .node_id | tr -d '\r')" || die "could not read issue $repo#$num"
+  gql -f project="$board_id" -f content="$node" --jq '.data.addProjectV2ItemById.item.id' -f query='
+mutation($project:ID!,$content:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$content}){item{id}}}' \
+    || die "could not add $repo#$num to $board_name"
+}
+
+case "$cmd" in
+  find)
+    jqr '"number=\(.number)", "id=\(.id)", "owner=\(.owner.login)", "title=\(.title)", "url=\(.url)", (.field.options[] | "status=\(.name)")' <<<"$board"
+    ;;
+  list)
+    resolve_status "$1"
+    after=""
+    while :; do
+      page="$(gql -f id="$board_id" ${after:+-f after="$after"} -f query='
+query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after:$after,orderBy:{field:POSITION,direction:ASC}){
+  pageInfo{hasNextPage endCursor}
+  nodes{id fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}
+    content{... on Issue{number title state repository{nameWithOwner}}}}}}}}')" \
+        || die "could not read the items of $board_name"
+      jqr --arg s "$status_name" --arg r "$slug" '.data.node.items.nodes[]
+        | select(.fieldValueByName.name == $s and .content.state == "OPEN")
+        | "\(.id) \(if .content.repository.nameWithOwner == $r then "" else .content.repository.nameWithOwner end)#\(.content.number) \(.content.title)"' <<<"$page"
+      [ "$(jqr '.data.node.items.pageInfo.hasNextPage' <<<"$page")" = true ] || break
+      after="$(jqr '.data.node.items.pageInfo.endCursor' <<<"$page")"
+    done
+    ;;
+  move)
+    resolve_status "$2"
+    item="$(resolve_item "$1")"
+    gql -f project="$board_id" -f item="$item" -f field="$field_id" -f option="$status_opt" -f query='
+mutation($project:ID!,$item:ID!,$field:ID!,$option:String!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}' >/dev/null \
+      || die "could not set $1 to '$status_name' on $board_name"
+    echo "$item $status_name"
+    ;;
+  position)
+    item="$(resolve_item "$1")"
+    prev=""
+    [ $# -lt 2 ] || prev="$(resolve_item "$2")"
+    gql -f project="$board_id" -f item="$item" ${prev:+-f after="$prev"} -f query='
+mutation($project:ID!,$item:ID!,$after:ID){updateProjectV2ItemPosition(input:{projectId:$project,itemId:$item,afterId:$after}){clientMutationId}}' >/dev/null \
+      || die "could not reorder $1 on $board_name; ask the user to drag the item instead"
+    echo "$item after ${prev:-top}"
+    ;;
+esac

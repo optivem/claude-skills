@@ -22,32 +22,21 @@ Every question you ask (which issues, an open decision, closing) shows the optio
 
 Load each target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **backlog** (new issues), **selected** (optional: chosen, not yet refined), **ready** (refined, can start; the user's ordered work list, in board order), **inProgress**, **inReview** (optional, code review), **inAcceptance** (optional, pipeline acceptance tests), **inQa** (optional, manual testing) and **done**. backlog and ready may be the same status.
 
-If `repoBoard` is `none`, the repo opted out of the board workflow: never read or move its board items, and say so once. Otherwise its **repo board** is the repo's first open linked GitHub project; if there is none, skip every board step and say so once. Find the board, then read the queue in board order (this works for org- and user-owned boards; `$QUEUE` is `statuses.ready`):
+The **repo board** is the repo's first open linked GitHub project. All board steps go through `bash "${CLAUDE_SKILL_DIR}/../../scripts/board.sh" -C <clone dir> <command>` (written `bash "$BOARD"` below; the script's header documents the commands). Exit code **3** means the repo opted out (`repoBoard: none`): never read or move its board items. Exit code **4** means it has no open board: skip every board step. Say either once. Read the queue in board order:
 
 ```bash
-read OWNER REPO < <(gh repo view --json owner,name -q '"\(.owner.login) \(.name)"')
-BOARD_ID=$(gh api graphql -f query="query{repository(owner:\"$OWNER\",name:\"$REPO\"){projectsV2(first:5){nodes{id number closed}}}}" \
-  --jq '[.data.repository.projectsV2.nodes[] | select(.closed|not)][0].id')
-gh api graphql -f query="query{node(id:\"$BOARD_ID\"){... on ProjectV2{items(first:100, orderBy:{field:POSITION, direction:ASC}){nodes{id fieldValueByName(name:\"Status\"){... on ProjectV2ItemFieldSingleSelectValue{name}} content{... on Issue{number title state url}}}}}}}" \
-  | jq -r --arg q "$QUEUE" '.data.node.items.nodes[] | select(.fieldValueByName.name==$q and .content.state=="OPEN") | "\(.id) #\(.content.number) \(.content.title)"'
+bash "$BOARD" -C <clone dir> list ready      # <item-id> <ref> <title>, open issues only
+bash "$BOARD" -C <clone dir> list selected   # only if statuses.selected is set
 ```
 
-`gh project item-list` doesn't guarantee board order, so use the query above. If the board holds more than 100 items, page with `pageInfo{hasNextPage endCursor}` and `after:`. The run takes every open issue in `ready`, then, if `statuses.selected` is set, every open issue in `selected` (same query with `$QUEUE` set to it), in board order, up to **5** issues. Issues from `selected` must be **refined** in Phase 1 before work starts. Every issue goes through Phase 1 pre-flight; one that isn't workable is left out with the reason in the hand-back, and the rest still run.
+The run takes every open issue in `ready`, then, if `statuses.selected` is set, every open issue in `selected`, in board order, up to **5** issues. Issues from `selected` must be **refined** in Phase 1 before work starts. Every issue goes through Phase 1 pre-flight; one that isn't workable is left out with the reason in the hand-back, and the rest still run.
 
 - **No open board, or opted out**: there is no queue to read. Say so and ask the user which issue(s) to work on. Don't pick yourself.
 - **Both ready and selected (if set) are empty**: say so and suggest `/optivem:triage-issues <owner/repo>` to fill it from intake (when intake and queue are different statuses). Don't pick something yourself.
 
-To set an item's Status (used for active and queue below), look up the ids once per board per run, finding the option ids by name in the Status field. If a configured status name isn't an option on the board, stop and say so loudly, naming the missing status and the setting key to fix (e.g. `statuses.inProgress`); never fall back to another status (take `<board>` as the board's `number` from the first query; `--owner "$OWNER"` works for org and user owners):
+To set an item's Status: `bash "$BOARD" -C <clone dir> move <item-id | owner/repo#N> <role>`, with the role key (e.g. `inProgress`). An issue not yet on the board is added. If the script fails because a status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
 
-```bash
-PID=$(gh project view <board> --owner "$OWNER" --format json --jq .id)
-gh project field-list <board> --owner "$OWNER" --format json   # Status field id + option ids
-gh project item-edit --id <item-id> --project-id "$PID" --field-id <status-field-id> --single-select-option-id <option-id>
-```
-
-For an issue given by ref, get its item id with `gh project item-add <board> --owner "$OWNER" --url <issue-url> --format json --jq .id`. If the issue is already on the board, this returns the existing item.
-
-Resolve the workspace root from the `workspaceRoot` setting (null → the parent folder of the current repo (`WORKSPACE_ROOT="$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). Map each issue's repo to its local clone under the workspace. If there is no local clone, say so and skip that issue.
+Map each issue's repo to its local clone with `bash "${CLAUDE_SKILL_DIR}/../../scripts/workspace.sh"` (one `<owner/repo> <path>` line per repo in the workspace). If there is no local clone, say so and skip that issue.
 
 ## Phase 1: Pre-flight (per issue, before any code change)
 
@@ -91,7 +80,7 @@ Then ask **once**, batched: which issues are in scope (with your recommendation)
 4. **Propose closing** the issues that are done and not left in **inAcceptance** or **inQa**: *"Close <owner/repo>#N, #M? (yes / not yet)"*. On yes: `gh issue close <N> -R <owner/repo> --comment "Done in <sha(s)>."`.
    If the board has an "Item closed" workflow it moves the item to the done status. If the board still shows it in progress or in review, set it to `statuses.done` yourself (no board or opted out: skip).
 5. **Blocked or partly done**: unassign yourself (`--remove-assignee @me`), set its board Status back to the **ready** status (never leave it active; no board or opted out: skip), and propose a comment that records what was done and what remains, so the next session on any computer can resume from the issue.
-   - **Waiting on another issue or a release**: propose a native "blocked by" link rather than leaving the wait in prose. On approval: `gh api -X POST repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by -F issue_id=<blocker's numeric id from gh api repos/<owner>/<blocker-repo>/issues/<M> --jq .id>`. If no issue tracks the release or blocker yet, propose one with `/optivem:create-issue`.
+   - **Waiting on another issue or a release**: propose a native "blocked by" link rather than leaving the wait in prose. On approval: `bash "${CLAUDE_SKILL_DIR}/../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. If no issue tracks the release or blocker yet, propose one with `/optivem:create-issue`.
    - **Remaining work belongs to another repo**: propose filing it as an issue in that repo (via `/optivem:create-issue`, as a follow-up blocked by this issue). Then propose closing this issue once its own repo's part is done, with a comment linking the follow-up. A leftover checkbox here is invisible to other repos (and to the dependency board, if the `dependencyBoard` setting is set). Example: a `my-org/cli` issue that shipped its part but still has "migrate the api repo's config" unticked → a `my-org/api` issue blocked by it, and the `my-org/cli` issue closes.
 6. **New work found**: list it as proposed issues (title, repo, one line), to file with `/optivem:create-issue` on approval. `/optivem:create-issue` puts them in the repo board's intake status (and on the dependency board, when that setting is set).
 
