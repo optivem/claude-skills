@@ -16,11 +16,20 @@ To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then th
 ### Update
 
 ```
-/plugin marketplace update claude-skills
+/optivem:update
 /reload-plugins
 ```
 
-Updating the marketplace also updates the installed plugin (it reports "1 plugin bumped"), and `/reload-plugins` loads the new version. To update the plugin by itself, run `/plugin`, open **Installed**, and update `optivem` there. Outside a session, run `claude plugin marketplace update claude-skills` or `claude plugin update optivem@claude-skills`. After an update that adds settings, run `/optivem:setup` again.
+`/optivem:update` shows the installed and the latest version, updates the plugin when they differ, and confirms the new version. `/reload-plugins` then loads it (a skill can't reload itself). If the new version added settings, it suggests running `/optivem:setup` again. You type `/optivem:update` yourself: Claude never runs it on its own, so its description costs no context.
+
+Without the skill, run `/plugin`, open **Installed**, and update `optivem` there. In a terminal:
+
+```
+claude plugin update optivem@claude-skills
+claude plugin list
+```
+
+`claude plugin update` refreshes the marketplace and installs the newer version; `claude plugin list` shows the result. `claude plugin marketplace update claude-skills` on its own only refreshes the marketplace's catalog and leaves the installed version as it was. Start a new session (or `/reload-plugins` in an open one) to load the update.
 
 Don't type `/plugin update optivem@claude-skills` in a session. The `/plugin` slash command has no `update` argument, so it opens the plugin browser on **Discover**. The cursor starts on the top result there, and pressing Enter installs that plugin (for example Superpowers).
 
@@ -42,6 +51,7 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 | Skill | What it does |
 |---|---|
 | `setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you |
+| `update` | Update the plugin to the latest version and say whether to run `setup` again. Only runs when you type `/optivem:update` |
 | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue |
 | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue |
 | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5) |

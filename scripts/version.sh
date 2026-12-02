@@ -3,7 +3,7 @@
 # The installed version is this copy's .claude-plugin/plugin.json (the plugin cache, when run as a skill).
 # The latest version is the same file on the main branch of the manifest's `repository`.
 # Usage: version.sh           print installed=<v>, latest=<v>, status=up-to-date|update-available
-#        version.sh update    update the marketplace and the plugin; then run /reload-plugins
+#        version.sh update    update the plugin, print old=<v>, installed=<v>, new_settings=<keys> (if any); then run /reload-plugins
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest="$here/../.claude-plugin/plugin.json"
@@ -29,10 +29,27 @@ check() {
   if [ "$installed" = "$latest" ]; then echo "status=up-to-date"; else echo "status=update-available"; fi
 }
 
+# `claude plugin update` is the step that bumps the installed plugin: it refreshes the marketplace clone,
+# then installs the plugin if the marketplace's version is newer. `claude plugin marketplace update` alone only
+# refreshes the catalog and leaves the installed version as it was.
+# Prints old=<v>, installed=<v> (from `claude plugin list`), and new_settings=<keys> when the new
+# config/defaults.json has keys this copy's doesn't.
 update() {
-  claude plugin marketplace update claude-skills || { echo "optivem: 'claude plugin marketplace update claude-skills' failed" >&2; exit 1; }
-  claude plugin update optivem@claude-skills || { echo "optivem: 'claude plugin update optivem@claude-skills' failed" >&2; exit 1; }
-  echo "Updated. Run /reload-plugins to load the new version."
+  local id="optivem@claude-skills" out old new list path added
+  claude plugin marketplace update claude-skills >/dev/null || { echo "optivem: 'claude plugin marketplace update claude-skills' failed" >&2; exit 1; }
+  out="$(claude plugin update "$id" --json | tr -d '\r')" || { echo "optivem: 'claude plugin update $id' failed: $out" >&2; exit 1; }
+  old="$(printf '%s' "$out" | jq -r '.oldVersion // empty')"
+  list="$(claude plugin list --json | tr -d '\r')" || { echo "optivem: 'claude plugin list --json' failed" >&2; exit 1; }
+  new="$(printf '%s' "$list" | jq -er --arg id "$id" '.[] | select(.id == $id) | .version')" || { echo "optivem: $id is not in 'claude plugin list'" >&2; exit 1; }
+  path="$(printf '%s' "$list" | jq -r --arg id "$id" '.[] | select(.id == $id) | .installPath' | tr '\\' '/')"
+  echo "old=${old:-unknown}"
+  echo "installed=$new"
+  settings_keys() { jq -r '[paths(type != "object" and type != "array") | map(tostring) | join(".")] | .[]' "$1" | tr -d '\r' | sort; }
+  if [ -f "$here/../config/defaults.json" ] && [ -f "$path/config/defaults.json" ]; then
+    added="$(comm -13 <(settings_keys "$here/../config/defaults.json") <(settings_keys "$path/config/defaults.json") | paste -sd, -)"
+    [ -n "$added" ] && echo "new_settings=$added"
+  fi
+  echo "Run /reload-plugins to load the new version."
 }
 
 case "$#:${1:-}" in
