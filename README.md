@@ -13,6 +13,7 @@ Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, t
 | `create-plan`, `refine-plan`, `review-plan`, `explain-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
 | `commit`, `sync`, `commit-push-all`, `sync-all`, `check-actions` | Commit, sync and check CI across one or many repos |
 | `fix-sonar-warnings` | Fix open SonarCloud issues for a project |
+| `token-audit` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |
 
 Plus one agent, `issue-worker`, that implements a single issue on behalf of `solve-issues` and `execute-plan`.
 
