@@ -1,0 +1,68 @@
+---
+name: setup
+description: Check the optivem plugin's prerequisites and create or update its settings files (~/.claude/optivem.json and a repo's .claude/optivem.json), working out values from the repo's board and workspace and confirming each with the user. Use after installing the plugin, on a new computer, or when a skill reports a missing or wrong setting.
+argument-hint: "[repo-dir] [--user-only | --repo-only]"
+---
+
+Set up the plugin's settings for this user and, optionally, for one repo. Work out every value you can, recommend one answer per question, and write nothing until the user confirms.
+
+`$ARGUMENTS`: an optional repo folder (default: the current repo), and `--user-only` or `--repo-only` to limit what gets written.
+
+## 1. Prerequisites
+
+Check these and report each as ok or missing, with the fix:
+- `git --version`, `jq --version`
+- `gh auth status`: logged in, with the `repo` and `project` scopes (fix: `gh auth refresh -s project`)
+- Duplicate skills: local files in `~/.claude/commands/` or `~/.claude/skills/` with the same name as a plugin skill (README → "Moving from local copies"). Recommend moving them to a backup folder.
+- An old `## optivem plugin settings` section in any `CLAUDE.md`: its values are the starting point in step 3, and once the JSON file is written, recommend removing the section.
+
+Stop only if `gh` isn't logged in or `jq` is missing. Everything else is reported and setup continues.
+
+## 2. Current state
+
+```bash
+bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<repo-dir>"
+```
+
+Show which of `~/.claude/optivem.json` and `<repo>/.claude/optivem.json` exist, and the effective settings. If both files exist and nothing below suggests a change, say so and stop.
+
+## 3. Work out values
+
+Detect, then turn each finding into one recommendation. Keys and defaults are in `${CLAUDE_SKILL_DIR}/../../config/schema.json`.
+
+- **Repo board** (`repoBoard`, `statuses`): find the repo's open linked projects and their Status options:
+
+  ```bash
+  read OWNER REPO < <(gh repo view --json owner,name -q '"\(.owner.login) \(.name)"')
+  gh api graphql -f query="query{repository(owner:\"$OWNER\",name:\"$REPO\"){projectsV2(first:5){nodes{number title closed field(name:\"Status\"){... on ProjectV2SingleSelectField{options{name}}}}}}}"
+  ```
+
+  - **No open linked project:** keep `repoBoard: "auto"`. The board steps will be skipped, so nothing needs setting.
+  - **Statuses fit the four roles:** map them by name. Intake: Inbox, Todo, Backlog, New. Queue: Next, Ready, Todo, Up next. Active: Now, In Progress, Doing. Done: Done, Closed. Leave out any role whose name equals the default.
+  - **Statuses describe something else** (e.g. In Review / Waiting on author, a review or support queue), or the board is driven by automation: recommend `repoBoard: "none"` for this repo, so the skills never move its items.
+- **Where each value belongs:** a value that holds for all of the user's repos goes in `~/.claude/optivem.json`. One that applies to this repo only, such as `repoBoard: "none"` or statuses that differ from the user's usual ones, goes in `<repo>/.claude/optivem.json`. To judge "usual", look at the boards of two or three sibling repos in the workspace.
+- **Workspace** (`workspaceRoot`): count the git repos in the parent folder of the current repo. If there are several, keep the default (`null`). Otherwise ask where the repos live.
+- **Custom commands** (`commitCommand`, `syncCommand`, `actionsStatusCommand`): check `gh extension list` and the old `CLAUDE.md` section for a tool with commit, sync or actions-status subcommands. Recommend it if found, otherwise plain git (`null`).
+- **Dependency board** (`dependencyBoard`): list the owner's open projects (`gh project list --owner "$OWNER"`). Recommend one only if it is clearly not a repo board (e.g. it holds issues from many repos); otherwise `null`.
+- **Strategy repo** (`strategyRepo`): ask only if the owner has a private repo whose name suggests strategy or planning. Otherwise `null`.
+
+## 4. Confirm
+
+Show, in one message:
+- the proposed content of each file to write, keeping only the keys that differ from the defaults, plus `"$schema"`
+- a diff against the existing file, if there is one
+- one line per value saying where it came from (detected, from the old section, or asked)
+
+Ask once for any value you couldn't work out, each with a recommended answer. Then ask: *"Write these files? (yes / change …)"*.
+
+## 5. Write and check
+
+- Write the approved files. Create `<repo>/.claude/` if needed. Never overwrite a file without the confirmed diff.
+- Re-run `config.sh`. It must succeed, and the effective settings must match what was approved.
+- For every status name in the effective `statuses`, check that it exists on the repo board (unless `repoBoard` is `"none"` or there is no board). Report any that are missing.
+- A repo-level file is shared with everyone who works on the repo: mention that it should be committed (`/optivem:commit`).
+- If an old `CLAUDE.md` settings section exists, offer to remove it now.
+
+## Report
+
+The files written, the effective settings, the prerequisites still missing, and the next step (e.g. `/optivem:issue-triager` once the board is set up).

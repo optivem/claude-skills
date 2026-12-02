@@ -14,7 +14,9 @@ The target repo is provided as `$ARGUMENTS`. If no argument is given:
 3. If neither can be resolved, ask the user: "Which repo should I fix SonarCloud warnings for?"
 
 `$ARGUMENTS` may contain:
-- A local repo folder name (e.g. `my-service`) — resolved under the workspace root (the `workspace-root` setting, see the plugin README; default: the parent folder of the current repo, `"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`).
+- A local repo folder name (e.g. `my-service`) — resolved under the workspace root (the `workspaceRoot` setting; when null, the parent folder of the current repo, `"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`).
+
+The plugin settings (see the plugin README → Settings) are read with `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" [repo-dir])` and `jq -r '.<key> // empty' <<<"$CFG"`; pass the target repo's dir once it is resolved, so its own settings apply.
 - An absolute path to a repo directory.
 - `--min-severity <LEVEL>` where `<LEVEL>` ∈ {BLOCKER, CRITICAL, MAJOR, MINOR, INFO} — a severity floor. Only issues at or above this level are fixed; everything below is ignored entirely (not deferred, not reported as skipped — filtered out before any work). Default when omitted: INFO (i.e. fix everything). This is the only knob that actually reduces token cost on a partial run, because it cuts the issue list *before* deciding which subagents to launch (Phase 4) — a project whose every issue falls below the floor gets no subagent at all.
 
@@ -193,9 +195,9 @@ When all fixes for the repo are verified:
    - Commit only the files the run touched, all in one commit. Do NOT split one SonarCloud run into multiple commits.
 2. **Auto-commit — do not block on the user.** The only thing that waits for the user is filing the deferred-findings issue (see **Deferred items become one issue**).
 3. Commit with the configured commit command, or plain git when none is set:
-   - If the `commit-command` setting is set (see the plugin README), use it, scoped to the repo and to the files the run touched (`--yes` is required because the agent shell has no TTY):
+   - If the target repo's `commitCommand` setting is non-null (`jq -r '.commitCommand // empty'` on `config.sh <repo>`), use it, scoped to the repo and to the files the run touched (`--yes` is required because the agent shell has no TTY):
      ```bash
-     <commit-command> --repo <repo-name> --yes --paths "<space-separated files the run changed>" "<message>"
+     <commitCommand> --repo <repo-name> --yes --paths "<space-separated files the run changed>" "<message>"
      ```
    - Otherwise plain git:
      ```bash

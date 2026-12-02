@@ -1,6 +1,6 @@
 ---
 name: solve-issues
-description: Do the work for one or more GitHub issues end to end - check each issue is ready, implement it (via the issue-worker agent), verify it the way the repo requires, commit, and then propose closing it. Use it to work an issue by ref or filter, or with no arguments to take the top of Next on the repo's board.
+description: Do the work for one or more GitHub issues end to end - check each issue is ready, implement it (via the issue-worker agent), verify it the way the repo requires, commit, and then propose closing it. Use it to work an issue by ref or filter, or with no arguments to take the top of the queue on the repo's board.
 argument-hint: "[issue refs | --repo <name> --label <label>]"
 ---
 
@@ -16,26 +16,28 @@ Every question you ask (which issues, an open decision, closing) shows the optio
 
 - Issue refs: `#12` (current repo), `api#12`, `my-org/api#12`, or an issue URL. Several are allowed.
 - A filter: `--repo <name>`, `--label <label>`, or both. Example: `--repo api --label from-plan`.
-- Nothing: take the **top of Next** on the current repo's board (see below). Don't pick or recommend issues yourself: the order is the user's call.
+- Nothing: take the **top of the queue** on the current repo's board (see below). Don't pick or recommend issues yourself: the order is the user's call.
 
 ### Repo board
 
-Each repo has one linked GitHub project, its **repo board**: the repo's first open linked project. Its Status field holds four statuses, written here as Inbox / Next / Now / Done; the actual names come from the `board-statuses` setting (see the plugin README), in that order. Next is the user's ordered work list, and its order is the board order. Find the board, then read Next in board order (this works for org- and user-owned boards):
+Load each target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **intake** (new issues, e.g. Inbox), **queue** (the user's ordered work list, e.g. Next; its order is the board order), **active** (e.g. Now) and **done**. intake and queue may be the same status.
+
+If `repoBoard` is `none`, the repo opted out of the board workflow: never read or move its board items, and say so once. Otherwise its **repo board** is the repo's first open linked GitHub project; if there is none, skip every board step and say so once. Find the board, then read the queue in board order (this works for org- and user-owned boards; `$QUEUE` is `statuses.queue`):
 
 ```bash
 read OWNER REPO < <(gh repo view --json owner,name -q '"\(.owner.login) \(.name)"')
 BOARD_ID=$(gh api graphql -f query="query{repository(owner:\"$OWNER\",name:\"$REPO\"){projectsV2(first:5){nodes{id number closed}}}}" \
   --jq '[.data.repository.projectsV2.nodes[] | select(.closed|not)][0].id')
 gh api graphql -f query="query{node(id:\"$BOARD_ID\"){... on ProjectV2{items(first:100, orderBy:{field:POSITION, direction:ASC}){nodes{id fieldValueByName(name:\"Status\"){... on ProjectV2ItemFieldSingleSelectValue{name}} content{... on Issue{number title state url}}}}}}}" \
-  --jq '.data.node.items.nodes[] | select(.fieldValueByName.name=="Next" and .content.state=="OPEN") | "\(.id) #\(.content.number) \(.content.title)"'
+  | jq -r --arg q "$QUEUE" '.data.node.items.nodes[] | select(.fieldValueByName.name==$q and .content.state=="OPEN") | "\(.id) #\(.content.number) \(.content.title)"'
 ```
 
 `gh project item-list` doesn't guarantee board order, so use the query above. If the board holds more than 100 items, page with `pageInfo{hasNextPage endCursor}` and `after:`. The first line is the issue to work on. It still goes through Phase 1 pre-flight, and if it's not workable the hand-back says why. Don't fall through to the next item on your own.
 
-- **No open board** (e.g. an archived repo): say so and ask which issue to work on.
-- **Next is empty**: say so and suggest `/optivem:issue-triager <owner/repo>` to fill it from Inbox. Don't pick something yourself.
+- **No open board, or opted out**: there is no queue to read. Say so and ask the user which issue(s) to work on. Don't pick yourself.
+- **The queue is empty**: say so and suggest `/optivem:issue-triager <owner/repo>` to fill it from intake (when intake and queue are different statuses). Don't pick something yourself.
 
-To set an item's Status (used for Now and Next below), look up the ids once per board per run (take `<board>` as the board's `number` from the first query; `--owner "$OWNER"` works for org and user owners):
+To set an item's Status (used for active and queue below), look up the ids once per board per run, finding the option ids by name in the Status field. If a configured status name isn't an option on the board, stop and say so loudly, naming the missing status and the setting key to fix (e.g. `statuses.active`); never fall back to another status (take `<board>` as the board's `number` from the first query; `--owner "$OWNER"` works for org and user owners):
 
 ```bash
 PID=$(gh project view <board> --owner "$OWNER" --format json --jq .id)
@@ -45,7 +47,7 @@ gh project item-edit --id <item-id> --project-id "$PID" --field-id <status-field
 
 For an issue given by ref, get its item id with `gh project item-add <board> --owner "$OWNER" --url <issue-url> --format json --jq .id`. If the issue is already on the board, this returns the existing item.
 
-Resolve the workspace root from the `workspace-root` setting, defaulting to the parent folder of the current repo (`WORKSPACE_ROOT="$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). Map each issue's repo to its local clone under the workspace. If there is no local clone, say so and skip that issue.
+Resolve the workspace root from the `workspaceRoot` setting (null → the parent folder of the current repo (`WORKSPACE_ROOT="$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). Map each issue's repo to its local clone under the workspace. If there is no local clone, say so and skip that issue.
 
 ## Phase 1: Pre-flight (per issue, before any code change)
 
@@ -64,9 +66,9 @@ Then ask **once**, batched: which issues are in scope (with your recommendation)
 
 ## Phase 2: Work
 
-- **Claim**: `gh issue edit <N> -R <owner/repo> --add-assignee @me` for each issue in scope, so other sessions skip it, and set its repo-board Status to **Now**.
+- **Claim**: `gh issue edit <N> -R <owner/repo> --add-assignee @me` for each issue in scope, so other sessions skip it, and set its repo-board Status to the **active** status (`statuses.active`; skipped when the repo has no board or opted out).
 - **Delegate**: one `optivem:issue-worker` agent per issue (`Agent` tool, `subagent_type: "optivem:issue-worker"`, never worktree isolation). Issues in different repos, or touching disjoint files, may run in parallel. Issues touching the same files run one after another. The worker owns the implementation rules: scope fence, the repo's `CLAUDE.md`, running the gate, up to 2 fix retries, committing only the issue's files with an `<owner>/<repo>#N` reference and no `Fixes`/`Closes` keywords.
-- **Worker brief**: the issue ref and its full text, the settled decisions, the Done-when check, the repo's verification gate, an allowed-files hint, the local clone path, and the commit instruction (the `commit-command` setting if set, otherwise plain git; message `<summary> (<owner/repo>#<N>)`). The worker commits only after its gate passes and returns a short result (files changed, gate output, commit SHA), not its transcript.
+- **Worker brief**: the issue ref and its full text, the settled decisions, the Done-when check, the repo's verification gate, an allowed-files hint, the local clone path, and the commit instruction: the exact commit command from that repo's `commitCommand` setting, or "plain git" when it is null, plus the message `<summary> (<owner/repo>#<N>)`. The worker has no access to the settings, so the brief must carry the resolved command. The worker commits only after its gate passes and returns a short result (files changed, gate output, commit SHA), not its transcript.
 - **Gate**: an issue is done only when an external check passes (re-run the issue's Done-when check, or the repo's build/tests, yourself), never on the worker's say-so. If your check fails, send a worker back with the failing output for a fix commit (at most 2 such retries per issue); then stop that issue and record the blocker.
 - **Steps checklist**: tick each finished step in the issue body (`gh issue edit --body-file -`, changing only the checkbox), so another computer sees the progress.
 - **Stop and ask mid-run only** for a decision that is important and expensive to reverse: an API/schema/architecture fork, data loss, a release, force-push, spending money. Decide everything else yourself and report the choice.
@@ -77,18 +79,18 @@ Then ask **once**, batched: which issues are in scope (with your recommendation)
 1. Per issue: done / blocked / skipped, commit SHAs, gate output (pass/fail with the evidence), and decisions you or the worker made on the user's behalf. Never claim "done" without evidence.
 2. If a person needs to verify something (UI behaviour, a judgment call), say exactly what to check.
 3. **Propose closing** the issues that are done: *"Close <owner/repo>#N, #M? (yes / not yet)"*. On yes: `gh issue close <N> -R <owner/repo> --comment "Done in <sha(s)>."`.
-   If the board has an "Item closed" workflow it moves the item to Done. If the board still shows it in Now, set it to Done yourself.
-4. **Blocked or partly done**: unassign yourself (`--remove-assignee @me`), set its board Status back to **Next** (never leave it in Now), and propose a comment that records what was done and what remains, so the next session on any computer can resume from the issue.
+   If the board has an "Item closed" workflow it moves the item to the done status. If the board still shows it as active, set it to `statuses.done` yourself (no board or opted out: skip).
+4. **Blocked or partly done**: unassign yourself (`--remove-assignee @me`), set its board Status back to the **queue** status (never leave it active; no board or opted out: skip), and propose a comment that records what was done and what remains, so the next session on any computer can resume from the issue.
    - **Waiting on another issue or a release**: propose a native "blocked by" link rather than leaving the wait in prose. On approval: `gh api -X POST repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by -F issue_id=<blocker's numeric id from gh api repos/<owner>/<blocker-repo>/issues/<M> --jq .id>`. If no issue tracks the release or blocker yet, propose one with `/optivem:create-issue`.
-   - **Remaining work belongs to another repo**: propose filing it as an issue in that repo (via `/optivem:create-issue`, as a follow-up blocked by this issue). Then propose closing this issue once its own repo's part is done, with a comment linking the follow-up. A leftover checkbox here is invisible to other repos (and to the dependency board, if the `dependency-board` setting is set). Example: a `my-org/cli` issue that shipped its part but still has "migrate the api repo's config" unticked → a `my-org/api` issue blocked by it, and the `my-org/cli` issue closes.
-5. **New work found**: list it as proposed issues (title, repo, one line), to file with `/optivem:create-issue` on approval. `/optivem:create-issue` puts them in the repo board's Inbox (and on the dependency board, when that setting is set).
+   - **Remaining work belongs to another repo**: propose filing it as an issue in that repo (via `/optivem:create-issue`, as a follow-up blocked by this issue). Then propose closing this issue once its own repo's part is done, with a comment linking the follow-up. A leftover checkbox here is invisible to other repos (and to the dependency board, if the `dependencyBoard` setting is set). Example: a `my-org/cli` issue that shipped its part but still has "migrate the api repo's config" unticked → a `my-org/api` issue blocked by it, and the `my-org/cli` issue closes.
+5. **New work found**: list it as proposed issues (title, repo, one line), to file with `/optivem:create-issue` on approval. `/optivem:create-issue` puts them in the repo board's intake status (and on the dependency board, when that setting is set).
 
 ## Rules
 
 - **The issue is the source of truth.** No plan files for small issues. Progress lives in commits (which reference the issue) and in ticked checkboxes.
-- **Never close, reopen or comment on an issue without approval**, except the assignment claim, the board Status moves (Now on claim, Next on hand-back) and the checkbox ticks above.
-- **The board sets the order.** With no arguments, work the top of Next. Never choose the next issue yourself.
-- **Commit only the repo and files the issue touched**, via the `commit-command` setting (or plain git when none is set) with explicit paths; never a sweep of other sessions' changes.
+- **Never close, reopen or comment on an issue without approval**, except the assignment claim, the board Status moves (active on claim, queue on hand-back) and the checkbox ticks above.
+- **The board sets the order.** With no arguments, work the top of the queue. Never choose the next issue yourself; with no board, ask.
+- **Commit only the repo and files the issue touched**, via the `commitCommand` setting (or plain git when it is null) with explicit paths; never a sweep of other sessions' changes.
 - **Cross-repo references are always `owner/repo#N`**; a bare `#N` means the repo the text lives in.
 - **Never use `gh api` to read file contents**; work in the local clone.
 - **Follow the target repo's `CLAUDE.md`**: its verification gate, its language-parity rule, its priority rules.

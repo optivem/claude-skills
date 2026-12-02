@@ -5,13 +5,15 @@ description: Check GitHub Actions status across every repo in the workspace and 
 
 Report the latest GitHub Actions status of every repo in the workspace.
 
+Load the plugin settings once (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh")`, then read single values with `jq -r '.<key> // empty' <<<"$CFG"`.
+
 ## With a configured command
 
-If the `actions-status-command` setting is set (see the plugin README), run it and report its output.
+If the `actionsStatusCommand` setting is non-null, run it and report its output.
 
 ## Default: `gh`
 
-The workspace is the `workspace-root` setting, or by default the parent folder of the current repo (`"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). For each direct subfolder that contains a `.git` folder and a GitHub remote:
+The workspace is the `workspaceRoot` setting, or when it is null the parent folder of the current repo (`"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). For each direct subfolder that contains a `.git` folder and a GitHub remote:
 
 ```bash
 gh run list -R <owner>/<repo> --branch <default-branch> --limit 20 \

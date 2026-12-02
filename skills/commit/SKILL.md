@@ -13,19 +13,21 @@ Commit, pull and push. `$ARGUMENTS` supports:
 
 A commit message is required whenever a repo has changes. If none is given, look at the diff, suggest a message, and wait for approval. Never invent one silently.
 
+Load the plugin settings once (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh")`, then read single values with `jq -r '.<key> // empty' <<<"$CFG"`.
+
 ## With a configured command
 
-If the `commit-command` setting is set (see the plugin README), run it and report its output:
+If the `commitCommand` setting is non-null, run it and report its output:
 
 ```bash
-<commit-command> --yes --all $ARGUMENTS
+<commitCommand> --yes --all $ARGUMENTS
 ```
 
 `--all` is ignored by the command when `--paths` is given.
 
 ## Default: plain git
 
-The workspace is the `workspace-root` setting, or by default the parent folder of the current repo (`"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). The repos are its direct subfolders that contain a `.git` folder. With `--repo <name>`, the only repo is `<workspace>/<name>`. With no `--repo` and only one repo in play, use the current repo.
+The workspace is the `workspaceRoot` setting, or when it is null the parent folder of the current repo (`"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). The repos are its direct subfolders that contain a `.git` folder. With `--repo <name>`, the only repo is `<workspace>/<name>`. With no `--repo` and only one repo in play, use the current repo.
 
 For each repo that has changes:
 

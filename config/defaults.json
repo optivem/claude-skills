@@ -1,0 +1,16 @@
+{
+  "$schema": "./schema.json",
+  "workspaceRoot": null,
+  "repoBoard": "auto",
+  "statuses": {
+    "intake": "Todo",
+    "queue": "Todo",
+    "active": "In Progress",
+    "done": "Done"
+  },
+  "dependencyBoard": null,
+  "strategyRepo": null,
+  "commitCommand": null,
+  "syncCommand": null,
+  "actionsStatusCommand": null
+}

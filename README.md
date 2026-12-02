@@ -6,6 +6,7 @@ Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, t
 
 | Skill | What it does |
 |---|---|
+| `setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you |
 | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue |
 | `issue-triager` | Empty a project board's Inbox: plan, close or merge each issue |
 | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing |
@@ -24,7 +25,7 @@ Plus one agent, `issue-worker`, that implements a single issue on behalf of `sol
 /plugin install optivem@claude-skills
 ```
 
-Skills then run as `/optivem:<skill>`, e.g. `/optivem:solve-issues`.
+Skills then run as `/optivem:<skill>`, e.g. `/optivem:solve-issues`. Run `/optivem:setup` first: it checks prerequisites and creates your settings.
 
 To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then the same install command.
 
@@ -36,42 +37,68 @@ If you had these skills as local files in `~/.claude/commands/` or `~/.claude/sk
 
 | Needed by | Prerequisite |
 |---|---|
-| all skills | `git`, and the [`gh` CLI](https://cli.github.com/) authenticated (`gh auth login`) with `repo` and `project` scopes (`gh auth refresh -s project`) |
-| `create-issue`, `issue-triager`, `solve-issues` | Each repo has one linked GitHub project (its **repo board**) with a single-select `Status` field holding the statuses below |
+| all skills | `git`, [`jq`](https://jqlang.org/), and the [`gh` CLI](https://cli.github.com/) authenticated (`gh auth login`) with `repo` and `project` scopes (`gh auth refresh -s project`) |
+| `create-issue`, `issue-triager`, `solve-issues` (optional) | A repo board: a GitHub project linked to the repo, with a single-select `Status` field. Without one, these skills still work from issue refs and skip the board steps |
 | `commit-push-all`, `sync-all`, `check-actions` | Your repos are cloned side by side under one **workspace** folder |
 | `fix-sonar-warnings` | A SonarCloud project bound to the repo; a `SONAR_TOKEN` for private projects |
 
 ### The board workflow
 
-Every issue lands in **Inbox**. `/optivem:issue-triager` moves each one to **Next** (an ordered list you set by dragging) or closes it. `/optivem:solve-issues` with no arguments takes the top of Next, moves it to **Now** while working, and it reaches **Done** when closed.
+A repo's board is its first open linked GitHub project. Its `Status` field plays four roles, named by the `statuses` setting:
+
+| Role | Default | What happens there |
+|---|---|---|
+| `intake` | Todo | New issues land here (`/optivem:create-issue`, `/optivem:fix-bug`) |
+| `queue` | Todo | Ordered list of what to work on next, in board order. `/optivem:issue-triager` moves issues here from intake, or closes them |
+| `active` | In Progress | `/optivem:solve-issues` with no arguments takes the top of the queue and moves it here while working |
+| `done` | Done | Closed work |
+
+When `intake` and `queue` are the same status (as in GitHub's default board), the triager only closes, merges or marks issues done. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
 
 ## Settings
 
-All settings are optional. Put them in your own `CLAUDE.md` (user-level `~/.claude/CLAUDE.md` or a repo's `CLAUDE.md`) under a heading named exactly `## optivem plugin settings`, one `key: value` per line. Skills read this section; any key left out uses its default.
+Every setting has a default, and you override only what you need, in two JSON files:
 
-```markdown
-## optivem plugin settings
+1. `~/.claude/optivem.json`: your own defaults, for every repo.
+2. `<repo>/.claude/optivem.json`: overrides for that one repo.
 
-- workspace-root: ~/code/my-org
-- commit-command: gh my-tool commit
-- sync-command: gh my-tool sync
-- actions-status-command: gh my-tool actions status
-- strategy-repo: my-org/hq
-- dependency-board: 29
-- board-statuses: Inbox, Next, Now, Done
+Later wins, key by key: plugin defaults ([`config/defaults.json`](config/defaults.json)), then your file, then the repo's file. Nested objects such as `statuses` merge per key, so a repo can override one status and keep the rest. The schema is in [`config/schema.json`](config/schema.json); add `"$schema"` pointing at it for editor completion. Skills read the effective settings with [`scripts/config.sh`](scripts/config.sh), which you can run yourself to check them:
+
+```bash
+bash <plugin-dir>/scripts/config.sh [repo-dir]
+```
+
+Example `~/.claude/optivem.json` for a board with Inbox / Next / Now / Done and a custom commit tool:
+
+```json
+{
+  "statuses": { "intake": "Inbox", "queue": "Next", "active": "Now", "done": "Done" },
+  "commitCommand": "gh my-tool commit",
+  "syncCommand": "gh my-tool sync",
+  "actionsStatusCommand": "gh my-tool actions status",
+  "strategyRepo": "my-org/strategy",
+  "dependencyBoard": 29
+}
+```
+
+Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue that the skills must not touch:
+
+```json
+{ "repoBoard": "none" }
 ```
 
 | Key | Default | Meaning |
 |---|---|---|
-| `workspace-root` | the parent folder of the current repo (`git rev-parse --show-toplevel`, then `..`) | Folder whose subfolders are the git repos that the `*-all` skills and cross-repo work cover |
-| `commit-command` | plain `git`: stage the given paths, `git commit`, `git pull --rebase`, `git push` | Custom command used to commit + pull + push. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message, like the default flow |
-| `sync-command` | plain `git pull --rebase` then `git push` in each repo | Custom command used to sync the workspace |
-| `actions-status-command` | `gh run list` per repo in the workspace | Custom command used to report CI status across the workspace |
-| `strategy-repo` | none (strategy items are filed like any other issue) | Private `owner/repo` that receives strategy, product, roadmap and client issues, never a public repo |
-| `dependency-board` | none (step skipped) | Number of an owner-level project that holds every open issue to show dependencies across repos |
-| `board-statuses` | `Inbox, Next, Now, Done` | The four Status names of each repo board, in that order |
+| `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that the `*-all` skills and cross-repo work cover |
+| `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
+| `statuses` | `{ "intake": "Todo", "queue": "Todo", "active": "In Progress", "done": "Done" }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
+| `commitCommand` | `null`: plain `git` (stage the given paths, `git commit`, `git pull --rebase`, `git push`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
+| `syncCommand` | `null`: `git pull --rebase` then `git push` in each repo | Custom command used to sync the workspace |
+| `actionsStatusCommand` | `null`: `gh run list` per repo in the workspace | Custom command used to report CI status across the workspace |
+| `strategyRepo` | `null`: no special routing | Private `owner/repo` that receives strategy, product, roadmap and client issues, never a public repo |
+| `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |
 
-The owner (organisation or user) and the repo board are always derived at runtime: the owner from `gh repo view`, the board as the repo's first open linked project.
+The owner (organisation or user) is always derived at runtime with `gh repo view`.
 
 ## Design principles
 

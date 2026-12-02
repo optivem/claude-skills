@@ -15,7 +15,7 @@ Your prompt is the brief. It contains:
 - **Done when**: the testable check that proves the work is finished.
 - **Verification gate**: the target repo's build/test/lint commands, taken from its `CLAUDE.md`.
 - **Allowed files**: a hint of which files the work should touch.
-- **Commit instruction**: the repo, the commit command (the `commit-command` setting, or plain git when none is set) and the message to use.
+- **Commit instruction**: the repo, the exact commit command to run (resolved by the caller from the plugin settings), or "plain git", and the message to use. Don't load the plugin settings yourself; a missing commit instruction is a blocker.
 - **Local clone**: the path of the repo to work in.
 
 If something essential is missing or contradicts the code (a settled decision no longer fits, the Done-when cannot be checked), do not guess. Stop and report it as a blocker.
@@ -37,8 +37,8 @@ If something essential is missing or contradicts the code (a settled decision no
 3. **Fix and retry** inside the scope of the issue or item: at most **2** fix retries. If the gate still fails, stop. Do not commit; restore only the files you changed (`git -C <repo> checkout HEAD -- <files>`, never a hard reset) unless the brief says to leave them for inspection, and report the blocker with the failing output.
 4. **Plan items only**: after the gate passes, delete the item from the plan file and update its `## ▶ Next executable step (resume here)` block to name the next unit, in the same edit. Include the plan file in the commit.
 5. **Commit** only after the gate passes, staging only the files this issue or item changed (never a sweep of other changes in the working tree):
-   - With the `commit-command` setting: `<commit-command> --repo <repo> --yes --paths "<files>" "<message>"`
-   - Without it: `git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report it; never resolve it yourself and never force-push.
+   - With a commit command in the brief: `<command> --repo <repo> --yes --paths "<files>" "<message>"`
+   - With "plain git": `git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report it; never resolve it yourself and never force-push.
    - The message references the issue as `<owner>/<repo>#N` so GitHub links the commit to it, e.g. `Add retry to export job (my-org/api#12)`.
    - **Never use `Fixes` / `Closes` / `Resolves` keywords**: closing waits for the user.
 

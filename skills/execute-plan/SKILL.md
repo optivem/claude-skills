@@ -23,9 +23,11 @@ The plan file path can be:
 - A relative path from the workspace root (e.g. `api/plans/MIGRATION.md`)
 - An absolute path
 
-Resolve the workspace root from the `workspace-root` setting (see the plugin README), defaulting to the parent folder of the current repo:
+Resolve the workspace root from the `workspaceRoot` setting in the plugin settings (see the plugin README → Settings), defaulting to the parent folder of the current repo:
 ```bash
-WORKSPACE_ROOT="$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"
+CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh")
+WORKSPACE_ROOT=$(jq -r '.workspaceRoot // empty' <<<"$CFG")
+WORKSPACE_ROOT="${WORKSPACE_ROOT:-$(cd "$(git rev-parse --show-toplevel)/.." && pwd)}"
 ```
 
 Before starting, read the `CLAUDE.md` of every repo the plan touches: its verification gate (build, tests, lint) and its rules apply to the work.
@@ -40,7 +42,9 @@ Plan files are processed by removal: each item is deleted from the plan as soon 
 
 Every commit in this skill stages only the files the item (or batch) changed in one repo, and references the plan's issue as `(<owner>/<repo>#N)`, never with `Fixes`/`Closes` keywords:
 
-- With the `commit-command` setting: `<commit-command> --repo <repo-name> --yes --paths "<space-separated files>" "<message>"` (`--yes` is required because the agent shell has no TTY).
+Resolve the command per target repo: `jq -r '.commitCommand // empty'` on `bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" <clone-dir>` (a repo's own settings override the user's).
+
+- With a non-null `commitCommand`: `<commitCommand> --repo <repo-name> --yes --paths "<space-separated files>" "<message>"` (`--yes` is required because the agent shell has no TTY).
 - Without it, plain git: `git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report; never force-push.
 
 ## Pre-flight: resolve open questions (gate — do this first)
@@ -105,7 +109,7 @@ Run the pre-flight gate (open questions) and also ask any other clarifying quest
 
 ### 2. Work autonomously via issue-worker agents
 - Orchestrate from the main session; delegate each item to an `optivem:issue-worker` agent (`Agent` tool, `subagent_type: "optivem:issue-worker"`, never worktree isolation) so the main context stays small and the user never needs `/clear` mid-run. The worker owns the implementation rules: scope fence, the repo's `CLAUDE.md`, running the gate, up to 2 fix retries, deleting its item from the plan and refreshing the `▶ Next executable step` block once the gate passes, and committing only its files (plus the plan file).
-- **Worker brief:** the plan path, the item text, the settled decisions and relevant constraints from the plan, the item's "done when" check, the repo's verification gate, an allowed-files hint, the local clone path, and the commit instruction (see "Committing" above; message summarizing the item, with the plan's issue ref). It returns a short result (files changed, gate output, commit SHA), not its transcript.
+- **Worker brief:** the plan path, the item text, the settled decisions and relevant constraints from the plan, the item's "done when" check, the repo's verification gate, an allowed-files hint, the local clone path, and the commit instruction: the exact commit command you resolved for that repo's `commitCommand` (see "Committing" above), or "plain git" when it is null, plus the message (summarizing the item, with the plan's issue ref). The worker has no access to the settings, so the brief must carry this. It returns a short result (files changed, gate output, commit SHA), not its transcript.
 - Dependent items run sequentially; independent items touching disjoint files may run in parallel workers. Two workers that both edit the plan file never run at the same time.
 - **Gate:** an item is done only when an external check passes (re-run the item's "done when" check or the repo's build/tests/lint yourself), never on the worker's own say-so. If your check fails, send a worker back with the failing output (at most 2 retries per item).
 - **Commit incrementally** — one commit per completed item (or small coherent group), per repo. Never push partial or failing work: the worker commits only after the item's checks pass.

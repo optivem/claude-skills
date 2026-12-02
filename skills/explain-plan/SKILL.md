@@ -24,9 +24,11 @@ The plan file path can be:
 - A relative path from the workspace root (e.g. `api/plans/20260530-1725-foo.md`)
 - An absolute path
 
-The workspace root is the `workspace-root` setting (see the plugin README); when it is not set, resolve it dynamically as the parent of the current repo:
+The workspace root is the `workspaceRoot` setting from the plugin settings (see the plugin README → Settings); when it is null, it is the parent of the current repo:
 ```bash
-WORKSPACE_ROOT="$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"
+CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh")
+WORKSPACE_ROOT=$(jq -r '.workspaceRoot // empty' <<<"$CFG")
+WORKSPACE_ROOT="${WORKSPACE_ROOT:-$(cd "$(git rev-parse --show-toplevel)/.." && pwd)}"
 ```
 
 ## What it does

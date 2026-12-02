@@ -11,6 +11,6 @@ Commit, pull and push every dirty repo in the workspace with the same message. T
 - `"message"`: before staging each repo, show its changes and ask y/N.
 - `--yes "message"`: skip the per-repo question (only for unattended runs).
 
-Then do what `/optivem:commit "message"` does for the whole workspace: run the `commit-command` setting (`<commit-command> $ARGUMENTS`) if it is set, otherwise the plain-git flow described in `/optivem:commit` for each dirty repo.
+Then do what `/optivem:commit "message"` does for the whole workspace: run the `commitCommand` setting (`<commitCommand> $ARGUMENTS`) if it is non-null (load the settings with `bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh"`; see the plugin README → Settings), otherwise the plain-git flow described in `/optivem:commit` for each dirty repo.
 
 Report which repos were committed and pushed, and how many were already clean.

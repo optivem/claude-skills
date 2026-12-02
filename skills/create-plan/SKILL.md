@@ -122,11 +122,13 @@ When the user signals the plan is ready, **do not commit automatically.** Ask:
 
 > Plan ready. Commit `<filename>` to the `<current repo>` repo? (yes / not yet)
 
-- **yes** → commit only the current repo (the one the plan file lives in), scoped to the plan file. Use the `commit-command` setting (see the plugin README) if it is set:
+- **yes** → commit only the current repo (the one the plan file lives in), scoped to the plan file. Use the `commitCommand` setting from the plugin settings (see the plugin README → Settings) if it is non-null:
   ```bash
   REPO_ROOT="$(git rev-parse --show-toplevel)"
   REPO="$(basename "$REPO_ROOT")"
-  <commit-command> --repo "$REPO" --yes --paths "<plan file path, relative to the repo root>" "Add plan: <human-readable title>"
+  CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "$REPO_ROOT")
+  COMMIT_CMD=$(jq -r '.commitCommand // empty' <<<"$CFG")
+  $COMMIT_CMD --repo "$REPO" --yes --paths "<plan file path, relative to the repo root>" "Add plan: <human-readable title>"
   ```
   Otherwise use plain git:
   ```bash

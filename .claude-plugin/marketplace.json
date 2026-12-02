@@ -1,6 +1,11 @@
 {
   "name": "claude-skills",
-  "owner": { "name": "Optivem" },
+  "owner": {
+    "name": "Optivem"
+  },
+  "metadata": {
+    "description": "Generic Claude Code skills for issue-driven, trunk-based development."
+  },
   "plugins": [
     {
       "name": "optivem",

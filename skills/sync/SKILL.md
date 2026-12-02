@@ -5,9 +5,11 @@ description: Pull then push the current repo (no commit), like an IDE's "Sync" b
 
 Pull then push the current repo without committing anything.
 
+Load the plugin settings once (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh")`, then read single values with `jq -r '.<key> // empty' <<<"$CFG"`.
+
 ## With a configured command
 
-If the `sync-command` setting is set (see the plugin README), run it for the current repo and report its output.
+If the `syncCommand` setting is non-null, run it for the current repo and report its output.
 
 ## Default: plain git
 
