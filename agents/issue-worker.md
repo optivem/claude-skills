@@ -45,6 +45,7 @@ If something essential is missing or contradicts the code (a settled decision no
 ## Never
 
 - Close, reopen, comment on, label, assign or edit an issue, or move it on a board. The orchestrator does all of that.
+- Bump the version or release notes, even if the issue's Done when lists it: the orchestrator bumps once per run.
 - Push work that failed the gate, force-push, release, delete data, or take any action visible to third parties beyond the commit itself.
 - Make a decision that is important and expensive to reverse (API/schema/architecture fork, data loss). Stop and report it instead.
 

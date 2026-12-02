@@ -30,7 +30,7 @@ In a session, run `/plugin` and open **Installed**. In a terminal, run `claude p
 
 ```
 ❯ optivem@claude-skills
-  Version: 0.9.2
+  Version: 0.10.0
 ```
 
 The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
@@ -44,14 +44,14 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 | `setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you |
 | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue |
 | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue |
-| `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing |
+| `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5) |
 | `fix-bug` | Root-cause a failure (CI run, log, stack trace) and file or fix it |
 | `create-plan`, `refine-plan`, `review-plan`, `explain-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
 | `commit`, `sync`, `check-actions` | Commit, sync and check CI across one repo or the whole workspace (`commit "message"`, `sync --all`) |
 | `fix-sonar-warnings` | Fix open SonarCloud issues for a project |
 | `token-audit` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |
 
-Plus one agent, `issue-worker`, that implements a single issue on behalf of `solve-issues` and `execute-plan`.
+Plus one agent, `issue-worker`, that implements a single issue on behalf of `solve-issues` and `execute-plan` when a run has several issues or a broad change; a single small issue is done in the session itself, which costs fewer tokens.
 
 ## Prerequisites
 
@@ -70,8 +70,8 @@ A repo's board is its first open linked GitHub project. Its `Status` field plays
 |---|---|---|
 | `backlog` | Backlog | New issues land here (`/optivem:create-issue`, `/optivem:fix-bug`) |
 | `selected` (optional) | none | Chosen to do soon, not yet refined, in board order. `/optivem:triage-issues` moves chosen issues here |
-| `ready` | Ready | Refined and ready to start, in board order. Without `selected`, `/optivem:triage-issues` moves chosen issues straight here; with it, `/optivem:solve-issues` refines the top of `selected` (Why / Done when / Steps on the issue) and moves it here |
-| `inProgress` | In Progress | `/optivem:solve-issues` with no arguments takes the top of `ready` and moves it here while working |
+| `ready` | Ready | Refined and ready to start, in board order. Without `selected`, `/optivem:triage-issues` moves chosen issues straight here; with it, `/optivem:solve-issues` refines the issues in `selected` (Why / Done when / Steps on the issue) and moves them here |
+| `inProgress` | In Progress | `/optivem:solve-issues` with no arguments takes the queue (`ready`, then `selected`) and moves each issue here while working |
 | `inReview` (optional) | none | Code review: where `/optivem:solve-issues` moves an issue when its work is done and waits for a person to review the code. On trunk-based repos review usually happens inside In Progress, so leave it off |
 | `inAcceptance` (optional) | none | Where `/optivem:solve-issues` moves an issue once its commits are pushed, while the pipeline runs the acceptance tests. `solve-issues` stops there: a pipeline workflow or a person moves it on |
 | `inQa` (optional) | none | Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by a pipeline workflow; a person sets Done |

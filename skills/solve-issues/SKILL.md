@@ -1,10 +1,10 @@
 ---
 name: solve-issues
-description: Do the work for one or more GitHub issues end to end - check each issue is ready, implement it (via the issue-worker agent), verify it the way the repo requires, commit, and then propose closing it. Use it to work an issue by ref or filter, or with no arguments to take the top of the queue on the repo's board.
+description: Do the work for one or more GitHub issues end to end - check each issue is ready, implement it (in the session, or via issue-worker agents for several), verify it the way the repo requires, commit, and then propose closing it. Use it to work issues by ref or filter, or with no arguments to work the queue on the repo's board.
 argument-hint: "[issue refs | --repo <name> --label <label>]"
 ---
 
-Do the work for one or more GitHub issues end to end: check each issue is ready, implement it (via the `optivem:issue-worker` agent), verify it the way the repo requires, commit, and then propose closing it. Autonomous by default: questions up front, one hand-back at the end. Small issues run straight from the issue; a big one is handed to `/optivem:create-plan` instead.
+Do the work for one or more GitHub issues end to end: check each issue is ready, implement it (in this session for one small issue, via `optivem:issue-worker` agents for several), verify it the way the repo requires, commit, and then propose closing it. Autonomous by default: questions up front, one hand-back at the end. Small issues run straight from the issue; a big one is handed to `/optivem:create-plan` instead.
 
 ## Always surface a recommended answer
 
@@ -16,7 +16,7 @@ Every question you ask (which issues, an open decision, closing) shows the optio
 
 - Issue refs: `#12` (current repo), `api#12`, `my-org/api#12`, or an issue URL. Several are allowed.
 - A filter: `--repo <name>`, `--label <label>`, or both. Example: `--repo api --label from-plan`.
-- Nothing: take the **top of the queue** on the current repo's board (see below). Don't pick or recommend issues yourself: the order is the user's call.
+- Nothing: work the **queue** on the current repo's board (see below), in board order. Don't pick, skip or reorder issues yourself: the order is the user's call.
 
 ### Repo board
 
@@ -32,7 +32,7 @@ gh api graphql -f query="query{node(id:\"$BOARD_ID\"){... on ProjectV2{items(fir
   | jq -r --arg q "$QUEUE" '.data.node.items.nodes[] | select(.fieldValueByName.name==$q and .content.state=="OPEN") | "\(.id) #\(.content.number) \(.content.title)"'
 ```
 
-`gh project item-list` doesn't guarantee board order, so use the query above. If the board holds more than 100 items, page with `pageInfo{hasNextPage endCursor}` and `after:`. The first line is the issue to work on. If no open issue is in `ready` and `statuses.selected` is set, run the same query with `$QUEUE` set to `statuses.selected`: its first line is the issue to work on, and it must be **refined** in Phase 1 before work starts. Either way it still goes through Phase 1 pre-flight, and if it's not workable the hand-back says why. Don't fall through to the next item on your own.
+`gh project item-list` doesn't guarantee board order, so use the query above. If the board holds more than 100 items, page with `pageInfo{hasNextPage endCursor}` and `after:`. The run takes every open issue in `ready`, then, if `statuses.selected` is set, every open issue in `selected` (same query with `$QUEUE` set to it), in board order, up to **5** issues. Issues from `selected` must be **refined** in Phase 1 before work starts. Every issue goes through Phase 1 pre-flight; one that isn't workable is left out with the reason in the hand-back, and the rest still run.
 
 - **No open board, or opted out**: there is no queue to read. Say so and ask the user which issue(s) to work on. Don't pick yourself.
 - **Both ready and selected (if set) are empty**: say so and suggest `/optivem:triage-issues <owner/repo>` to fill it from intake (when intake and queue are different statuses). Don't pick something yourself.
@@ -56,6 +56,7 @@ Resolve the workspace root from the `workspaceRoot` setting (null → the parent
    - It is closed.
    - It is assigned to someone else, or a recent comment says another session picked it up.
    - It is labelled `parked` and the user didn't name it explicitly.
+   - It is blocked by an open issue, or needs another machine or a person's hands (e.g. "on the laptop").
 3. **Check it isn't already done**: grep the code and `git log --oneline -i --grep "<keyword>"` in the clone. If it's done, list it for closing with the evidence (commit SHA, `file:line`) instead of redoing it.
 4. **Done when**: if the body has no testable "Done when", derive one and include it in the up-front questions.
 5. **Open questions**: collect every unresolved decision (an `Open questions` section, `Decide:` titles, TBD markers, steps that depend on a choice). Never let a worker guess a design fork.
@@ -68,9 +69,13 @@ Then ask **once**, batched: which issues are in scope (with your recommendation)
 ## Phase 2: Work
 
 - **Claim**: `gh issue edit <N> -R <owner/repo> --add-assignee @me` for each issue in scope, so other sessions skip it, and set its repo-board Status to the **inProgress** status (`statuses.inProgress`; skipped when the repo has no board or opted out).
-- **Delegate**: one `optivem:issue-worker` agent per issue (`Agent` tool, `subagent_type: "optivem:issue-worker"`, never worktree isolation). Issues in different repos, or touching disjoint files, may run in parallel. Issues touching the same files run one after another. The worker owns the implementation rules: scope fence, the repo's `CLAUDE.md`, running the gate, up to 2 fix retries, committing only the issue's files with an `<owner>/<repo>#N` reference and no `Fixes`/`Closes` keywords.
-- **Worker brief**: the issue ref and its full text, the settled decisions, the Done-when check, the repo's verification gate, an allowed-files hint, the local clone path, and the commit instruction: the exact commit command from that repo's `commitCommand` setting, or "plain git" when it is null, plus the message `<summary> (<owner/repo>#<N>)`. The worker has no access to the settings, so the brief must carry the resolved command. The worker commits only after its gate passes and returns a short result (files changed, gate output, commit SHA), not its transcript.
+- **Inline or workers**, by size:
+  - **One small issue** (a few files in one repo, no broad scan): do it in this session, following the same rules a worker follows (`agents/issue-worker.md`: scope fence, the repo's `CLAUDE.md`, gate, at most 2 fix retries, commit only its files). An agent would cost several times the tokens.
+  - **Several issues, or one broad or cross-file change**: one `optivem:issue-worker` agent per issue (`Agent` tool, `subagent_type: "optivem:issue-worker"`, never worktree isolation), so each issue's file reading stays out of this session. Issues in different repos, or touching disjoint files, run in parallel; issues touching the same files run one after another.
+- The worker owns the implementation rules: scope fence, the repo's `CLAUDE.md`, running the gate, up to 2 fix retries, committing only the issue's files with an `<owner>/<repo>#N` reference and no `Fixes`/`Closes` keywords.
+- **Worker brief**: the issue ref and its full text, the settled decisions, the Done-when check, the repo's verification gate, an allowed-files hint, the local clone path, and the commit instruction: the exact commit command from that repo's `commitCommand` setting, or "plain git" when it is null, plus the message `<summary> (<owner/repo>#<N>)`. The worker has no access to the settings, so the brief must carry the resolved command. Tell it not to bump the version. The worker commits only after its gate passes and returns a short result (files changed, gate output, commit SHA), not its transcript.
 - **Gate**: an issue is done only when an external check passes (re-run the issue's Done-when check, or the repo's build/tests, yourself), never on the worker's say-so. If your check fails, send a worker back with the failing output for a fix commit (at most 2 such retries per issue); then stop that issue and record the blocker.
+- **One version bump per run**: if the repo versions its releases (its `CLAUDE.md` or `CONTRIBUTING` says how), neither you nor a worker bumps it per issue, so parallel issues don't clash on the version file. After every issue's gate has passed, bump it once, by the highest the issues need under the repo's rule (e.g. minor if any issue breaks settings or how something is called, otherwise patch), run the repo's release check, and commit it with all the issue refs. Bump-related lines in an issue's Done when are met by this commit.
 - **Steps checklist**: tick each finished step in the issue body (`gh issue edit --body-file -`, changing only the checkbox), so another computer sees the progress.
 - **Stop and ask mid-run only** for a decision that is important and expensive to reverse: an API/schema/architecture fork, data loss, a release, force-push, spending money. Decide everything else yourself and report the choice.
 - **Scope fence**: work the issue doesn't ask for (including the worker's proposed new issues) becomes a proposed new issue in the report (`/optivem:create-issue`), not extra changes.
@@ -94,7 +99,7 @@ Then ask **once**, batched: which issues are in scope (with your recommendation)
 
 - **The issue is the source of truth.** No plan files for small issues. Progress lives in commits (which reference the issue) and in ticked checkboxes.
 - **Never close, reopen or comment on an issue without approval**, except the assignment claim, the board Status moves (inProgress on claim, ready after refining, inReview, inAcceptance and inQa while waiting on a check, ready on hand-back) and the checkbox ticks above.
-- **The board sets the order.** With no arguments, work the top of the queue. Never choose the next issue yourself; with no board, ask.
+- **The board sets the order.** With no arguments, work the queue in board order. Never choose or reorder issues yourself; with no board, ask.
 - **Commit only the repo and files the issue touched**, via the `commitCommand` setting (or plain git when it is null) with explicit paths; never a sweep of other sessions' changes.
 - **Cross-repo references are always `owner/repo#N`**; a bare `#N` means the repo the text lives in.
 - **Never use `gh api` to read file contents**; work in the local clone.
