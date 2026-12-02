@@ -113,13 +113,13 @@ A repo's **repo board** is its first open linked project, whose Status field has
 
    For a sub-issue of a parent, use `gh api -X POST repos/<owner>/<parent-repo>/issues/<P>/sub_issues -F sub_issue_id=<child id>` instead.
 
-Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:issue-triager <repo>` to triage it (when the repo has a board), `/optivem:solve-issues <owner/repo>#<N>`, or `/optivem:create-plan <owner/repo>#<N>` if the issue is big. If a board step fails, say so. Never report the issue as on the board when it isn't.
+Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:triage-issues <repo>` to triage it (when the repo has a board), `/optivem:solve-issues <owner/repo>#<N>`, or `/optivem:create-plan <owner/repo>#<N>` if the issue is big. If a board step fails, say so. Never report the issue as on the board when it isn't.
 
 ## Rules
 
 - **No code changes, no plan files.** Work that needs a working document gets `/optivem:create-plan` on the issue afterwards.
 - **Never create without approval.** Creating an issue is visible to others; a public repo is visible to everyone.
-- **Every new issue lands in its repo board's intake status** when the repo has a board and hasn't opted out (and on the dependency board, when `dependencyBoard` is set). The order of the queue is the user's call, set via `/optivem:issue-triager` or by dragging, never at creation.
+- **Every new issue lands in its repo board's intake status** when the repo has a board and hasn't opted out (and on the dependency board, when `dependencyBoard` is set). The order of the queue is the user's call, set via `/optivem:triage-issues` or by dragging, never at creation.
 - **Dependencies are native "blocked by" links**, not just a sentence in the body. A board's "Blocked" view only sees links.
 - **Strategy goes to the `strategyRepo`** when that setting is non-null. Never put business strategy, client or product-naming content in a public repo.
 - **Recommend, don't enumerate.** Every question carries a recommendation; minimize the choices the user has to make.

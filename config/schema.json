@@ -36,7 +36,7 @@
             "string",
             "null"
           ],
-          "description": "Optional. Issues chosen to do soon but not yet refined, in board order. issue-triager moves chosen issues here; solve-issues refines the top one and moves it to ready when ready is empty. null = no selected step: chosen issues go straight to ready."
+          "description": "Optional. Issues chosen to do soon but not yet refined, in board order. triage-issues moves chosen issues here; solve-issues refines the top one and moves it to ready when ready is empty. null = no selected step: chosen issues go straight to ready."
         },
         "ready": {
           "type": "string",

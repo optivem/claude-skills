@@ -28,7 +28,7 @@ In a session, run `/plugin` and open **Installed**. In a terminal, run `claude p
 
 ```
 ❯ optivem@claude-skills
-  Version: 0.8.0
+  Version: 0.9.0
 ```
 
 The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
@@ -39,7 +39,7 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 |---|---|
 | `setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you |
 | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue |
-| `issue-triager` | Empty a project board's Backlog: plan, close or merge each issue |
+| `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue |
 | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing |
 | `fix-bug` | Root-cause a failure (CI run, log, stack trace) and file or fix it |
 | `create-plan`, `refine-plan`, `review-plan`, `explain-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
@@ -54,7 +54,7 @@ Plus one agent, `issue-worker`, that implements a single issue on behalf of `sol
 | Needed by | Prerequisite |
 |---|---|
 | all skills | `git`, [`jq`](https://jqlang.org/), and the [`gh` CLI](https://cli.github.com/) authenticated (`gh auth login`) with `repo` and `project` scopes (`gh auth refresh -s project`) |
-| `create-issue`, `issue-triager`, `solve-issues` (optional) | A repo board: a GitHub project linked to the repo, with a single-select `Status` field. Without one, these skills still work from issue refs and skip the board steps |
+| `create-issue`, `triage-issues`, `solve-issues` (optional) | A repo board: a GitHub project linked to the repo, with a single-select `Status` field. Without one, these skills still work from issue refs and skip the board steps |
 | `commit` (whole workspace), `sync --all`, `check-actions` | Your repos are cloned side by side under one **workspace** folder |
 | `fix-sonar-warnings` | A SonarCloud project bound to the repo; a `SONAR_TOKEN` for private projects |
 
@@ -65,15 +65,15 @@ A repo's board is its first open linked GitHub project. Its `Status` field plays
 | Role | Default | What happens there |
 |---|---|---|
 | `backlog` | Backlog | New issues land here (`/optivem:create-issue`, `/optivem:fix-bug`) |
-| `selected` (optional) | none | Chosen to do soon, not yet refined, in board order. `/optivem:issue-triager` moves chosen issues here |
-| `ready` | Ready | Refined and ready to start, in board order. Without `selected`, `/optivem:issue-triager` moves chosen issues straight here; with it, `/optivem:solve-issues` refines the top of `selected` (Why / Done when / Steps on the issue) and moves it here |
+| `selected` (optional) | none | Chosen to do soon, not yet refined, in board order. `/optivem:triage-issues` moves chosen issues here |
+| `ready` | Ready | Refined and ready to start, in board order. Without `selected`, `/optivem:triage-issues` moves chosen issues straight here; with it, `/optivem:solve-issues` refines the top of `selected` (Why / Done when / Steps on the issue) and moves it here |
 | `inProgress` | In Progress | `/optivem:solve-issues` with no arguments takes the top of `ready` and moves it here while working |
 | `inReview` (optional) | none | Code review: where `/optivem:solve-issues` moves an issue when its work is done and waits for a person to review the code. On trunk-based repos review usually happens inside In Progress, so leave it off |
 | `inAcceptance` (optional) | none | Where `/optivem:solve-issues` moves an issue once its commits are pushed, while the pipeline runs the acceptance tests. `solve-issues` stops there: a pipeline workflow or a person moves it on |
 | `inQa` (optional) | none | Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by a pipeline workflow; a person sets Done |
 | `done` | Done | Closed work |
 
-The optional roles are off until you set them, e.g. `"selected": "Selected"`, `"inReview": "In Review"`, `"inAcceptance": "In Acceptance"`, `"inQa": "In QA"`. With none of `inReview`, `inAcceptance` or `inQa` set, `/optivem:solve-issues` proposes closing an issue as soon as its work is verified. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), the triager only closes, merges or marks issues done; add a separate Ready column to let it move issues forward. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
+The optional roles are off until you set them, e.g. `"selected": "Selected"`, `"inReview": "In Review"`, `"inAcceptance": "In Acceptance"`, `"inQa": "In QA"`. With none of `inReview`, `inAcceptance` or `inQa` set, `/optivem:solve-issues` proposes closing an issue as soon as its work is verified. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), `triage-issues` only closes, merges or marks issues done; add a separate Ready column to let it move issues forward. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
 
 ## Settings
 

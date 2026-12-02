@@ -40,7 +40,7 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
   - **No open linked project:** keep `repoBoard: "auto"`. The board steps will be skipped, so nothing needs setting.
   - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. selected (optional): Selected, Next, Up next, Committed. ready: Ready, Refined, Todo, Next (when there is no separate selected column). inProgress: Now, In Progress, Doing. inReview (optional): In Review, Code Review, Review. inAcceptance (optional): In Acceptance, Acceptance. inQa (optional): In QA, QA, Testing. done: Done, Closed. Leave out any role whose name equals the default. Set each optional role the board has a status for.
   - **Statuses describe something else** (e.g. In Review / Waiting on author, a review or support queue), or the board is driven by automation: recommend `repoBoard: "none"` for this repo, so the skills never move its items.
-- **One column for backlog and ready** (e.g. GitHub's basic Todo board): say that the triager can then only close and merge, and recommend adding a separate Ready column.
+- **One column for backlog and ready** (e.g. GitHub's basic Todo board): say that `triage-issues` can then only close and merge, and recommend adding a separate Ready column.
 - **Where each value belongs:** a value that holds for all of the user's repos goes in `~/.claude/optivem.json`. One that applies to this repo only, such as `repoBoard: "none"` or statuses that differ from the user's usual ones, goes in `<repo>/.claude/optivem.json`. To judge "usual", look at the boards of two or three sibling repos in the workspace.
 - **Workspace** (`workspaceRoot`): count the git repos in the parent folder of the current repo. If there are several, keep the default (`null`). Otherwise ask where the repos live.
 - **Custom commands** (`commitCommand`, `syncCommand`, `actionsStatusCommand`): check `gh extension list` and the old `CLAUDE.md` section for a tool with commit, sync or actions-status subcommands. Recommend it if found, otherwise plain git (`null`).
@@ -66,4 +66,4 @@ Ask once for any value you couldn't work out, each with a recommended answer. Th
 
 ## Report
 
-The files written, the effective settings, the prerequisites still missing, and the next step (e.g. `/optivem:issue-triager` once the board is set up).
+The files written, the effective settings, the prerequisites still missing, and the next step (e.g. `/optivem:triage-issues` once the board is set up).

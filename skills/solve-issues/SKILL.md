@@ -35,7 +35,7 @@ gh api graphql -f query="query{node(id:\"$BOARD_ID\"){... on ProjectV2{items(fir
 `gh project item-list` doesn't guarantee board order, so use the query above. If the board holds more than 100 items, page with `pageInfo{hasNextPage endCursor}` and `after:`. The first line is the issue to work on. If no open issue is in `ready` and `statuses.selected` is set, run the same query with `$QUEUE` set to `statuses.selected`: its first line is the issue to work on, and it must be **refined** in Phase 1 before work starts. Either way it still goes through Phase 1 pre-flight, and if it's not workable the hand-back says why. Don't fall through to the next item on your own.
 
 - **No open board, or opted out**: there is no queue to read. Say so and ask the user which issue(s) to work on. Don't pick yourself.
-- **Both ready and selected (if set) are empty**: say so and suggest `/optivem:issue-triager <owner/repo>` to fill it from intake (when intake and queue are different statuses). Don't pick something yourself.
+- **Both ready and selected (if set) are empty**: say so and suggest `/optivem:triage-issues <owner/repo>` to fill it from intake (when intake and queue are different statuses). Don't pick something yourself.
 
 To set an item's Status (used for active and queue below), look up the ids once per board per run, finding the option ids by name in the Status field. If a configured status name isn't an option on the board, stop and say so loudly, naming the missing status and the setting key to fix (e.g. `statuses.inProgress`); never fall back to another status (take `<board>` as the board's `number` from the first query; `--owner "$OWNER"` works for org and user owners):
 

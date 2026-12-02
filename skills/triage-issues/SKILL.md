@@ -1,5 +1,5 @@
 ---
-name: issue-triager
+name: triage-issues
 description: Triage the intake status of a repo's board. Classifies each issue as done, obsolete, duplicate/merge or still-valid against the current repo state, then, after the user approves, moves each one to the queue or closes it with evidence. Read-only until the user approves the report.
 argument-hint: "[<owner>/<repo>] [issue numbers | date range] [--all]"
 ---
