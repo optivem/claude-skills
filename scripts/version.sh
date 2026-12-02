@@ -10,17 +10,20 @@ manifest="$here/../.claude-plugin/plugin.json"
 
 usage() { echo "Usage: version.sh [update]" >&2; exit 2; }
 
+# jq on Windows ends lines with CRLF; strip the CR so values compare and build URLs cleanly.
+jqr() { jq -er "$@" | tr -d '\r'; }
+
 check() {
   local installed repo raw url latest
-  installed="$(jq -er '.version' "$manifest")" || { echo "optivem: no version in $manifest" >&2; exit 1; }
-  repo="$(jq -er '.repository' "$manifest")" || { echo "optivem: no repository in $manifest" >&2; exit 1; }
+  installed="$(jqr '.version' "$manifest")" || { echo "optivem: no version in $manifest" >&2; exit 1; }
+  repo="$(jqr '.repository' "$manifest")" || { echo "optivem: no repository in $manifest" >&2; exit 1; }
   url="$(printf '%s' "$repo" | sed -E 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#https://raw.githubusercontent.com/\1/main/.claude-plugin/plugin.json#')"
   case "$url" in
     https://raw.githubusercontent.com/*) ;;
     *) echo "optivem: repository '$repo' in $manifest is not a github.com URL; cannot find the latest version" >&2; exit 1 ;;
   esac
   raw="$(curl -fsSL "$url")" || { echo "optivem: could not fetch $url (check your network connection, or that the repository is public)" >&2; exit 1; }
-  latest="$(printf '%s' "$raw" | jq -er '.version')" || { echo "optivem: no version in $url (the manifest on main may be malformed)" >&2; exit 1; }
+  latest="$(printf '%s' "$raw" | jqr '.version')" || { echo "optivem: no version in $url (the manifest on main may be malformed)" >&2; exit 1; }
   echo "installed=$installed"
   echo "latest=$latest"
   if [ "$installed" = "$latest" ]; then echo "status=up-to-date"; else echo "status=update-available"; fi

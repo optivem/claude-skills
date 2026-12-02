@@ -30,7 +30,7 @@ In a session, run `/plugin` and open **Installed**. In a terminal, run `claude p
 
 ```
 ❯ optivem@claude-skills
-  Version: 0.9.1
+  Version: 0.9.2
 ```
 
 The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
