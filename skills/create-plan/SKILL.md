@@ -11,13 +11,11 @@ Turn one **big** GitHub issue into a working plan file, then discuss it with the
 - `/optivem:create-issue` — you have an **idea, a bug or a hand-off**: it becomes an issue, not a plan. Start there.
 - `/optivem:solve-issues` — implement **small** issues directly from the issue, with no plan file.
 - `/optivem:create-plan` (this one) — a **big issue** is about to be worked on and needs a working plan. Creates the file, then iterates with you. Outputs a new `plans/*.md` in the **issue's repo**.
-- `/optivem:refine-plan` — a plan file **already exists** and has open questions; resolve them and write the target end-state.
-- `/optivem:review-plan` — check an existing plan against the **current code state** and prune done/obsolete items.
 - `/optivem:execute-plan` — **implement** an existing plan (code changes + commits).
 - `/optivem:explain-plan` — fast, high-level read of an existing plan's *why* and *end result*.
 - `/optivem:coordinate-plans` — several plans are in flight; work out their dependencies, conflicts and which can run in parallel.
 
-If the user invoked `/optivem:create-plan` but a plan file for this issue already exists, point that out and offer `/optivem:refine-plan` instead. If the issue is small (one session, one repo, no decisions to record), recommend `/optivem:solve-issues` instead of a plan.
+If the user invoked `/optivem:create-plan` but a plan file for this issue already exists, point that out and offer to continue discussing it here, or `/optivem:execute-plan` (its pre-flight settles open questions). If the issue is small (one session, one repo, no decisions to record), recommend `/optivem:solve-issues` instead of a plan.
 
 ## Input
 
@@ -63,7 +61,7 @@ What we get out of this — the goals and deliverables:
 
 ## ▶ Next executable step (resume here)
 
-<The single next concrete, executable unit of work — grounded enough that a fresh agent running `/optivem:execute-plan <this file>` can act without re-deriving it: what to change, which files/commands, the gate to stop at, and what it unblocks. For a simple linear plan this just restates Step 1. For a multi-session or coordination plan it names the specific next move. If only design/planning remains (not a mechanical edit), say so explicitly and point at the plan to draft/refine — so the executor switches to `/optivem:create-plan` or `/optivem:refine-plan` instead of hunting for edits.>
+<The single next concrete, executable unit of work — grounded enough that a fresh agent running `/optivem:execute-plan <this file>` can act without re-deriving it: what to change, which files/commands, the gate to stop at, and what it unblocks. For a simple linear plan this just restates Step 1. For a multi-session or coordination plan it names the specific next move. If only design/planning remains (not a mechanical edit), say so explicitly and point at the plan to draft/refine — so the executor switches to `/optivem:create-plan` instead of hunting for edits.>
 
 ## Steps
 
@@ -91,7 +89,7 @@ What we get out of this — the goals and deliverables:
 - State dependencies and ordering between steps explicitly (dependent run sequentially, independent with disjoint files may run in parallel).
 - Include non-goals and invariants (what must not change).
 - Name the verification gate: read the target repo's `CLAUDE.md` for its build/test gate and rules, and reference that gate in the acceptance criteria.
-- Resolve open questions (`/optivem:refine-plan`) before execution; workers never settle design forks.
+- Resolve open questions before execution (here, or in `/optivem:execute-plan`'s pre-flight); workers never settle design forks.
 
 ### Plan lifecycle
 

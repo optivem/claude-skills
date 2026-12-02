@@ -229,7 +229,7 @@ The wave plan below operates on these units, not on raw plan files. Each unit is
 
 ## Out of scope of this meta-plan
 
-- Plan content correctness (use `/optivem:review-plan`, `/optivem:refine-plan`, or the plan's own refine cycle).
+- Plan content correctness (use the plan's own discussion in `/optivem:create-plan`, or `/optivem:execute-plan`'s pre-flight).
 - Architecture/code alignment (out of scope for plan coordination).
 - Actual execution (use `/optivem:execute-plan` against each plan in turn).
 ```
@@ -251,7 +251,6 @@ Do not re-summarise the meta-plan inline beyond these four lines — the user re
 
 Suggest the natural follow-ups in one short line:
 
-- `/optivem:refine-plan plans/{path}` — walk the meta-plan and tweak any decisions before acting on them.
 - For each wave-1 batch in the meta-plan, the user can spawn a fresh agent session per batch member (the meta-plan names the files each session should touch).
 
 ## Rules

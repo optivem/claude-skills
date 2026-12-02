@@ -9,8 +9,6 @@ Give a high-level summary of a plan — the *why* and the *end result* — by re
 ## When to use which plan command
 
 - `/optivem:explain-plan` (this one) — you want a **fast, high-level read** of what a plan is for and what the world looks like once it's done. No discussion, no code changes, no per-item walk. Cheapest of the plan commands: it reads one file.
-- `/optivem:refine-plan` — resolve the plan's open questions and write its target end-state.
-- `/optivem:review-plan` — check the plan against the current code state and prune done/obsolete items.
 - `/optivem:execute-plan` — implement the plan (code changes + commits).
 
 If the user invoked `/optivem:explain-plan` but the request sounds more like one of the others, point that out before starting.
@@ -48,7 +46,7 @@ Show the user:
 - The **Why** and **End result** lines.
 - One short orientation line if useful — e.g. how many open items remain, whether the plan declares a dependency on another plan, or whether a pickup marker shows an agent is mid-execution. Keep this to a single line; the user can open the file for detail.
 
-Do not dump the full plan. If the user wants more, they can ask or run `/optivem:refine-plan` / `/optivem:execute-plan`.
+Do not dump the full plan. If the user wants more, they can ask or run `/optivem:execute-plan`.
 
 ### Phase 3 — Persist (only if synthesized)
 
@@ -75,5 +73,5 @@ Keep both fields tight. The detailed `## Problem` / `## Goal` sections carry the
 - **One file, read-mostly.** Read only the plan. The only write allowed is inserting a `## TL;DR` block that was missing (Phase 3). Never touch the codebase.
 - **Don't re-derive an existing TL;DR.** If the block is present, surface it as-is. Re-synthesizing every run defeats the purpose and risks drift from the author's wording.
 - **No commits.** Leave any TL;DR insertion as an uncommitted change for the user to review.
-- **No per-item walk.** This is a summary, not a review. For item-level work use `/optivem:refine-plan`, `/optivem:review-plan`, or `/optivem:execute-plan`.
+- **No per-item walk.** This is a summary, not a review. For item-level work use `/optivem:execute-plan`.
 - **One plan file per invocation.**

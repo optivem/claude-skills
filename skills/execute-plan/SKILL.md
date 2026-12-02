@@ -174,7 +174,7 @@ Every plan should carry a `## ▶ Next executable step (resume here)` block so t
 
 - **If the block is missing,** synthesize one from the next incomplete item (its files/commands, the gate, what it unblocks) and insert it after `## Outcomes` (or after TL;DR if there are no Outcomes). Don't skip this because the plan "looks obvious" — the block is what spares the *next* session the reasoning you just did.
 - **Keep it current as you go.** Whenever a unit completes and you remove its item, **replace the block's body with the new next unit** in the same edit. The block must never describe already-done work.
-- **When only design/planning remains** (the next move is to draft or refine a child plan, not make a mechanical edit), rewrite the block to say so explicitly and name the plan to draft/refine — so the next executor switches to `/optivem:create-plan` or `/optivem:refine-plan` instead of hunting for edits. This is exactly the case that otherwise forces a confused back-and-forth on resume.
+- **When only design/planning remains** (the next move is to draft or refine a child plan, not make a mechanical edit), rewrite the block to say so explicitly and name the plan to draft/refine — so the next executor switches to `/optivem:create-plan` instead of hunting for edits. This is exactly the case that otherwise forces a confused back-and-forth on resume.
 - **When the plan is fully done** (file about to be deleted), the block goes with it. If only deferred items remain, point the block at them or note that the rest is deferred.
 
 The block's edits ride along with the plan-file changes you already commit during execution — no separate commit step.
