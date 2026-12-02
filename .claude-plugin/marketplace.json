@@ -1,0 +1,11 @@
+{
+  "name": "claude-skills",
+  "owner": { "name": "Optivem" },
+  "plugins": [
+    {
+      "name": "optivem",
+      "source": "./",
+      "description": "Generic skills for issue-driven, trunk-based development: create, triage and solve GitHub issues, plan big work, fix bugs, and commit/sync/check CI across repos."
+    }
+  ]
+}
