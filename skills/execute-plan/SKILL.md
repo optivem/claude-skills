@@ -45,7 +45,7 @@ Every commit in this skill stages only the files the item (or batch) changed in 
 Resolve the command per target repo: `jq -r '.commitCommand // empty'` on `bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" <clone-dir>` (a repo's own settings override the user's).
 
 - With a non-null `commitCommand`: `<commitCommand> --repo <repo-name> --yes --paths "<space-separated files>" "<message>"` (`--yes` is required because the agent shell has no TTY).
-- Without it, plain git: `git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull && git -C <repo> push` (merge, never `--rebase`). On a merge conflict, stop and report; never force-push.
+- Without it, plain git: `git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report; never force-push.
 
 ## Pre-flight: resolve open questions (gate — do this first)
 

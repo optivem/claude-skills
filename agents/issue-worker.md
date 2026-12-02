@@ -38,7 +38,7 @@ If something essential is missing or contradicts the code (a settled decision no
 4. **Plan items only**: after the gate passes, delete the item from the plan file and update its `## ▶ Next executable step (resume here)` block to name the next unit, in the same edit. Include the plan file in the commit.
 5. **Commit** only after the gate passes, staging only the files this issue or item changed (never a sweep of other changes in the working tree):
    - With a commit command in the brief: `<command> --repo <repo> --yes --paths "<files>" "<message>"`
-   - With "plain git": `git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull && git -C <repo> push` (merge, never `--rebase`). On a merge conflict, stop and report it; never resolve it yourself and never force-push.
+   - With "plain git": `git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report it; never resolve it yourself and never force-push.
    - The message references the issue as `<owner>/<repo>#N` so GitHub links the commit to it, e.g. `Add retry to export job (my-org/api#12)`.
    - **Never use `Fixes` / `Closes` / `Resolves` keywords**: closing waits for the user.
 
