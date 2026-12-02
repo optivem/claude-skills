@@ -28,7 +28,7 @@ In a session, run `/plugin` and open **Installed**. In a terminal, run `claude p
 
 ```
 ❯ optivem@claude-skills
-  Version: 0.7.0
+  Version: 0.8.0
 ```
 
 The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
@@ -43,7 +43,7 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing |
 | `fix-bug` | Root-cause a failure (CI run, log, stack trace) and file or fix it |
 | `create-plan`, `refine-plan`, `review-plan`, `explain-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
-| `commit`, `sync`, `commit-push-all`, `sync-all`, `check-actions` | Commit, sync and check CI across one or many repos |
+| `commit`, `sync`, `check-actions` | Commit, sync and check CI across one repo or the whole workspace (`commit "message"`, `sync --all`) |
 | `fix-sonar-warnings` | Fix open SonarCloud issues for a project |
 | `token-audit` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |
 
@@ -55,7 +55,7 @@ Plus one agent, `issue-worker`, that implements a single issue on behalf of `sol
 |---|---|
 | all skills | `git`, [`jq`](https://jqlang.org/), and the [`gh` CLI](https://cli.github.com/) authenticated (`gh auth login`) with `repo` and `project` scopes (`gh auth refresh -s project`) |
 | `create-issue`, `issue-triager`, `solve-issues` (optional) | A repo board: a GitHub project linked to the repo, with a single-select `Status` field. Without one, these skills still work from issue refs and skip the board steps |
-| `commit-push-all`, `sync-all`, `check-actions` | Your repos are cloned side by side under one **workspace** folder |
+| `commit` (whole workspace), `sync --all`, `check-actions` | Your repos are cloned side by side under one **workspace** folder |
 | `fix-sonar-warnings` | A SonarCloud project bound to the repo; a `SONAR_TOKEN` for private projects |
 
 ### The board workflow

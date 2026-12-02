@@ -1,22 +1,30 @@
 ---
 name: sync
-description: Pull then push the current repo (no commit), like an IDE's "Sync" button. Use to bring a clean repo up to date and publish already-made commits.
+description: Pull then push without committing, like an IDE's "Sync" button: the current repo, or every repo in the workspace with --all. Use to bring repos up to date and publish already-made commits, e.g. at the start or end of a session.
+argument-hint: "[--all]"
 ---
 
-Pull then push the current repo without committing anything.
+Pull then push without committing anything. `$ARGUMENTS` supports:
+
+- nothing: the current repo.
+- `--all`: every repo in the workspace.
 
 Load the plugin settings once (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh")`, then read single values with `jq -r '.<key> // empty' <<<"$CFG"`.
 
 ## With a configured command
 
-If the `syncCommand` setting is non-null, run it for the current repo and report its output.
+If the `syncCommand` setting is non-null, run it once and report its output. The command decides its own scope (the current repo or the whole workspace).
 
 ## Default: plain git
 
-```bash
-git pull --rebase && git push
-```
+The repos: without `--all`, the current repo. With `--all`, the direct subfolders of the workspace that contain a `.git` folder. The workspace is the `workspaceRoot` setting, or when it is null the parent folder of the current repo (`"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`).
 
-If the working tree has uncommitted changes, `pull --rebase` refuses: report that and suggest `/optivem:commit` first. On a rebase conflict, stop, run `git rebase --abort`, and report it. Never resolve conflicts on your own and never force-push.
+For each repo:
 
-Report whether anything was pulled or pushed.
+1. Skip it (and say why) if it has uncommitted changes (suggest `/optivem:commit` first), is in a detached HEAD state, or its branch has no upstream.
+2. `git -C <repo> pull --rebase`. On a conflict, run `git -C <repo> rebase --abort`, record it, and move on to the next repo. Never resolve conflicts on your own.
+3. `git -C <repo> push` if the branch is ahead of its upstream. Never force-push.
+
+## Report
+
+Which repos were pulled or pushed, which were already up to date, and which were skipped or failed (with the reason).
