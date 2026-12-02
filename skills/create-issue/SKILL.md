@@ -26,8 +26,7 @@ Load the plugin settings (see the plugin README → Settings) for the target rep
 - `strategyRepo`: if non-null, strategy items are filed there (Phase 1). If null, skip that routing rule.
 - `dependencyBoard`: if non-null, every new issue is also added to that owner-level project (Phase 4). If null, skip that step.
 - `repoBoard`: `none` means the target repo opted out of the board workflow (Phase 4).
-- `statuses.backlog`: the repo board's Status name where new issues land (e.g. Inbox or Backlog; default `Todo`).
-- `triageLabel`: if non-null, every new issue gets this label, meaning "not yet triaged" (Phase 3). If the label doesn't exist in the target repo, say so and create it (`gh label create <label> -R <owner/repo> --description "Not yet triaged"`). If null, skip.
+- `statuses.backlog`: the repo board's Status name where new issues land (e.g. Inbox or Backlog; default `Backlog`).
 
 ## Phase 1: Draft
 
@@ -75,7 +74,7 @@ For several issues, show one table (title, repo, labels, one-line summary) and t
 Ask once: *"Create this issue in `<repo>`? (yes / change …)"*, or *"Create these N issues?"* for a table. On yes:
 
 ```bash
-gh issue create -R <owner/repo> --title "<title>" --label "<a,b>[,<triageLabel>]" --body-file - <<'EOF'
+gh issue create -R <owner/repo> --title "<title>" --label "<a,b>" --body-file - <<'EOF'
 <body>
 EOF
 ```

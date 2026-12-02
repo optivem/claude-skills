@@ -1,6 +1,6 @@
 {
   "name": "optivem",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Generic skills for issue-driven, trunk-based development: create, triage and solve GitHub issues, plan big work, fix bugs, and commit/sync/check CI across repos.",
   "author": { "name": "Optivem" },
   "homepage": "https://github.com/optivem/claude-skills",

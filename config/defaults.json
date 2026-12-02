@@ -3,13 +3,12 @@
   "workspaceRoot": null,
   "repoBoard": "auto",
   "statuses": {
-    "backlog": "Todo",
-    "ready": "Todo",
+    "backlog": "Backlog",
+    "ready": "Ready",
     "inProgress": "In Progress",
     "done": "Done",
-    "inReview": null
+    "inReview": "In Review"
   },
-  "triageLabel": null,
   "dependencyBoard": null,
   "strategyRepo": null,
   "commitCommand": null,

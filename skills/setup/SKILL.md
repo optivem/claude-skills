@@ -38,9 +38,9 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
   ```
 
   - **No open linked project:** keep `repoBoard: "auto"`. The board steps will be skipped, so nothing needs setting.
-  - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. ready: Next, Ready, Todo, Up next. inProgress: Now, In Progress, Doing. done: Done, Closed. inReview (optional, `statuses.inReview`): In Review, Review, QA. Leave out any role whose name equals the default.
+  - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. ready: Next, Ready, Todo, Up next. inProgress: Now, In Progress, Doing. done: Done, Closed. inReview (optional, `statuses.inReview`): In Review, Review, QA. Leave out any role whose name equals the default. If the board has no review status, set `inReview: null`.
   - **Statuses describe something else** (e.g. In Review / Waiting on author, a review or support queue), or the board is driven by automation: recommend `repoBoard: "none"` for this repo, so the skills never move its items.
-- **Triage label** (`triageLabel`): check the repo's labels (`gh label list -R "$OWNER/$REPO"`) for one such as `needs-triage`, `triage` or `untriaged`. If one exists, or the board has no separate intake column, recommend it; otherwise `null`.
+- **One column for backlog and ready** (e.g. GitHub's basic Todo board): say that the triager can then only close and merge, and recommend adding a separate Ready column.
 - **Where each value belongs:** a value that holds for all of the user's repos goes in `~/.claude/optivem.json`. One that applies to this repo only, such as `repoBoard: "none"` or statuses that differ from the user's usual ones, goes in `<repo>/.claude/optivem.json`. To judge "usual", look at the boards of two or three sibling repos in the workspace.
 - **Workspace** (`workspaceRoot`): count the git repos in the parent folder of the current repo. If there are several, keep the default (`null`). Otherwise ask where the repos live.
 - **Custom commands** (`commitCommand`, `syncCommand`, `actionsStatusCommand`): check `gh extension list` and the old `CLAUDE.md` section for a tool with commit, sync or actions-status subcommands. Recommend it if found, otherwise plain git (`null`).

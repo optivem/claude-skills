@@ -87,13 +87,6 @@
         "null"
       ],
       "description": "Custom command reporting CI status across the workspace. null = gh run list per repo."
-    },
-    "triageLabel": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "Optional label meaning 'not yet triaged'. create-issue and fix-bug add it to new issues; issue-triager works from issues carrying it. null = triage works from the intake status."
     }
   }
 }
