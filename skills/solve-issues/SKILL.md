@@ -20,7 +20,7 @@ Every question you ask (which issues, an open decision, closing) shows the optio
 
 ### Repo board
 
-Load each target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **backlog** (new issues), **selected** (optional: chosen, not yet refined), **ready** (refined, can start; the user's ordered work list, in board order), **inProgress**, **inAcceptanceTesting** (optional), **inReview** (optional) and **done**. backlog and ready may be the same status.
+Load each target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **backlog** (new issues), **selected** (optional: chosen, not yet refined), **ready** (refined, can start; the user's ordered work list, in board order), **inProgress**, **inReview** (optional, code review), **inAcceptance** (optional, pipeline acceptance tests), **inQa** (optional, manual testing) and **done**. backlog and ready may be the same status.
 
 If `repoBoard` is `none`, the repo opted out of the board workflow: never read or move its board items, and say so once. Otherwise its **repo board** is the repo's first open linked GitHub project; if there is none, skip every board step and say so once. Find the board, then read the queue in board order (this works for org- and user-owned boards; `$QUEUE` is `statuses.ready`):
 
@@ -79,10 +79,12 @@ Then ask **once**, batched: which issues are in scope (with your recommendation)
 
 1. Per issue: done / blocked / skipped, commit SHAs, gate output (pass/fail with the evidence), and decisions you or the worker made on the user's behalf. Never claim "done" without evidence.
 2. If a person needs to verify something (UI behaviour, a judgment call), say exactly what to check.
-3. **Acceptance testing** (if `statuses.inAcceptanceTesting` is set and the repo has a board): once the issue's commits are pushed, move it to the **inAcceptanceTesting** status rather than leaving it in progress, while it goes through acceptance testing (the repo's acceptance stage, QA or sign-off, as its `CLAUDE.md` describes), and say what is awaited. When acceptance testing passes, continue below.
-   **Waiting on CI or a person's check** (if `statuses.inReview` is set and the repo has a board): once acceptance testing has passed (or once the commits are pushed, when there is no acceptance testing step), move it to the **inReview** status and say what is awaited. When the check passes, continue with closing below.
-4. **Propose closing** the issues that are done: *"Close <owner/repo>#N, #M? (yes / not yet)"*. On yes: `gh issue close <N> -R <owner/repo> --comment "Done in <sha(s)>."`.
-   If the board has an "Item closed" workflow it moves the item to the done status. If the board still shows it in progress, in acceptance testing or in review, set it to `statuses.done` yourself (no board or opted out: skip).
+3. **Waiting states** (only when the repo has a board; each is skipped when its setting is null):
+   - **Code review** (`statuses.inReview`): when the issue's work is done, move it to **inReview** and say what the reviewer should look at. When the review passes, continue below.
+   - **Acceptance** (`statuses.inAcceptance`): once the commits are pushed (and review, if any, has passed), move it to **inAcceptance** and **stop there**: the pipeline runs the acceptance tests, and a pipeline workflow (e.g. In Acceptance → In QA on a green run) or a person moves it on. Say so in the hand-back, and don't propose closing it.
+   - **QA** (`statuses.inQa`, when `inAcceptance` is not set): once the commits are pushed, move it to **inQa** and stop there: a person tests it and sets Done.
+4. **Propose closing** the issues that are done and not left in **inAcceptance** or **inQa**: *"Close <owner/repo>#N, #M? (yes / not yet)"*. On yes: `gh issue close <N> -R <owner/repo> --comment "Done in <sha(s)>."`.
+   If the board has an "Item closed" workflow it moves the item to the done status. If the board still shows it in progress or in review, set it to `statuses.done` yourself (no board or opted out: skip).
 5. **Blocked or partly done**: unassign yourself (`--remove-assignee @me`), set its board Status back to the **ready** status (never leave it active; no board or opted out: skip), and propose a comment that records what was done and what remains, so the next session on any computer can resume from the issue.
    - **Waiting on another issue or a release**: propose a native "blocked by" link rather than leaving the wait in prose. On approval: `gh api -X POST repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by -F issue_id=<blocker's numeric id from gh api repos/<owner>/<blocker-repo>/issues/<M> --jq .id>`. If no issue tracks the release or blocker yet, propose one with `/optivem:create-issue`.
    - **Remaining work belongs to another repo**: propose filing it as an issue in that repo (via `/optivem:create-issue`, as a follow-up blocked by this issue). Then propose closing this issue once its own repo's part is done, with a comment linking the follow-up. A leftover checkbox here is invisible to other repos (and to the dependency board, if the `dependencyBoard` setting is set). Example: a `my-org/cli` issue that shipped its part but still has "migrate the api repo's config" unticked → a `my-org/api` issue blocked by it, and the `my-org/cli` issue closes.
@@ -91,7 +93,7 @@ Then ask **once**, batched: which issues are in scope (with your recommendation)
 ## Rules
 
 - **The issue is the source of truth.** No plan files for small issues. Progress lives in commits (which reference the issue) and in ticked checkboxes.
-- **Never close, reopen or comment on an issue without approval**, except the assignment claim, the board Status moves (inProgress on claim, ready after refining, inAcceptanceTesting and inReview while waiting on a check, ready on hand-back) and the checkbox ticks above.
+- **Never close, reopen or comment on an issue without approval**, except the assignment claim, the board Status moves (inProgress on claim, ready after refining, inReview, inAcceptance and inQa while waiting on a check, ready on hand-back) and the checkbox ticks above.
 - **The board sets the order.** With no arguments, work the top of the queue. Never choose the next issue yourself; with no board, ask.
 - **Commit only the repo and files the issue touched**, via the `commitCommand` setting (or plain git when it is null) with explicit paths; never a sweep of other sessions' changes.
 - **Cross-repo references are always `owner/repo#N`**; a bare `#N` means the repo the text lives in.

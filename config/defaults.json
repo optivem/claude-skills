@@ -9,7 +9,8 @@
     "inProgress": "In Progress",
     "done": "Done",
     "inReview": null,
-    "inAcceptanceTesting": null
+    "inAcceptance": null,
+    "inQa": null
   },
   "dependencyBoard": null,
   "strategyRepo": null,

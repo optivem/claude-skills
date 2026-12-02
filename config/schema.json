@@ -55,14 +55,21 @@
             "string",
             "null"
           ],
-          "description": "Optional. Where solve-issues moves an issue, after acceptance testing, while it waits for CI or a person's check, before it is closed. null = no review step."
+          "description": "Optional. Code review: where solve-issues moves an issue when its work is done and a person reviews the code, before acceptance. null = no review step."
         },
-        "inAcceptanceTesting": {
+        "inAcceptance": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Optional. Where solve-issues moves an issue, once its commits are pushed, while it goes through acceptance testing (an acceptance stage, QA or sign-off), before review. null = no acceptance testing step."
+          "description": "Optional. Where solve-issues moves an issue once its commits are pushed, while the pipeline runs the acceptance tests; solve-issues stops there and the pipeline or a person moves it on. null = no acceptance step."
+        },
+        "inQa": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional. Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by pipeline automation, not by solve-issues; a person sets done. null = no QA step."
         }
       }
     },
