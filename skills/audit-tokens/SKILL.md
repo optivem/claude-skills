@@ -1,5 +1,5 @@
 ---
-name: token-audit
+name: audit-tokens
 description: Review skills, agents, commands and CLAUDE.md files for token waste and propose edits that keep their behaviour but cost fewer tokens. Use on this plugin's skills (including this one), your own skills, or any folder of them.
 argument-hint: "[paths or globs] [--apply]"
 ---
@@ -31,6 +31,7 @@ Weigh each finding by how often its cost is paid:
 - **Dead content:** references to skills, files, settings or tools that no longer exist; rules for cases that cannot happen.
 - **Wrong layer:** a project-specific rule in a global file, or a detail that is always loaded but needed only on a rare path. Move it to where it is used.
 - **Expensive instructions:** see item 3 above; propose the cheaper path that is good enough.
+- **Wordy phrasing:** sentences, bullets or tables that can say the same thing in fewer words (filler like "in order to", roundabout phrasing, a paragraph that could be one bullet, a table where a list would do). Show before → after for each. Don't make text so terse that the model or a human could misread it: clarity wins over the last few tokens.
 
 Never count as waste: a rule that changes behaviour, a safety or approval gate, or a guard against a known past mistake. Shorten its wording, but keep it.
 

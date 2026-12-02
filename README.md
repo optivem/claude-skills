@@ -49,7 +49,7 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 | `create-plan`, `refine-plan`, `review-plan`, `explain-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
 | `commit`, `sync`, `check-actions` | Commit, sync and check CI across one repo or the whole workspace (`commit "message"`, `sync --all`) |
 | `fix-sonar-warnings` | Fix open SonarCloud issues for a project |
-| `token-audit` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |
+| `audit-tokens` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |
 
 Plus one agent, `issue-worker`, that implements a single issue on behalf of `solve-issues` and `execute-plan` when a run has several issues or a broad change; a single small issue is done in the session itself, which costs fewer tokens.
 
