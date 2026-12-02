@@ -12,7 +12,8 @@ How to develop and publish the `optivem` plugin.
 | `agents/` | Agents the skills delegate to (`issue-worker`) |
 | `config/defaults.json`, `config/schema.json` | Default settings and their schema |
 | `scripts/config.sh` | Merges defaults, `~/.claude/optivem.json` and `<repo>/.claude/optivem.json`; skills call it as `${CLAUDE_SKILL_DIR}/../../scripts/config.sh` |
-| `scripts/version.sh` | Prints the installed and the latest plugin version; `version.sh update` updates the plugin. The `setup` skill calls it |
+| `scripts/version.sh` | Prints the installed and the latest plugin version; `version.sh update` runs `claude plugin update optivem@claude-skills`, confirms the result with `claude plugin list` and lists any new settings keys. The `setup` and `update` skills call it |
+| `hooks/hooks.json`, `scripts/guard-*.sh` | `PreToolUse` hooks: `guard-shell.sh` blocks raw `git commit`/`push`/`pull` and `gh api` reads of `/contents/` paths (Bash, PowerShell); `guard-agent.sh` blocks `Agent` calls with `isolation: "worktree"`. A command line starting with `OPTIVEM_ALLOW_RAW_GIT=1` may run raw git |
 | `scripts/board.sh` | The repo board: `find`, `list <status>` (board order), `move <item> <status>`, `position <item> [after]`. Takes a status role key or name; exits 3 when the repo opted out (`repoBoard: none`), 4 when it has no open board |
 | `scripts/workspace.sh` | Lists the git repos in the workspace (`workspaceRoot`, or the parent folder of the current repo) as `<owner/repo> <path>` |
 | `scripts/link.sh` | Native issue links: `blocked-by <issue> <blocker>`, `sub-issue <parent> <child>` |
