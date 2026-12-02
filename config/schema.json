@@ -55,14 +55,14 @@
             "string",
             "null"
           ],
-          "description": "Optional. Where solve-issues moves an issue while it waits for CI or a person's check, before it is closed. null = no review step."
+          "description": "Optional. Where solve-issues moves an issue, after acceptance testing, while it waits for CI or a person's check, before it is closed. null = no review step."
         },
         "inAcceptanceTesting": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Optional. Where solve-issues moves an issue, after review, while it goes through acceptance testing (an acceptance stage, QA or sign-off), before it is closed. null = no acceptance testing step."
+          "description": "Optional. Where solve-issues moves an issue, once its commits are pushed, while it goes through acceptance testing (an acceptance stage, QA or sign-off), before review. null = no acceptance testing step."
         }
       }
     },
