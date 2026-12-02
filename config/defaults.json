@@ -3,11 +3,11 @@
   "workspaceRoot": null,
   "repoBoard": "auto",
   "statuses": {
-    "intake": "Todo",
-    "queue": "Todo",
-    "active": "In Progress",
+    "backlog": "Todo",
+    "ready": "Todo",
+    "inProgress": "In Progress",
     "done": "Done",
-    "review": null
+    "inReview": null
   },
   "triageLabel": null,
   "dependencyBoard": null,

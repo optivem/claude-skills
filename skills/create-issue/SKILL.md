@@ -26,7 +26,7 @@ Load the plugin settings (see the plugin README → Settings) for the target rep
 - `strategyRepo`: if non-null, strategy items are filed there (Phase 1). If null, skip that routing rule.
 - `dependencyBoard`: if non-null, every new issue is also added to that owner-level project (Phase 4). If null, skip that step.
 - `repoBoard`: `none` means the target repo opted out of the board workflow (Phase 4).
-- `statuses.intake`: the repo board's Status name where new issues land (e.g. Inbox or Backlog; default `Todo`).
+- `statuses.backlog`: the repo board's Status name where new issues land (e.g. Inbox or Backlog; default `Todo`).
 - `triageLabel`: if non-null, every new issue gets this label, meaning "not yet triaged" (Phase 3). If the label doesn't exist in the target repo, say so and create it (`gh label create <label> -R <owner/repo> --description "Not yet triaged"`). If null, skip.
 
 ## Phase 1: Draft
@@ -84,7 +84,7 @@ Create issues one at a time in a stable order, so references between them can us
 
 ## Phase 4: Boards and dependencies (right after each create)
 
-A repo's **repo board** is its first open linked project, whose Status field has an intake status (`statuses.intake`, e.g. Inbox) where new issues land. If the `dependencyBoard` setting is non-null, that owner-level project shows dependencies across repos; its Status is unused. Approval to create covers these steps.
+A repo's **repo board** is its first open linked project, whose Status field has an intake status (`statuses.backlog`, e.g. Inbox) where new issues land. If the `dependencyBoard` setting is non-null, that owner-level project shows dependencies across repos; its Status is unused. Approval to create covers these steps.
 
 1. **Repo board → intake.** If `repoBoard` is `none`, the repo opted out: don't add the issue to any board or set a status; say so once and go to step 2. Otherwise find the repo's open board (works for org- and user-owned projects):
 
@@ -98,12 +98,12 @@ A repo's **repo board** is its first open linked project, whose Status field has
 
    ```bash
    ITEM=$(gh project item-add "$BOARD" --owner "$OWNER" --url <issue-url> --format json --jq .id)
-   gh project field-list "$BOARD" --owner "$OWNER" --format json   # Status field id + the option id named statuses.intake
+   gh project field-list "$BOARD" --owner "$OWNER" --format json   # Status field id + the option id named statuses.backlog
    PID=$(gh project view "$BOARD" --owner "$OWNER" --format json --jq .id)
    gh project item-edit --id "$ITEM" --project-id "$PID" --field-id <status-field-id> --single-select-option-id <intake-option-id>
    ```
 
-   Look up the field and option ids once per board per run, not once per issue, by option name. If the board's Status field has no option named `statuses.intake`, stop and say so loudly, naming the missing status and the setting key to fix (`statuses.intake`); never fall back to another status.
+   Look up the field and option ids once per board per run, not once per issue, by option name. If the board's Status field has no option named `statuses.backlog`, stop and say so loudly, naming the missing status and the setting key to fix (`statuses.backlog`); never fall back to another status.
 2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `gh project item-add <dependencyBoard> --owner "$OWNER" --url <issue-url>`. Don't set a Status.
 3. **Blocked by.** For each blocking issue from the draft, add a native link (the API takes the blocker's numeric `id`, not its number):
 

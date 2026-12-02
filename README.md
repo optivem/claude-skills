@@ -53,13 +53,13 @@ A repo's board is its first open linked GitHub project. Its `Status` field plays
 
 | Role | Default | What happens there |
 |---|---|---|
-| `intake` | Todo | New issues land here (`/optivem:create-issue`, `/optivem:fix-bug`) |
-| `queue` | Todo | Ordered list of what to work on next, in board order. `/optivem:issue-triager` moves issues here from intake, or closes them |
-| `active` | In Progress | `/optivem:solve-issues` with no arguments takes the top of the queue and moves it here while working |
+| `backlog` | Todo | New issues land here (`/optivem:create-issue`, `/optivem:fix-bug`) |
+| `ready` | Todo | Ordered list of what to work on next, in board order. `/optivem:issue-triager` moves issues here from intake, or closes them |
+| `inProgress` | In Progress | `/optivem:solve-issues` with no arguments takes the top of the queue and moves it here while working |
 | `done` | Done | Closed work |
-| `review` (optional) | none | Where `/optivem:solve-issues` moves an issue while it waits for CI or a person's check |
+| `inReview` (optional) | none | Where `/optivem:solve-issues` moves an issue while it waits for CI or a person's check |
 
-When `intake` and `queue` are the same status (as in GitHub's default board), the triager only closes, merges or marks issues done. If you mark untriaged work with a label instead of a column, set `triageLabel`: new issues get the label, and the triager works from the labelled issues. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
+When `backlog` and `ready` are the same status (as in GitHub's default board), the triager only closes, merges or marks issues done. If you mark untriaged work with a label instead of a column, set `triageLabel`: new issues get the label, and the triager works from the labelled issues. A repo with no linked board, or with `repoBoard: "none"`, skips every board step.
 
 ## Settings
 
@@ -78,7 +78,7 @@ Example `~/.claude/optivem.json` for a Backlog / Ready / In Progress / In Review
 
 ```json
 {
-  "statuses": { "intake": "Backlog", "queue": "Ready", "active": "In Progress", "review": "In Review", "done": "Done" },
+  "statuses": { "backlog": "Backlog", "ready": "Ready", "inProgress": "In Progress", "inReview": "In Review", "done": "Done" },
   "triageLabel": "needs-triage",
   "commitCommand": "gh my-tool commit",
   "syncCommand": "gh my-tool sync",
@@ -98,7 +98,7 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 |---|---|---|
 | `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that the `*-all` skills and cross-repo work cover |
 | `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
-| `statuses` | `{ "intake": "Todo", "queue": "Todo", "active": "In Progress", "done": "Done", "review": null }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
+| `statuses` | `{ "backlog": "Todo", "ready": "Todo", "inProgress": "In Progress", "done": "Done", "inReview": null }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
 | `triageLabel` | `null`: triage works from the intake status | Label meaning "not yet triaged". New issues get it, and the triager works from the issues carrying it |
 | `commitCommand` | `null`: plain `git` (stage the given paths, `git commit`, `git pull --rebase`, `git push`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
 | `syncCommand` | `null`: `git pull --rebase` then `git push` in each repo | Custom command used to sync the workspace |
@@ -113,6 +113,10 @@ The owner (organisation or user) is always derived at runtime with `gh repo view
 - **Generic:** no hardcoded organisations, repositories or paths. Owner, board and workspace are derived at runtime; personal policies come from your own `CLAUDE.md`.
 - **Issues are the source of truth:** work starts as a GitHub issue and progress lives in commits and issue checkboxes.
 - **Autonomous by default:** questions up front, one hand-back at the end.
+
+## Contributing
+
+To develop or publish the plugin, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

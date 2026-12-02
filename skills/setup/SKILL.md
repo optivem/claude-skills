@@ -38,7 +38,7 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
   ```
 
   - **No open linked project:** keep `repoBoard: "auto"`. The board steps will be skipped, so nothing needs setting.
-  - **Statuses fit the four roles:** map them by name. Intake: Inbox, Todo, Backlog, New. Queue: Next, Ready, Todo, Up next. Active: Now, In Progress, Doing. Done: Done, Closed. Review (optional, `statuses.review`): In Review, Review, QA. Leave out any role whose name equals the default.
+  - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. ready: Next, Ready, Todo, Up next. inProgress: Now, In Progress, Doing. done: Done, Closed. inReview (optional, `statuses.inReview`): In Review, Review, QA. Leave out any role whose name equals the default.
   - **Statuses describe something else** (e.g. In Review / Waiting on author, a review or support queue), or the board is driven by automation: recommend `repoBoard: "none"` for this repo, so the skills never move its items.
 - **Triage label** (`triageLabel`): check the repo's labels (`gh label list -R "$OWNER/$REPO"`) for one such as `needs-triage`, `triage` or `untriaged`. If one exists, or the board has no separate intake column, recommend it; otherwise `null`.
 - **Where each value belongs:** a value that holds for all of the user's repos goes in `~/.claude/optivem.json`. One that applies to this repo only, such as `repoBoard: "none"` or statuses that differ from the user's usual ones, goes in `<repo>/.claude/optivem.json`. To judge "usual", look at the boards of two or three sibling repos in the workspace.

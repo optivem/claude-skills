@@ -27,15 +27,15 @@
       "additionalProperties": false,
       "description": "Status option names on the repo board, by role. intake and queue may be the same status.",
       "properties": {
-        "intake": {
+        "backlog": {
           "type": "string",
           "description": "Where new issues land."
         },
-        "queue": {
+        "ready": {
           "type": "string",
           "description": "The ordered list of what to work on next (board order)."
         },
-        "active": {
+        "inProgress": {
           "type": "string",
           "description": "Work in progress."
         },
@@ -43,7 +43,7 @@
           "type": "string",
           "description": "Finished work."
         },
-        "review": {
+        "inReview": {
           "type": [
             "string",
             "null"

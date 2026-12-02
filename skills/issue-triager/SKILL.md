@@ -4,7 +4,7 @@ description: Triage the intake status of a repo's board. Classifies each issue a
 argument-hint: "[<owner>/<repo>] [issue numbers | date range] [--all]"
 ---
 
-Triage the **intake** status of a repo's board: classify each issue as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then, after the user approves, move each one to the **queue** or close it with evidence. Read-only until the user approves the report.
+Triage the **backlog** status of a repo's board: classify each issue as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then, after the user approves, move each one to the **ready** status or close it with evidence. Read-only until the user approves the report.
 
 ## Input
 
@@ -12,7 +12,7 @@ Triage the **intake** status of a repo's board: classify each issue as done, obs
 
 ## Repo board
 
-Load the target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<target clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **intake** (where new issues land, e.g. Inbox) and **queue** (the user's ordered work list, e.g. Next: at most ~5, top = next to do, in board order). Done is `statuses.done`.
+Load the target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../scripts/config.sh" "<target clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **backlog** (where new issues land, e.g. Inbox) and **ready** (the user's ordered work list, e.g. Next: at most ~5, top = next to do, in board order). Done is `statuses.done`.
 
 - If `repoBoard` is `none`, the repo opted out of the board workflow: never read or move board items. Say so once and stop (unless `--all` was given); suggest `--all`, or listing open issues by label (`gh issue list -R <repo> --label <label>`).
 - Otherwise the board is the repo's first open linked project. No open board → say so once and stop the same way.
@@ -91,7 +91,7 @@ Ask once, batched: *"Apply? Close: #… (done), #… (not planned); queue in thi
 - **Done**: `gh issue close <N> -R <repo> --reason completed --comment "Done: <evidence>"`.
 - **Obsolete, or not for now**: `gh issue close <N> -R <repo> --reason "not planned" --comment "<why>"`.
 - **Duplicate**: `gh issue close <N> -R <repo> --reason "not planned" --comment "Duplicate of <owner/repo>#M"`, after merging any missing detail into #M (propose the merged text first).
-- **To the queue**: set Status to `statuses.queue`. Look up the Status field id and the option id by name once with `gh project field-list "$BOARD" --owner "$OWNER" --format json`; if the board has no option with that name, stop and say so loudly, naming the missing status and the setting key to fix (`statuses.queue`), never falling back to another status. Then run `gh project item-edit --id <item-id> --project-id "$BOARD_ID" --field-id <status-field-id> --single-select-option-id <queue-option-id>`.
+- **To the queue**: set Status to `statuses.ready`. Look up the Status field id and the option id by name once with `gh project field-list "$BOARD" --owner "$OWNER" --format json`; if the board has no option with that name, stop and say so loudly, naming the missing status and the setting key to fix (`statuses.ready`), never falling back to another status. Then run `gh project item-edit --id <item-id> --project-id "$BOARD_ID" --field-id <status-field-id> --single-select-option-id <queue-option-id>`.
 - **Order inside the queue**: if the user gave an order, apply it with the `updateProjectV2ItemPosition` GraphQL mutation (`projectId`, `itemId`, `afterId`, where an omitted `afterId` means top), placing items top-down. If that fails, list the order and ask the user to drag the items.
 
 Closed issues move to the done status through the board's "Item closed" workflow. Done when the triaged intake is empty, apart from issues the user chose to leave there (with intake == queue: when every closable issue is closed).

@@ -1,0 +1,35 @@
+# Contributing
+
+How to develop and publish the `optivem` plugin.
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `.claude-plugin/marketplace.json` | The marketplace: this repo is its own marketplace (`claude-skills`), listing one plugin, `optivem`, from `./` |
+| `.claude-plugin/plugin.json` | The plugin manifest, including its `version` |
+| `skills/<name>/SKILL.md` | One skill each, run as `/optivem:<name>` |
+| `agents/` | Agents the skills delegate to (`issue-worker`) |
+| `config/defaults.json`, `config/schema.json` | Default settings and their schema |
+| `scripts/config.sh` | Merges defaults, `~/.claude/optivem.json` and `<repo>/.claude/optivem.json`; skills call it as `${CLAUDE_SKILL_DIR}/../../scripts/config.sh` |
+
+## Develop
+
+1. Clone the repo and edit skills, agents or config in place.
+2. Try your changes without publishing, in one of two ways:
+   - **One session:** `claude --plugin-dir <path-to-clone>` loads the plugin straight from the clone, alongside the installed one.
+   - **As an install:** `/plugin marketplace add <path-to-clone>`, then `/plugin install optivem@claude-skills`. Remove the marketplace again afterwards so you go back to the GitHub one.
+3. After each edit, run `/reload-plugins` in the session to pick it up.
+4. Check the manifests and skills: `claude plugin validate .`
+
+When you change a setting, update all four together: `config/schema.json`, `config/defaults.json`, the README's Settings section, and the `setup` skill that detects and writes it. Run `bash scripts/config.sh` afterwards to check that the merged settings still look right.
+
+## Publish
+
+Users install from the `main` branch on GitHub, so publishing means pushing a new version there.
+
+1. Bump `version` in `.claude-plugin/plugin.json` ([semver](https://semver.org/)). While on `0.x`, bump the minor version for anything that breaks existing settings files or changes how a skill is called, and the patch version otherwise. Claude Code caches each plugin by version, so a change pushed without a bump may not reach users.
+2. Update the README if what users see changed (skills, settings, install steps).
+3. Run `claude plugin validate .`
+4. Commit and push to `main` (`/optivem:commit`). Put the version and the issue in the message, e.g. `Rename status role keys; v0.4.0 (optivem/claude-skills#7)`.
+5. Install the update yourself to check it, using the README's Update steps. If settings keys changed, run `/optivem:setup` to rewrite your settings files.
