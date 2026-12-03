@@ -37,6 +37,8 @@ For each repo that has changes:
 3. Integrate: `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> pull --rebase` (rebases only your unpushed commits; on any conflict stop, run `git -C <repo> rebase --abort`, and report it. Never resolve conflicts on your own).
 4. Push: `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> push`. Never force-push.
 
+For each repo that is already clean and has an upstream, run only steps 3 and 4, so clean repos are brought up to date too. Skip repos in a detached HEAD state or without an upstream.
+
 Never sweep up changes made by others: if a repo has changes you did not make in this session, list them and ask before committing that repo, unless `--paths` limits the commit to your files.
 
 ## Report

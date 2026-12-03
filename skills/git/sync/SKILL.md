@@ -1,6 +1,6 @@
 ---
 name: sync
-description: Pull then push without committing, like an IDE's "Sync" button: the current repo, or every repo in the workspace with --all. Use to bring repos up to date and publish already-made commits, e.g. at the start or end of a session.
+description: Pull then push without committing, like an IDE's "Sync" button: the current repo, or every repo in the workspace with --all. Unlike commit, it never commits and skips repos with uncommitted work (such as another session's), so use it to get up to date or publish already-made commits.
 argument-hint: "[--all]"
 ---
 
