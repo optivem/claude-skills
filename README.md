@@ -62,6 +62,7 @@ Skills are grouped in folders by area under `skills/`; the folder doesn't change
 | | `update` | Update the plugin to the latest version and say whether to run `setup` again. Only runs when you type `/optivem:update` |
 | | `audit-tokens` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |
 | | `fix-sonar-warnings` | Fix open SonarCloud issues for a project |
+| | `check-consistency` | Compare two files or folders that should match, side by side, and flag anything present in only one |
 
 Plus one agent, `issue-worker`, that implements a single issue on behalf of `solve-issues` and `execute-plan` when a run has several issues or a broad change; a single small issue is done in the session itself, which costs fewer tokens.
 
