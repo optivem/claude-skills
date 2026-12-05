@@ -30,12 +30,12 @@ Title `<skill>: <the gap, in a few words>`. Body in the plugin's issue format: *
 
 ## File
 
-**Never a hand-made `gh api .../issues` call** (optivem/claude-skills#159). A gap a skill notes itself is filed through `improve.sh`, which dedupes, labels it `from-users` and puts it on the board's backlog. When the user asks to record a bug, idea or ticket (in the plugin's repo or any other), that is `/optivem:create`, also outside a skill run. For a Bug, Feature or Task type, pass `--type <T>` to `file`.
+**Never a hand-made `gh api .../issues` call** (optivem/claude-skills#159). A gap a skill notes itself is filed through `improve.sh`, which dedupes, labels it `from-users` and `P2` (priority) and puts it on the board's backlog. When the user asks to record a bug, idea or ticket (in the plugin's repo or any other), that is `/optivem:create`, also outside a skill run. For a Bug, Feature or Task type, pass `--type <T>` to `file`.
 
 For each approved draft (body in a scratch file):
 
 1. `bash "$S/improve.sh" search <3-5 key words>`; if an open issue covers it, `bash "$S/improve.sh" plus-one <N> <body-file>` (a +1 and the new case as a comment) instead of filing.
-2. Otherwise `bash "$S/improve.sh" file [--type Bug|Feature|Task] "<title>" <body-file>` (labelled `from-users`; it also puts the issue in the improvement repo board's backlog, or says the board's Auto-add workflow will).
+2. Otherwise `bash "$S/improve.sh" file [--type Bug|Feature|Task] "<title>" <body-file>` (labelled `from-users` and with a priority label, `P2` unless the user states another: `--priority P0|P1|P2|P3`; a repo without that label gets it filed without, and `file` says so; it also puts the issue in the improvement repo board's backlog, or says the board's Auto-add workflow will).
 3. Exit 4: it printed a prefilled `issues/new` link (or the issue URL to react on): give it to the user to click.
 
 Report the issue URLs.

@@ -4,9 +4,9 @@
 #        improve.sh [-C <dir>] search <words>                open issues in improvementRepo matching 2/3 of the words (one
 #                                                            cached list call, matched locally; no search API):
 #                                                            "#<N> <title>" per line (dedupe before filing)
-#        improve.sh [-C <dir>] file [--type <T>] <title> <body-file>
-#                                                            file it, labelled from-users (and of issue type <T>: Bug,
-#                                                            Feature or Task); prints the issue URL, then puts it in
+#        improve.sh [-C <dir>] file [--type <T>] [--priority P0-P3] <title> <body-file>
+#                                                            file it, labelled from-users and P2 (or --priority; dropped
+#                                                            if the repo lacks it), of issue type <T> (Bug, Feature, Task); prints the issue URL, then puts it in
 #                                                            the improvement repo board's backlog (board.sh)
 #        improve.sh [-C <dir>] plus-one <N> [<body-file>]    a +1 reaction on #N, and the file as a comment
 #        improve.sh [-C <dir>] link <title> <body-file>      print a prefilled issues/new link instead
@@ -87,23 +87,30 @@ case "$cmd" in
       | map(select(.s > 0 and .s * 3 >= $n * 2 and (.s >= 2 or $n == 1))) | sort_by(-.s) | .[:10][] | "#\(.i.number) \(.i.title)"' "$cache"
     ;;
   file)
-    type=""
-    if [ "${1:-}" = --type ]; then
-      [ $# -ge 2 ] && [[ "$2" =~ ^(Bug|Feature|Task)$ ]] || usage
-      type="$2"; shift 2
-    fi
+    type=""; prio=P2
+    while [ "${1:-}" = --type ] || [ "${1:-}" = --priority ]; do
+      [ $# -ge 2 ] || usage
+      if [ "$1" = --type ]; then [[ "$2" =~ ^(Bug|Feature|Task)$ ]] || usage; type="$2"
+      else [[ "$2" =~ ^P[0-3]$ ]] || usage; prio="$2"; fi
+      shift 2
+    done
     [ $# -eq 2 ] && [ -f "$2" ] || usage
-    args=(api -X POST "repos/$repo/issues" -f title="$1" -F body=@"$2" -f 'labels[]=from-users' --jq .html_url)
-    # REST takes the issue type in the create call; an owner without issue types refuses it, so retry without.
-    if [ -n "$type" ] && url="$(ghs "${args[@]}" -f type="$type" 2>/dev/null)"; then
-      :
-    elif [ -n "$type" ] && url="$(ghs "${args[@]}" 2>/dev/null)"; then
-      echo "optivem: filed without the issue type $type ($repo refused it)" >&2
-    elif [ -z "$type" ] && url="$(ghs "${args[@]}" 2>/dev/null)"; then
-      :
-    else
+    args=(api -X POST "repos/$repo/issues" -f title="$1" -F body=@"$2" -f 'labels[]=from-users')
+    # REST takes the issue type in the create call; an owner without issue types refuses it, and a repo without the
+    # priority label refuses that (optivem/claude-skills#208): retry without the type, then without the label.
+    url=""
+    for try in tp p t n; do
+      [[ "$try" != *t* || -n "$type" ]] || continue
+      cargs=("${args[@]}" --jq .html_url)
+      [[ "$try" != *t* ]] || cargs+=(-f type="$type")
+      [[ "$try" != *p* ]] || cargs+=(-f "labels[]=$prio")
+      if url="$(ghs "${cargs[@]}" 2>/dev/null)"; then
+        [ -z "$type" ] || [[ "$try" == *t* ]] || echo "optivem: filed without the issue type $type ($repo refused it)" >&2
+        [[ "$try" == *p* ]] || echo "optivem: filed without the priority label $prio ($repo has no such label)" >&2
+        break
+      fi
       url=""
-    fi
+    done
     if [ -n "$url" ]; then
       echo "$url"
       intake "$url"

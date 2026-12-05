@@ -18,6 +18,7 @@ cat > "$tmp/bin/gh" <<'SH'
 case "$*" in
   "api -X POST repos/optivem/claude-skills/issues "*)
     printf '%s\n' "$*" >> "$STUB_DIR/create"
+    if [ "${STUB_REFUSE_PRIO:-}" = 1 ] && [[ "$*" == *"labels[]=P"* ]]; then echo "HTTP 422" >&2; exit 1; fi
     if [ "${STUB_REFUSE_TYPE:-}" = 1 ] && [[ "$*" == *"type="* ]]; then echo "HTTP 422" >&2; exit 1; fi
     echo "https://github.com/optivem/claude-skills/issues/9" ;;
   *) echo "gh stub: unexpected: $*" >&2; exit 1 ;;
@@ -55,6 +56,18 @@ case="bad type"
 run file --type Epic "x: y" "$tmp/body.md"
 ok "usage exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 ok "nothing filed" "$([ ! -f "$STUB_DIR/create" ]; echo $?)"
+
+case="priority label"
+run file "x: y" "$tmp/body.md"
+ok "P2 by default" "$(grep -q 'labels\[\]=P2' "$STUB_DIR/create"; echo $?)"
+run file --priority P1 "x: y" "$tmp/body.md"
+ok "P1 when asked" "$(grep -q 'labels\[\]=P1' "$STUB_DIR/create"; echo $?)"
+STUB_REFUSE_PRIO=1 run file --type Bug "x: y" "$tmp/body.md"
+ok "exit 0 (got $rc)" "$rc"
+ok "retried without the label, type kept" "$(! tail -1 "$STUB_DIR/create" | grep -q 'labels\[\]=P' && tail -1 "$STUB_DIR/create" | grep -q 'type=Bug'; echo $?)"
+ok "says it" "$(grep -q 'without the priority label P2' "$tmp/err"; echo $?)"
+run file --priority P9 "x: y" "$tmp/body.md"
+ok "bad priority is usage (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 
 echo "improve: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
