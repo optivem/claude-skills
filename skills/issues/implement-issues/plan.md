@@ -52,7 +52,7 @@ Steps, so the plan runs unattended:
 
 Use the decisions settled in step 4; ask nothing (mid-run: **Unattended**, park). Read the `CLAUDE.md` of every repo the plan touches: its verification gate and rules apply.
 
-**The plan file**: items are numbered in any format (`## Step 1:`, `### 1.`, `- [ ] Step 1`, …). Read its issue's latest **Resume notes** comment (left by `/optivem:commit --stop`): if it is newer than the plan's last commit, its next step wins over the `▶ Next executable step` block. Plans are processed by removal: each item is deleted as soon as it is resolved (done, skipped or rejected; a rejection that creates new work adds an item for it). A **deferred** item stays as `- [ ] Item N: … — ⏳ Deferred: <reason>`. The plan file is deleted when no items remain, and `plans/` when it becomes empty. Git history is the record of what was done.
+**The plan file**: items are numbered in any format (`## Step 1:`, `### 1.`, `- [ ] Step 1`, …). Read its issue's latest **Resume notes** comment (left by `/optivem:pause`): if it is newer than the plan's last commit, its next step wins over the `▶ Next executable step` block. Plans are processed by removal: each item is deleted as soon as it is resolved (done, skipped or rejected; a rejection that creates new work adds an item for it). A **deferred** item stays as `- [ ] Item N: … — ⏳ Deferred: <reason>`. The plan file is deleted when no items remain, and `plans/` when it becomes empty. Git history is the record of what was done.
 
 Before work starts (these edits ride along with the item commits; no separate commit):
 

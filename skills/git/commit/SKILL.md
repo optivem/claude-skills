@@ -1,13 +1,13 @@
 ---
 name: commit
-description: Commit, pull and push the current repo or every dirty repo in the workspace (--repo/--paths for a surgical commit). --sync pulls and pushes without committing; --stop winds the session down and says if it is safe to /clear.
-argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\" | --sync [--all] | --stop"
+description: Commit, pull and push the current repo or every dirty repo in the workspace (--repo/--paths for a surgical commit). --sync pulls and pushes without committing.
+argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\" | --sync [--all]"
 ---
 
-Commit, pull and push. Two other modes, each in a file read only when its flag is given:
+Commit, pull and push. One other mode, in a file read only when its flag is given:
 
 - `--sync [--all]`: pull then push without committing, like an IDE's "Sync" button: follow [sync.md](sync.md).
-- `--stop`: stop work mid-task (stop background tasks, commit and push everything, leave **Resume notes**, say whether it is safe to `/clear`): follow [stop.md](stop.md). Only when the user typed it.
+- `--stop` was renamed to `/optivem:pause`: tell the user so, and stop.
 
 Otherwise `$ARGUMENTS` supports:
 
