@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Continuous improvement: file the plugin gaps a run hit as issues in the `improvementRepo` setting (REST).
 # Usage: improve.sh [-C <dir>] version                       the installed plugin version
-#        improve.sh [-C <dir>] search <words>                open issues in improvementRepo matching the words:
+#        improve.sh [-C <dir>] search <words>                open issues in improvementRepo matching most words (one
+#                                                            cached list call, matched locally; no search API):
 #                                                            "#<N> <title>" per line (dedupe before filing)
 #        improve.sh [-C <dir>] file <title> <body-file>      file it, labelled from-users; prints the issue URL, then
 #                                                            puts it in the improvement repo board's backlog (board.sh)
@@ -16,7 +17,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 dir=.
@@ -62,8 +63,25 @@ repo="$(target)"
 case "$cmd" in
   search)
     [ $# -ge 1 ] || usage
-    ghs api -X GET search/issues -f q="repo:$repo is:issue is:open in:title,body $*" -f per_page=10 \
-      --jq '.items[] | "#\(.number) \(.title)"' || die "could not search the issues of $repo"
+    # One list call per repo, cached for 10 minutes and matched locally: the search API's secondary rate limit
+    # refuses several searches in a row (optivem/claude-skills#117). Ranked by how many words hit title or body.
+    cache="${TMPDIR:-/tmp}/optivem-improve-${repo//\//_}.json"
+    if [ -z "$(find "$cache" -mmin -10 2>/dev/null)" ]; then
+      : > "$cache.tmp"
+      for page in 1 2 3; do
+        out="$(ghs api "repos/$repo/issues?state=open&per_page=100&page=$page" \
+          --jq '[.[] | select(.pull_request | not) | {number, title, body: (.body // "")}]')" \
+          || { rm -f "$cache.tmp"; die "could not list the issues of $repo"; }
+        echo "$out" >> "$cache.tmp"
+        [ "$(jqr 'length' <<<"$out")" -eq 100 ] || break
+      done
+      jqr -s 'add' "$cache.tmp" > "$cache" && rm -f "$cache.tmp"
+    fi
+    jqr -r --arg w "$*" '($w | ascii_downcase | [splits("[^a-z0-9#-]+")] | map(select(length > 2))) as $ws
+      | ($ws | length) as $n
+      | map(. as $i | ($i.title + " " + $i.body | ascii_downcase) as $t
+          | {i: $i, s: ([$ws[] | select(. as $x | $t | contains($x))] | length)})
+      | map(select(.s > 0 and .s * 2 >= $n)) | sort_by(-.s) | .[:10][] | "#\(.i.number) \(.i.title)"' "$cache"
     ;;
   file)
     [ $# -eq 2 ] && [ -f "$2" ] || usage
