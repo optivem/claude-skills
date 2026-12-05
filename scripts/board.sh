@@ -6,7 +6,10 @@
 #   find                      print the board: number=, id=, owner=, title=, url=, then one status=<name> per Status option
 #   list <status>             print the open issues in that status, in board order: <item-id> <ref> <title>
 #                             (<ref> is #N for the repo's own issues, owner/repo#N for others)
-#   move <item> <status>      set the item's Status
+#   move <item> <status>      set the item's Status. When the board can't be reached (exit 5) and the clone has
+#                             .github/workflows/board-move.yml, dispatches that workflow instead (REST) for an issue
+#                             <item>, prints "move queued: <run list url>" and exits 0. BOARD_DRY_RUN=1 prints the
+#                             dispatch request instead of sending it
 #   position <item> [after]   put the item right after another item; no [after] = top of the board
 #   create <status>...        create the repo board: a project titled after the repo, under its owner, with Status
 #                             options set to exactly these names in this order, linked to the repo; prints as find.
@@ -24,16 +27,17 @@
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 the repo opted out (repoBoard: none), 4 the repo has no open board,
 # 5 the board can't be reached from this session (GitHub GraphQL blocked, e.g. a cloud/phone session, or the repo
-# isn't attached to it): skip board steps.
+# isn't attached to it, and no board-move workflow could take the move): skip board steps.
 # create can't switch on the project's "Item closed -> Done" workflow (no API): do it at <url>/workflows.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 blocked_msg="the board can't be reached from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping board steps"
 . "$here/lib.sh"
 gql() { ghs api graphql "$@"; }
 
+orig=("$@")
 dir=. slug=
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -54,6 +58,27 @@ case "$cmd:$#" in
             [ -z "$dup" ] || die "status names must be unique; repeated: $dup" ;;
   *) usage ;;
 esac
+
+# move from a session that can't reach the board: queue the board-move workflow instead (issues only).
+if [ "$cmd" = move ] && [ -z "${BOARD_NO_DISPATCH:-}" ]; then
+  rc=0; BOARD_NO_DISPATCH=1 bash "${BASH_SOURCE[0]}" "${orig[@]}" || rc=$?
+  [ "$rc" -eq 5 ] || exit "$rc"
+  wf=board-move.yml
+  case "$1" in PVTI_*) exit 5 ;; esac
+  [ -f "$dir/.github/workflows/$wf" ] || exit 5
+  [ -n "$slug" ] || slug="$(repo_of "$dir")" || exit 5
+  ref="$(git -C "$dir" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')" || ref=""
+  [ -n "$ref" ] || [ -n "${BOARD_DRY_RUN:-}" ] || ref="$(ghs api "repos/$slug" --jq .default_branch)" || exit 5
+  ref="${ref:-main}"
+  if [ -n "${BOARD_DRY_RUN:-}" ]; then
+    echo "dry run: gh api -X POST repos/$slug/actions/workflows/$wf/dispatches -f ref=$ref -f inputs[issue]=$1 -f inputs[status]=$2"
+  else
+    ghs api -X POST "repos/$slug/actions/workflows/$wf/dispatches" -f ref="$ref" -f "inputs[issue]=$1" -f "inputs[status]=$2" >/dev/null \
+      || die "could not dispatch $wf on $slug"
+  fi
+  echo "move queued: https://github.com/$slug/actions/workflows/$wf"
+  exit 0
+fi
 
 cfg="$(bash "$here/config.sh" "$dir")"
 if [ -z "$slug" ]; then
