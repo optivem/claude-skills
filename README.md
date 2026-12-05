@@ -6,7 +6,7 @@ Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, t
 
 ## Commands
 
-Two main commands carry the workflow: **create issues**, then **implement them**. Three utilities cover the rest.
+Two main commands carry the workflow: **create issues**, then **implement them**. Four utilities cover the rest.
 
 ### Main commands
 
@@ -29,6 +29,7 @@ How `/optivem:implement-issues` runs:
 | Command | What it does |
 |---|---|
 | `/optivem:status` | Read-only: open tickets per board status (no board: by priority label), red pipelines with their errors (tracked or not), and what waits on you (decisions, discussion tickets, parked tickets, `human` tickets, the last run's **Needs your attention**). The counting is `scripts/status.sh`, which you can run yourself. `--repo <name>` or `--workspace`. `--walk` takes you through the open `human` tickets one by one (what to do, how to prove it, a check where it can run one) and closes each only when you confirm it: the one thing `status` writes besides `--audit`'s tickets. `--audit` has a read-only Sonnet subagent compare your setup (skills, hooks, permissions, workflows, evals, scheduled runs, MCP, `CLAUDE.md`, models) with what Claude Code offers today, read from the live docs and `claude --help`, and reports the unused features with their value, cost and a recommendation; each gap you accept is filed as an improvement ticket |
+| `/optivem:discuss` | Go through what waits on your judgment, one topic at a time: discussion and `Decide:` tickets, parked decisions, open questions on tickets. Claude orders the agenda (what unblocks the most work first, then priority, quick before deep, oldest) and explains the order; per topic a short brief, the options and a recommended answer; each answer is written on its ticket, a settled discussion ticket is closed, a parked ticket goes back to the queue and follow-up tickets are filed. `--repo <name>` or `--workspace`, or refs. Only runs when you type it |
 | `/optivem:commit` | Commit, pull and push the current repo or every dirty repo in the workspace (`commit "message"`, or no message: written from the diff and shown; `--repo` and `--paths` for a surgical commit; changes another session made are asked about once, for all repos). `--sync [--all]` pulls and pushes without committing. `--stop` winds a session down: stops background tasks, commits and pushes everything, leaves a **Resume notes** comment and the right board status on every touched issue, updates active plans, and ends with the resume command and "Safe to /clear" or why not (only when you type it) |
 | `/optivem:setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you. `/optivem:setup "<change>"` (e.g. `"turn off In Review, except shop"`) changes settings across the workspace: your file for the rule, repo files for the exceptions, one diff to confirm, one commit per repo. `--update` updates the plugin. Only runs when you type it |
 
@@ -111,7 +112,7 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 
 ## What's inside
 
-Skills are grouped in folders by area under `skills/` (`issues/`: `create-issues`, `implement-issues`, `status`; `git/`: `commit`; `maintenance/`: `setup`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement-issues/triage.md`, `commit/stop.md`), read only at that step, so it costs no context otherwise.
+Skills are grouped in folders by area under `skills/` (`issues/`: `create-issues`, `implement-issues`, `status`, `discuss`; `git/`: `commit`; `maintenance/`: `setup`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement-issues/triage.md`, `commit/stop.md`), read only at that step, so it costs no context otherwise.
 
 `evals/`: Skill eval suite for `claude plugin eval` (a prompt.md plus graders/*.md per case); runs in CI when the ANTHROPIC_API_KEY secret is set (optivem/claude-skills#87).
 

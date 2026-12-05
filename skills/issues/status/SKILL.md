@@ -25,7 +25,7 @@ A short, read-only picture of where the work stands: open tickets per status, re
 ## 2. Explain
 
 - **Pipelines**: `pipeline custom <command>`: run that command and report its output. Per `fail` line, `gh run view <id> -R <owner/repo> --log-failed` and keep the first real error line; check each `tracked` hit (same workflow; same run id or error) and show "tracked: `<owner/repo>#N`" or "untracked".
-- **Waiting on you**: the `waiting` lines grouped by kind (`discussion`: never closed without your yes; `human`: `/optivem:status --walk` walks through them).
+- **Waiting on you**: the `waiting` lines grouped by kind (`discussion`, `decision`, `parked`: `/optivem:discuss` goes through them one by one, never closed without your yes; `human`: `/optivem:status --walk` walks through them).
 - **Last run**: its state and progress, and the **Needs your attention** items of its summary comment (one read: its latest comment).
 
 ## Output
