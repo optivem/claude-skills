@@ -249,7 +249,7 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 | `branchingStrategy` | `"trunk-based"` | How work reaches `main`; see the table below |
 | `commitCommand` | `null`: [`scripts/commit.sh`](scripts/commit.sh) (stage the given paths, commit, then pull and push per `branchingStrategy`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
 | `syncCommand` | `null`: [`scripts/sync.sh`](scripts/sync.sh) (pull, then push, per `branchingStrategy`) | Custom command used to sync the workspace |
-| `actionsStatusCommand` | `null`: `gh run list` per repo in the workspace | Custom command used to report CI status across the workspace |
+| `actionsStatusCommand` | `null`: [`scripts/actions.sh`](scripts/actions.sh) (REST: per repo the latest run of each workflow on the default branch, and the open issues tracking each failure) | Custom command used to report CI status across the workspace |
 | `strategyRepo` | `null`: no special routing | Private `owner/repo` that receives strategy, product, roadmap and client issues, never a public repo |
 | `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |
 | `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering (also the repo order of `/optivem:implement-issues --workspace`) when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order |

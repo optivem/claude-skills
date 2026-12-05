@@ -133,7 +133,7 @@
         "string",
         "null"
       ],
-      "description": "Custom command reporting CI status across the workspace. null = gh run list per repo."
+      "description": "Custom command reporting CI status across the workspace. null = scripts/actions.sh (REST): per repo the latest run of each workflow on the default branch, and the open issues tracking each failure."
     },
     "improvementRepo": {
       "type": [

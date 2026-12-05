@@ -3,7 +3,8 @@
 # Usage: improve.sh [-C <dir>] version                       the installed plugin version
 #        improve.sh [-C <dir>] search <words>                open issues in improvementRepo matching the words:
 #                                                            "#<N> <title>" per line (dedupe before filing)
-#        improve.sh [-C <dir>] file <title> <body-file>      file it, labelled from-users; prints the issue URL
+#        improve.sh [-C <dir>] file <title> <body-file>      file it, labelled from-users; prints the issue URL, then
+#                                                            puts it in the improvement repo board's backlog (board.sh)
 #        improve.sh [-C <dir>] plus-one <N> [<body-file>]    a +1 reaction on #N, and the file as a comment
 #        improve.sh [-C <dir>] link <title> <body-file>      print a prefilled issues/new link instead
 #        improve.sh [-C <dir>] count                         from-users issues: last 7 days, open, open by skill
@@ -15,7 +16,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 dir=.
@@ -40,6 +41,19 @@ link() {
     '"https://github.com/\($r)/issues/new?labels=from-users&title=\($t | @uri)&body=\($b | @uri)"'
 }
 
+# Put a filed issue in the backlog of the improvement repo's board, without relying on the board's Auto-add
+# workflow. Its settings apply only in that repo's own clone (elsewhere: defaults and ~/.claude/optivem.json).
+# Best effort: most users can't write to that board, so a failure leaves it to Auto-add (CONTRIBUTING: Publish).
+intake() {
+  local c=/ out
+  [ "$(repo_of "$dir" 2>/dev/null)" != "$repo" ] || c="$dir"
+  if out="$(BOARD_NO_DISPATCH=1 bash "$here/board.sh" -C "$c" -R "$repo" move "$1" backlog 2>&1)"; then
+    echo "optivem: added to the board of $repo (${out#* })" >&2
+  else
+    echo "optivem: not added to the board of $repo ($(tail -1 <<<"$out" | sed 's/^optivem: //')); its Auto-add workflow puts it in intake" >&2
+  fi
+}
+
 case "$cmd" in
   version) [ $# -eq 0 ] || usage; version; exit 0 ;;
 esac
@@ -56,6 +70,7 @@ case "$cmd" in
     if url="$(ghs api -X POST "repos/$repo/issues" -f title="$1" -F body=@"$2" -f 'labels[]=from-users' \
         --jq .html_url 2>/dev/null)"; then
       echo "$url"
+      intake "$url"
     else
       echo "optivem: could not file the issue in $repo; open this link to file it yourself:" >&2
       link "$1" "$2"
