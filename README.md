@@ -69,7 +69,7 @@ Skills are grouped in folders by area under `skills/`; the folder doesn't change
 | | `fix-sonar-warnings` | Fix open SonarCloud issues for a project |
 | | `check-consistency` | Compare two files or folders that should match, side by side, and flag anything present in only one |
 
-Plus one agent, `issue-worker`, that implements a single issue on behalf of `solve-issues` and `execute-plan` when a run has several issues or a broad change; a single small issue is done in the session itself, which costs fewer tokens.
+Plus one agent, `issue-worker`, that implements a single issue (or a group of issues that share files, one commit each) on behalf of `solve-issues` and `execute-plan` when a run has several issues or a broad change; a single small issue is done in the session itself, which costs fewer tokens.
 
 ### Hooks
 
