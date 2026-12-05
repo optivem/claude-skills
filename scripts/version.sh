@@ -73,6 +73,13 @@ quick_check() {
     latest="$(curl -fsSL -m 3 "https://raw.githubusercontent.com/$slug/main/.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null | tr -d '\r')" || latest=""
     printf '%s' "$latest" > "$cache" 2>/dev/null || true   # empty = offline, also cached so an offline session isn't slowed again
   fi
+  # raw.githubusercontent.com serves main a few minutes late after a push; the marketplace clone the user-level hook
+  # has just refreshed (git) is current, so its manifest counts as a newer answer.
+  case "$here" in
+    */plugins/marketplaces/*)
+      local mv; mv="$(jqr '.version' "$manifest" 2>/dev/null)" || mv=""
+      if [ -n "$mv" ] && [ -n "$latest" ] && { [ "$(printf '%s\n%s\n' "$latest" "$mv" | sort -V | tail -n1)" = "$mv" ]; }; then latest="$mv"; fi ;;
+  esac
   # Run from the marketplace clone, the hook is the user-level one from cloud-hook.sh: it always says the version,
   # so every cloud session shows it at start; the plugin's own hook (from the cache) stays silent when current.
   if [ -z "$latest" ] || [ "$latest" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" != "$installed" ]; then

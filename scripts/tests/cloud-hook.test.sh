@@ -78,6 +78,10 @@ out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$cache/
 check "plugin's own hook, current: silent" '[ -z "$out" ]'
 out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$mkt/scripts/version.sh" --check)"
 check "plain --check, current: silent (skills' first step)" '[ -z "$out" ]'
+printf '{"version":"2.1.0","repository":"https://github.com/o/r"}\n' > "$mkt/.claude-plugin/plugin.json"; rm -f "$tmp"/optivem-version-*
+out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$mkt/scripts/version.sh" --check)"
+check "CDN behind the refreshed marketplace clone: the clone's version counts" 'printf "%s" "$out" | grep -q "the latest is 2.1.0 on main"'
+printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$mkt/.claude-plugin/plugin.json"
 printf '#!/usr/bin/env bash\nexit 7\n' > "$tmp/bin/curl"; rm -f "$tmp"/optivem-version-*
 out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$mkt/scripts/version.sh" --check --hook)"
 check "user-level hook, offline: says main could not be checked" 'printf "%s" "$out" | grep -q "could not check main"'
