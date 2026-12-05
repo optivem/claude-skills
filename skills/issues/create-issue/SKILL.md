@@ -4,7 +4,7 @@ description: Turn an idea, a bug, a failure (CI run, log, stack trace) or a hand
 argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list or transcript] [--defer-questions]"
 ---
 
-Turn an idea, a bug, a failure, a backlog item or a hand-off into a GitHub issue in the repo that will do the work. Drafts the issue, settles open questions with the user, checks for duplicates, and creates it without asking for approval (a default) and reports it. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer, and defaults are not asked (`solve-issues` rules).
+Turn an idea, a bug, a failure, a backlog item or a hand-off into a GitHub issue in the repo that will do the work. Drafts the issue, settles open questions with the user, checks for duplicates, and creates it without asking for approval (a default) and reports it. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer, defaults are not asked, and plugin gaps get one question at the end (`solve-issues` rules).
 
 ## When to use which command
 

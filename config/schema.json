@@ -134,6 +134,14 @@
         "null"
       ],
       "description": "Custom command reporting CI status across the workspace. null = gh run list per repo."
+    },
+    "improvementRepo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[^/]+/[^/]+$",
+      "description": "owner/repo where a skill offers, once at the end of a run that hit a plugin gap, to file it as a from-users improvement issue (nothing is filed without your yes). null = off."
     }
   }
 }

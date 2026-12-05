@@ -19,5 +19,6 @@
   "branchingStrategy": "trunk-based",
   "commitCommand": null,
   "syncCommand": null,
-  "actionsStatusCommand": null
+  "actionsStatusCommand": null,
+  "improvementRepo": "optivem/claude-skills"
 }

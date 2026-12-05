@@ -6,7 +6,7 @@ argument-hint: "[<owner>/<repo>] [issue numbers | date range] [--all] [--workspa
 
 Triage the **backlog** status of a repo's board: classify each issue as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then close the done, obsolete and duplicate ones with an evidence comment (a default, `solve-issues` rule) and move the rest to the **ready** status as the user approves. Read-only until the report's one question is answered.
 
-`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh" <target clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`. Questions show a recommended answer, and defaults are not asked (`solve-issues` rules).
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh" <target clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`. Questions show a recommended answer, defaults are not asked, and plugin gaps get one question at the end (`solve-issues` rules).
 
 ## Input
 
@@ -97,6 +97,9 @@ A single markdown report with these sections:
 - Drift: #NN (P3) ranked above #MM (P1) — raise #NN to P1?
 - Guards: N open P0s (more than 2) | #NN P3, untouched since <date> — close or re-prioritise?
 
+## From users (only when the repo is the `improvementRepo` setting: `bash "$S/improve.sh" -C <target clone dir> count`)
+- from-users: N in the last 7 days, M open (<skill> N, …)
+
 ## Queue (proposed order)
 1. #NN — <title> (already queued | from intake)
 - Not now (stays in intake, or close as not planned): #NN, #MM
@@ -132,5 +135,5 @@ Closed issues move to the done status through the board's "Item closed" workflow
 
 ## GitHub rate-limit discipline (strict)
 
-- **Read:** one batched list call per 100 issues (Process step 1), zero `gh` calls per issue (evidence comes from local clones), and at most ~5 extra `gh` calls per run, board queries and `priority.sh missing` included; state the count in the report footer. Never read issues one by one or file contents via `gh api`; if a repo isn't cloned, ask the user to clone it.
+- **Read:** one batched list call per 100 issues (Process step 1), zero `gh` calls per issue (evidence comes from local clones), and at most ~5 extra `gh` calls per run, board queries, `priority.sh missing` and `improve.sh count` included; state the count in the report footer. Never read issues one by one or file contents via `gh api`; if a repo isn't cloned, ask the user to clone it.
 - **Apply** is the only exception: two calls per close, up to three per priority change, about two per Status move or reorder.

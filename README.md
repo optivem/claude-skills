@@ -217,6 +217,7 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 | `strategyRepo` | `null`: no special routing | Private `owner/repo` that receives strategy, product, roadmap and client issues, never a public repo |
 | `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |
 | `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering (also the repo order of `/optivem:triage-issues --workspace`) when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order |
+| `improvementRepo` | `"optivem/claude-skills"` | Where plugin gaps a run hit are offered as `from-users` improvement issues (see [Continuous improvement](#continuous-improvement)). `null` turns it off |
 | `queueLimit` | `null`: no limit | Most issues one `/optivem:solve-issues` run takes from the queue or the open list, and most issues `/optivem:triage-issues` puts in the queue. Set a number to work in smaller batches |
 
 `branchingStrategy` decides how `main` gets into your work (pull) and how your work gets into `main` (merge):
@@ -250,6 +251,10 @@ Decided in optivem/claude-skills#64 (2026-12-05). A default is done without aski
 | Closing a solved ticket | Asked, as one batched question in the final summary (`manage`: its **Needs you** section) | You confirm the work is what you wanted |
 
 Open design decisions are still asked up front, and a `discussion` ticket is never closed by default. Other approvals (priority labels, queue order, plan deletions) are unchanged.
+
+### Continuous improvement
+
+When a skill hits a gap in the plugin (a fallback such as no board, a script error, a refused command, an unclear step, a step you had to do by hand, a correction or extra instruction you had to give, or avoidable token waste), it notes it and carries on. At the end of the run it asks **one** question: *"Propose N improvements to the optivem plugin?"*, with a one-line title per draft; a run without gaps asks nothing, and nothing is filed without your yes (`manage` puts the question in its **Needs you**, also when unattended). Each draft is a plugin-format issue (Why, Steps to reproduce, Done when, skill and plugin version) with your repo names, paths, issue text, code and settings values replaced by placeholders such as `<repo>` and `<path>`. Before filing, `scripts/improve.sh` searches the open issues; a match gets a 👍 and the new case as a comment instead. Filed issues are labelled `from-users` in the `improvementRepo` setting (default `optivem/claude-skills`; `null` turns this off); when the session can't file there, you get a prefilled `issues/new` link. When such a ticket is closed, its closing comment names the plugin version with the fix, so everyone who 👍'd it is notified. Triaging the improvement repo shows how many `from-users` tickets came in over the last 7 days and per skill. The shared rule is in [`skills/issues/solve-issues/improvements.md`](skills/issues/solve-issues/improvements.md).
 
 ## Contributing
 

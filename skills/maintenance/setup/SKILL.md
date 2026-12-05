@@ -48,6 +48,7 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
 - **Strategy repo** (`strategyRepo`): ask only if the owner has a private repo whose name suggests strategy or planning. Otherwise `null`.
 - **Priority labels** (`P0`–`P3`, not a setting): `bash "$S/priority.sh" -C "<repo-dir>" missing` lists the ones the repo lacks (REST, so it works in phone and web sessions too). If any are missing, recommend creating them: triage and create-issue set them, and without a board the open list is worked by them.
 - **Allow the commit and sync scripts** (not a setting): in auto mode each Bash call is judged on its own, and unattended commits have been refused; a `permissions.allow` rule is resolved first and removes the doubt. If neither `<repo>/.claude/settings.json` nor `~/.claude/settings.json` has them, recommend adding `"Bash(bash */scripts/commit.sh*)"` and `"Bash(bash */scripts/sync.sh*)"` (they match how skills call them, `bash "<plugin dir>/scripts/commit.sh" ...`) to the repo's `.claude/settings.json`, committed so cloud sessions read it; the user file is the alternative (every repo, but not cloud sessions).
+- **Continuous improvement** (`improvementRepo`, default `optivem/claude-skills`): show the effective value. Don't ask unless the user wants it off (`null`) or pointed at a fork.
 - **Queue size** (`queueLimit`): show the effective value (`null`: no limit, every still-valid issue is queued and solved in one run). Don't ask about it unless the user wants smaller batches.
 
 ## 4. Confirm
@@ -91,5 +92,7 @@ For a `"<change>"` argument. Prerequisites and detection (steps 1 and 3) are ski
 7. Re-run `config.sh "<path>"` for each repo touched and check the changed keys have the confirmed values.
 
 ## Report
+
+Plugin gaps setup hit get one question at the end (`solve-issues` rules).
 
 The files written, the effective settings, the prerequisites still missing, and the next step (e.g. `/optivem:triage-issues` once the board is set up).

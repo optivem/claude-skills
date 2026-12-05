@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Continuous improvement: file the plugin gaps a run hit as issues in the `improvementRepo` setting (REST).
+# Usage: improve.sh [-C <dir>] version                       the installed plugin version
+#        improve.sh [-C <dir>] search <words>                open issues in improvementRepo matching the words:
+#                                                            "#<N> <title>" per line (dedupe before filing)
+#        improve.sh [-C <dir>] file <title> <body-file>      file it, labelled from-users; prints the issue URL
+#        improve.sh [-C <dir>] plus-one <N> [<body-file>]    a +1 reaction on #N, and the file as a comment
+#        improve.sh [-C <dir>] link <title> <body-file>      print a prefilled issues/new link instead
+#        improve.sh [-C <dir>] count                         from-users issues: last 7 days, open, open by skill
+# -C picks the repo whose settings apply (default: the current directory). Titles start with the skill name
+# ("manage: ..."), so `count` can group by it.
+#
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 3 improvementRepo is null (the feature is off: do nothing),
+# 4 (file, plus-one) not filed: the prefilled link (file) or the reason is printed, hand it to the user.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+usage() { sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+. "$here/lib.sh"
+
+dir=.
+if [ "${1:-}" = -C ]; then [ $# -ge 2 ] || usage; dir="$2"; shift 2; fi
+[ $# -ge 1 ] || usage
+cmd="$1"; shift
+case "$cmd" in -h|--help) usage ;; esac
+
+version() { jqr '.version' "$here/../.claude-plugin/plugin.json"; }
+target() {
+  local r
+  r="$(bash "$here/config.sh" "$dir" | jqr '.improvementRepo // empty')" || die "could not read the settings"
+  [ -n "$r" ] || { echo "optivem: improvementRepo is null: continuous improvement is off" >&2; exit 3; }
+  echo "$r"
+}
+# A prefilled new-issue link; GitHub refuses very long URLs, so the body is cut to 4000 characters.
+link() {
+  local body
+  body="$(head -c 4000 "$2")"
+  [ "$(wc -c <"$2")" -le 4000 ] || body="$body"$'\n\n(cut to fit the link)'
+  jqr -n --arg r "$repo" --arg t "$1" --arg b "$body" \
+    '"https://github.com/\($r)/issues/new?labels=from-users&title=\($t | @uri)&body=\($b | @uri)"'
+}
+
+case "$cmd" in
+  version) [ $# -eq 0 ] || usage; version; exit 0 ;;
+esac
+repo="$(target)"
+
+case "$cmd" in
+  search)
+    [ $# -ge 1 ] || usage
+    ghs api -X GET search/issues -f q="repo:$repo is:issue is:open in:title,body $*" -f per_page=10 \
+      --jq '.items[] | "#\(.number) \(.title)"' || die "could not search the issues of $repo"
+    ;;
+  file)
+    [ $# -eq 2 ] && [ -f "$2" ] || usage
+    if url="$(ghs api -X POST "repos/$repo/issues" -f title="$1" -F body=@"$2" -f 'labels[]=from-users' \
+        --jq .html_url 2>/dev/null)"; then
+      echo "$url"
+    else
+      echo "optivem: could not file the issue in $repo; open this link to file it yourself:" >&2
+      link "$1" "$2"
+      exit 4
+    fi
+    ;;
+  plus-one)
+    [ $# -ge 1 ] && [ $# -le 2 ] && [[ "$1" =~ ^#?[0-9]+$ ]] || usage
+    n="${1#\#}"
+    ghs api -X POST "repos/$repo/issues/$n/reactions" -f content=+1 >/dev/null 2>&1 \
+      || { echo "optivem: could not react on $repo#$n; add a thumbs-up at https://github.com/$repo/issues/$n" >&2; exit 4; }
+    if [ $# -eq 2 ]; then
+      ghs api -X POST "repos/$repo/issues/$n/comments" -F body=@"$2" >/dev/null 2>&1 \
+        || { echo "optivem: could not comment on $repo#$n; paste the case at https://github.com/$repo/issues/$n" >&2; exit 4; }
+    fi
+    echo "https://github.com/$repo/issues/$n"
+    ;;
+  link)
+    [ $# -eq 2 ] && [ -f "$2" ] || usage
+    link "$1" "$2"
+    ;;
+  count)
+    [ $# -eq 0 ] || usage
+    ghs api -X GET search/issues -f q="repo:$repo is:issue label:from-users sort:created-desc" -f per_page=100 \
+      --jq '(now - 7 * 86400 | todate) as $since | .items | "from-users: \(map(select(.created_at >= $since)) | length) in the last 7 days, \(map(select(.state == "open")) | length) open"
+        + (map(select(.state == "open") | .title | capture("^(?<s>[a-z-]+):").s // "other") | group_by(.)
+           | map("\(.[0]) \(length)") | if length > 0 then " (" + join(", ") + ")" else "" end)' \
+      || die "could not count the from-users issues of $repo"
+    ;;
+  *) usage ;;
+esac

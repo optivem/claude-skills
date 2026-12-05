@@ -18,6 +18,10 @@ Every question you ask (which issues, an open decision, closing) shows the optio
 
 Reversible actions are done without asking and listed in the hand-back (the README's Approvals table, optivem/claude-skills#64): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found), blocked-by and sub-issue links, sub-issue splits, refined bodies, and triage closes with an evidence comment. **Closing a solved ticket stays a question**, one batched question at the end. Never close a `discussion` ticket by default. Other skills follow this rule too.
 
+## Plugin gaps
+
+Note each plugin gap as it happens (a fallback, a script error, a refused command, an unclear step, a manual step, a user correction or extra instruction, avoidable token waste) and carry on. If any were noted, end with one question to file them as improvements, per [improvements.md](improvements.md) (off with `improvementRepo: null`; nothing filed without a yes). Other skills follow this rule too.
+
 ## Input
 
 `$ARGUMENTS` can be:
@@ -97,13 +101,14 @@ Then ask **once**, batched, starting with the **sort** of the selected issues: *
 1. Per issue: done / blocked / skipped (every skipped issue with its sort reason), commit SHAs, gate output (pass/fail with the evidence), and decisions you or the worker made on the user's behalf. Never claim "done" without evidence. For a split big issue, list the sub-issues created and the state of each.
 2. If a person needs to verify something (UI behaviour, a judgment call), say exactly what to check.
 3. **Waiting states** (review, merge, acceptance, QA): only when set; see rare-paths.md.
-4. **Propose closing** the issues that are done and not left in a waiting state: *"Close <owner/repo>#N, #M? (yes / not yet)"*. If the issue's repo has a leftover `plans/<N>-*.md`, name it in the same question: *"…and delete plans/<N>-<slug>.md?"*. Propose closing a split big issue only once all its sub-issues are done. On yes, comment, then close: `gh api repos/<owner/repo>/issues/<N>/comments -f body="Done in <sha(s)>."`, then `gh api -X PATCH repos/<owner/repo>/issues/<N> -f state=closed -f state_reason=completed`; delete the approved plan file (and `plans/` if then empty) and commit that as `Remove plan for <owner/repo>#N`.
+4. **Propose closing** the issues that are done and not left in a waiting state: *"Close <owner/repo>#N, #M? (yes / not yet)"*. If the issue's repo has a leftover `plans/<N>-*.md`, name it in the same question: *"…and delete plans/<N>-<slug>.md?"*. Propose closing a split big issue only once all its sub-issues are done. On yes, comment, then close: `gh api repos/<owner/repo>/issues/<N>/comments -f body="Done in <sha(s)>."` (a `from-users` ticket also names the plugin version with the fix: `Fixed in v<version>.`), then `gh api -X PATCH repos/<owner/repo>/issues/<N> -f state=closed -f state_reason=completed`; delete the approved plan file (and `plans/` if then empty) and commit that as `Remove plan for <owner/repo>#N`.
    If the board has an "Item closed" workflow it moves the item to the done status. If the board still shows it in progress or in review, set it to `statuses.done` yourself (no board: skip).
 5. **Blocked or partly done**: unassign yourself (`gh api -X DELETE repos/<owner/repo>/issues/<N>/assignees -f 'assignees[]=<login>'`), set its board Status back to **ready** (never leave it active; no board: skip), and propose a comment that records what was done and what remains, so the next session on any computer can resume from the issue. Work still waiting (CI green, closing, telling another repo, a plan's remaining items) goes on the issue as that comment or as unticked checkboxes, never only as a plan step: `/optivem:solve-issues <owner/repo>#<N>` picks it up next time.
    - **Waiting on another issue or a release**: add a native "blocked by" link rather than leaving the wait in prose: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. If no issue tracks the release or blocker yet, create one with `/optivem:create-issue`.
    - **Remaining work belongs to another repo**: file it as an issue in that repo (via `/optivem:create-issue`, as a follow-up blocked by this issue). Then propose closing this issue once its own repo's part is done, with a comment linking the follow-up. A leftover checkbox here is invisible to other repos (and to the dependency board, if set). Example: a `my-org/cli` issue that shipped its part but still has "migrate the api repo's config" unticked → a `my-org/api` issue blocked by it, and the `my-org/cli` issue closes.
 6. **Next**: name issues only, e.g. *"Next: `/optivem:solve-issues <owner/repo>#<N>`"*. Never tell the user to `/clear`, or to run a plan skill or a plan path.
 7. **New work found**: list the issues filed for it (ref, title, one line), and every other default taken (links, splits, refined bodies).
+8. **Plugin gaps**: the one improvements question, if any were noted (see Plugin gaps).
 
 ## Rules
 

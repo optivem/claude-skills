@@ -1,0 +1,34 @@
+# Continuous improvement (plugin gaps)
+
+The shared rule for every optivem skill (optivem/claude-skills#72). Read it only at the end of a run that noted a gap. `$S` is the plugin's `scripts` folder. Off when the `improvementRepo` setting is `null` (`improve.sh` exits 3: do nothing).
+
+## Note gaps as you go
+
+Note each gap with one line and carry on as usual. A gap is:
+
+- a fallback path (`board.sh` exit 3/4/5 and the like), a script error, a refused command, an instruction you found unclear;
+- a step the user had to do by hand that the skill could have done;
+- the user had to **correct** the skill or **add an instruction** it should have known ("no, the other repo", "don't ask me that", "you forgot X"): quote the gist and say what the skill should do instead;
+- **avoidable token waste**: a large file re-read, a worker started cold for a tiny change, a big report kept in context. Name the step, the rough cost (the reported tokens, when there are any) and the cheaper way.
+
+A run with none of these asks nothing.
+
+## Ask once, at the end
+
+One question after the hand-back, never mid-run: *"Propose N improvements to the optivem plugin? (all, recommended / pick / none)"*, one line per draft title. Nothing is filed without the yes. Called with `--defer-questions` (from `/optivem:manage`): return the drafts to the caller instead; manage asks in its final **Needs you** (unattended: listed there, filed only after the user's answer).
+
+## Draft
+
+Title `<skill>: <the gap, in a few words>`. Body in the plugin's issue format: **Why** (the gap and its effect), **Steps to reproduce** (generic), **Done when** (the suggested fix), plus the skill, the plugin version (`bash "$S/improve.sh" version`) and the fallback taken.
+
+**Privacy**: no repo names, file paths, issue text, code or settings values from the user's work; write `<repo>`, `<path>`, `<issue>`, `<value>` instead. Show the drafts above the question; the user may put details back.
+
+## File
+
+For each approved draft (body in a scratch file):
+
+1. `bash "$S/improve.sh" search <3-5 key words>`; if an open issue covers it, `bash "$S/improve.sh" plus-one <N> <body-file>` (a +1 and the new case as a comment) instead of filing.
+2. Otherwise `bash "$S/improve.sh" file "<title>" <body-file>` (labelled `from-users`; the repo board's auto-add puts it in intake).
+3. Exit 4: it printed a prefilled `issues/new` link (or the issue URL to react on): give it to the user to click.
+
+Report the issue URLs.
