@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# GitHub Actions status of the workspace repos (REST): the latest run per workflow on each repo's default branch.
+# Usage: actions.sh [--repo <owner/repo|path>]
+#   (default)  every git repo `workspace.sh` lists; --repo: only that repo (a clone path, or owner/repo)
+# Output, tab-separated, one line per repo and one per failing workflow:
+#   <owner/repo> pass | none (no workflow runs) | error <message>
+#   <owner/repo> fail <workflow> <sha7> <run-id> <run-url> tracked <#N,#M> | untracked
+# "tracked" lists the open issues that mention the workflow name or the run id (one search per failure); the
+# caller judges whether a hit really covers the failure.
+#
+# A repo that can't be read (no access, not attached to a cloud session) gets an `error` line, with the reason on
+# stderr, and the others are still checked.
+# Exit codes: 0 ok (failing runs are output, not errors), 2 bad arguments.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+usage() { sed -n '3,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+. "$here/lib.sh"
+
+one=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) [ $# -ge 2 ] || usage; one="$2"; shift 2 ;;
+    -h|--help) usage ;;
+    *) usage ;;
+  esac
+done
+
+# "<owner/repo> <path or ->" per repo to check.
+targets() {
+  if [ -z "$one" ]; then bash "$here/workspace.sh"; return; fi
+  if [ -d "$one" ]; then echo "$(repo_of "$one" || echo -) $one"
+  elif [[ "$one" =~ ^[^/]+/[^/]+$ ]]; then
+    local d
+    d="$(bash "$here/workspace.sh" 2>/dev/null | awk -v r="$one" '$1 == r { $1 = ""; sub(/^ /, ""); print; exit }')" || d=""
+    echo "$one ${d:--}"
+  else echo "optivem: '$one' is neither a folder nor owner/repo" >&2; exit 2
+  fi
+}
+
+check() {
+  local repo="$1" dir="$2" branch runs fails q hits
+  branch=""
+  [ "$dir" = - ] || branch="$(git -C "$dir" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')" || branch=""
+  [ -n "$branch" ] || branch="$(ghs api "repos/$repo" --jq .default_branch)" \
+    || { printf '%s\terror\tcould not read the default branch\n' "$repo"; return; }
+  runs="$(ghs api "repos/$repo/actions/runs?branch=$branch&per_page=20" \
+    --jq '.workflow_runs[] | {name, conclusion, sha: .head_sha[:7], id, url: .html_url}')" \
+    || { printf '%s\terror\tcould not list the workflow runs\n' "$repo"; return; }
+  if [ -z "$runs" ]; then printf '%s\tnone\n' "$repo"; return; fi
+  # The API lists newest first: keep the first run of each workflow.
+  fails="$(jqr -s 'reduce .[] as $r ({}; if has($r.name) then . else .[$r.name] = $r end) | .[]
+      | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")
+      | [.name, .sha, (.id | tostring), .url] | @tsv' <<<"$runs")"
+  if [ -z "$fails" ]; then printf '%s\tpass\n' "$repo"; return; fi
+  while IFS=$'\t' read -r name sha id url; do
+    q="repo:$repo is:issue is:open in:title,body \"${name//\"/}\" OR \"$id\""
+    hits="$(ghs api -X GET search/issues -f q="$q" -f per_page=10 --jq '[.items[] | "#\(.number)"] | join(",")')" || hits=""
+    if [ -n "$hits" ]; then hits="tracked	$hits"; else hits="untracked"; fi
+    printf '%s\tfail\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$name" "$sha" "$id" "$url" "$hits"
+  done <<<"$fails"
+}
+
+list="$(targets)"
+while read -r repo dir; do
+  [ -n "${repo:-}" ] && [ "$repo" != - ] || continue
+  check "$repo" "$dir"
+done <<<"$list"
