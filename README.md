@@ -126,7 +126,8 @@ Example `~/.claude/optivem.json` for an Inbox / Next / Now / In Review / Done bo
   "syncCommand": "gh my-tool sync",
   "actionsStatusCommand": "gh my-tool actions status",
   "strategyRepo": "my-org/strategy",
-  "dependencyBoard": 29
+  "dependencyBoard": 29,
+  "repoPriority": ["shop", "gh-optivem", "courses"]
 }
 ```
 
@@ -146,6 +147,7 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 | `actionsStatusCommand` | `null`: `gh run list` per repo in the workspace | Custom command used to report CI status across the workspace |
 | `strategyRepo` | `null`: no special routing | Private `owner/repo` that receives strategy, product, roadmap and client issues, never a public repo |
 | `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |
+| `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order |
 
 The owner (organisation or user) is always derived at runtime with `gh repo view`.
 

@@ -80,6 +80,16 @@
       ],
       "description": "Number of an owner-level project that holds every open issue to show dependencies across repos. null = skip."
     },
+    "repoPriority": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order. null = alphabetical."
+    },
     "strategyRepo": {
       "type": [
         "string",

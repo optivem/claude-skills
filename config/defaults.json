@@ -13,6 +13,7 @@
     "inQa": null
   },
   "dependencyBoard": null,
+  "repoPriority": null,
   "strategyRepo": null,
   "commitCommand": null,
   "syncCommand": null,
