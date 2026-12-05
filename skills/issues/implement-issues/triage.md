@@ -35,7 +35,8 @@ Issues already in the queue (or in a later status) are classified too, but never
 2. **For each issue in the triage set**, read the title and body. Extract the claim being made (what the issue wants done). Titles are often shorthand; the body usually has the real scope.
 3. **Compare against current repo state.** Evidence comes from local clones under the workspace root (`bash "$S/workspace.sh"`). Start with the target repo's own clone, then scan the other repos that are relevant to the issue: repos the issue text names or links (`owner/repo#N`, repo names, paths), and repos the target repo depends on (e.g. workflow `uses:`, package manifests, submodules). Use Glob/Grep/Read on the local copies. Do **not** use `gh api` to read files from external repos.
 4. **Classify each issue** into exactly one bucket:
-   - **done**: the change described has been made. Cite the file path + evidence.
+   - **done**: the change described has been made and every Done-when item is met. Cite the file path + evidence. A parent whose only open sub-issues are `human` live-check tickets counts as done (see Auto-close in SKILL.md).
+   - **code done, live check left** (optivem/claude-skills#149): the code shipped (cite the evidence), but a Done-when item is still a live check only a person can do (a check by eye, a run in their account, a real device). Not done. The live check is split into its own `human` ticket (a default, Apply) so the code ticket can close.
    - **obsolete**: the premise no longer applies (feature removed, approach abandoned, superseded by a different decision). Explain why.
    - **duplicate/merge**: overlaps with another issue. Name the other issue number and what to merge into what.
    - **still-valid**: work remains. One-line reason.
@@ -57,10 +58,13 @@ A single markdown report with these sections:
 ```
 ## Summary
 - Total open: N
-- Done: N   Obsolete: N   Duplicate: N   Still-valid: N   Unclear: N
+- Done: N   Code done, live check left: N   Obsolete: N   Duplicate: N   Still-valid: N   Unclear: N
 
 ## Done (closed by default)
 - #NN — <title> — <evidence: file:line or brief explanation>
+
+## Code done, live check left (split by default: the live check becomes a `human` sub-issue, the code ticket closes)
+- #NN — <title> — <code evidence> — live check: <the person's check>
 
 ## Obsolete (closed by default)
 - #NN — <title> — <why no longer relevant>
@@ -104,7 +108,7 @@ Keep each bullet to one line. Do not pad.
 
 ## Apply (step 5)
 
-**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, merging a duplicate's missing detail into the issue it duplicates, the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), the queue additions and their positions, and deleting leftover plans (implement-issues lists them under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for `/optivem:discuss`.
+**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, the live-check splits, merging a duplicate's missing detail into the issue it duplicates, the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), the queue additions and their positions, and deleting leftover plans (implement-issues lists them under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for `/optivem:discuss`.
 
 Apply the defaults and the approved rest:
 
@@ -113,6 +117,7 @@ Close = write the comment to a file, then `bash "$S/close.sh" <repo>#<N> <commen
 - **Done**: reason `completed`, comment `Done: <evidence>`.
 - **Obsolete, or not for now**: reason `not_planned`, comment `<why>`.
 - **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M.
+- **Code done, live check left**: create the live check as its own ticket, `gh api repos/<repo>/issues -f title="Check live: <what>" -F body=@<file> -f 'labels[]=human'` (body: the check's steps and its Done when, `Split from <repo>#<N>`), link it, `bash "$S/link.sh" sub-issue <repo>#<N> <repo>#<child>`, then close the code ticket as **Done** with the comment `Code done: <evidence>. The live check continues in <repo>#<child>.` The child stays open and linked until the user confirms it (`/optivem:status --walk`).
 - **Discussion** and **human**: `gh api -X POST repos/<repo>/issues/<N>/labels -f 'labels[]=<discussion|human>'` for each issue in the report's Labelled discussion and Labelled human sections.
 - **Priority**: create the missing labels (`bash "$PRI" -C <target clone dir> create`), then for each issue whose label changes, `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (it removes the old priority label).
 - **To the queue**: `bash "$BOARD" -C <target clone dir> move <item-id> selected` (or `ready` when `statuses.selected` is not set). If the script fails because the status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
@@ -123,11 +128,11 @@ Closed issues move to the done status through the board's "Item closed" workflow
 
 ## Rules
 
-- Read-only until step 5. Then run only the default and approved closes (with their closing comment), duplicate merges, plan deletions, label creation, `discussion`, `human` and priority labels and Status moves. Never add other comments, edit other bodies or change other labels.
+- Read-only until step 5. Then run only the default and approved closes (with their closing comment), duplicate merges, live-check splits (the `human` child and its sub-issue link), plan deletions, label creation, `discussion`, `human` and priority labels and Status moves. Never add other comments, edit other bodies or change other labels.
 - Never use `gh api` to read external repo file contents. Use local clones under the workspace root.
 - Do not create plan files or intermediate docs. Return the report inline.
 
 ## GitHub rate-limit discipline (strict)
 
 - **Read:** one batched list call per 100 issues (Process step 1), zero `gh` calls per issue (evidence comes from local clones), and at most ~6 extra `gh` calls per run, the previous tracking issue, board queries, `priority.sh missing` and `improve.sh count` included; state the count in the report footer. Never read issues one by one or file contents via `gh api`; if a repo isn't cloned, say so in the report (a question for the user).
-- **Apply** is the only exception: two calls per close, up to three per priority change, about two per Status move or reorder.
+- **Apply** is the only exception: two calls per close, three per live-check split plus its close, up to three per priority change, about two per Status move or reorder.

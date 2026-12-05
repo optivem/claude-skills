@@ -173,7 +173,7 @@ bash "$S/close.sh" <owner/repo>#<N> <scratchpad>/close-<N>.md
 
 Delete its finished plan file, if any (and `plans/` if then empty), committed as `Remove plan for <owner/repo>#N`. If the board has an "Item closed" workflow it moves the item to the done status; if it still shows it active, set it to `statuses.done` yourself (no board: skip). List each close under FYI.
 
-**Not closed**, listed under **Needs your attention** instead: a ticket with a Done-when item not verified (a live check that couldn't run, a person's check: state the gap); a `human` ticket (an action only the user can do: it closes when the user confirms with proof); a discussion or `Decide:` ticket; a split parent with open sub-issues; a ticket left in a waiting status (inReview, inAcceptance, inQa: rare-paths.md).
+**Not closed**, listed under **Needs your attention** instead: a ticket with a Done-when item not verified (a live check that couldn't run: state the gap; a person's check whose code is done: split it into a `human` sub-issue as triage does, then the ticket closes); a `human` ticket (an action only the user can do: it closes when the user confirms with proof); a discussion or `Decide:` ticket; a split parent with open sub-issues, unless its only open sub-issues are `human` live-check tickets: then it closes (the comment names them) and they stay open and linked (the user's rule, optivem/claude-skills#149); a ticket left in a waiting status (inReview, inAcceptance, inQa: rare-paths.md).
 
 The **tracking issue** closes the same way, through `close.sh` (comment `Run finished: <N> closed, <M> under Needs your attention.`) once every ticket in it is closed or listed under Needs your attention.
 
