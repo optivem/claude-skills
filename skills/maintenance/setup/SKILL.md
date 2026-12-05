@@ -7,6 +7,8 @@ disable-model-invocation: true
 
 Set up the plugin's settings for this user and, optionally, for one repo. Work out every value you can, recommend one answer per question, and write nothing until the user confirms. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`.
 
+**Version first**: run `bash "$S/version.sh" --check` (silent when current or offline) and put any line it prints at the top of your output.
+
 `$ARGUMENTS`: an optional repo folder (default: the current repo), and `--user-only` or `--repo-only` to limit what gets written. An argument that is a sentence rather than a folder or flag is a **change** (e.g. `"turn off In Review, except shop"`): skip to [Change on request](#change-on-request). `--update` only updates the plugin: follow [update.md](update.md) and stop.
 
 Validate any settings file before writing it: write its proposed content to a temp file and run `bash "$S/config.sh" --validate <file>` (exit 1 lists each key or type that breaks `config/schema.json`). Fix the proposal; never write a file that fails.

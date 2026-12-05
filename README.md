@@ -106,6 +106,8 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 
 `/optivem:setup` shows the installed and the latest version, and offers to update when they differ.
 
+**Out-of-date warning**: a `SessionStart` hook and the first step of every skill run `scripts/version.sh --check` (one 3-second fetch of `plugin.json` on `main`, cached for an hour in your temp folder; silent when current or offline). When the installed version is older it prints one line: the installed and latest versions and how to update (on your computer `/optivem:setup --update`, then `/reload-plugins`; in a cloud session `claude plugin update optivem@claude-skills`, then a new session). A skill repeats that line at the top of its output, so a run in a long-open session warns too.
+
 ## What's inside
 
 Skills are grouped in folders by area under `skills/` (`issues/`: `create-issues`, `implement-issues`, `status`; `git/`: `commit`; `maintenance/`: `setup`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement-issues/triage.md`, `commit/stop.md`), read only at that step, so it costs no context otherwise.

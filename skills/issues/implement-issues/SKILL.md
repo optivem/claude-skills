@@ -8,6 +8,8 @@ Get work off the board, end to end, in one run: keep the pipelines green, triage
 
 `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`).
 
+**Version first**: run `bash "$S/version.sh" --check` (silent when current or offline) and put any line it prints at the top of your output.
+
 **Supporting files**, each read only at the step that needs it: [pipelines.md](pipelines.md) (step 1), [triage.md](triage.md) (step 2), [plan.md](plan.md) (a ticket that has or needs a plan), [sonar.md](sonar.md) (`--sonar`), [rare-paths.md](rare-paths.md) (before step 6 when the repo's `branchingStrategy` is not `trunk-based`, or any of `statuses.inReview`, `statuses.inAcceptance`, `statuses.inQa` is set), [improvements.md](improvements.md) (the first plugin gap).
 
 ## Always surface a recommended answer

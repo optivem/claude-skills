@@ -1,6 +1,13 @@
 {
-  "description": "optivem guards: block raw git commit/push/pull, worktree-isolated agents, and gh api reads of /contents/ paths; record auto-mode denials for unattended runs",
+  "description": "optivem guards: warn at session start when the plugin is out of date; block raw git commit/push/pull, worktree-isolated agents, and gh api reads of /contents/ paths; record auto-mode denials for unattended runs",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/version.sh\" --check --hook" }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash|PowerShell",

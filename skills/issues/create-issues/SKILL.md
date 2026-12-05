@@ -6,6 +6,8 @@ argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | l
 
 Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-off, a list or a transcript into GitHub issues, each in the repo that will do the work. One input can become several tickets (batch mode). Drafts each issue, settles open questions with the user, checks for duplicates, and creates it without asking for approval (a default) and reports it. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer, defaults are not asked, and plugin gaps are filed as improvement tickets without asking (`implement-issues` rules).
 
+**Version first**: run `bash "$S/version.sh" --check` (silent when current or offline) and put any line it prints at the top of your output.
+
 ## When to use which command
 
 - `/optivem:create-issues` (this one): you have an **idea, a bug, a failure, a hand-off or a transcript** and no issue yet. A failure (CI run, log, stack trace) is filed as a Bug straight away; root-causing it is part of solving it.

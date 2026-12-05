@@ -4,11 +4,15 @@
 # The latest version is the same file at the current commit of main in the manifest's `repository` (read by SHA, so a CDN-cached copy is never used).
 # Usage: version.sh           print installed=<v>, latest=<v>, status=up-to-date|update-available
 #        version.sh update    update the plugin, print old=<v>, installed=<v>, new_settings=<keys> (if any); then run /reload-plugins
+#        version.sh --check   cheap stale check for the SessionStart hook and each skill's first step: one curl (3s) of
+#                             plugin.json on main, cached in ${TMPDIR:-/tmp}/optivem-version-<installed> for 60 minutes;
+#                             prints one warning line only when the installed version is older; silent when current or
+#                             offline; always exits 0. --check --hook prints it as SessionStart hook JSON (user + model).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest="$here/../.claude-plugin/plugin.json"
 
-usage() { echo "Usage: version.sh [update]" >&2; exit 2; }
+usage() { echo "Usage: version.sh [update | --check [--hook]]" >&2; exit 2; }
 
 # jq on Windows ends lines with CRLF; strip the CR so values compare and build URLs cleanly.
 jqr() { jq -er "$@" | tr -d '\r'; }
@@ -30,6 +34,29 @@ check() {
   echo "installed=$installed"
   echo "latest=$latest"
   if [ "$installed" = "$latest" ]; then echo "status=up-to-date"; else echo "status=update-available"; fi
+}
+
+# Cheap check: never fails, never slows a session start by more than ~3s, at most one fetch per hour.
+quick_check() {
+  local hook="${1:-}" installed slug cache latest="" line
+  installed="$(jqr '.version' "$manifest" 2>/dev/null)" || return 0
+  slug="$(jqr '.repository' "$manifest" 2>/dev/null | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')" || return 0
+  [ -n "$slug" ] || return 0
+  cache="${TMPDIR:-/tmp}/optivem-version-$installed"
+  if [ -f "$cache" ] && [ -n "$(find "$cache" -mmin -60 2>/dev/null)" ]; then
+    latest="$(cat "$cache")"
+  else
+    latest="$(curl -fsSL -m 3 "https://raw.githubusercontent.com/$slug/main/.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null | tr -d '\r')" || latest=""
+    printf '%s' "$latest" > "$cache" 2>/dev/null || true   # empty = offline, also cached so an offline session isn't slowed again
+  fi
+  [ -n "$latest" ] && [ "$latest" != "$installed" ] || return 0
+  [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" = "$installed" ] || return 0   # older only
+  line="optivem plugin $installed is installed, $latest is on main: update (computer: /optivem:setup --update, then /reload-plugins; cloud session: claude plugin update optivem@claude-skills, then a new session)."
+  if [ "$hook" = "--hook" ]; then
+    jq -cn --arg m "$line" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}'
+  else
+    echo "$line"
+  fi
 }
 
 # `claude plugin update` is the step that bumps the installed plugin: it refreshes the marketplace clone,
@@ -58,5 +85,7 @@ update() {
 case "$#:${1:-}" in
   0:) check ;;
   1:update) update ;;
+  1:--check) quick_check ;;
+  2:--check) [ "$2" = "--hook" ] || usage; quick_check --hook ;;
   *) usage ;;
 esac

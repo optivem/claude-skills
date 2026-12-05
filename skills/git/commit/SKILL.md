@@ -21,6 +21,8 @@ A commit message is required whenever a repo has changes. If none is given, look
 
 `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `bash "$S/config.sh" --get <key>` (empty for null).
 
+**Version first**: run `bash "$S/version.sh" --check` (silent when current or offline) and put any line it prints at the top of your output.
+
 ## With a configured command
 
 If the `commitCommand` setting is non-null, run it and report its output:
