@@ -132,7 +132,7 @@ A repo's **repo board** is its first open linked project, whose Status field has
    bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog
    ```
 
-   Exit code **3** means the repo opted out (`repoBoard: none`), exit code **4** that it has no open board: the issue stays off the repo board; say so once and go to step 2. Any other failure (e.g. `statuses.backlog` missing on the board) is loud: pass the script's message on, which names the setting key to fix; never fall back to another status.
+   Exit code **3** means the repo opted out (`repoBoard: none`), exit code **4** that it has no open board: the issue stays off the repo board; say so once (for exit 4, adding that `/optivem:setup` can create a board) and go to step 2. Any other failure (e.g. `statuses.backlog` missing on the board) is loud: pass the script's message on, which names the setting key to fix; never fall back to another status.
 2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `gh project item-add <dependencyBoard> --owner <owner> --url <issue-url>`. Don't set a Status.
 3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 

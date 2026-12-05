@@ -32,7 +32,9 @@ bash "$BOARD" -C <clone dir> list selected   # only if statuses.selected is set
 
 The run takes every open issue in `ready`, then, if `statuses.selected` is set, every open issue in `selected`, in board order, up to **5** issues. Issues from `selected` must be **refined** in Phase 1 before work starts. Every issue goes through Phase 1 pre-flight; one that isn't workable is left out with the reason in the hand-back, and the rest still run.
 
-- **No open board, or opted out**: there is no queue to read. Say so and ask the user which issue(s) to work on. Don't pick yourself.
+- **No open board** (exit 4): ask one question, then continue in the same run: (1) **set up a board now** with `/optivem:setup`, then read its queue (recommended: it fixes the cause); (2) **solve from the open list** (below); (3) **opt out**: write `repoBoard: "none"` to `<repo>/.claude/optivem.json` and solve from the open list. With `--defer-questions` it goes back to the caller with the others.
+- **Opted out** (exit 3): solve from the open list, without asking.
+- **Open list**: open, unassigned issues without the `parked` label, oldest first (`gh issue list -R <owner/repo> --state open --search "no:assignee -label:parked sort:created-asc" --json number,title`): the first **5**, no board steps. List the rest for the next run.
 - **Both ready and selected (if set) are empty**: say so and suggest `/optivem:triage-issues <owner/repo>` to fill it from intake (when intake and queue are different statuses). Don't pick something yourself.
 
 To set an item's Status: `bash "$BOARD" -C <clone dir> move <item-id | owner/repo#N> <role>`, with the role key (e.g. `inProgress`). An issue not yet on the board is added. If the script fails because a status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
@@ -95,7 +97,7 @@ Then ask **once**, batched: which issues are in scope (with your recommendation)
 
 - **The issue is the source of truth.** No plan files for small issues. Progress lives in commits (which reference the issue) and in ticked checkboxes.
 - **Never close, reopen or comment on an issue without approval**, except the assignment claim, the board Status moves (inProgress on claim, ready after refining, inReview, inAcceptance and inQa while waiting on a check, ready on hand-back), a Bug's Diagnosis section and the checkbox ticks above.
-- **The board sets the order.** With no arguments, work the queue in board order. Never choose or reorder issues yourself; with no board, ask.
+- **The board sets the order.** With no arguments, work the queue in board order. Never choose or reorder issues yourself; with no board, use the open list order.
 - **Commit only the repo and files the issue touched**, via the `commitCommand` setting (or plain git when it is null) with explicit paths; never a sweep of other sessions' changes.
 - **Cross-repo references are always `owner/repo#N`**; a bare `#N` means the repo the text lives in.
 - **Never use `gh api` to read file contents**; work in the local clone.

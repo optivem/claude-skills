@@ -24,7 +24,7 @@ Follow the `solve-issues` rules for questions (always show a recommended answer)
 Never reorder by your own judgment; apply these keys in this order:
 
 1. **Native blocked-by links**: a blocker is solved before what it blocks. Read them with `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by --jq ".[] | select(.state==\"open\") | .number"`; an issue blocked by an open issue outside this run is skipped with the reason.
-2. **Board position**: within each repo, its ready queue in board order (`bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <clone dir> list ready`, as in `solve-issues`). Across repos, the order on the dependency board (`dependencyBoard` setting) when it is set.
+2. **Board position**: within each repo, its ready queue in board order (`bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <clone dir> list ready`, as in `solve-issues`; no board: its open list, oldest first). Across repos, the order on the dependency board (`dependencyBoard` setting) when it is set.
 3. **`repoPriority`** setting (bare repo names, unlisted repos after listed ones, alphabetically) breaks the remaining ties between repos.
 
 Repo list: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh" --code-workspace`; settings per repo: `scripts/config.sh`.
