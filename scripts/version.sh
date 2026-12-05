@@ -10,11 +10,13 @@
 #                             (short, so a release made during a session is seen by the next skill run, optivem/claude-skills#157);
 #                             prints one warning line only when the installed version is older; silent when current or
 #                             offline; always exits 0. --check --hook prints it as SessionStart hook JSON (user + model).
+#        version.sh --check --status   the same cached answer as installed=<v>, latest=<v> (empty when offline) and
+#                             status=up-to-date|update-available|unknown, for preflight.sh (optivem/claude-skills#133)
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest="$here/../.claude-plugin/plugin.json"
 
-usage() { echo "Usage: version.sh [update | --check [--hook]]" >&2; exit 2; }
+usage() { echo "Usage: version.sh [update | --check [--hook | --status]]" >&2; exit 2; }
 
 # jq on Windows ends lines with CRLF; strip the CR so values compare and build URLs cleanly.
 jqr() { jq -er "$@" | tr -d '\r'; }
@@ -83,6 +85,13 @@ quick_check() {
       local mv; mv="$(jqr '.version' "$manifest" 2>/dev/null)" || mv=""
       if [ -n "$mv" ] && [ -n "$latest" ] && { [ "$(printf '%s\n%s\n' "$latest" "$mv" | sort -V | tail -n1)" = "$mv" ]; }; then latest="$mv"; fi ;;
   esac
+  if [ "$hook" = "--status" ]; then
+    echo "installed=$installed"; echo "latest=$latest"
+    if [ -z "$latest" ]; then echo "status=unknown"
+    elif [ "$latest" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" != "$installed" ]; then echo "status=up-to-date"
+    else echo "status=update-available"; fi
+    return 0
+  fi
   # Run from the marketplace clone, the hook is the user-level one from cloud-hook.sh: it always says the version,
   # so every cloud session shows it at start; the plugin's own hook (from the cache) stays silent when current.
   if [ -z "$latest" ] || [ "$latest" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" != "$installed" ]; then
@@ -141,6 +150,6 @@ case "$#:${1:-}" in
   0:) check ;;
   1:update) update ;;
   1:--check) quick_check ;;
-  2:--check) [ "$2" = "--hook" ] || usage; quick_check --hook ;;
+  2:--check) case "$2" in --hook|--status) quick_check "$2" ;; *) usage ;; esac ;;
   *) usage ;;
 esac

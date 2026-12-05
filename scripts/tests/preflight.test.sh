@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Tests for scripts/preflight.sh with `gh`, `claude` and `curl` stubbed on PATH (no network). Run: bash scripts/tests/preflight.test.sh
+# Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
+set -uo pipefail
+src="$(cd "$(dirname "$0")/../.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; printf '%s\n' "$out" | sed 's/^/  | /'; fi; }
+
+export HOME="$tmp/home"; mkdir -p "$HOME/.claude/plugins" "$tmp/bin"
+unset CLAUDE_CONFIG_DIR CLAUDE_CODE_REMOTE
+export TMPDIR="$tmp" STUB_DIR="$tmp"
+# The plugin copy under test (not under plugins/cache, so its installed version comes from installed_plugins.json).
+plugin="$tmp/plugin"; mkdir -p "$plugin/.claude-plugin"
+cp -r "$src/scripts" "$src/config" "$plugin/"
+printf '{"version":"9.9.9","repository":"https://github.com/o/r"}\n' > "$plugin/.claude-plugin/plugin.json"
+installed() { printf '{"plugins":{"optivem@claude-skills":[{"version":"%s"}]}}\n' "$1" > "$HOME/.claude/plugins/installed_plugins.json"; }
+
+cat > "$tmp/bin/curl" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_DIR/curl.log"
+[ -n "${STUB_LATEST:-}" ] || exit 7
+echo "{\"version\":\"$STUB_LATEST\"}"
+SH
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/gh"
+printf '#!/usr/bin/env bash\necho "[]"\n' > "$tmp/bin/claude"
+chmod +x "$tmp/bin/"*
+export PATH="$tmp/bin:$PATH"
+
+repo="$tmp/repo"; git init -q "$repo"; git -C "$repo" remote add origin https://github.com/a/b.git
+run() { out="$(bash "$plugin/scripts/preflight.sh" "$repo" 2>&1)"; plugin_line="$(grep ' plugin:' <<<"$out" | head -n1)"; }
+
+installed 2.0.0; rm -f "$tmp"/optivem-version-* "$tmp/curl.log"
+STUB_LATEST=2.0.0 run
+check "current: ok line" '[ "$plugin_line" = "ok plugin: 2.0.0 installed, 2.0.0 on main" ]'
+check "plugin line first" '[ "$(head -n1 <<<"$out")" = "$plugin_line" ]'
+
+# A skill's Version first step ran a moment ago: preflight reuses its cached answer (no second fetch).
+rm -f "$tmp"/optivem-version-* "$tmp/curl.log"
+STUB_LATEST=2.1.0 bash "$plugin/scripts/version.sh" --check >/dev/null
+STUB_LATEST=2.1.0 run
+check "stale: warn line names both versions" 'grep -q "^warn plugin: installed 2.0.0 is older than 2.1.0 on main" <<<"$plugin_line"'
+check "stale: says the run updates and continues" 'grep -q "continues on the new copy" <<<"$plugin_line"'
+check "reuses the cached answer: one fetch in all" '[ "$(wc -l < "$tmp/curl.log")" -eq 1 ]'
+
+installed 2.1.0; rm -f "$tmp"/optivem-version-*
+STUB_LATEST="" run
+check "offline: info line" 'grep -q "^info plugin: could not compare the installed version (2.1.0) with main" <<<"$plugin_line"'
+
+echo "preflight: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

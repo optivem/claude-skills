@@ -13,7 +13,8 @@
 # the commit/sync/close allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
-# installed plugin (`claude plugin list`, else this copy) is older than the version on main (`version.sh`).
+# installed plugin is older than the version on main (`version.sh --check --status`: the same cached answer as the
+# skills' Version first step, so the two never disagree and a run makes no second fetch, optivem/claude-skills#133).
 #
 # Exit codes: 0 no `fail` line, 1 at least one `fail` line (invalid settings, gh not logged in, no repo access),
 # 2 bad arguments.
@@ -60,20 +61,16 @@ for d in "${dirs[@]}"; do
 done
 
 # Plugin version first: an older installed copy runs outdated skills without any sign of it (implement-issues asks it first).
-if v="$(bash "$here/version.sh" 2>&1)"; then
-  latest="$(sed -n 's/^latest=//p' <<<"$v")"
-  inst="$(claude plugin list --json 2>/dev/null | tr -d '\r' | jq -r '[.[] | select(.id == "optivem@claude-skills") | .version][0] // empty' 2>/dev/null || true)"
-  [ -n "$inst" ] || inst="$(sed -n 's/^installed=//p' <<<"$v")"
-  if [ "$inst" = "$latest" ] || [ "$(printf '%s\n' "$inst" "$latest" | sort -V | tail -1)" = "$inst" ]; then
-    ok "plugin: $inst installed, $latest on main"
-  else
-    msg="plugin: installed $inst is older than $latest on main, so this run would follow outdated skills; update with /optivem:setup --update, then /reload-plugins (cloud session: claude plugin update optivem@claude-skills, then a new session)"
+v="$(bash "$here/version.sh" --check --status 2>/dev/null || true)"
+inst="$(sed -n 's/^installed=//p' <<<"$v")" latest="$(sed -n 's/^latest=//p' <<<"$v")"
+case "$(sed -n 's/^status=//p' <<<"$v")" in
+  up-to-date) ok "plugin: $inst installed, $latest on main" ;;
+  update-available)
+    msg="plugin: installed $inst is older than $latest on main, so this run would follow outdated skills; implement-issues updates it (version.sh update) and continues on the new copy's skill files (by hand: /optivem:setup --update, then /reload-plugins)"
     $own && msg="$msg; this is the plugin's own repo: for this run, follow the clone's skills/ and agents/ files, not the installed copy"
-    warn "$msg"
-  fi
-else
-  info "plugin: could not compare the installed version with main ($(tail -1 <<<"$v"))"
-fi
+    warn "$msg" ;;
+  *) info "plugin: could not compare the installed version${inst:+ ($inst)} with main (offline, or no version found)" ;;
+esac
 
 for t in gh jq git; do command -v "$t" >/dev/null 2>&1 || fail "tool: $t is not installed"; done
 
