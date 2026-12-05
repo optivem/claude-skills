@@ -3,9 +3,11 @@
 # The installed version is this copy's .claude-plugin/plugin.json (the plugin cache, when run as a skill).
 # The latest version is the same file at the current commit of main in the manifest's `repository` (read by SHA, so a CDN-cached copy is never used).
 # Usage: version.sh           print installed=<v>, latest=<v>, status=up-to-date|update-available
-#        version.sh update    update the plugin, print old=<v>, installed=<v>, new_settings=<keys> (if any); then run /reload-plugins
+#        version.sh update    update the plugin, print old=<v>, installed=<v>, path=<install path>, new_settings=<keys>
+#                             (if any); then run /reload-plugins, or follow <install path>'s skill files in this session
 #        version.sh --check   cheap stale check for the SessionStart hook and each skill's first step: one curl (3s) of
-#                             plugin.json on main, cached in ${TMPDIR:-/tmp}/optivem-version-<installed> for 60 minutes;
+#                             plugin.json on main, cached in ${TMPDIR:-/tmp}/optivem-version-<installed> for 5 minutes
+#                             (short, so a release made during a session is seen by the next skill run, optivem/claude-skills#157);
 #                             prints one warning line only when the installed version is older; silent when current or
 #                             offline; always exits 0. --check --hook prints it as SessionStart hook JSON (user + model).
 set -euo pipefail
@@ -55,7 +57,8 @@ installed_version() {
   jqr '.version' "$manifest" 2>/dev/null
 }
 
-# Cheap check: never fails, never slows a session start by more than ~3s, at most one fetch per hour.
+# Cheap check: never fails, never slows a session start by more than ~3s, at most one fetch per 5 minutes
+# (a 60-minute cache hid a release made during the session from every later check, optivem/claude-skills#157).
 # In a cloud session (CLAUDE_CODE_REMOTE=true) the hook form also updates a stale plugin itself: the environment's
 # setup script runs only when a container is built fresh, so a reused container keeps an old install for good
 # (optivem/claude-skills#124). The session that ran the hook still has the old commands loaded, so the message
@@ -67,7 +70,7 @@ quick_check() {
   slug="$(jqr '.repository' "$manifest" 2>/dev/null | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')" || return 0
   [ -n "$slug" ] || return 0
   cache="${TMPDIR:-/tmp}/optivem-version-$installed"
-  if [ -f "$cache" ] && [ -n "$(find "$cache" -mmin -60 2>/dev/null)" ]; then
+  if [ -f "$cache" ] && [ -n "$(find "$cache" -mmin -5 2>/dev/null)" ]; then
     latest="$(cat "$cache")"
   else
     latest="$(curl -fsSL -m 3 "https://raw.githubusercontent.com/$slug/main/.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null | tr -d '\r')" || latest=""
@@ -125,6 +128,7 @@ update() {
   path="$(printf '%s' "$list" | jq -r --arg id "$id" '.[] | select(.id == $id) | .installPath' | tr '\\' '/')"
   echo "old=${old:-unknown}"
   echo "installed=$new"
+  [ -n "$path" ] && echo "path=$path"
   settings_keys() { jq -r '[paths(type != "object" and type != "array") | map(tostring) | join(".")] | .[]' "$1" | tr -d '\r' | sort; }
   if [ -f "$here/../config/defaults.json" ] && [ -f "$path/config/defaults.json" ]; then
     added="$(comm -13 <(settings_keys "$here/../config/defaults.json") <(settings_keys "$path/config/defaults.json") | paste -sd, -)"

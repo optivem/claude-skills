@@ -86,5 +86,27 @@ printf '#!/usr/bin/env bash\nexit 7\n' > "$tmp/bin/curl"; rm -f "$tmp"/optivem-v
 out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$mkt/scripts/version.sh" --check --hook)"
 check "user-level hook, offline: says main could not be checked" 'printf "%s" "$out" | grep -q "could not check main"'
 
+# Short cache (optivem/claude-skills#157): a check made at session start must not mute a release made minutes later.
+printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$cache/.claude-plugin/plugin.json"
+printf '#!/usr/bin/env bash\necho "{\\"version\\":\\"$STUB_LATEST\\"}"\n' > "$tmp/bin/curl"; rm -f "$tmp"/optivem-version-*
+out="$(STUB_LATEST=2.0.0 PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$cache/scripts/version.sh" --check)"
+check "cache: current at session start" '[ -z "$out" ]'
+out="$(STUB_LATEST=2.1.0 PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$cache/scripts/version.sh" --check)"
+check "cache: a fresh answer is reused" '[ -z "$out" ]'
+touch -d "@$(( $(date +%s) - 360 ))" "$tmp/optivem-version-2.0.0"
+out="$(STUB_LATEST=2.1.0 PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$cache/scripts/version.sh" --check)"
+check "cache: 6 minutes later a new release is seen" 'printf "%s" "$out" | grep -q "the latest is 2.1.0 on main"'
+
+# version.sh update prints the new copy's path, so a running skill can follow its files.
+cat > "$tmp/bin/claude" <<SH
+#!/usr/bin/env bash
+case "\$*" in
+  "plugin update"*) echo '{"oldVersion":"2.0.0"}' ;;
+  "plugin list"*) echo '[{"id":"optivem@claude-skills","version":"2.1.0","installPath":"$tmp/new"}]' ;;
+esac
+SH
+out="$(PATH="$tmp/bin:$PATH" bash "$cache/scripts/version.sh" update)"
+check "update: prints old, installed and path" 'printf "%s\n" "$out" | grep -qx "old=2.0.0" && printf "%s\n" "$out" | grep -qx "installed=2.1.0" && printf "%s\n" "$out" | grep -qx "path=$tmp/new"'
+
 echo "cloud-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
