@@ -9,7 +9,8 @@ Note each gap with one line and carry on as usual. A gap is:
 - a fallback path (`board.sh` exit 3/4/5 and the like), a script error, a refused command, an instruction you found unclear;
 - a step the user had to do by hand that the skill could have done;
 - the user had to **correct** the skill or **add an instruction** it should have known ("no, the other repo", "don't ask me that", "you forgot X"): quote the gist and say what the skill should do instead;
-- **avoidable token waste**: a large file re-read, a worker started cold for a tiny change, a big report kept in context. Name the step, the rough cost (the reported tokens, when there are any) and the cheaper way.
+- **avoidable token waste**: a large file re-read, a worker started cold for a tiny change, a big report kept in context. Name the step, the rough cost (the reported tokens, when there are any) and the cheaper way;
+- an **improvement idea** for the running skill, noticed while running it even though nothing failed: a step that could be a script, a missing mode, a clearer order, a cheaper way (optivem/claude-skills#103).
 
 A run with none of these files nothing.
 
@@ -19,7 +20,7 @@ A correction or new instruction from the user is never only saved to Claude's me
 
 ## File automatically
 
-File each gap as soon as it is noted (Draft, then File, below), without asking, and carry on. The hand-back lists the filed tickets under FYI. Workers, read-only subagents and skills called with `--defer-questions` return their drafts to the caller, which files them.
+File each gap as soon as it is noted (Draft, then File, below), without asking, and carry on. **Except when it needs the user**: an improvement that needs their decision (a design fork, a behaviour change they may not want) or an action only they can do is not filed silently; it joins the next question batch (or **Needs your attention** in the hand-back) with a recommended answer, and is filed or done only after their yes. The hand-back lists the filed tickets under FYI. Workers, read-only subagents and skills called with `--defer-questions` return their drafts to the caller, which files them.
 
 ## Draft
 
