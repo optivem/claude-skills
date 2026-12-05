@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/cloud-hook.sh and the update lock in scripts/version.sh (optivem/claude-skills#158).
-# No network: claude and curl are stubbed on PATH. Run: bash scripts/tests/cloud-hook.test.sh
+# Tests for scripts/self-update-hook.sh and the update lock in scripts/version.sh (optivem/claude-skills#158).
+# No network: claude and curl are stubbed on PATH. Run: bash scripts/tests/self-update-hook.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -15,18 +15,18 @@ s="$HOME/.claude/settings.json"
 count() { jq '[.hooks.SessionStart[]?.hooks[]?.command | select(contains("claude-skills/scripts/version.sh"))] | length' "$s"; }
 
 # --check on a fresh home: not installed
-bash "$scripts/cloud-hook.sh" --check >/dev/null 2>&1; check "--check fails without the hook" '[ $? -eq 1 ]'
+bash "$scripts/self-update-hook.sh" --check >/dev/null 2>&1; check "--check fails without the hook" '[ $? -eq 1 ]'
 
 # install into a missing file
-bash "$scripts/cloud-hook.sh" >/dev/null
+bash "$scripts/self-update-hook.sh" >/dev/null
 check "creates settings.json with one hook" '[ "$(count)" = 1 ]'
 check "hook has a timeout" '[ "$(jq ".hooks.SessionStart[0].hooks[0].timeout" "$s")" = 120 ]'
-bash "$scripts/cloud-hook.sh" --check >/dev/null; check "--check passes after install" '[ $? -eq 0 ]'
+bash "$scripts/self-update-hook.sh" --check >/dev/null; check "--check passes after install" '[ $? -eq 0 ]'
 
 # idempotent, and other settings and hooks are kept
 jq '.enabledPlugins = {"optivem@claude-skills": true} | .hooks.SessionStart += [{hooks: [{type: "command", command: "echo other"}]}]' "$s" > "$s.t" && mv "$s.t" "$s"
-bash "$scripts/cloud-hook.sh" >/dev/null
-bash "$scripts/cloud-hook.sh" >/dev/null
+bash "$scripts/self-update-hook.sh" >/dev/null
+bash "$scripts/self-update-hook.sh" >/dev/null
 check "still one optivem hook after re-runs" '[ "$(count)" = 1 ]'
 check "other SessionStart hook kept" 'jq -e "[.hooks.SessionStart[].hooks[].command] | index(\"echo other\")" "$s" >/dev/null'
 check "other settings kept" 'jq -e ".enabledPlugins[\"optivem@claude-skills\"] == true" "$s" >/dev/null'
@@ -34,13 +34,13 @@ check "no empty hook groups" 'jq -e "all(.hooks.SessionStart[]; (.hooks | length
 
 # invalid JSON is left alone
 printf '{ broken' > "$s"
-bash "$scripts/cloud-hook.sh" >/dev/null 2>&1; rc=$?
+bash "$scripts/self-update-hook.sh" >/dev/null 2>&1; rc=$?
 check "invalid settings: exit 1" '[ $rc -eq 1 ]'
 check "invalid settings: file unchanged" '[ "$(cat "$s")" = "{ broken" ]'
 
 # --print and bad args
-check "--print names version.sh" 'bash "$scripts/cloud-hook.sh" --print | grep -q "claude-skills/scripts/version.sh" && bash "$scripts/cloud-hook.sh" --print | grep -q -- "--check --hook"'
-bash "$scripts/cloud-hook.sh" --nope >/dev/null 2>&1; check "bad argument: exit 2" '[ $? -eq 2 ]'
+check "--print names version.sh" 'bash "$scripts/self-update-hook.sh" --print | grep -q "claude-skills/scripts/version.sh" && bash "$scripts/self-update-hook.sh" --print | grep -q -- "--check --hook"'
+bash "$scripts/self-update-hook.sh" --nope >/dev/null 2>&1; check "bad argument: exit 2" '[ $? -eq 2 ]'
 
 # version.sh lock: a cached (old) copy whose install another hook already updated stays silent and doesn't update.
 cache="$tmp/home/.claude/plugins/cache/claude-skills/optivem/1.0.0"
@@ -151,5 +151,9 @@ printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/
 lockrun >/dev/null
 check "stale lock (older than 120 s) is taken over" 'grep -q marketplace "$tmp/claude.log"'
 
-echo "cloud-hook: $pass passed, $fail failed"
+# The old name still works for one release (optivem/claude-skills#174): a shim forwarding to self-update-hook.sh.
+check "old cloud-hook.sh: --print forwards" '[ "$(bash "$scripts/cloud-hook.sh" --print)" = "$(bash "$scripts/self-update-hook.sh" --print)" ]'
+bash "$scripts/cloud-hook.sh" --nope >/dev/null 2>&1; check "old cloud-hook.sh: exit code forwards" '[ $? -eq 2 ]'
+
+echo "self-update-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

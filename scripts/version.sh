@@ -94,7 +94,7 @@ quick_check() {
     else echo "status=update-available"; fi
     return 0
   fi
-  # Run from the marketplace clone in a cloud session, the hook is the user-level one from cloud-hook.sh: it always
+  # Run from the marketplace clone in a cloud session, the hook is the user-level one from self-update-hook.sh: it always
   # says the version, so every cloud session shows it at start; the plugin's own hook (from the cache) and any hook on
   # a computer (CLAUDE_CODE_REMOTE not true) stay silent when current (optivem/claude-skills#177).
   if [ -z "$latest" ] || [ "$latest" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" != "$installed" ]; then
