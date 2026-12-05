@@ -54,7 +54,7 @@ Use the `PushNotification` tool at these milestones: **needs input** (before the
 
 ## Tracking issue
 
-One issue per run in the `strategyRepo` setting, titled `Manage run <YYYY-MM-DD>`: the body is a checklist of the tickets in solve order (`- [ ] owner/repo#N title`), ticked with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>` (checkbox only) as each ticket finishes. Its creation is covered by the up-front approval. With `strategyRepo` null, skip it and say so.
+One issue per run in the `strategyRepo` setting, titled `Manage run <YYYY-MM-DD>`: the body is a checklist of the tickets in solve order (`- [ ] owner/repo#N title`), ticked with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>` (changing only the checkboxes and the table) as each ticket finishes; below the checklist it holds the current `solve-issues` progress table, rewritten each time it is reprinted, so the run can be followed from a phone. Its creation is covered by the up-front approval. With `strategyRepo` null, skip it and say so.
 
 ## Rules
 
