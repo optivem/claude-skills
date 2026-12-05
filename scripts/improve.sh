@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Continuous improvement: file the plugin gaps a run hit as issues in the `improvementRepo` setting (REST).
 # Usage: improve.sh [-C <dir>] version                       the installed plugin version
-#        improve.sh [-C <dir>] search <words>                open issues in improvementRepo matching most words (one
+#        improve.sh [-C <dir>] search <words>                open issues in improvementRepo matching 2/3 of the words (one
 #                                                            cached list call, matched locally; no search API):
 #                                                            "#<N> <title>" per line (dedupe before filing)
 #        improve.sh [-C <dir>] file <title> <body-file>      file it, labelled from-users; prints the issue URL, then
@@ -81,7 +81,7 @@ case "$cmd" in
       | ($ws | length) as $n
       | map(. as $i | ($i.title + " " + $i.body | ascii_downcase) as $t
           | {i: $i, s: ([$ws[] | select(. as $x | $t | contains($x))] | length)})
-      | map(select(.s > 0 and .s * 2 >= $n)) | sort_by(-.s) | .[:10][] | "#\(.i.number) \(.i.title)"' "$cache"
+      | map(select(.s > 0 and .s * 3 >= $n * 2 and (.s >= 2 or $n == 1))) | sort_by(-.s) | .[:10][] | "#\(.i.number) \(.i.title)"' "$cache"
     ;;
   file)
     [ $# -eq 2 ] && [ -f "$2" ] || usage
