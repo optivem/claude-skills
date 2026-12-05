@@ -9,13 +9,27 @@ jqr() { jq -r "$@" | tr -d '\r'; }
 
 errf="$(mktemp)"; trap 'rm -f "$errf"' EXIT
 blocked='GraphQL is not available|sessions are bound to their configured repositories'
+unattached='access to this repository is not enabled for this session'
 [ -n "${blocked_msg:-}" ] \
   || blocked_msg="this step can't run from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping it"
-# gh, but a session that blocks GraphQL or REST paths outside its repos exits 5 with one line.
+# The owner/repo a gh api call names (repos/<owner>/<repo>/...), if any.
+repo_in_args() {
+  local a
+  for a in "$@"; do
+    if [[ "$a" =~ ^/?repos/([^/]+/[^/?]+) ]]; then echo "${BASH_REMATCH[1]}"; return; fi
+  done
+}
+# gh, but a session that blocks GraphQL, REST paths outside its repos, or a repo not attached to it exits 5
+# with one line.
 ghs() {
-  local out rc=0
+  local out rc=0 repo
   out="$(gh "$@" 2>"$errf")" || rc=$?
   if [ "$rc" -ne 0 ]; then
+    if grep -q "$unattached" "$errf" || grep -q "$unattached" <<<"$out"; then
+      repo="$(repo_in_args "$@")"
+      echo "optivem: ${repo:-the repository} isn't attached to this session; attach it to the session (add_repo) and retry" >&2
+      exit 5
+    fi
     if grep -qE "$blocked" "$errf" || grep -qE "$blocked" <<<"$out" \
       || { [ "${1:-} ${2:-}" = "api graphql" ] && grep -q 'HTTP 403' "$errf"; }; then
       echo "optivem: $blocked_msg" >&2

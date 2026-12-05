@@ -6,7 +6,8 @@
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 the repo's owner has no issue types (a user account, or an
 # organization with none enabled): carry on without a type, never fall back to labels; 5 the type can't be set from
-# this session (GitHub GraphQL blocked, e.g. a cloud/phone session): treat it like 3.
+# this session (GitHub GraphQL blocked, e.g. a cloud/phone session, or the repo isn't attached to it): treat it
+# like 3.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

@@ -20,12 +20,13 @@
 # -R overrides the GitHub repo.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 the repo opted out (repoBoard: none), 4 the repo has no open board,
-# 5 the board can't be reached from this session (GitHub GraphQL blocked, e.g. a cloud/phone session): skip board steps.
+# 5 the board can't be reached from this session (GitHub GraphQL blocked, e.g. a cloud/phone session, or the repo
+# isn't attached to it): skip board steps.
 # create can't switch on the project's "Item closed -> Done" workflow (no API): do it at <url>/workflows.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 blocked_msg="the board can't be reached from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping board steps"
 . "$here/lib.sh"
 gql() { ghs api graphql "$@"; }
@@ -75,7 +76,7 @@ query($owner:String!,$name:String!){repository(owner:$owner,name:$name){projects
 create_board() {
   local owner_id repo_id project url field
   owner_id="$(ghs api "users/${slug%%/*}" --jq .node_id)" || die "could not read the owner of $slug"
-  repo_id="$(gh api "repos/$slug" --jq .node_id | tr -d '\r')" || die "could not read $slug"
+  repo_id="$(ghs api "repos/$slug" --jq .node_id)" || die "could not read $slug"
   project="$(gql -f owner="$owner_id" -f title="${slug#*/}" -f repo="$repo_id" -f query='
 mutation($owner:ID!,$title:String!,$repo:ID!){createProjectV2(input:{ownerId:$owner,title:$title,repositoryId:$repo}){projectV2{
   url field(name:"Status"){... on ProjectV2SingleSelectField{id}}}}}')" \
@@ -138,7 +139,7 @@ resolve_item() {
     *) repo="$slug"; num="$arg" ;;
   esac
   [[ "$num" =~ ^[0-9]+$ ]] || die "'$arg' is not a board item id (PVTI_...) or an issue (#N, owner/repo#N, issue URL)"
-  node="$(gh api "repos/$repo/issues/$num" --jq .node_id | tr -d '\r')" || die "could not read issue $repo#$num"
+  node="$(ghs api "repos/$repo/issues/$num" --jq .node_id)" || die "could not read issue $repo#$num"
   gql -f project="$board_id" -f content="$node" --jq '.data.addProjectV2ItemById.item.id' -f query='
 mutation($project:ID!,$content:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$content}){item{id}}}' \
     || die "could not add $repo#$num to $board_name"
