@@ -78,12 +78,12 @@ quick_check() {
   if [ -z "$latest" ] || [ "$latest" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" != "$installed" ]; then
     case "$hook:$here" in
       --hook:*/plugins/marketplaces/*)
-        if [ -n "$latest" ]; then line="optivem plugin $installed (up to date with main)."; else line="optivem plugin $installed (main not checked: offline)."; fi
+        if [ -n "$latest" ]; then line="optivem plugin $installed: the latest version (main is $latest)."; else line="optivem plugin $installed: could not check main for a newer version (offline)."; fi
         jq -cn --arg m "$line" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}' ;;
     esac
     return 0
   fi
-  line="optivem plugin $installed is installed, $latest is on main: update (computer: /optivem:setup --update, then /reload-plugins; cloud session: claude plugin update optivem@claude-skills, then a new session)."
+  line="optivem plugin $installed: a newer version is out, the latest is $latest on main. Update (computer: /optivem:setup --update, then /reload-plugins; cloud session: claude plugin update optivem@claude-skills, then a new session)."
   if [ "$hook" = "--hook" ] && [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && command -v claude >/dev/null 2>&1; then
     # Two hooks may run this at once (the plugin's own and the user-level one from cloud-hook.sh,
     # optivem/claude-skills#158): one updates, the other waits and, finding the install current, stays silent.
@@ -93,7 +93,7 @@ quick_check() {
       [ "$(registry_version)" = "$latest" ] && return 0
     fi
     if out="$(update 2>/dev/null)" && path="$(claude plugin list --json 2>/dev/null | tr -d '\r' | jq -r '.[] | select(.id == "optivem@claude-skills") | .installPath' 2>/dev/null)" && [ -n "$path" ]; then
-      line="optivem plugin updated from $installed to $(printf '%s\n' "$out" | sed -n 's/^installed=//p') in this container; this session still has $installed's /optivem commands loaded. For any /optivem:<name> command (also one reported as missing), read and follow $path/skills/*/<name>/SKILL.md instead, with \$S = $path/scripts; a new session loads the new version."
+      line="optivem plugin updated from $installed to $(printf '%s\n' "$out" | sed -n 's/^installed=//p') in this container (the latest on main is $latest); this session still has $installed's /optivem commands loaded. For any /optivem:<name> command (also one reported as missing), read and follow $path/skills/*/<name>/SKILL.md instead, with \$S = $path/scripts; a new session loads the new version."
     fi
   fi
   if [ "$hook" = "--hook" ]; then

@@ -60,6 +60,8 @@ printf '{"plugins":{"optivem@claude-skills":[{"version":"1.0.0"}]}}\n' > "$HOME/
 rm -f "$tmp"/optivem-version-*
 PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$cache/scripts/version.sh" --check --hook >/dev/null
 check "stale install: update runs" 'grep -q "plugin marketplace update claude-skills" "$tmp/claude.log"'
+out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$cache/scripts/version.sh" --check)"
+check "stale, plain --check: names the latest version" 'printf "%s" "$out" | grep -q "a newer version is out, the latest is 2.0.0 on main"'
 
 # Always say the version: the user-level hook (marketplace clone) prints it when current; the cached copy stays silent.
 mkt="$tmp/home/.claude/plugins/marketplaces/claude-skills"
@@ -69,7 +71,7 @@ printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$mkt/.cl
 printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
 rm -f "$tmp"/optivem-version-* "$tmp/claude.log"
 out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$mkt/scripts/version.sh" --check --hook)"
-check "user-level hook, current: prints the version" 'printf "%s" "$out" | jq -e ".systemMessage == \"optivem plugin 2.0.0 (up to date with main).\"" >/dev/null'
+check "user-level hook, current: prints the version" 'printf "%s" "$out" | jq -e ".systemMessage == \"optivem plugin 2.0.0: the latest version (main is 2.0.0).\"" >/dev/null'
 check "user-level hook, current: no update run" '[ ! -s "$tmp/claude.log" ]'
 printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$cache/.claude-plugin/plugin.json"
 out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$cache/scripts/version.sh" --check --hook)"
@@ -78,7 +80,7 @@ out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$mkt/scripts/version.sh" --chec
 check "plain --check, current: silent (skills' first step)" '[ -z "$out" ]'
 printf '#!/usr/bin/env bash\nexit 7\n' > "$tmp/bin/curl"; rm -f "$tmp"/optivem-version-*
 out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$mkt/scripts/version.sh" --check --hook)"
-check "user-level hook, offline: says main not checked" 'printf "%s" "$out" | grep -q "main not checked"'
+check "user-level hook, offline: says main could not be checked" 'printf "%s" "$out" | grep -q "could not check main"'
 
 echo "cloud-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
