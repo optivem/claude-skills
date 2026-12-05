@@ -17,7 +17,7 @@ Your prompt is the brief. It contains:
 - **Done when**: the testable check that proves the work is finished.
 - **Verification gate**: the target repo's build/test/lint commands, taken from its `CLAUDE.md`.
 - **Allowed files**: a hint of which files the work should touch.
-- **Commit instruction**: the repo, the exact commit command to run (resolved by the caller from the plugin settings: a custom `commitCommand`, or `bash "<plugin>/scripts/commit.sh"`), or "plain git", and the full commit message: a summary line plus any attribution trailer lines (e.g. `Co-Authored-By:`, `Claude-Session:`). Don't load the plugin settings yourself; a missing commit instruction is a blocker.
+- **Commit instruction**: the repo, the exact commit command to run (resolved by the caller from the plugin settings: a custom `commitCommand`, or `bash "<plugin>/scripts/commit.sh"`), and the full commit message: a summary line plus any attribution trailer lines (e.g. `Co-Authored-By:`, `Claude-Session:`). Don't load the plugin settings yourself; a missing commit instruction is a blocker.
 - **Branch** (only with a PR branching strategy, `scaled-trunk-based` or `feature-branching`): the work branch to create, e.g. `issue-12-export-retry` or `feature/12-export-retry`.
 - **Local clone**: the path of the repo to work in.
 - **ATDD** (only for a Feature or Bug in an ATDD repo): `ATDD: yes` and the `acceptanceTestPaths` globs.
@@ -45,7 +45,7 @@ If something essential is missing or contradicts the code (a settled decision no
 5. **Review gate** (only with `Review gate: yes`): commit each issue (and an ATDD red commit) with the brief's command, which carries `--no-push`, so it stays local; never push it yourself. Then go on with the next issue of the lane: don't stop for the review. The orchestrator reviews each commit, pushes them, and sends any fix in a new brief.
 6. **Commit** only after the gate passes, staging only the files this issue or item changed (never a sweep of other changes in the working tree):
    - With a commit command in the brief: `<command> --repo <repo> --yes --paths "<files>" "<message>"`. `commit.sh` pulls and pushes per the repo's branching strategy (with `--no-push` it only commits: never pull or push yourself, the orchestrator syncs); exit **6** is a conflict (aborted, the commit stays local) and **7** a refused commit or push: stop and report it with its output.
-   - With "plain git": `git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report it; never resolve it yourself and never force-push.
+   - With "plain git" (or no commit command at all): stop and report a blocker, the orchestrator commits. The guard blocks raw `git commit`/`push` in a subagent, so there is no path to take here.
    - With a **Branch**, the commit is pushed to that branch. Don't open a PR or switch back: the orchestrator does both.
    - Use the brief's message **verbatim**, trailer lines included (pass it as one argument, newlines kept): don't drop, reword or add lines. In a lane, keep its trailers and adapt only the summary line per issue when the brief gives one message pattern. The summary references the issue as `<owner>/<repo>#N` so GitHub links the commit to it, e.g. `Add retry to export job (my-org/api#12)`.
    - **Never use `Fixes` / `Closes` / `Resolves` keywords**: the orchestrator closes the issue once the gate passed.
