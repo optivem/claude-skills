@@ -83,6 +83,16 @@ The plugin ships `PreToolUse` hooks (`hooks/hooks.json`) that enforce three rule
 
 Other git commands (`status`, `log`, `diff`, `fetch`, `add`, `rebase --continue`, ...) and `gh optivem commit` are not affected. To allow raw git, start the command line with `OPTIVEM_ALLOW_RAW_GIT=1` (PowerShell: `$env:OPTIVEM_ALLOW_RAW_GIT=1;`); the single leading prefix allows every git command on that line. The plugin's own plain-git fallbacks use it; otherwise Claude uses it only when you explicitly ask for a single git operation.
 
+### Allow the commit and sync scripts
+
+In auto mode Claude Code judges each shell call on its own, and it has refused unattended commits (even through `scripts/commit.sh`) while letting the same command through elsewhere. An explicit allow rule is resolved before that check, so commits stop being refused. `/optivem:setup` offers to add these to the repo's `.claude/settings.json` (committed, so cloud sessions read it; your `~/.claude/settings.json` is the alternative):
+
+```json
+{ "permissions": { "allow": ["Bash(bash */scripts/commit.sh*)", "Bash(bash */scripts/sync.sh*)"] } }
+```
+
+To check: run `/permissions` in a session and look for both rules under **Allow**. Without them, `/optivem:manage` parks a ticket whose commit is refused and carries on with the others.
+
 ## Prerequisites
 
 | Needed by | Prerequisite |
