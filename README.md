@@ -109,6 +109,18 @@ The optional roles are off until you set them, e.g. `"selected": "Selected"`, `"
 
 Cloud sessions (the Claude app on a phone, or Claude Code on the web) block GitHub GraphQL. So the skills read and write issues through the REST API (`gh api repos/<owner>/<repo>/issues/...`, never `gh issue ...`), and the board and issue-type scripts exit **5** there: board steps are skipped, and `solve-issues` uses the open list as with no board. For the full board workflow from your phone, drive a session running on your computer with Remote Control.
 
+**Install the plugin in cloud sessions.** A cloud session starts from a fresh container, so the plugin has to be installed by the cloud environment's setup script. Open the environment menu in the session's title bar, choose **Edit**, and set **Setup script** to:
+
+```bash
+export PATH=/opt/node22/bin:$PATH
+claude plugin marketplace add optivem/claude-skills || true
+claude plugin marketplace update claude-skills || true
+claude plugin install optivem@claude-skills || true
+claude plugin update optivem@claude-skills || true
+```
+
+Every new session in that environment then starts on the latest version, so you don't need `/optivem:update` there. The `update` lines matter: without them a session can start on an older cached version. The script runs only when a session's container is built, so an open session keeps the version it started with. The `|| true` keeps a failed step from stopping the session from starting.
+
 ## Settings
 
 Every setting has a default, and you override only what you need, in two JSON files:
