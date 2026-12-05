@@ -93,7 +93,7 @@ Settings (README → Settings) for the target repo once it is picked: `bash "$S/
 
      Drop **Evidence** when there is no run or log, **Steps** when the work is one obvious change, **Open questions** when there are none (any type may carry them). Add a `Source:` line when the content came from somewhere (a plan, a run, a conversation link).
    - **References**: inside an issue, a bare `#N` means that repo's issue N. Always write other repos' issues as `owner/repo#N` (e.g. `my-org/api#12`).
-   - **Blocked by**: if the user names a dependency ("after X", "needs X first", "waits on X"), or this is a follow-up handed off from `/optivem:implement`, record the blocking issue as `owner/repo#N`. It becomes a native "blocked by" link in Phase 4, not just prose.
+   - **Blocked by**: if the user names a dependency ("after X", "needs X first", "waits on X"), or this is a follow-up handed off from `/optivem:implement`, record the blocking issue as `owner/repo#N`. It becomes a native "blocked by" link in Phase 4, not just prose. A wait on a release ("in 3.0.0", "after the next release") is either a blocked-by link to the ticket that tracks that release or, with no such ticket, a `Not before: <version>` line in the body (the next version when the user names none), never prose only: `implement` pre-flight skips the ticket until that version is released (optivem/claude-skills#209).
 
 ## Phase 2: Ask only what shapes the tickets
 
