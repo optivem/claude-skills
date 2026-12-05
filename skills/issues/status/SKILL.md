@@ -34,7 +34,7 @@ From the same issue list (no extra calls per issue):
 - **Parked**: label `parked`, with the first line of the latest park reason when the list shows it.
 - **Manual actions**: label `human`, when the repo has it.
 - **Review and QA**: the issues in `inReview` and `inQa` (with a board).
-- **Last run**: with `strategyRepo` set, the latest `Implement run <date>` tracking issue (`gh api -X GET search/issues -f q='repo:<strategyRepo> is:issue in:title "Implement run"' -f sort=created -f per_page=1 --jq '.items[] | "#\(.number) \(.state) \(.title)"'`): its state, checklist progress, and its **Needs your attention** items from the summary comment.
+- **Last run** (not with `strategyRepo` `"none"`): the latest `Implement run <date>` tracking issue in the tracking repo (`strategyRepo`, or with null the repo, or for `--workspace` the first by `repoPriority`) (`gh api -X GET search/issues -f q='repo:<tracking repo> is:issue in:title "Implement run"' -f sort=created -f per_page=1 --jq '.items[] | "#\(.number) \(.state) \(.title)"'`): its state, checklist progress, and its **Needs your attention** items from the summary comment.
 
 ## Output
 

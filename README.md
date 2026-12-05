@@ -15,7 +15,7 @@ Two main commands carry the workflow: **create issues**, then **implement them**
 
 How `/optivem:implement-issues` runs:
 
-- **Environment** (`scripts/preflight.sh`): settings files, gh login and scopes, repo access, board, the commit/sync allow rules, the `parked` label, the tracking issue's repo, missing clones, an installed plugin older than `main`; what is missing is listed among the up-front questions.
+- **Environment** (`scripts/preflight.sh`): settings files, gh login and scopes, repo access, board, the commit/sync allow rules, the `parked` label, where the tracking issue goes, missing clones, an installed plugin older than `main`; what is missing is listed among the up-front questions.
 - **One dialog**: a numbered list of every decision grouped by topic, each with its recommendation, then "Accept all recommendations?" with "yes, except …" and "one by one"; each answer is written onto its ticket. Triage and pre-flight run in a read-only Sonnet subagent that returns only the report and its questions, so their evidence reads stay out of the main session.
 - **Unattended** after that: it decides the rest itself, and **parks** a ticket (unassigned, back to Ready, a comment with the question and a recommended answer) for a decision that is expensive to rework or a refused commit, and moves on.
 - **Solve order**: pipeline Bugs, then blocked-by links, then board order (no board: the open list by priority label); `--workspace` adds the dependency board and `repoPriority` across repos.
@@ -251,7 +251,7 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 | `commitCommand` | `null`: [`scripts/commit.sh`](scripts/commit.sh) (stage the given paths, commit, then pull and push per `branchingStrategy`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
 | `syncCommand` | `null`: [`scripts/sync.sh`](scripts/sync.sh) (pull, then push, per `branchingStrategy`) | Custom command used to sync the workspace |
 | `actionsStatusCommand` | `null`: [`scripts/actions.sh`](scripts/actions.sh) (REST: per repo the latest run of each workflow on the default branch, and the open issues tracking each failure) | Custom command used to report CI status across the workspace |
-| `strategyRepo` | `null`: no special routing | Private `owner/repo` that receives strategy, product, roadmap and client issues, never a public repo |
+| `strategyRepo` | `null`: no strategy routing; the tracking issue goes to the run's repo | Private `owner/repo` that receives strategy, product, roadmap and client issues (never a public repo) and the `/optivem:implement-issues` tracking issue. With `null`, the tracking issue goes to the current repo, or for `--workspace` to the first repo by `repoPriority` (else alphabetical). `"none"`: no strategy routing and no tracking issue |
 | `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |
 | `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering (also the repo order of `/optivem:implement-issues --workspace`) when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order |
 | `improvementRepo` | `"optivem/claude-skills"` | Where plugin gaps a run hit are filed as `from-users` improvement issues (see [Continuous improvement](#continuous-improvement)). `null` turns it off |

@@ -103,8 +103,8 @@
         "string",
         "null"
       ],
-      "pattern": "^[^/]+/[^/]+$",
-      "description": "Private owner/repo for strategy, product, roadmap and client issues. null = no special routing."
+      "pattern": "^([^/]+/[^/]+|none)$",
+      "description": "Private owner/repo for strategy, product, roadmap and client issues, and for the implement-issues tracking issue. null = no strategy routing; the tracking issue goes to the run's repo (with several, the first by repoPriority, else alphabetical). none = no strategy routing and no tracking issue."
     },
     "branchingStrategy": {
       "enum": [

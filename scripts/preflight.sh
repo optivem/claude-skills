@@ -10,7 +10,8 @@
 # Checks: settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
 # gh login and token scopes (REST), push access per repo, board reachability (`board.sh find`: exit 3/4/5),
 # the commit/sync allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
-# the `strategyRepo` setting (reachable, issues on: the tracking issue goes there), missing clones, and whether the
+# where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
+# else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
 # installed plugin (`claude plugin list`, else this copy) is older than the version on main (`version.sh`).
 #
 # Exit codes: 0 no `fail` line, 1 at least one `fail` line (invalid settings, gh not logged in, no repo access),
@@ -77,7 +78,7 @@ has_rules() { # <settings file>: both allow rules present
   [ -f "$1" ] && jq -e --argjson r "$(printf '%s\n' "${rules[@]}" | jq -R . | jq -s .)" \
     '(.permissions.allow // []) as $a | all($r[]; . as $x | $a | index($x))' "$1" >/dev/null 2>&1
 }
-checked="" own=false
+slugs=() own=false
 plugin_slug="$(jq -r '.repository // empty' "$here/../.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' \
   | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')"
 user_rules=false; has_rules "$HOME/.claude/settings.json" && user_rules=true
@@ -103,18 +104,7 @@ for d in "${dirs[@]}"; do
     else warn "label $name: no 'parked' label; parked tickets are only unassigned and commented (create it: gh api repos/$slug/labels -f name=parked)"; fi
   fi
 
-  strat="$(bash "$here/config.sh" --get strategyRepo "$top" 2>/dev/null || true)"
-  if [ -z "$strat" ]; then
-    ok "tracking $name: strategyRepo is null, so no tracking issue"
-  elif [[ " $checked " != *" $strat "* ]] && $gh_ok; then
-    checked="$checked $strat"
-    if has="$(gh api "repos/$strat" --jq '.has_issues' 2>/dev/null)"; then
-      [ "$has" = true ] && ok "tracking: strategyRepo $strat takes issues" \
-        || warn "tracking: strategyRepo $strat has issues turned off; no tracking issue (turn issues on, or fix strategyRepo)"
-    else
-      warn "tracking: strategyRepo $strat can't be read (no access, or not attached to this session); no tracking issue (fix strategyRepo, or /optivem:setup)"
-    fi
-  fi
+  [ -z "$slug" ] || slugs+=("$slug")
 
   bash "$here/board.sh" -C "$top" find >/dev/null 2>&1; rc=$?
   case "$rc" in
@@ -131,6 +121,31 @@ for d in "${dirs[@]}"; do
     warn "allow rules $name: commit.sh/sync.sh not allowed; auto mode may refuse commits (README: Allow the commit and sync scripts; /optivem:setup adds them)"
   fi
 done
+
+# Tracking issue: strategyRepo wins; null = the one repo, or the first by repoPriority (else alphabetical); none = off.
+strat="$(bash "$here/config.sh" --get strategyRepo "${dirs[0]}" 2>/dev/null || true)"
+if [ "$strat" = none ]; then
+  ok "tracking: off (strategyRepo is \"none\")"
+else
+  if [ -z "$strat" ] && [ ${#slugs[@]} -gt 0 ]; then
+    prio="$(bash "$here/config.sh" --get repoPriority "${dirs[0]}" 2>/dev/null || true)"
+    strat="$(printf '%s\n' "${slugs[@]}" | jq -Rnr --argjson p "${prio:-null}" \
+      '[inputs] as $s | [($p // [])[] as $n | $s[] | select(split("/")[1] == $n)] + ($s | sort_by(split("/")[1])) | .[0] // empty' 2>/dev/null)" || strat=""
+    why="strategyRepo is null"
+  else
+    why="strategyRepo"
+  fi
+  if [ -z "$strat" ]; then
+    warn "tracking: no GitHub repo to put the tracking issue in; the run has none"
+  elif $gh_ok; then
+    if has="$(gh api "repos/$strat" --jq '.has_issues' 2>/dev/null)"; then
+      [ "$has" = true ] && ok "tracking: the tracking issue goes to $strat ($why)" \
+        || warn "tracking: $strat ($why) has issues turned off, so the run has no tracking issue (turn issues on, or set strategyRepo)"
+    else
+      warn "tracking: $strat ($why) can't be read (no access, or not attached to this session), so the run has no tracking issue (set strategyRepo, or /optivem:setup)"
+    fi
+  fi
+fi
 
 # Plugin version: an older installed copy runs outdated skills without any sign of it.
 if v="$(bash "$here/version.sh" 2>&1)"; then
