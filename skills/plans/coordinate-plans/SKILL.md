@@ -14,21 +14,21 @@ You audit *coordination across plans*. You do NOT audit the logical correctness 
 
 The scope is provided as `$ARGUMENTS`. The contract is **required first plan, optional last plan**:
 
-- **Required:** the first plan to coordinate. Either a full filename (`20260518-1144-atdd-bpmn-orchestration.md`) or a date/slug prefix that uniquely identifies one file (`20260518-1144`).
-- **Optional:** the last plan, given the same way. When present, the range is **inclusive on both ends** — `[first..last]` by filename sort order.
+- **Required:** the first plan to coordinate. Either a full filename (`41-atdd-bpmn-orchestration.md`) or its issue-number prefix (`41`). Plans are named `<issue>-<slug>.md` by `/optivem:create-plan`; older timestamp-named plans are matched by their prefix the same way.
+- **Optional:** the last plan, given the same way. When present, the range is **inclusive on both ends** — `[first..last]` by plan sort order (step 2).
 
 Accepted argument shapes:
 
 - `<first>` — coordinate from `<first>` onwards (every `*.md` directly under `plans/` whose filename sorts ≥ `<first>`, skip `plans/deferred/`).
 - `<first> <last>` (space-separated) or `<first>..<last>` (range syntax) — coordinate the inclusive range `[first..last]`.
 
-**If `$ARGUMENTS` is empty, do NOT default to "everything".** Stop and ask the user: "Which plan should coordination start from? (filename or date prefix; optionally pass a last plan to bound the range.)" — then re-enter with the answer. Empty input is treated as missing required argument, not as "coordinate everything".
+**If `$ARGUMENTS` is empty, do NOT default to "everything".** Stop and ask the user: "Which plan should coordination start from? (filename or issue-number prefix; optionally pass a last plan to bound the range.)" — then re-enter with the answer. Empty input is treated as missing required argument, not as "coordinate everything".
 
 **Resolve and validate the inputs** before starting the analysis:
 
 1. Resolve the plans directory dynamically from the current repo root (`git rev-parse --show-toplevel`). Never hardcode absolute paths.
-2. `Glob` `plans/*.md`, sort lexicographically.
-3. Resolve `<first>` to a real file. If `<first>` is a prefix, expect exactly one match — multiple matches or zero matches is an error; report the candidates (or "no match") and stop.
+2. `Glob` `plans/*.md`, sort by leading number, numerically (`sort -V`; `9-…` before `12-…`).
+3. Resolve `<first>` to a real file. If `<first>` is a prefix, match `<first>-*` and expect exactly one match — multiple matches or zero matches is an error; report the candidates (or "no match") and stop.
 4. If `<last>` is given, resolve it the same way; require `<last> >= <first>` in sort order.
 5. Compute the in-scope list as the contiguous slice. This resolved list is what you analyse — don't re-resolve the prefix later.
 
@@ -153,15 +153,15 @@ Write a single markdown file with these sections. Omit any section that would be
 
 | Plan | Status | Items done / total | Touched files (primary) | Notes |
 |---|---|---|---|---|
-| `20260518-1144-...` | ✅ refined | 0 / 8 | `process-flow.yaml`, … | depends on legacy-coverage marker |
+| `41-...` | ✅ refined | 0 / 8 | `process-flow.yaml`, … | depends on legacy-coverage marker |
 | ... | ... | ... | ... | ... |
 
 ## Dependency graph
 
 ```
-20260518-1500-...  ──►  20260518-1742-...  ──►  20260518-1530-...  ──►  20260518-1144-...
-                                                      │
-                                                      └►  20260519-0704-...
+37-...  ──►  38-...  ──►  39-...  ──►  41-...
+                         │
+                         └►  40-...
 ```
 
 (Render as a fenced ASCII tree or arrow list — small graphs only. For graphs >10 nodes, emit a `mermaid` block instead.)
@@ -171,17 +171,17 @@ Write a single markdown file with these sections. Omit any section that would be
 (Omit if none.)
 
 ### 1. `internal/projectconfig/paths_defaults.go` — hard conflict
-- Plan `20260518-1742-...` item 3a rewrites `at_test` stems and adds `ct_test`.
-- Plan `20260519-0704-...` item 2 renames `external_driver_*` → `external_system_driver_*`.
-- **Why hard:** both plans rewrite `canonicalPathKeys()` and `pathStems()` in the same atomic edit. If `1742` lands first, `0704` must rebase its key list against the new `ct_test` entry; if `0704` lands first, `1742` must rebase its stem rewrites against the renamed keys.
+- Plan `38-...` item 3a rewrites `at_test` stems and adds `ct_test`.
+- Plan `40-...` item 2 renames `external_driver_*` → `external_system_driver_*`.
+- **Why hard:** both plans rewrite `canonicalPathKeys()` and `pathStems()` in the same atomic edit. If `38` lands first, `40` must rebase its key list against the new `ct_test` entry; if `40` lands first, `38` must rebase its stem rewrites against the renamed keys.
 - **Recommended resolution:** atomic single-session execution — one executor lands both in one commit. (Per the plans' own Hand-off sections, this is already suggested as a "pragmatic alternative".)
 
 ## Consolidation findings (decided)
 
 (Omit if none. Each finding includes a decided resolution — these are NOT open questions.)
 
-### 1. `20260518-1742` + `20260518-1530` — atomic single-session
-- Both touch `paths_defaults.go` and `phase-scopes.yaml`; `1530` references `1742`'s `ct_test` as a hard dependency, and `1742` references `1530`'s `DefaultPaths` signature as a hard dependency. Bidirectional waiting.
+### 1. `38` + `39` — atomic single-session
+- Both touch `paths_defaults.go` and `phase-scopes.yaml`; `39` references `38`'s `ct_test` as a hard dependency, and `38` references `39`'s `DefaultPaths` signature as a hard dependency. Bidirectional waiting.
 - **Resolution (recommended):** keep separate but execute as a single atomic session (one executor, one commit). **Why:** merging would mean extending an existing plan in place instead of writing a fresh one. Atomic session resolves the entanglement without rewriting either plan.
 - **Alternative considered:** merge into a fresh plan. Rejected because both plans are refined and `/optivem:execute-plan`-ready; merging would re-open the refinement walk.
 
@@ -191,9 +191,9 @@ The wave plan below operates on these units, not on raw plan files. Each unit is
 
 | Unit | Plans | Type | Touched files (primary) |
 |---|---|---|---|
-| U1 | `20260518-...` | standalone | `path-a.go`, `doc-b.md` |
-| U2 | `20260518-1742` + `20260518-1530` | atomic-single-session | `paths_defaults.go`, `phase-scopes.yaml`, … |
-| U3 | `20260518-1144` | standalone | `process-flow.yaml`, … |
+| U1 | `35-...` | standalone | `path-a.go`, `doc-b.md` |
+| U2 | `38` + `39` | atomic-single-session | `paths_defaults.go`, `phase-scopes.yaml`, … |
+| U3 | `41` | standalone | `process-flow.yaml`, … |
 
 (If a unit is a prospective merge, list it with status `merge-pending` and name the pre-step required before any wave can run.)
 
@@ -201,8 +201,8 @@ The wave plan below operates on these units, not on raw plan files. Each unit is
 
 (Omit if none. Do NOT use this section for unresolved consolidations — those are decided in the section above. Use this only for choices that genuinely change the wave structure and that you cannot resolve from the plans alone.)
 
-### 1. Is `20260518-2236` (NOT YET REFINED) in scope right now?
-- Plan's own Open question 1 explicitly gates the rest of its execution on a reconciliation with `20260518-1530`. Until that question is answered, the plan cannot be sequenced.
+### 1. Is `42` (NOT YET REFINED) in scope right now?
+- Plan's own Open question 1 explicitly gates the rest of its execution on a reconciliation with `39`. Until that question is answered, the plan cannot be sequenced.
 - **Question for user:** defer this plan until refined, or block the entire wave on resolving its Open question 1?
 
 ## Execution waves
@@ -210,12 +210,12 @@ The wave plan below operates on these units, not on raw plan files. Each unit is
 ### Wave 1 — can start now
 
 **Batch A (parallel-safe, N agent sessions):**
-- Plan `20260518-...` items 1, 2 — touches `path-a.go`, `doc-b.md` — fresh agent.
-- Plan `20260518-...` items 3-5 — touches `path-c.yaml` — fresh agent.
+- Plan `35-...` items 1, 2 — touches `path-a.go`, `doc-b.md` — fresh agent.
+- Plan `36-...` items 3-5 — touches `path-c.yaml` — fresh agent.
 - (Both batch-A plans touch disjoint files; spawn in parallel.)
 
 **Batch B (serial after Batch A — shares `paths_defaults.go`):**
-- Plan `20260518-1742` + `20260518-1530` (items 3, 5, 6) — atomic single-session execution per consolidation candidate #1 above.
+- Plan `38` + `39` (items 3, 5, 6) — atomic single-session execution per consolidation candidate #1 above.
 
 ### Wave 2 — after wave 1 lands
 

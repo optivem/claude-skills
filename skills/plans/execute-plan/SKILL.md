@@ -19,8 +19,8 @@ Execute a plan file item by item. Default is autonomous (ask questions upfront, 
 The plan file is provided as `$ARGUMENTS`. If no argument is given, use the currently open file in the editor (from the IDE selection context). If no file is open either, ask the user which plan file to execute.
 
 The plan file path can be:
-- A filename in the current repo (e.g. `MIGRATION.md`)
-- A relative path from the workspace root (e.g. `api/plans/MIGRATION.md`)
+- A filename in the current repo (e.g. `12-migrate-config.md`)
+- A relative path from the workspace root (e.g. `api/plans/12-migrate-config.md`)
 - An absolute path
 
 Resolve the workspace root from the `workspaceRoot` setting in the plugin settings (see the plugin README → Settings), defaulting to the parent folder of the current repo:
@@ -80,7 +80,7 @@ Next session:
 2. /optivem:execute-plan <relative-path-to-plan>
 ```
 
-If the plan declares its own chunk ordering, name the next chunk explicitly: *"Next session is the `<name>` chunk; type `/clear` then `/optivem:execute-plan plans/foo.md` and I'll resume there."* Always include the literal slash-commands the user needs to type — don't make them remember.
+If the plan declares its own chunk ordering, name the next chunk explicitly: *"Next session is the `<name>` chunk; type `/clear` then `/optivem:execute-plan plans/12-migrate-config.md` and I'll resume there."* Always include the literal slash-commands the user needs to type — don't make them remember.
 
 If only deferred items remain, don't keep them in the plan: propose moving them into the plan's issue (a comment listing what remains) or into new issues via `/optivem:create-issue`, then delete the plan file. A plan only lives while its issue is actively worked on.
 

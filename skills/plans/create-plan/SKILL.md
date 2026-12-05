@@ -24,15 +24,17 @@ If `$ARGUMENTS` is an idea with no issue, don't write a plan for it: run `/optiv
 
 ## Where the plan is saved
 
-Plans live in the **issue's repo's own `plans/` directory** (normally the repo of the working directory this chat is in), *not* a hardcoded central repo. A plan about a repo's code belongs with that code, so it travels with the repo and is found by anyone working there. Named `YYYYMMDD-HHMM-<slug>.md` (match the repo's existing plan-naming convention if its `plans/` already uses a different shape).
+Plans live in the **issue's repo's own `plans/` directory** (normally the repo of the working directory this chat is in), *not* a hardcoded central repo. A plan about a repo's code belongs with that code, so it travels with the repo and is found by anyone working there. Named `<N>-<slug>.md`, where `<N>` is the issue number, so a closed issue's plan is found by name. The issue number wins over any other plan-naming convention the repo's `plans/` uses.
 
-Resolve the path and timestamp dynamically (never hardcode):
+Resolve the path dynamically (never hardcode):
 ```bash
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 PLANS_DIR="$REPO_ROOT/plans"
 mkdir -p "$PLANS_DIR"   # plans/ may not exist yet in this repo
-TS="$(date -u +%Y%m%d-%H%M)"
+ls "$PLANS_DIR"/<N>-*.md 2>/dev/null; grep -l "^\*\*Issue:\*\* <owner/repo>#<N>$" "$PLANS_DIR"/*.md 2>/dev/null
 ```
+
+**Existing plan first.** If `plans/<N>-*.md` already exists, continue that plan instead of creating a second one. An older plan for the issue under another name (found by its `**Issue:**` line) is continued too, after renaming it to `<N>-<slug>.md` (`git mv`); there is no bulk rename of other plans.
 
 Derive `<slug>` from the idea: 3–6 kebab-case words capturing the topic (e.g. `add-dark-mode-toggle`). Don't ask the user to approve the filename — derive it, state it, and move on. The user can rename later.
 
@@ -97,7 +99,7 @@ As the plan is executed, each step is removed from the plan once it is done (pro
 ## Phase 1 — Draft from the idea
 
 1. Read the issue (and the notes in `$ARGUMENTS`). Do **not** scan the codebase or run other tools unless the issue is too vague to draft outcomes from — creating the skeleton should be cheap. If the idea is genuinely ambiguous, ask **one** clarifying question (via `AskUserQuestion`), then draft.
-2. Write the skeleton above to `$PLANS_DIR/$TS-<slug>.md` in **one `Write`**. Fill in TL;DR, Outcomes, and a first coarse pass at Steps. Mark anything you inferred (rather than the user stated) in `## Open questions` so it surfaces for discussion.
+2. Write the skeleton above to `$PLANS_DIR/<N>-<slug>.md` in **one `Write`**. Fill in TL;DR, Outcomes, and a first coarse pass at Steps. Mark anything you inferred (rather than the user stated) in `## Open questions` so it surfaces for discussion.
 3. Show the user the **Outcomes** and **Open questions** in chat (not the whole file) and invite discussion: *"Drafted `<filename>`. Here's what I think you get out of it — what's off?"*
 
 ## Phase 2 — Discuss & refine (token-efficient)
@@ -143,5 +145,5 @@ When the user signals the plan is ready, **do not commit automatically.** Ask:
 - **Write through settled chunks; don't batch-to-the-end.** Apply each firm decision as an `Edit` when it settles — so an interruption can't lose work — but don't thrash the file on still-fluid discussion.
 - **Don't commit without confirmation.** Phase 3 is an explicit gate. Scope the commit to the current repo only (the one the plan file lives in).
 - **Current repo, not a central one.** Save the plan in the current repo's `plans/` dir (`$(git rev-parse --show-toplevel)/plans`), never a hardcoded central plans folder. The plan lives with the code it concerns.
-- **Dynamic paths only.** Resolve the repo root and timestamp at runtime; never hardcode a local path or date.
+- **Dynamic paths only.** Resolve the repo root at runtime; never hardcode a local path. The filename starts with the issue number, never a timestamp.
 - **One plan per issue, and only for a big issue.** Ideas and small work go into issues (`/optivem:create-issue`, `/optivem:solve-issues`), never into a plan.

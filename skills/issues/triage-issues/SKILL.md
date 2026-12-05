@@ -55,7 +55,9 @@ bash "$BOARD" -C <target clone dir> list selected   # or list ready     # the qu
 
 5. **Be conservative with "done" and "obsolete".** A missing keyword is not proof of absence — check multiple spellings, synonyms, and related paths before concluding. If in doubt, mark **unclear**, not done.
 
-6. **Duplicate detection.** After classifying individually, do one pass looking for overlaps across the full list — especially issues filed months apart that describe the same thing (e.g. #61 and #71 both about the same feature).
+6. **Leftover plans.** In the target repo's clone, list `plans/<N>-*.md` files (skip names that don't start with a number, e.g. meta-plans) whose issue #N is not in the open-issue list from step 1 (so it is closed; no extra `gh` call). Plans of issues closed in this run count too.
+
+7. **Duplicate detection.** After classifying individually, do one pass looking for overlaps across the full list — especially issues filed months apart that describe the same thing (e.g. #61 and #71 both about the same feature).
 
 ## Output
 
@@ -81,6 +83,9 @@ A single markdown report with these sections:
 ## Unclear (need user input)
 - #NN — <title> — <question>
 
+## Leftover plans (issue closed, safe to delete)
+- plans/NN-<slug>.md — #NN closed
+
 ## Queue (proposed order)
 1. #NN — <title> (already queued | from intake)
 - Not now (stays in intake, or close as not planned): #NN, #MM
@@ -92,7 +97,7 @@ Keep each bullet to one line. Do not pad.
 
 ## Apply (only after the user approves)
 
-Ask once, batched: *"Apply? Close: #… (done), #… (not planned); queue in this order: #…, #…; leave in intake: #…"* (only the closes when intake == queue). On yes:
+Ask once, batched: *"Apply? Close: #… (done), #… (not planned); delete plans: plans/<N>-….md (issue closed or closed now); queue in this order: #…, #…; leave in intake: #…"* (only the closes and plan deletions when intake == queue). On yes:
 
 Close = comment first (`gh api repos/<repo>/issues/<N>/comments -f body="<comment>"`), then `gh api -X PATCH repos/<repo>/issues/<N> -f state=closed -f state_reason=<reason>`:
 
@@ -100,13 +105,14 @@ Close = comment first (`gh api repos/<repo>/issues/<N>/comments -f body="<commen
 - **Obsolete, or not for now**: reason `not_planned`, comment `<why>`.
 - **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M (propose the merged text first).
 - **To the queue**: `bash "$BOARD" -C <target clone dir> move <item-id> selected` (or `ready` when `statuses.selected` is not set). If the script fails because the status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
+- **Delete plan**: for each approved plan (a leftover, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths (via the `commitCommand` setting, or `scripts/commit.sh` when it is null) as `Remove plans of closed issues (<repo>#N, …)`.
 - **Order inside the queue**: if the user gave an order, place the items top-down: `bash "$BOARD" -C <target clone dir> position <item-id> [<previous item-id>]` (no previous item = top). If that fails, list the order and ask the user to drag the items.
 
 Closed issues move to the done status through the board's "Item closed" workflow. Done when the triaged intake is empty, apart from issues the user chose to leave there (with intake == queue: when every closable issue is closed).
 
 ## Rules
 
-- Read-only until the user approves the Apply step. Then run only the approved closes (with their closing comment) and Status moves. Never add other comments, edit bodies or relabel.
+- Read-only until the user approves the Apply step. Then run only the approved closes (with their closing comment), plan deletions and Status moves. Never add other comments, edit bodies or relabel.
 - Never use `gh api` to read external repo file contents. Use local clones under the workspace root.
 - Do not create plan files or intermediate docs. Return the report inline.
 
