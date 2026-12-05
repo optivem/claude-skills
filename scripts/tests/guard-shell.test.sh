@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Tests for scripts/guard-shell.sh: feeds hook JSON ({"tool_input":{"command":...}}) for each case and
+# Tests for scripts/guard-shell.sh: feeds hook JSON ({"tool_input":{"command":...}}, plus agent_id for a subagent) for each case and
 # checks allow (exit 0) or block (exit 2). Run: bash scripts/tests/guard-shell.test.sh
 set -uo pipefail
 hook="$(cd "$(dirname "$0")/.." && pwd)/guard-shell.sh"
 nl=$'\n'
 pass=0; fail=0
 
-expect() {  # $1 allow|block, $2 command
+expect() {  # $1 allow|block, $2 command, $3 the subagent's agent_id (none: the main session)
   local got rc
-  jq -n --arg c "$2" '{tool_name:"Bash",tool_input:{command:$c}}' | bash "$hook" 2>/dev/null
+  jq -n --arg c "$2" --arg a "${3:-}" '{tool_name:"Bash",tool_input:{command:$c}} + (if $a == "" then {} else {agent_id:$a,agent_type:"optivem:issue-worker"} end)' \
+    | bash "$hook" 2>/dev/null
   rc=$?
   case "$rc" in 0) got=allow ;; 2) got=block ;; *) got="exit $rc" ;; esac
   if [ "$got" = "$1" ]; then
@@ -76,6 +77,18 @@ expect allow 'cd x && OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x; OPTIVEM_ALLOW_RAW
 expect allow "cd x${nl}OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x${nl}OPTIVEM_ALLOW_RAW_GIT=1 git push"
 expect block 'cd x && OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x && git push'
 expect block "cd x${nl}OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x${nl}git push"
+
+# A subagent (hook input with agent_id) never gets the override (optivem/claude-skills#188).
+expect allow 'OPTIVEM_ALLOW_RAW_GIT=1 git push' ''
+expect block 'OPTIVEM_ALLOW_RAW_GIT=1 git push' agent-1
+expect block 'OPTIVEM_ALLOW_RAW_GIT=1 git -C repo add -- f && git -C repo commit -m x' agent-1
+expect block 'cd x && OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x' agent-1
+expect block '$env:OPTIVEM_ALLOW_RAW_GIT=1; git push' agent-1
+expect block 'git push' agent-1
+expect allow 'git status && git log --oneline' agent-1
+expect allow 'bash scripts/commit.sh --no-push --paths f "msg"' agent-1
+msg="$(jq -n '{tool_name:"Bash",agent_id:"agent-1",tool_input:{command:"OPTIVEM_ALLOW_RAW_GIT=1 git push"}}' | bash "$hook" 2>&1 >/dev/null)"
+if [[ "$msg" == *"subagent may not use OPTIVEM_ALLOW_RAW_GIT=1"* ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: subagent block message: $msg"; fi
 
 # gh api /contents/ stays blocked, quoted or not, with or without the override.
 expect block 'gh api repos/o/r/contents/README.md'

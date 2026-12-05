@@ -45,7 +45,7 @@ If something essential is missing or contradicts the code (a settled decision no
 5. **Review gate** (only with `Review gate: yes`): commit each issue (and an ATDD red commit) with the brief's command, which carries `--no-push`, so it stays local; never push it yourself. Then go on with the next issue of the lane: don't stop for the review. The orchestrator reviews each commit, pushes them, and sends any fix in a new brief.
 6. **Commit** only after the gate passes, staging only the files this issue or item changed (never a sweep of other changes in the working tree):
    - With a commit command in the brief: `<command> --repo <repo> --yes --paths "<files>" "<message>"`. `commit.sh` pulls and pushes per the repo's branching strategy (with `--no-push` it only commits: never pull or push yourself, the orchestrator syncs); exit **6** is a conflict (aborted, the commit stays local) and **7** a refused commit or push: stop and report it with its output.
-   - With "plain git": `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report it; never resolve it yourself and never force-push.
+   - With "plain git": `git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report it; never resolve it yourself and never force-push.
    - With a **Branch**, the commit is pushed to that branch. Don't open a PR or switch back: the orchestrator does both.
    - Use the brief's message **verbatim**, trailer lines included (pass it as one argument, newlines kept): don't drop, reword or add lines. In a lane, keep its trailers and adapt only the summary line per issue when the brief gives one message pattern. The summary references the issue as `<owner>/<repo>#N` so GitHub links the commit to it, e.g. `Add retry to export job (my-org/api#12)`.
    - **Never use `Fixes` / `Closes` / `Resolves` keywords**: the orchestrator closes the issue once the gate passed.
@@ -54,6 +54,7 @@ If something essential is missing or contradicts the code (a settled decision no
 
 - Close, reopen, comment on, label, assign or edit an issue, or move it on a board. The orchestrator does all of that.
 - Bump the version or release notes, even if the issue's Done when lists it: the orchestrator bumps once per run.
+- Use `OPTIVEM_ALLOW_RAW_GIT=1`: that escape is only for the orchestrator, at the user's explicit ask, and the guard refuses it in a subagent. When a commit command fails (exit 6 or 7), stop and report it; never push or pull with raw git yourself.
 - Push work that failed the gate, force-push yourself (only `commit.sh` pushes with lease to your own branch), open or merge a PR, release, delete data, or take any action visible to third parties beyond the commit itself.
 - Make a decision that is important and expensive to reverse (API/schema/architecture fork, data loss). Stop and report it instead.
 

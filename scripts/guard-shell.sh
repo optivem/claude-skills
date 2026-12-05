@@ -6,6 +6,8 @@
 # A command line that starts with OPTIVEM_ALLOW_RAW_GIT=1 (bash) or $env:OPTIVEM_ALLOW_RAW_GIT=1
 # (PowerShell) is allowed raw git for the whole line; otherwise each git command is allowed on its own
 # when it carries the OPTIVEM_ALLOW_RAW_GIT=1 prefix (across &&, ; and newlines). The gh api rule has no override.
+# A subagent (the hook input carries agent_id) never gets the override: it commits with the command its brief
+# names and reports a failure instead (optivem/claude-skills#188).
 # The git rule looks only at code: `#` comments, heredoc bodies and quoted strings are data and are
 # ignored, except what runs as code (a `bash -c` / `sh -c` / `eval` payload, a `pwsh` / `powershell`
 # `-Command` / `-c` payload, a heredoc fed to a shell, a `$(...)` or backtick substitution inside double
@@ -18,11 +20,13 @@ set -euo pipefail
 set -f  # no globbing while splitting words
 export LC_ALL=C  # byte-wise string indexing (fast on long heredocs)
 
-cmd="$(jq -r '.tool_input.command // empty' | tr -d '\r')"
+input="$(cat)"
+cmd="$(jq -r '.tool_input.command // empty' <<<"$input" | tr -d '\r')"
 [ -n "$cmd" ] || exit 0
+agent_id="$(jq -r '.agent_id // empty' <<<"$input" | tr -d '\r')"
 
 allow_git=0
-if printf '%s' "$cmd" | head -n 1 | grep -Eq '^[[:space:]]*(\$env:)?OPTIVEM_ALLOW_RAW_GIT=["'"'"']?1'; then
+if [ -z "$agent_id" ] && printf '%s' "$cmd" | head -n 1 | grep -Eq '^[[:space:]]*(\$env:)?OPTIVEM_ALLOW_RAW_GIT=["'"'"']?1'; then
   allow_git=1
 fi
 
@@ -223,7 +227,7 @@ check() {
       # Skip env assignments, the PowerShell call operator and command wrappers.
       while [ "$i" -lt "$n" ]; do
         case "${w[$i]}" in
-          OPTIVEM_ALLOW_RAW_GIT=1|OPTIVEM_ALLOW_RAW_GIT=\"1\"|OPTIVEM_ALLOW_RAW_GIT=\'1\') seg_allow=1; i=$((i + 1)) ;;
+          OPTIVEM_ALLOW_RAW_GIT=1|OPTIVEM_ALLOW_RAW_GIT=\"1\"|OPTIVEM_ALLOW_RAW_GIT=\'1\') [ -n "$agent_id" ] || seg_allow=1; i=$((i + 1)) ;;
           *=*|'$env:'*|env|command|exec|time|nohup|sudo) i=$((i + 1)) ;;
           *) break ;;
         esac
@@ -257,6 +261,7 @@ check() {
         [ "$i" -lt "$n" ] || continue
         case "${w[$i]//[\"\']/}" in
           commit|push|pull)
+            [ -z "$agent_id" ] || block "raw \`git ${w[$i]//[\"\']/}\` is blocked, and a subagent may not use OPTIVEM_ALLOW_RAW_GIT=1. Commit with the commit command your brief names; if it fails (exit 6 or 7), stop and report it."
             block "raw \`git ${w[$i]//[\"\']/}\` is blocked. Use /optivem:commit (commit + pull + push) or /optivem:commit --sync (pull + push). Only if the user explicitly asked for this single git operation, prefix the command line with OPTIVEM_ALLOW_RAW_GIT=1." ;;
         esac
         ;;
