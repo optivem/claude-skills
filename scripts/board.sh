@@ -4,8 +4,12 @@
 #
 # Usage: board.sh [-C <clone-dir>] [-R <owner/repo>] <command> [args]
 #   find                      print the board: number=, id=, owner=, title=, url=, then one status=<name> per Status option
-#   list <status>             print the open issues in that status, in board order: <item-id> <ref> <title>
-#                             (<ref> is #N for the repo's own issues, owner/repo#N for others)
+#   list <status> [--json]    print the open issues in that status, in board order: <item-id> <ref> <title>
+#                             (<ref> is #N for the repo's own issues, owner/repo#N for others).
+#                             --json: one JSON object per line (JSON Lines) with the fields of `priority.sh open-list`
+#                             {number, title, priority, labels, assignees, created_at, updated_at, workable} plus
+#                             ref (owner/repo#N) and, on a board, item (the board item id); the text output stays the
+#                             default for existing callers (optivem/claude-skills#180)
 #   move <item> <status>      set the item's Status. When the board can't be reached (exit 5) and the clone has
 #                             .github/workflows/board-move.yml, dispatches that workflow instead (REST) for an issue
 #                             <item>, prints "move queued: <run list url>" and exits 0. BOARD_DRY_RUN=1 prints the
@@ -46,7 +50,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,50p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 blocked_msg="the board can't be reached from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping board steps"
 . "$here/lib.sh"
 gql() { ghs api graphql "$@"; }
@@ -62,8 +66,13 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
+# --json (list only) may sit anywhere after the options; the inner board call gets it through $orig.
+json=0 args=()
+for a in "$@"; do if [ "$a" = --json ]; then json=1; else args+=("$a"); fi; done
+set -- ${args[@]+"${args[@]}"}
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
+[ "$json" -eq 0 ] || [ "$cmd" = list ] || usage
 case "$cmd:$#" in
   find:0|list:1|move:2|position:1|position:2|dep-add:1|source:0|labels:0) ;;
   create:0) usage ;;
@@ -129,12 +138,16 @@ label_mode() {
       [ "$label" != "$(label_of backlog)" ] || [ "$label" = "$(label_of ready)" ] || intake=1
       if [ "$intake" -eq 1 ]; then set -- -f state=open; else set -- -f state=open -f labels="$label"; fi
       items="$(ghs api -X GET --paginate "repos/$slug/issues" "$@" -f per_page=100 \
-        --jq '.[] | select(.pull_request | not) | {number, title, created_at, l: [.labels[].name | ascii_downcase],
+        --jq '.[] | select(.pull_request | not) | {number, title, created_at, updated_at, labels: [.labels[].name],
+                assignees: [.assignees[].login], l: [.labels[].name | ascii_downcase],
                 p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
         || die "could not list the open issues of $slug labelled '$label'"
-      [ -z "$items" ] || jqr -s --arg r "$slug" --arg w "$label" --argjson i "$intake" '
+      [ -z "$items" ] || jqr -s --arg r "$slug" --arg w "$label" --argjson i "$intake" --argjson j "$json" '
         map(select((.l | index([$w | ascii_downcase])) or ($i == 1 and (.l | all(startswith("status: ") | not)))))
-        | sort_by([.p, .created_at]) | .[] | "\($r)#\(.number) #\(.number) \(.title)"' <<<"$items"
+        | sort_by([.p, .created_at]) | .[]
+        | if $j == 1 then {number, title, priority: .p, labels, assignees, created_at, updated_at, ref: "\($r)#\(.number)",
+            workable: ((.assignees | length) == 0 and ([.labels[] | ascii_downcase] | index("parked") | not))} | tojson
+          else "\($r)#\(.number) #\(.number) \(.title)" end' <<<"$items"
       ;;
     move)
       label="$(label_of "$2")"
@@ -334,11 +347,18 @@ case "$cmd" in
 query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after:$after,orderBy:{field:POSITION,direction:ASC}){
   pageInfo{hasNextPage endCursor}
   nodes{id fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}
-    content{... on Issue{number title state repository{nameWithOwner}}}}}}}}')" \
+    content{... on Issue{number title state createdAt updatedAt repository{nameWithOwner}
+      labels(first:50){nodes{name}} assignees(first:20){nodes{login}}}}}}}}}')" \
         || die "could not read the items of $board_name"
-      jqr --arg s "$status_name" --arg r "$slug" '.data.node.items.nodes[]
+      jqr --arg s "$status_name" --arg r "$slug" --argjson j "$json" '.data.node.items.nodes[]
         | select(.fieldValueByName.name == $s and .content.state == "OPEN")
-        | "\(.id) \(if .content.repository.nameWithOwner == $r then "" else .content.repository.nameWithOwner end)#\(.content.number) \(.content.title)"' <<<"$page"
+        | if $j == 1 then .content as $c | [$c.labels.nodes[].name] as $l | [$c.assignees.nodes[].login] as $a
+            | {number: $c.number, title: $c.title,
+               priority: ([$l[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
+               labels: $l, assignees: $a, created_at: $c.createdAt, updated_at: $c.updatedAt,
+               ref: "\($c.repository.nameWithOwner)#\($c.number)", item: .id,
+               workable: (($a | length) == 0 and ([$l[] | ascii_downcase] | index("parked") | not))} | tojson
+          else "\(.id) \(if .content.repository.nameWithOwner == $r then "" else .content.repository.nameWithOwner end)#\(.content.number) \(.content.title)" end' <<<"$page"
       [ "$(jqr '.data.node.items.pageInfo.hasNextPage' <<<"$page")" = true ] || break
       after="$(jqr '.data.node.items.pageInfo.endCursor' <<<"$page")"
     done

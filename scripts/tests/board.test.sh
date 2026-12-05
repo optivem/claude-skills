@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Tests for `board.sh list <status> --json` (optivem/claude-skills#180) with `gh` stubbed, in label mode and board
+# mode: one JSON object per line with labels, assignees, updated_at, priority and workable; the default text output
+# is unchanged. No network. Run: bash scripts/tests/board.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export HOME="$tmp/home"; mkdir -p "$HOME" "$tmp/bin" "$tmp/clone"
+export PATH="$tmp/bin:$PATH"
+git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
+
+# gh stub: REST issue list (the caller's --jq applied) and the two GraphQL reads of board mode.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+filter="" path="" graphql=0 all="$*"
+while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; graphql) graphql=1; shift ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
+if [ "$graphql" -eq 1 ]; then
+  case "$all" in
+    *projectsV2*) echo '{"data":{"repository":{"projectsV2":{"nodes":[{"id":"P1","number":1,"title":"B","url":"u","closed":false,"owner":{"login":"o"},"field":{"id":"F1","options":[{"id":"O1","name":"Ready"},{"id":"O2","name":"Backlog"}]}}]}}}}' ;;
+    *) cat <<'JSON'
+{"data":{"node":{"items":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
+ {"id":"PVTI_a","fieldValueByName":{"name":"Ready"},"content":{"number":7,"title":"mine","state":"OPEN","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-02-01T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"P1"}]},"assignees":{"nodes":[]}}},
+ {"id":"PVTI_b","fieldValueByName":{"name":"Ready"},"content":{"number":3,"title":"other repo","state":"OPEN","createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-02-02T00:00:00Z","repository":{"nameWithOwner":"o/x"},"labels":{"nodes":[{"name":"parked"}]},"assignees":{"nodes":[{"login":"someone"}]}}},
+ {"id":"PVTI_c","fieldValueByName":{"name":"Backlog"},"content":{"number":9,"title":"not ready","state":"OPEN","createdAt":"2026-01-03T00:00:00Z","updatedAt":"2026-02-03T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[]},"assignees":{"nodes":[]}}}]}}}}
+JSON
+    ;;
+  esac
+  exit 0
+fi
+case "$path" in
+  repos/o/r/issues) ;;
+  *) echo "gh stub: unexpected path: $path" >&2; exit 1 ;;
+esac
+cat <<'JSON' | jq -r "$filter"
+[
+ {"number":1,"title":"plain","labels":[{"name":"status: ready"}],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
+ {"number":2,"title":"urgent","labels":[{"name":"status: ready"},{"name":"P0"}],"assignees":[{"login":"someone"}],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
+ {"number":3,"title":"a PR","labels":[{"name":"status: ready"}],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
+ {"number":4,"title":"parked","labels":[{"name":"status: ready"},{"name":"Parked"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"}
+]
+JSON
+SH
+chmod +x "$tmp/bin/gh"
+
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi; }
+
+# Label mode.
+export OPTIVEM_STATUS_SOURCE=labels
+out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready --json 2>"$tmp/err")"; rc=$?
+ok "label json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "label json: every line an object, PR dropped" "$(jq -e -s 'length == 3 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
+ok "label json: order P0, P2 oldest, then" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 ' ]; echo $?)"
+ok "label json: fields carried" "$(jq -e -s '.[0].priority == "P0" and .[0].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z" and (.[0].labels | index("P0")) and .[0].ref == "o/r#2"' <<<"$out" >/dev/null; echo $?)"
+ok "label json: workable false when assigned or parked" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 ' ]; echo $?)"
+out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
+ok "label text output unchanged" "$([ "$(head -1 <<<"$out")" = 'o/r#2 #2 urgent' ]; echo $?)"
+
+# Board mode.
+export OPTIVEM_STATUS_SOURCE=board
+out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready --json 2>"$tmp/err")"; rc=$?
+ok "board json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "board json: only the Ready items, in board order" "$([ "$(jq -r .item <<<"$out" | tr '\n' ' ')" = 'PVTI_a PVTI_b ' ]; echo $?)"
+ok "board json: fields carried" "$(jq -e -s '.[0].priority == "P1" and .[0].ref == "o/r#7" and .[1].ref == "o/x#3" and .[1].assignees == ["someone"] and .[1].updated_at == "2026-02-02T00:00:00Z"' <<<"$out" >/dev/null; echo $?)"
+ok "board json: workable" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '7 ' ]; echo $?)"
+out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
+ok "board text output unchanged" "$([ "$(head -1 <<<"$out")" = 'PVTI_a #7 mine' ] && [ "$(sed -n 2p <<<"$out")" = 'PVTI_b o/x#3 other repo' ]; echo $?)"
+bash "$scripts/board.sh" -C "$tmp/clone" move x ready --json >/dev/null 2>&1; ok "--json only for list" "$([ $? -eq 2 ]; echo $?)"
+
+echo "board: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
