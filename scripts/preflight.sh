@@ -61,8 +61,20 @@ slug_of() { # <clone top>: owner/repo of its github origin, or empty
 pins=()  # toolchain versions the repos pin (cloud only, optivem/claude-skills#201)
 needs=() # "<tool> <repo name>" per toolchain the repo's files ask for (cloud sessions only, optivem/claude-skills#185)
 images=() # "<image>\t<repo name>" per image: line in the repo's compose files (cloud sessions only, optivem/claude-skills#213)
-image_refs() { # <compose file>: the image of each `image:` line (grep, no YAML parser), quotes and trailing comments dropped
-  sed -nE 's/^[[:space:]]*(-[[:space:]]*)?image:[[:space:]]*//p' "$1" | tr -d '\r' \
+image_refs() { # <compose file>: the image of each `image:` line (no YAML parser), quotes and trailing comments dropped.
+  # A service that also has `build:` is built locally and its `image:` only names the local tag: skipped, nothing is
+  # pulled for it (optivem/claude-skills#224). A service is a key one level under `services:` (or, with no `services:`
+  # key, a top-level key, the old compose format); `image:`/`build:` lines deeper in it belong to it.
+  tr -d '\r' <"$1" | awk '
+    function flush() { if (img != "" && !build) print img; img = ""; build = 0 }
+    /^[[:space:]]*(#.*)?$/ { next }
+    { match($0, /^[ ]*/); ind = RLENGTH }
+    ind == 0 { flush(); insvc = ($0 ~ /^services:/); sind = insvc ? -1 : 0; next }
+    insvc && sind < 0 { sind = ind }
+    ind <= sind { flush(); next }
+    /^[[:space:]]*(-[[:space:]]*)?build:/ { build = 1 }
+    /^[[:space:]]*(-[[:space:]]*)?image:/ { v = $0; sub(/^[[:space:]]*(-[[:space:]]*)?image:[[:space:]]*/, "", v); img = v }
+    END { flush() }' \
     | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//; s/^["'"'"']//; s/["'"'"']$//'
 }
 registry_of() { # <image>: its registry host; no host part (first path segment without '.' or ':', not localhost): Docker Hub

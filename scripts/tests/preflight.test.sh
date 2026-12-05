@@ -4,7 +4,7 @@
 # Status line: label mode when the board can't be reached (optivem/claude-skills#173).
 # Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181).
 # Toolchain lines: only in a cloud session (optivem/claude-skills#185); a missing one's hosts probed (optivem/claude-skills#212).
-# Registry lines: the compose files' image registries probed (optivem/claude-skills#213). --needs for setup (optivem/claude-skills#215).
+# Registry lines: the compose files' image registries probed (optivem/claude-skills#213), built services skipped (#224). --needs for setup (optivem/claude-skills#215).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -153,6 +153,13 @@ services:
     image: nginx
   custom:
     image: ${REGISTRY}/x:1
+  local:
+    build:
+      context: ./local
+    image: registry.example.com/local:dev
+  local2:
+    image: mytag/local2
+    build: .
 YML
 git -C "$repo" add system-test/docker-compose.yml; rm -f "$tmp/probe.log"
 CLAUDE_CODE_REMOTE=true STUB_BLOCKED=quay.io STUB_LATEST=2.1.0 tc
@@ -163,6 +170,7 @@ check "registry blocked: one warn naming the host, the image and the fix" '[ "$(
 check "registry: Docker Hub for images without a host, one line" '[ "$(grep -c "^ok registry: registry-1.docker.io reachable (needed by nginx, postgres:16)" <<<"$out")" -eq 1 ]'
 check "registry: ghcr.io reachable" 'grep -q "^ok registry: ghcr.io reachable (needed by ghcr.io/o/app:1)" <<<"$out"'
 check "registry: interpolated image skipped with an info line" 'grep -q "^info registry: \${REGISTRY}/x:1 (compose file in a/b) names its registry through a variable" <<<"$out"'
+check "registry: a service with build: is skipped (local tag, never pulled)" '! grep -q "registry.example.com\|mytag/local2" <<<"$out" && ! grep -q registry.example.com "$tmp/probe.log"'
 check "registry: each host probed once" '[ "$(grep -c "^https://registry-1.docker.io$" "$tmp/probe.log")" -eq 1 ]'
 CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
 check "registries all reachable: no registry warn" '! grep -q "^warn registry" <<<"$out"'
@@ -176,6 +184,7 @@ check "--needs: dotnet installed, with its install line" 'grep -qx "toolchain do
 check "--needs: docker missing, no install line" 'grep -qx "toolchain docker missing -" <<<"$out"'
 check "--needs: a toolchain host, blocked" 'grep -qx "host api.nuget.org blocked toolchain:dotnet" <<<"$out" && grep -qx "host dot.net reachable toolchain:dotnet" <<<"$out"'
 check "--needs: registry hosts with their images" 'grep -qx "host quay.io blocked image:quay.io/keycloak/keycloak:26.0" <<<"$out" && grep -qx "host registry-1.docker.io reachable image:nginx,postgres:16" <<<"$out"'
+check "--needs: a service with build: is not listed" '! grep -q "registry.example.com\|mytag/local2" <<<"$out"'
 check "--needs: interpolated image skipped" 'grep -qx "skip \${REGISTRY}/x:1" <<<"$out"'
 check "--needs: no toolchain the repo does not ask for" '! grep -qE "^toolchain (java|node) " <<<"$out"'
 check "--needs: no gh calls, no plugin line" '! grep -q " plugin:" <<<"$out"'
