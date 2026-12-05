@@ -61,5 +61,24 @@ rm -f "$tmp"/optivem-version-*
 PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$cache/scripts/version.sh" --check --hook >/dev/null
 check "stale install: update runs" 'grep -q "plugin marketplace update claude-skills" "$tmp/claude.log"'
 
+# Always say the version: the user-level hook (marketplace clone) prints it when current; the cached copy stays silent.
+mkt="$tmp/home/.claude/plugins/marketplaces/claude-skills"
+mkdir -p "$mkt/scripts" "$mkt/.claude-plugin"
+cp "$scripts/version.sh" "$mkt/scripts/"
+printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$mkt/.claude-plugin/plugin.json"
+printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
+rm -f "$tmp"/optivem-version-* "$tmp/claude.log"
+out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$mkt/scripts/version.sh" --check --hook)"
+check "user-level hook, current: prints the version" 'printf "%s" "$out" | jq -e ".systemMessage == \"optivem plugin 2.0.0 (up to date with main).\"" >/dev/null'
+check "user-level hook, current: no update run" '[ ! -s "$tmp/claude.log" ]'
+printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$cache/.claude-plugin/plugin.json"
+out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$cache/scripts/version.sh" --check --hook)"
+check "plugin's own hook, current: silent" '[ -z "$out" ]'
+out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$mkt/scripts/version.sh" --check)"
+check "plain --check, current: silent (skills' first step)" '[ -z "$out" ]'
+printf '#!/usr/bin/env bash\nexit 7\n' > "$tmp/bin/curl"; rm -f "$tmp"/optivem-version-*
+out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$mkt/scripts/version.sh" --check --hook)"
+check "user-level hook, offline: says main not checked" 'printf "%s" "$out" | grep -q "main not checked"'
+
 echo "cloud-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

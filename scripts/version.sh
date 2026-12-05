@@ -73,8 +73,16 @@ quick_check() {
     latest="$(curl -fsSL -m 3 "https://raw.githubusercontent.com/$slug/main/.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null | tr -d '\r')" || latest=""
     printf '%s' "$latest" > "$cache" 2>/dev/null || true   # empty = offline, also cached so an offline session isn't slowed again
   fi
-  [ -n "$latest" ] && [ "$latest" != "$installed" ] || return 0
-  [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" = "$installed" ] || return 0   # older only
+  # Run from the marketplace clone, the hook is the user-level one from cloud-hook.sh: it always says the version,
+  # so every cloud session shows it at start; the plugin's own hook (from the cache) stays silent when current.
+  if [ -z "$latest" ] || [ "$latest" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" != "$installed" ]; then
+    case "$hook:$here" in
+      --hook:*/plugins/marketplaces/*)
+        if [ -n "$latest" ]; then line="optivem plugin $installed (up to date with main)."; else line="optivem plugin $installed (main not checked: offline)."; fi
+        jq -cn --arg m "$line" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}' ;;
+    esac
+    return 0
+  fi
   line="optivem plugin $installed is installed, $latest is on main: update (computer: /optivem:setup --update, then /reload-plugins; cloud session: claude plugin update optivem@claude-skills, then a new session)."
   if [ "$hook" = "--hook" ] && [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && command -v claude >/dev/null 2>&1; then
     # Two hooks may run this at once (the plugin's own and the user-level one from cloud-hook.sh,
