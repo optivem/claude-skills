@@ -93,6 +93,6 @@ For a `"<change>"` argument. Prerequisites and detection (steps 1 and 3) are ski
 
 ## Report
 
-Plugin gaps setup hit get one question at the end (`solve-issues` rules).
+Plugin gaps setup hits are filed as improvement tickets without asking (`solve-issues` rules).
 
 The files written, the effective settings, the prerequisites still missing, and the next step (e.g. `/optivem:triage-issues` once the board is set up).

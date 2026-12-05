@@ -22,7 +22,7 @@ Reversible actions are done without asking and listed in the hand-back (the READ
 
 ## Plugin gaps
 
-Note each plugin gap as it happens (a fallback, a script error, a refused command, an unclear step, a manual step, a user correction or extra instruction, avoidable token waste) and carry on. If any were noted, end with one question to file them as improvements, per [improvements.md](improvements.md) (off with `improvementRepo: null`; nothing filed without a yes). Other skills follow this rule too.
+Note each plugin gap as it happens (a fallback, a script error, a refused command, an unclear step, a manual step, a user correction or extra instruction, avoidable token waste) and carry on. File each as an improvement ticket straight away, without asking, per [improvements.md](improvements.md) (off with `improvementRepo: null`). A user correction is never only saved to memory: it becomes a ticket, and in the plugin's own repo a skill change. Other skills follow this rule too.
 
 ## Input
 
@@ -110,7 +110,7 @@ Then ask **once**, batched, starting with the **sort** of the selected issues: *
    - **Remaining work belongs to another repo**: file it as an issue in that repo (via `/optivem:create-issue`, as a follow-up blocked by this issue). Then propose closing this issue once its own repo's part is done, with a comment linking the follow-up. A leftover checkbox here is invisible to other repos (and to the dependency board, if set). Example: a `my-org/cli` issue that shipped its part but still has "migrate the api repo's config" unticked → a `my-org/api` issue blocked by it, and the `my-org/cli` issue closes.
 6. **Next**: name issues only, e.g. *"Next: `/optivem:solve-issues <owner/repo>#<N>`"*. Never tell the user to `/clear`, or to run a plan skill or a plan path.
 7. **New work found**: list the issues filed for it (ref, title, one line), and every other default taken (links, splits, refined bodies).
-8. **Plugin gaps**: the one improvements question, if any were noted (see Plugin gaps).
+8. **Plugin gaps**: the improvement tickets filed this run, under FYI (see Plugin gaps).
 
 ## Rules
 

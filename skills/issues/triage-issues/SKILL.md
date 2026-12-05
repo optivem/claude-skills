@@ -6,7 +6,7 @@ argument-hint: "[<owner>/<repo>] [issue numbers | date range] [--workspace] [--d
 
 Triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then close the done, obsolete and duplicate ones with an evidence comment (a default, `solve-issues` rule). With a reachable board, also propose the queue from the still-valid intake issues and move them as the user approves. Read-only until the report's one question is answered.
 
-`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh" <target clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`. Questions show a recommended answer, defaults are not asked, and plugin gaps get one question at the end (`solve-issues` rules).
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh" <target clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`. Questions show a recommended answer, defaults are not asked, and plugin gaps are filed as improvement tickets without asking (`solve-issues` rules).
 
 ## Input
 

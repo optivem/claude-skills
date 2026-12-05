@@ -6,7 +6,7 @@ argument-hint: "[--repo <owner/repo|path>] [--defer-questions]"
 
 Report the latest GitHub Actions status of every repo in the workspace (with `--repo <owner/repo|path>`: only that repo), then offer to file an issue for each failing workflow nobody tracks yet.
 
-`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh")`, read with `jq -r '.<key> // empty' <<<"$CFG"`. Plugin gaps get one question at the end (`solve-issues` rules).
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh")`, read with `jq -r '.<key> // empty' <<<"$CFG"`. Plugin gaps are filed as improvement tickets without asking (`solve-issues` rules).
 
 ## Status
 

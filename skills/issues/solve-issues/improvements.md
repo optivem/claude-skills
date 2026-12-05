@@ -1,6 +1,6 @@
 # Continuous improvement (plugin gaps)
 
-The shared rule for every optivem skill (optivem/claude-skills#72). Read it only at the end of a run that noted a gap. `$S` is the plugin's `scripts` folder. Off when the `improvementRepo` setting is `null` (`improve.sh` exits 3: do nothing).
+The shared rule for every optivem skill (optivem/claude-skills#72, #100). Read it as soon as a run notes its first gap. `$S` is the plugin's `scripts` folder. Off when the `improvementRepo` setting is `null` (`improve.sh` exits 3: do nothing).
 
 ## Note gaps as you go
 
@@ -11,17 +11,21 @@ Note each gap with one line and carry on as usual. A gap is:
 - the user had to **correct** the skill or **add an instruction** it should have known ("no, the other repo", "don't ask me that", "you forgot X"): quote the gist and say what the skill should do instead;
 - **avoidable token waste**: a large file re-read, a worker started cold for a tiny change, a big report kept in context. Name the step, the rough cost (the reported tokens, when there are any) and the cheaper way.
 
-A run with none of these asks nothing.
+A run with none of these files nothing.
 
-## Ask once, at the end
+## Lessons go in the plugin, never only in memory
 
-One question after the hand-back, never mid-run: *"Propose N improvements to the optivem plugin? (all, recommended / pick / none)"*, one line per draft title. Nothing is filed without the yes. Called with `--defer-questions` (from `/optivem:manage`): return the drafts to the caller instead; manage asks in its final **Needs you** (unattended: listed there, filed only after the user's answer).
+A correction or new instruction from the user is never only saved to Claude's memory: memory stays on one computer and surface, while the user works on several and the plugin is installed on all of them. File it as an improvement ticket (below); when the session works in the plugin's own repo (`improvementRepo`), also change the skill in the same run. A memory note may be added on top, never instead.
+
+## File automatically
+
+File each gap as soon as it is noted (Draft, then File, below), without asking, and carry on. The hand-back lists the filed tickets under FYI. Workers and subagents called with `--defer-questions` return their drafts to the caller, which files them.
 
 ## Draft
 
 Title `<skill>: <the gap, in a few words>`. Body in the plugin's issue format: **Why** (the gap and its effect), **Steps to reproduce** (generic), **Done when** (the suggested fix), plus the skill, the plugin version (`bash "$S/improve.sh" version`) and the fallback taken.
 
-**Privacy**: no repo names, file paths, issue text, code or settings values from the user's work; write `<repo>`, `<path>`, `<issue>`, `<value>` instead. Show the drafts above the question; the user may put details back.
+**Privacy**: no repo names, file paths, issue text, code or settings values from the user's work; write `<repo>`, `<path>`, `<issue>`, `<value>` instead. Never put the user's details back unasked.
 
 ## File
 
