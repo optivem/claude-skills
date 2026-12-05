@@ -1,10 +1,10 @@
 ---
 name: create-issue
-description: Turn an idea, a bug, a failure (CI run, log, stack trace) or a hand-off into a GitHub issue (Bug, Feature or Task) in the repo that will do the work. Drafts it, settles open questions, checks duplicates, creates on approval.
+description: Turn an idea, a bug, a failure (CI run, log, stack trace) or a hand-off into a GitHub issue (Bug, Feature or Task) in the repo that will do the work. Drafts it, settles open questions, checks duplicates, creates it.
 argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list or transcript] [--defer-questions]"
 ---
 
-Turn an idea, a bug, a failure, a backlog item or a hand-off into a GitHub issue in the repo that will do the work. Drafts the issue, settles open questions with the user, checks for duplicates, and creates it only after the user approves. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer (`solve-issues` rule).
+Turn an idea, a bug, a failure, a backlog item or a hand-off into a GitHub issue in the repo that will do the work. Drafts the issue, settles open questions with the user, checks for duplicates, and creates it without asking for approval (a default) and reports it. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer, and defaults are not asked (`solve-issues` rules).
 
 ## When to use which command
 
@@ -25,10 +25,10 @@ For a list or a voice-note transcript, run the phases once for the whole batch:
 1. **Split**: extract the work items and drop chit-chat. One issue per item.
 2. **Route** each item per Phase 1 (target repo = the repo whose code changes; strategy items to `strategyRepo`). Resolve repos with `bash "$S/workspace.sh"` (`<owner/repo> <path>` per line).
 3. **Duplicates** per repo (Phase 1 step 2). A hit becomes a "comment on #N instead" row in the same table, not a separate question.
-4. **One table** (title, repo, type, priority, labels, one-line summary; parent or blocked-by where set) and **all open questions** underneath, each with a recommendation. One approval covers the batch.
+4. **One table** (title, repo, type, priority, labels, one-line summary; parent or blocked-by where set) and **all open questions** underneath, each with a recommendation. No approval to create: once the questions are answered, create.
 5. **Create in dependency order** (parents and blockers first, otherwise stable), so references and links use real numbers. Parent/sub-issue and blocked-by links between issues of the batch go through `link.sh` (Phase 4). Phase 4 board steps run per issue; look up board ids once per board per run.
 
-**Called from another skill** (`--defer-questions`, or the prompt says it is called from `/optivem:manage`): do steps 1-4 but do not ask. Return the table and open questions to the caller, which asks them in its up-front batch. Create (step 5) only on the caller's go-ahead.
+**Called from another skill** (`--defer-questions`, or the prompt says it is called from `/optivem:manage`): do steps 1-4 but do not ask. Return the table and open questions to the caller, which asks them in its up-front batch. Create (step 5) once the caller passes the answers.
 
 ## Settings
 
@@ -51,7 +51,7 @@ Settings (README → Settings) for the target repo once it is picked: `CFG=$(bas
    - **Type**: work it out from the input and show it in the draft: **Bug** (something that worked, or should work, is broken), **Feature** (new behaviour for users), **Task** (other work: chores, docs, refactors, decisions). It becomes the issue's native type in Phase 3; never a `bug` or `enhancement` label.
    - **Title**: imperative or outcome-shaped, specific, under ~80 characters. Prefix `Decide:` for decision-only issues.
    - **Labels**: only labels that exist in the repo (`gh api "repos/<repo>/labels?per_page=100" --jq '.[].name'`). Add `parked` when the user says it's not for now or it waits on a trigger (if the label exists).
-   - **Priority**: propose one label: `P0` (drop everything), `P1`, `P2` (the default) or `P3` (someday), with one sentence of why. It informs the rank the user sets on the board; it doesn't place the issue. If the repo lacks the labels (`bash "$S/priority.sh" -C <target clone dir> missing`), creating them (`priority.sh -C <target clone dir> create`) joins the approval.
+   - **Priority**: propose one label: `P0` (drop everything), `P1`, `P2` (the default) or `P3` (someday), with one sentence of why. It informs the rank the user sets on the board; it doesn't place the issue. If the repo lacks the labels (`bash "$S/priority.sh" -C <target clone dir> missing`), ask once whether to create them (`priority.sh -C <target clone dir> create`).
    - **Body** for a Bug:
 
      ```markdown
@@ -94,13 +94,13 @@ Settings (README → Settings) for the target repo once it is picked: `CFG=$(bas
 
 ## Phase 2: Settle open questions
 
-Show the draft in chat compactly: repo, type, priority, title, labels, blocked by (if any), then the body. The user confirms or changes the type and priority with the rest. List each open question with **your recommendation and one sentence of why**. Settle them with the user before creating: the person who later runs `/optivem:solve-issues` must never have to guess a design decision. Only questions the user explicitly wants to leave open stay in the body.
+Show the draft in chat compactly: repo, type, priority, title, labels, blocked by (if any), then the body. Type and priority are yours to set (the user can change them later). List each open question with **your recommendation and one sentence of why**. Settle them with the user before creating: the person who later runs `/optivem:solve-issues` must never have to guess a design decision. Only questions the user explicitly wants to leave open stay in the body.
 
 For several issues, show one table (title, repo, type, priority, labels, one-line summary) and the open questions underneath.
 
-## Phase 3: Create (only on approval)
+## Phase 3: Create
 
-Ask once: *"Create this issue in `<repo>`? (yes / change …)"*, or *"Create these N issues?"* for a table. On yes:
+Once the open questions are settled (none: straight after the draft), create without asking; the report lists what was created:
 
 ```bash
 gh api repos/<owner/repo>/issues -f title="<title>" -f 'labels[]=<a>' -F body=@- --jq '"\(.number) \(.html_url)"' <<'EOF'
@@ -114,7 +114,7 @@ Create issues one at a time in a stable order, so references between them can us
 
 ## Failures
 
-A failing CI run, a log or a stack trace is filed as a **Bug** straight away, without Phases 2-3's approval, so it outlives the session. No diagnosis here: `/optivem:solve-issues` pins the root cause when it solves the issue.
+A failing CI run, a log or a stack trace is filed as a **Bug** straight away, without Phase 2's questions, so it outlives the session. No diagnosis here: `/optivem:solve-issues` pins the root cause when it solves the issue.
 
 1. **Evidence**: for a run link or id, `gh run view <run-id> -R <owner/repo>` (failing job and step), then `gh run view <run-id> -R <owner/repo> --log-failed` for the first real error, not the noise after it. If `gh` fails (auth, not found), pass its error on and stop. Read a log path; parse pasted text as-is.
 2. **Duplicates**: `gh api -X GET search/issues -f q='repo:<owner/repo> is:issue is:open <error keywords>' -f per_page=10 --jq '.items[] | "#\(.number) \(.title)"'`. If an open issue covers it, add the run link and error tail as a comment there instead.
@@ -125,7 +125,7 @@ Called from another skill (`--defer-questions`), file it the same way and return
 
 ## Phase 4: Boards and dependencies (right after each create)
 
-A repo's **repo board** is its first open linked project, whose Status field has an intake status (`statuses.backlog`, e.g. Inbox) where new issues land. If the `dependencyBoard` setting is non-null, that owner-level project shows dependencies across repos; its Status is unused. Approval to create covers these steps.
+A repo's **repo board** is its first open linked project, whose Status field has an intake status (`statuses.backlog`, e.g. Inbox) where new issues land. If the `dependencyBoard` setting is non-null, that owner-level project shows dependencies across repos; its Status is unused. They are part of creating.
 
 1. **Repo board → intake.** Add the issue to the repo's open board in the intake status:
 
@@ -142,7 +142,7 @@ Report each URL, its board and status (or that board steps were skipped, and why
 ## Rules
 
 - **No code changes, no plan files.** Work that needs a working document gets its plan from `/optivem:solve-issues` on the issue afterwards.
-- **Never create without approval**, except a failure (see [Failures](#failures)). Creating an issue is visible to others; a public repo is visible to everyone.
+- **Create without approval** (a default), but only after the open questions are settled; never put sensitive content in a public repo, which is visible to everyone.
 - **Every new issue lands in its repo board's intake status** when the repo has a board and hasn't opted out (and on the dependency board, when `dependencyBoard` is set). The order of the queue is the user's call, set via `/optivem:triage-issues` or by dragging, never at creation.
 - **Dependencies are native "blocked by" links**, not just a sentence in the body. A board's "Blocked" view only sees links.
 - **Strategy goes to the `strategyRepo`** when that setting is non-null. Never put business strategy, client or product-naming content in a public repo.

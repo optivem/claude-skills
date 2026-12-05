@@ -1,12 +1,12 @@
 ---
 name: triage-issues
-description: Triage the intake status of a repo's board. Classifies each issue as done, obsolete, duplicate/merge or still-valid against the current repo state, then, after the user approves, moves each one to the queue or closes it with evidence. Read-only until the user approves the report.
+description: Triage the intake status of a repo's board. Classifies each issue as done, obsolete, duplicate/merge or still-valid against the current repo state, closes the done, obsolete and duplicate ones with evidence, and queues the rest as the user orders.
 argument-hint: "[<owner>/<repo>] [issue numbers | date range] [--all] [--workspace] [--defer-questions]"
 ---
 
-Triage the **backlog** status of a repo's board: classify each issue as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then, after the user approves, move each one to the **ready** status or close it with evidence. Read-only until the user approves the report.
+Triage the **backlog** status of a repo's board: classify each issue as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then close the done, obsolete and duplicate ones with an evidence comment (a default, `solve-issues` rule) and move the rest to the **ready** status as the user approves. Read-only until the report's one question is answered.
 
-`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh" <target clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`. Questions show a recommended answer (`solve-issues` rule).
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh" <target clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`. Questions show a recommended answer, and defaults are not asked (`solve-issues` rules).
 
 ## Input
 
@@ -75,13 +75,13 @@ A single markdown report with these sections:
 - Total open: N
 - Done: N   Obsolete: N   Duplicate: N   Still-valid: N   Unclear: N
 
-## Done (safe to close)
+## Done (closed by default)
 - #NN — <title> — <evidence: file:line or brief explanation>
 
-## Obsolete (safe to close)
+## Obsolete (closed by default)
 - #NN — <title> — <why no longer relevant>
 
-## Duplicate / Merge
+## Duplicate / Merge (closed by default)
 - #NN → merge into #MM — <what overlaps>
 
 ## Still-valid (keep open)
@@ -106,15 +106,17 @@ Keep each bullet to one line. Do not pad.
 
 **Queue proposal** (skip it when intake == queue). Show the current queue in board order, then the still-valid intake issues you recommend adding, marked **recommended** with one sentence of why, keeping the queue within `queueLimit` (with the default `null`, recommend every still-valid issue). Place each one right after the last queue item of equal or higher priority, so the default rank follows priority. Which issues go in, and their order, is the user's call: ask for it. Don't rank silently. Still-valid issues that don't fit stay in intake, or are closed as "not planned" if the user says they are not for now. There is no separate parked state.
 
-## Apply (only after the user approves)
+## Apply
 
-Ask once, batched: *"Apply? Close: #… (done), #… (not planned); delete plans: plans/<N>-….md (issue closed or closed now); priorities: #… P1, #… P3 (and create the P0–P3 labels); queue in this order: #…, #…; leave in intake: #…"* (no queue when intake == queue), plus each drift question. On yes:
+**Defaults** (not asked, listed in the report as closed): the done, obsolete and duplicate closes, and merging a duplicate's missing detail into the issue it duplicates. A `discussion` ticket is never closed by default: ask about it instead.
+
+Ask once, batched, about the rest: *"Apply? Close as not planned: #…; delete plans: plans/<N>-….md (issue closed or closed now); priorities: #… P1, #… P3 (and create the P0–P3 labels); queue in this order: #…, #…; leave in intake: #…"* (no queue when intake == queue), plus each drift question. Then apply the defaults and the approved rest (with no question, the defaults straight away):
 
 Close = comment first (`gh api repos/<repo>/issues/<N>/comments -f body="<comment>"`), then `gh api -X PATCH repos/<repo>/issues/<N> -f state=closed -f state_reason=<reason>`:
 
 - **Done**: reason `completed`, comment `Done: <evidence>`.
 - **Obsolete, or not for now**: reason `not_planned`, comment `<why>`.
-- **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M (propose the merged text first).
+- **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M.
 - **Priority**: create the missing labels if approved (`bash "$PRI" -C <target clone dir> create`), then for each issue whose label changes, `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (it removes the old priority label).
 - **To the queue**: `bash "$BOARD" -C <target clone dir> move <item-id> selected` (or `ready` when `statuses.selected` is not set). If the script fails because the status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
 - **Delete plan**: for each approved plan (a leftover, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths (via the `commitCommand` setting, or `scripts/commit.sh` when it is null) as `Remove plans of closed issues (<repo>#N, …)`.
@@ -124,7 +126,7 @@ Closed issues move to the done status through the board's "Item closed" workflow
 
 ## Rules
 
-- Read-only until the user approves the Apply step. Then run only the approved closes (with their closing comment), plan deletions, priority labels and Status moves. Never add other comments, edit bodies or change other labels.
+- Read-only until the Apply question is answered (or, with none, the report is printed). Then run only the default and approved closes (with their closing comment), duplicate merges, plan deletions, priority labels and Status moves. Never add other comments, edit other bodies or change other labels.
 - Never use `gh api` to read external repo file contents. Use local clones under the workspace root.
 - Do not create plan files or intermediate docs. Return the report inline.
 

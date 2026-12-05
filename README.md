@@ -56,8 +56,8 @@ Skills are grouped in folders by area under `skills/`; the folder doesn't change
 
 | Folder | Skill | What it does |
 |---|---|---|
-| `issues/` | `create-issue` | Turn an idea, bug, failure (CI run, log, stack trace) or hand-off into a well-formed GitHub issue of native type Bug, Feature or Task; a failure is filed straight away; batch mode turns a list or transcript into several issues across repos with one approval |
-| | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue, set its priority label and place it in Ready by priority; `--workspace` does it for every repo in the workspace in one report |
+| `issues/` | `create-issue` | Turn an idea, bug, failure (CI run, log, stack trace) or hand-off into a well-formed GitHub issue of native type Bug, Feature or Task; a failure is filed straight away; batch mode turns a list or transcript into several issues across repos; creates without asking once its open questions are settled |
+| | `triage-issues` | Empty a project board's Backlog: plan, close (with evidence, without asking) or merge each issue, set its priority label and place it in Ready by priority; `--workspace` does it for every repo in the workspace in one report |
 | | `solve-issues` | Work issues end to end: pre-flight, root-cause a Bug, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to `queueLimit`; no limit by default). A big issue is split into sub-issues by default and worked in the same run; one that needs a plan gets it created and run in the same run. The entry point for all issue work: hand-offs name only `/optivem:solve-issues owner/repo#N` |
 | | `stop` | Stop work mid-task: stop background tasks, commit and push everything, leave a **Resume notes** comment and the right board status on every touched issue, update active plans, and end with the resume command and "Safe to /clear" or why not. Only runs when you type `/optivem:stop` |
 | | `manage` | Run the current repo from one session (`--repo <name>`: another repo; `--workspace`: every repo): check its pipeline, turn a transcript into tickets, triage and solve its queue (blocked-by links, then board order; `--workspace` adds the dependency board and `repoPriority` across repos), with phone notifications and a tracking issue. Asks every question up front (one per ticket decision, each answer written onto its ticket), then runs **unattended**: it decides the rest itself, parks a ticket (unassigned, back to Ready, a comment with the question and a recommended answer) for a decision that is expensive to rework or a refused commit, and moves on; triage and the solve pre-flight run in a read-only Sonnet subagent that returns only the report and its questions, so their evidence reads stay out of the main session; the final summary lists every decision made for you and a **Needs you** section. A progress table (ticket, model, estimate, status, elapsed, commit) is reprinted as each ticket finishes and kept in the tracking issue |
@@ -216,6 +216,20 @@ The owner (organisation or user) is always derived at runtime from the clone's `
 - **Generic:** no hardcoded organisations, repositories or paths. Owner, board and workspace are derived at runtime; personal policies come from your own `CLAUDE.md`.
 - **Issues are the source of truth:** work starts as a GitHub issue and progress lives in commits and issue checkboxes.
 - **Autonomous by default:** questions up front, one hand-back at the end.
+
+### Approvals: defaults and questions
+
+Decided in optivem/claude-skills#64 (2026-12-05). A default is done without asking and listed in the skill's final summary, so you can review and reverse it.
+
+| Action | Decision | Why |
+|---|---|---|
+| Creating issues: new tickets, sub-issues, follow-ups, a tracker for a blocker, the `manage` tracking issue | Default | Reversible (close it); asking keeps you in the loop for no gain |
+| Blocked-by and sub-issue links | Default | Reversible (remove the link) |
+| Triage closes with an evidence comment (done, duplicate, obsolete) | Default | Reversible (reopen); the comment carries the evidence |
+| Sub-issue splits and refined issue bodies | Default | Reversible (edit history, close the sub-issue) |
+| Closing a solved ticket | Asked, as one batched question in the final summary (`manage`: its **Needs you** section) | You confirm the work is what you wanted |
+
+Open design decisions are still asked up front, and a `discussion` ticket is never closed by default. Other approvals (priority labels, queue order, plan deletions) are unchanged.
 
 ## Contributing
 

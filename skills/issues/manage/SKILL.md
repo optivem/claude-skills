@@ -16,20 +16,20 @@ Arguments: `$ARGUMENTS` (empty: none). `$S` is `${CLAUDE_SKILL_DIR}/../../../scr
 
 The rest of the arguments, minus these flags, is the transcript (a path is read as a file). In single-repo mode `<repo>` below is that repo's `owner/repo`.
 
-Follow the `solve-issues` rules for questions (always show a recommended answer) and for closing (never close without approval).
+Follow the `solve-issues` rules for questions (always show a recommended answer) and for defaults (reversible actions are done and reported, not asked; closing a solved ticket is asked once, at the end).
 
 ## Phases
 
 1. **Pipelines**: `/optivem:check-actions --repo <repo> --defer-questions` (`--workspace`: without `--repo`). Red pipelines come first ("keep pipelines green"): file each untracked one straight away as a Bug with `/optivem:create-issue --defer-questions` (its Failures section; no approval needed), put those tickets at the head of the solve order, and propose solving them in the up-front batch. `/optivem:solve-issues` root-causes each before fixing it.
-2. **Tickets from the transcript** (only when one was given): `/optivem:create-issue --defer-questions` in batch mode, into `<repo>` (`--workspace`: the repo each ticket belongs to). It returns the proposed tickets and their open questions; it creates nothing yet.
+2. **Tickets from the transcript** (only when one was given): `/optivem:create-issue --defer-questions` in batch mode, into `<repo>` (`--workspace`: the repo each ticket belongs to). It returns the tickets to create and their open questions; it creates nothing yet.
 3. **Triage**, in a read-only subagent (see below): `/optivem:triage-issues <repo> --defer-questions` (`--workspace`: `/optivem:triage-issues --workspace --defer-questions`). It returns the report and its questions; it changes nothing yet.
 4. **Pre-flight**, in a read-only subagent: for the queued issues of the repo (or of every repo), `/optivem:solve-issues --defer-questions`. It runs Phase 1 (workable? already done? open decisions? Done when? big?) and returns the in-scope list and its questions; it changes nothing yet.
 
    **Read-only subagent** (steps 3 and 4): start an `Agent` with `subagent_type: "general-purpose"` and `model: "sonnet"`, whose prompt runs that skill with `--defer-questions`, forbids any write (no issue, label, board, file or git change) and asks it to return only the report and the questions. Its evidence reads stay out of this session. Run directly, both skills are unchanged.
-5. **One sitting of questions**: everything from steps 1-4 (tickets to create, triage approvals, every open decision per ticket, the tracking issue), **one question per ticket decision** (never merged), recommended option first, in consecutive `AskUserQuestion` rounds of up to 4 until all are answered. Send a notification (see below) that input is needed. Write each answer onto its ticket as soon as it is given (a line under a `## Decisions` section of the body, or the ticked checkbox, with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>`), so a `/clear` or a new session loses nothing. After the last answer the user is away: see **Unattended**.
-6. **Apply**: create the approved tickets, apply the approved triage, then create the tracking issue.
+5. **One sitting of questions**: everything from steps 1-4 that is not a default (triage questions such as queue order and priorities, every open decision per ticket; tickets to create, triage closes, sub-issue splits and refined bodies are shown, not asked), **one question per ticket decision** (never merged), recommended option first, in consecutive `AskUserQuestion` rounds of up to 4 until all are answered. Send a notification (see below) that input is needed. Write each answer onto its ticket as soon as it is given (a line under a `## Decisions` section of the body, or the ticked checkbox, with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>`), so a `/clear` or a new session loses nothing. After the last answer the user is away: see **Unattended**.
+6. **Apply**: create the tickets, apply the triage (its defaults and the approved rest), then create the tracking issue.
 7. **Solve** in the order below, with `/optivem:solve-issues` (its inline-or-workers rule, one version bump per repo per run). Tick the tracking checklist as each ticket finishes. No mid-run questions (see **Unattended**).
-8. **Final summary**: per ticket done / blocked / parked / skipped with commit SHAs and gate evidence, as in `solve-issues` Phase 3, and every decision made on the user's behalf. Then a **Needs you** section, answerable in one batch: parked decisions (each with its recommended answer), blocked tickets (with any patch file), closing proposals. Close the tracking issue only on approval.
+8. **Final summary**: per ticket done / blocked / parked / skipped with commit SHAs and gate evidence, as in `solve-issues` Phase 3, every decision made on the user's behalf, and every default taken (tickets created, links, splits, refined bodies, triage closes). Then a **Needs you** section, answerable in one batch: parked decisions (each with its recommended answer), blocked tickets (with any patch file), and one question to close the solved tickets and the tracking issue.
 
 ## Solve order
 
@@ -56,7 +56,7 @@ Use the `PushNotification` tool at these milestones: **needs input** (before the
 
 ## Tracking issue
 
-One issue per run in the `strategyRepo` setting, titled `Manage run <YYYY-MM-DD>`: the body is a checklist of the tickets in solve order (`- [ ] owner/repo#N title`), ticked with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>` (changing only the checkboxes and the table) as each ticket finishes; below the checklist it holds the current `solve-issues` progress table, rewritten each time it is reprinted, so the run can be followed from a phone. Its creation is covered by the up-front approval. With `strategyRepo` null, skip it and say so.
+One issue per run in the `strategyRepo` setting, titled `Manage run <YYYY-MM-DD>`: the body is a checklist of the tickets in solve order (`- [ ] owner/repo#N title`), ticked with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>` (changing only the checkboxes and the table) as each ticket finishes; below the checklist it holds the current `solve-issues` progress table, rewritten each time it is reprinted, so the run can be followed from a phone. Its creation is a default. With `strategyRepo` null, skip it and say so.
 
 ## Rules
 
