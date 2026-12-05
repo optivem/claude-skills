@@ -2,12 +2,13 @@
 # Commit, then pull and push per the repo's `branchingStrategy` (sync.sh). The plain-git default behind
 # /optivem:commit; it takes the same arguments as a custom `commitCommand`.
 #
-# Usage: commit.sh [--repo <name|path>] [--paths "<paths>"] [--all] [--include-untracked] [--yes] ["message"]
+# Usage: commit.sh [--repo <name|path>] [--paths "<paths>"] [--all] [--include-untracked] [--no-push] [--yes] ["message"]
 #   (default)            the current repo
 #   --repo <name|path>   that repo: a folder, or a repo name under the workspace root
 #   --paths "<paths>"    stage and commit only these paths (space-separated; a surgical commit)
 #   --all                every git repo in the workspace (ignored with --repo or --paths)
 #   --include-untracked  also stage untracked files (otherwise only tracked ones: git add -u)
+#   --no-push            commit locally only, no pull or push (sync.sh); for a review before pushing
 #   --yes                accepted for compatibility with commitCommand; this script never asks
 # A repo with nothing to commit is still synced. A message is required when a repo has changes.
 # With scaled-trunk-based or feature-branching, committing on <main> is refused: switch to a work branch
@@ -18,15 +19,16 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-repo="" paths="" all=false untracked=false msg=""
+repo="" paths="" all=false untracked=false nopush=false msg=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) [ -n "${2:-}" ] || usage; repo="$2"; shift 2 ;;
     --paths) [ -n "${2:-}" ] || usage; paths="$2"; shift 2 ;;
     --all) all=true; shift ;;
     --include-untracked) untracked=true; shift ;;
+    --no-push) nopush=true; shift ;;
     --yes) shift ;;
     -h|--help) usage ;;
     -*) usage ;;
@@ -95,7 +97,10 @@ for d in "${dirs[@]}"; do
   [ -n "$d" ] || continue
   committed=false
   commit_one; rc=$?
-  if [ "$rc" -eq 0 ]; then
+  if [ "$rc" -eq 0 ] && $nopush; then
+    if $committed; then echo "${d##*/}: committed $(git -C "$d" rev-parse --short HEAD); not pushed (--no-push)"
+    else echo "${d##*/}: nothing to commit; not synced (--no-push)"; fi
+  elif [ "$rc" -eq 0 ]; then
     out="$(bash "$here/sync.sh" --autostash "$d")"; rc=$?
     ! $committed || why="committed $(git -C "$d" rev-parse --short HEAD); "
     echo "${d##*/}: $why${out#*: }"
