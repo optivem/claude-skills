@@ -11,6 +11,8 @@
 # Checks (the plugin line first): settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
 # gh login and token scopes (REST), push access per repo, board reachability (`board.sh find`: exit 3/4/5),
 # the commit/sync/close allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
+# the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
+# branch: one `warn branch` line with the fix, optivem/claude-skills#150),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
 # installed plugin is older than the version on main (`version.sh --check --status`: the same cached answer as the
@@ -127,6 +129,18 @@ for d in "${dirs[@]}"; do
   fi
 
   [ -z "$slug" ] || slugs+=("$slug")
+
+  # trunk-based commits go to the default branch; a session branch (a cloud harness makes one) would strand them.
+  strategy="$(bash "$here/config.sh" --get branchingStrategy "$top" 2>/dev/null | tr -d '\r' || true)"
+  if [ "${strategy:-trunk-based}" = trunk-based ]; then
+    main="$(git -C "$top" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"; main="${main#origin/}"
+    [ -n "$main" ] || { git -C "$top" rev-parse -q --verify refs/remotes/origin/master >/dev/null \
+      && ! git -C "$top" rev-parse -q --verify refs/remotes/origin/main >/dev/null && main=master || main=main; }
+    br="$(git -C "$top" branch --show-current 2>/dev/null || true)"
+    if [ -n "$br" ] && [ "$br" != "$main" ]; then
+      warn "branch $name: checked out on $br, but branchingStrategy is trunk-based (commits go to $main); fix: git -C $top switch $main (tracks origin/$main), or stay on $br for this run"
+    fi
+  fi
 
   bash "$here/board.sh" -C "$top" find >/dev/null 2>&1; rc=$?
   case "$rc" in

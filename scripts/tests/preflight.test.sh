@@ -27,7 +27,7 @@ printf '#!/usr/bin/env bash\necho "[]"\n' > "$tmp/bin/claude"
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH"
 
-repo="$tmp/repo"; git init -q "$repo"; git -C "$repo" remote add origin https://github.com/a/b.git
+repo="$tmp/repo"; git init -q -b main "$repo"; git -C "$repo" remote add origin https://github.com/a/b.git
 run() { out="$(bash "$plugin/scripts/preflight.sh" "$repo" 2>&1)"; plugin_line="$(grep ' plugin:' <<<"$out" | head -n1)"; }
 
 installed 2.0.0; rm -f "$tmp"/optivem-version-* "$tmp/curl.log"
@@ -46,6 +46,17 @@ check "reuses the cached answer: one fetch in all" '[ "$(wc -l < "$tmp/curl.log"
 installed 2.1.0; rm -f "$tmp"/optivem-version-*
 STUB_LATEST="" run
 check "offline: info line" 'grep -q "^info plugin: could not compare the installed version (2.1.0) with main" <<<"$plugin_line"'
+
+# Branch line (optivem/claude-skills#150): a non-default branch in a trunk-based repo gets one warn line with the fix.
+STUB_LATEST=2.1.0 run
+check "on main: no branch line" '! grep -q " branch " <<<"$out"'
+git -C "$repo" symbolic-ref HEAD refs/heads/claude/session-x
+STUB_LATEST=2.1.0 run
+check "session branch, trunk-based: one warn line" '[ "$(grep -c "^warn branch " <<<"$out")" -eq 1 ]'
+check "session branch: names the branch and the fix" 'grep -q "on claude/session-x, but branchingStrategy is trunk-based (commits go to main); fix: git -C $repo switch main" <<<"$out"'
+mkdir -p "$repo/.claude"; printf '{"branchingStrategy":"scaled-trunk-based"}\n' > "$repo/.claude/optivem.json"
+STUB_LATEST=2.1.0 run
+check "PR strategy: no branch line" '! grep -q "^warn branch " <<<"$out"'
 
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
