@@ -288,11 +288,11 @@ Decided in optivem/claude-skills#64 and #94 (2026-12-05). A default is done with
 | Closing a finished ticket (commits pushed, gate passed, every Done-when item verified), with a `Done in <sha>, released in <version>` comment; the tracking issue once every ticket is closed or listed for you | Default | Reversible (reopen); the gate and the comment carry the evidence |
 | Closing a ticket with an unverified Done-when item (e.g. a live check that couldn't run), a split parent with open sub-issues, or one in a waiting status | Not done: listed under **Needs your attention** with the gap | It isn't finished yet |
 | Closing a `human` ticket (an action only you can do) | Asked: it closes when you confirm with proof | Only you know it's done |
-| Closing a **discussion** ticket (label `discussion`, or a `Decide:` title) | Asked, always, also unattended and when triage finds it done or obsolete | Its outcome is a finding or a decision, not a change a gate can verify |
+| Closing a **discussion** ticket (label `discussion`) | Asked, always, also unattended and when triage finds it done or obsolete | Its outcome is a finding or a decision, not a change a gate can verify |
 
 Open design decisions are still asked up front. Other approvals (priority labels, queue order, deleting leftover plans of closed issues) are unchanged; the internal plan of a finished ticket is deleted when it closes.
 
-**Discussion tickets.** The `discussion` label marks discussion, spike, research and exploratory tickets. `/optivem:setup` creates it with the priority labels; `/optivem:create-issues` adds it when the ticket asks a question rather than a change. `/optivem:implement-issues` works such a ticket by posting its findings and a recommendation as a comment and lists it under **Needs your attention**; it stays open until you approve closing it. A `Decide:` ticket is treated the same way, with or without the label.
+**Discussion tickets.** The `discussion` label marks discussion, spike, research and exploratory tickets. `/optivem:setup` creates it with the priority labels; `/optivem:create-issues` adds it to every `Decide:` title and whenever the ticket asks a question rather than a change; triage (in `/optivem:implement-issues`) adds it, as a default, to open `Decide:` and research tickets that lack it. `/optivem:implement-issues` works such a ticket by posting its findings and a recommendation as a comment and lists it under **Needs your attention**; it stays open until you approve closing it. The label is the signal; a `Decide:` title without it counts too only in a run that skipped triage.
 
 ### Continuous improvement
 
