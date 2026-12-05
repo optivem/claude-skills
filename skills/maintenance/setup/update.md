@@ -1,10 +1,6 @@
----
-name: update
-description: Update the optivem plugin to the latest version on main.
-disable-model-invocation: true
----
+# setup --update
 
-Update the optivem plugin.
+Update the optivem plugin to the latest version on main, then stop (no settings steps).
 
 1. Run `bash "${CLAUDE_SKILL_DIR}/../../../scripts/version.sh"` and show the installed and latest version. If `status=up-to-date`, say so and stop. If the check fails, report the error and stop.
 2. Run it again with `update`. It updates the plugin and prints `old=`, `installed=` (read from `claude plugin list`) and, when the new version added settings, `new_settings=<keys>`. If it fails, report the error and stop.

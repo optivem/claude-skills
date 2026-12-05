@@ -1,10 +1,6 @@
----
-name: stop
-description: Gracefully stop work mid-task - stop background tasks, commit and push everything, leave Resume notes on every touched issue and plan, and say whether it is safe to /clear.
-disable-model-invocation: true
----
+# commit --stop
 
-Wind the session down so the user can `/clear`, close the session or switch computers without losing anything: everything committed and pushed, every touched issue on the right board status with a **Resume notes** comment, every active plan current, and the command to resume. Running this skill is the user's consent for the comments and board moves below; everything else follows the `solve-issues` rules.
+Wind the session down so the user can `/clear`, close the session or switch computers without losing anything: everything committed and pushed, every touched issue on the right board status with a **Resume notes** comment, every active plan current, and the command to resume. Run only when the user typed `--stop` (never on your own). Running it is the user's consent for the comments and board moves below; everything else follows the `implement-issues` rules.
 
 `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings per repo (README → Settings): `CFG=$(bash "$S/config.sh" <clone dir>)`. Board steps go through `bash "$S/board.sh" -C <clone dir> move <owner/repo#N> <role>`; exit **3**, **4** or **5** means skip board steps for that repo (say so once). Issue reads and writes use REST (`gh api repos/...`).
 
@@ -26,7 +22,7 @@ Wind the session down so the user can `/clear`, close the session or switch comp
 
 ## 4. Commit and push every dirty repo
 
-Per repo, run its verification gate (its `CLAUDE.md`) on the changes, then commit as `/optivem:commit` does (the `commitCommand` setting, or `bash "$S/commit.sh"`) with `--repo <name> --yes --paths "<files>"` and a message `<summary> (<owner/repo>#N)` (`WIP: …` for unfinished work). Only commit changes this session made; list any others and leave them alone.
+Per repo, run its verification gate (its `CLAUDE.md`) on the changes, then commit as the default mode of this skill does (the `commitCommand` setting, or `bash "$S/commit.sh"`) with `--repo <name> --yes --paths "<files>"` and a message `<summary> (<owner/repo>#N)` (`WIP: …` for unfinished work). Only commit changes this session made; list any others and leave them alone.
 
 - **Gate fails**: ask the user **once**, for all such repos together: *commit anyway* (recommended only if the change is self-contained and the failure is known) or *leave it uncommitted*. Never commit red work to trunk silently. Left uncommitted: record the files and the branch in the Resume notes, and the verdict becomes "Not safe to /clear".
 - **PR strategy on `main`** (commit exit 7): switch to the issue's branch (`issue-<N>-<slug>` or `feature/<N>-<slug>`) and commit there; no PR is opened.
@@ -44,7 +40,7 @@ For each issue, post one comment (`gh api repos/<owner/repo>/issues/<N>/comments
 - Left: <what remains>
 - Next step: <the single next concrete action: files, commands, the gate>
 - Uncommitted: <files> on <branch> in <repo> on <hostname>   (only if any)
-Resume with `/optivem:solve-issues <owner/repo>#<N>`.
+Resume with `/optivem:implement-issues <owner/repo>#<N>`.
 ```
 
 Then its board status: **partly done** stays `inProgress`; **nothing started** goes back to `ready` and is unassigned (`gh api -X DELETE repos/<owner/repo>/issues/<N>/assignees -f 'assignees[]=<login>'`); **done** keeps its status and is listed for closing (never close it here). If a comment can't be posted, put the notes in the summary instead and give the "Not safe to /clear" verdict.
@@ -54,5 +50,5 @@ Then its board status: **partly done** stays `inProgress`; **nothing started** g
 End with:
 
 1. Per issue: status, commits, the next step.
-2. The resume command: `/optivem:solve-issues <owner/repo>#<N> [...]`, issues only (an issue with a plan resumes through it).
+2. The resume command: `/optivem:implement-issues <owner/repo>#<N> [...]`, issues only (an issue with a plan resumes through it).
 3. The verdict, last: **"Safe to /clear"**, or **"Not safe to /clear: <reason>"** (uncommitted or unpushed work, a failed comment, a task that would not stop).

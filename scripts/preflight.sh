@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Environment pre-flight for an unattended run (manage): finds what would stop the run after the user has left.
+# Environment pre-flight for an unattended run (implement-issues): finds what would stop the run after the user has left.
 # Read-only. Prints one line per finding: `ok <check>: ...`, `warn <check>: ...` (the run continues without it)
 # or `fail <check>: ...` (the run can't work).
 #

@@ -1,6 +1,6 @@
 ---
 name: audit-tokens
-description: Review skills, agents, commands and CLAUDE.md files for token waste and propose edits that keep their behaviour but cost fewer tokens. Use on this plugin's skills (including this one), your own skills, or any folder of them.
+description: Review skills, agents, commands and CLAUDE.md files for token waste and propose edits that keep their behaviour but cost fewer tokens. Maintainer tooling for the optivem plugin (not shipped with it); use on its skills, this one, or any folder of skills.
 argument-hint: "[paths or globs] [--apply]"
 disable-model-invocation: true
 ---
@@ -10,7 +10,7 @@ Find token waste in skill-like files and propose behaviour-preserving edits.
 ## Scope
 
 `$ARGUMENTS` lists files, folders or globs. If none are given, audit:
-- this plugin's `skills/*/*/SKILL.md` and `agents/*.md` (this skill included),
+- the plugin's `skills/*/*/*.md` (each `SKILL.md` and its supporting files) and `agents/*.md`, and this skill (`.claude/skills/audit-tokens/SKILL.md`),
 - `~/.claude/skills/`, `~/.claude/commands/`, `~/.claude/agents/`, `~/.claude/CLAUDE.md`,
 - the current repo's `.claude/` folder and `CLAUDE.md`.
 

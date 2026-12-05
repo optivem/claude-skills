@@ -1,10 +1,15 @@
 ---
 name: commit
-description: Commit, pull and push in one step, either the current repo or every dirty repo in the workspace with one message. Use when work is ready to share, or to wrap up a session that touched several repos; for a surgical commit of only the files you touched, pass --repo and --paths.
-argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\""
+description: Commit, pull and push the current repo or every dirty repo in the workspace (--repo/--paths for a surgical commit). --sync pulls and pushes without committing; --stop winds the session down and says if it is safe to /clear.
+argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\" | --sync [--all] | --stop"
 ---
 
-Commit, pull and push. `$ARGUMENTS` supports:
+Commit, pull and push. Two other modes, each in a file read only when its flag is given:
+
+- `--sync [--all]`: pull then push without committing, like an IDE's "Sync" button: follow [sync.md](sync.md).
+- `--stop`: stop work mid-task (stop background tasks, commit and push everything, leave **Resume notes**, say whether it is safe to `/clear`): follow [stop.md](stop.md). Only when the user typed it.
+
+Otherwise `$ARGUMENTS` supports:
 
 - `"message"`: commit every dirty repo in the workspace with this message (a **whole-workspace sweep**). Before staging each repo, show its changes and ask y/N.
 - `--yes`: skip that per-repo question (only for unattended runs).

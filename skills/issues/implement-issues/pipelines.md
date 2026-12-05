@@ -1,0 +1,25 @@
+# implement-issues: pipelines (step 1)
+
+Keep the pipelines green: red pipelines are worked before the queue. The read-only view of the same check is `/optivem:status`. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; settings: `CFG=$(bash "$S/config.sh")`.
+
+## Check
+
+If the `actionsStatusCommand` setting is non-null, run it and keep its output (single-repo mode: only that repo's lines); then run the script below with `--repo` once per failing repo for the runs and their tracking.
+
+Otherwise run `bash "$S/actions.sh" [--repo <owner/repo|path>]` (`--workspace`: without `--repo`; REST, the workspace is `workspace.sh`'s list). It prints per repo `pass`, `none` (no workflows) or `error`, and per failing workflow (latest run on the default branch) its name, commit, run id, URL and `tracked <#N,…>` (open issues mentioning the workflow or run) or `untracked`.
+
+For each failure, get the details with `gh run view <id> -R <owner>/<repo> --log-failed` and keep the relevant lines.
+
+## Tracked or not
+
+Check each `tracked` hit (same workflow; same run id or error) and list each failure as "already tracked: `<owner/repo>#N`" or "untracked". A tracked failure is never filed again; its ticket joins the run's scope.
+
+## File the untracked ones (a default, no question)
+
+File each untracked failure straight away as a Bug with `/optivem:create-issues --defer-questions <run URL>` (its Failures section: run link, failing job and step, error tail; it lands in the repo board's intake). List them in the step 4 printout under the defaults and in the hand-back.
+
+## Into the run
+
+Put the failure tickets (filed or tracked) at the head of the solve order, ahead of the queue, and show them in the step 4 batch as in scope (recommended: yes, keep pipelines green). Each is root-caused before it is fixed (Work → Diagnose a Bug first). Send a **failure** notification per red pipeline.
+
+Report which repos pass, which fail and which have no workflows, with the workflow name, the triggering commit and the error per failure.

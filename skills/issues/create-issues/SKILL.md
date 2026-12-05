@@ -1,26 +1,25 @@
 ---
-name: create-issue
-description: Turn an idea, a bug, a failure (CI run, log, stack trace) or a hand-off into a GitHub issue (Bug, Feature or Task) in the repo that will do the work. Drafts it, settles open questions, checks duplicates, creates it.
-argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list or transcript] [--defer-questions]"
+name: create-issues
+description: Get work onto the board - turn an idea, bug, failure (CI run, log, stack trace), hand-off, list or transcript (or a path to one) into GitHub issues in the repos that will do the work. Settles open questions, checks duplicates, creates.
+argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list | transcript or path to one] [--defer-questions]"
 ---
 
-Turn an idea, a bug, a failure, a backlog item or a hand-off into a GitHub issue in the repo that will do the work. Drafts the issue, settles open questions with the user, checks for duplicates, and creates it without asking for approval (a default) and reports it. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer, defaults are not asked, and plugin gaps are filed as improvement tickets without asking (`solve-issues` rules).
+Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-off, a list or a transcript into GitHub issues, each in the repo that will do the work. One input can become several tickets (batch mode). Drafts each issue, settles open questions with the user, checks for duplicates, and creates it without asking for approval (a default) and reports it. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer, defaults are not asked, and plugin gaps are filed as improvement tickets without asking (`implement-issues` rules).
 
 ## When to use which command
 
-- `/optivem:create-issue` (this one): you have an **idea, a bug, a failure or a hand-off** and no issue yet. A failure (CI run, log, stack trace) is filed as a Bug straight away; root-causing it is part of solving it.
-- `/optivem:solve-issues`: an issue **already exists** and you want it done. For a Bug it first pins the root cause to `file:line`.
-- `/optivem:create-plan`: one **big** issue needs a working plan file because it can't be split into sub-issues up front (see its description). Other big issues are split by `/optivem:solve-issues`.
+- `/optivem:create-issues` (this one): you have an **idea, a bug, a failure, a hand-off or a transcript** and no issue yet. A failure (CI run, log, stack trace) is filed as a Bug straight away; root-causing it is part of solving it.
+- `/optivem:implement-issues`: issues **already exist** and you want them done. For a Bug it first pins the root cause to `file:line`; a big issue is split into sub-issues, or gets an internal plan when it can't be split.
 
 ## Input
 
 `$ARGUMENTS` is free-form: one idea, several ideas, a bug description, a failure (a GitHub Actions run URL or id, a log path, or pasted error text), or a hand-off ("next session: do X, Y"). If empty, ask for it in one line.
 
-Several ideas, a list or a transcript → [Batch mode](#batch-mode). A failure → [Failures](#failures).
+Several ideas, a list or a transcript → [Batch mode](#batch-mode). A path to a transcript (or any text file) is read as the input. A failure → [Failures](#failures).
 
 ## Batch mode
 
-For a list or a voice-note transcript, run the phases once for the whole batch:
+For a list or a transcript (a meeting, a voice note, a conversation), run the phases once for the whole batch:
 
 1. **Split**: extract the work items and drop chit-chat. One issue per item.
 2. **Route** each item per Phase 1 (target repo = the repo whose code changes; strategy items to `strategyRepo`). Resolve repos with `bash "$S/workspace.sh"` (`<owner/repo> <path>` per line).
@@ -28,7 +27,7 @@ For a list or a voice-note transcript, run the phases once for the whole batch:
 4. **One table** (title, repo, type, priority, labels, one-line summary; parent or blocked-by where set) and **all open questions** underneath, each with a recommendation. No approval to create: once the questions are answered, create.
 5. **Create in dependency order** (parents and blockers first, otherwise stable), so references and links use real numbers. Parent/sub-issue and blocked-by links between issues of the batch go through `link.sh` (Phase 4). Phase 4 board steps run per issue; look up board ids once per board per run.
 
-**Called from another skill** (`--defer-questions`, or the prompt says it is called from `/optivem:manage`): do steps 1-4 but do not ask. Return the table and open questions to the caller, which asks them in its up-front batch. Create (step 5) once the caller passes the answers.
+**Called from another skill** (`--defer-questions`, or the prompt says it is called from `/optivem:implement-issues`): do steps 1-4 but do not ask. Return the table and open questions to the caller, which asks them in its up-front batch. Create (step 5) once the caller passes the answers.
 
 ## Settings
 
@@ -90,11 +89,11 @@ Settings (README → Settings) for the target repo once it is picked: `CFG=$(bas
 
      Drop **Evidence** when there is no run or log, **Steps** when the work is one obvious change, **Open questions** when there are none (any type may carry them). Add a `Source:` line when the content came from somewhere (a plan, a run, a conversation link).
    - **References**: inside an issue, a bare `#N` means that repo's issue N. Always write other repos' issues as `owner/repo#N` (e.g. `my-org/api#12`).
-   - **Blocked by**: if the user names a dependency ("after X", "needs X first", "waits on X"), or this is a follow-up handed off from `/optivem:solve-issues`, record the blocking issue as `owner/repo#N`. It becomes a native "blocked by" link in Phase 4, not just prose.
+   - **Blocked by**: if the user names a dependency ("after X", "needs X first", "waits on X"), or this is a follow-up handed off from `/optivem:implement-issues`, record the blocking issue as `owner/repo#N`. It becomes a native "blocked by" link in Phase 4, not just prose.
 
 ## Phase 2: Settle open questions
 
-Show the draft in chat compactly: repo, type, priority, title, labels, blocked by (if any), then the body. Type and priority are yours to set (the user can change them later). List each open question with **your recommendation and one sentence of why**. Settle them with the user before creating: the person who later runs `/optivem:solve-issues` must never have to guess a design decision. Only questions the user explicitly wants to leave open stay in the body.
+Show the draft in chat compactly: repo, type, priority, title, labels, blocked by (if any), then the body. Type and priority are yours to set (the user can change them later). List each open question with **your recommendation and one sentence of why**. Settle them with the user before creating: the person who later runs `/optivem:implement-issues` must never have to guess a design decision. Only questions the user explicitly wants to leave open stay in the body.
 
 For several issues, show one table (title, repo, type, priority, labels, one-line summary) and the open questions underneath.
 
@@ -114,12 +113,12 @@ Create issues one at a time in a stable order, so references between them can us
 
 ## Failures
 
-A failing CI run, a log or a stack trace is filed as a **Bug** straight away, without Phase 2's questions, so it outlives the session. No diagnosis here: `/optivem:solve-issues` pins the root cause when it solves the issue.
+A failing CI run, a log or a stack trace is filed as a **Bug** straight away, without Phase 2's questions, so it outlives the session. No diagnosis here: `/optivem:implement-issues` pins the root cause when it solves the issue.
 
 1. **Evidence**: for a run link or id, `gh run view <run-id> -R <owner/repo>` (failing job and step), then `gh run view <run-id> -R <owner/repo> --log-failed` for the first real error, not the noise after it. If `gh` fails (auth, not found), pass its error on and stop. Read a log path; parse pasted text as-is.
 2. **Duplicates**: `gh api -X GET search/issues -f q='repo:<owner/repo> is:issue is:open <error keywords>' -f per_page=10 --jq '.items[] | "#\(.number) \(.title)"'`. If an open issue covers it, add the run link and error tail as a comment there instead.
 3. **File it** with the Bug body (run link, failing job and step, error tail), then set the type and run Phase 4.
-4. Report the URL and ask: *"Filed <owner/repo>#<N>. Solve it now? (yes, recommended: the failure is fresh / no)"*. Yes → `/optivem:solve-issues <owner/repo>#<N>`.
+4. Report the URL and ask: *"Filed <owner/repo>#<N>. Solve it now? (yes, recommended: the failure is fresh / no)"*. Yes → `/optivem:implement-issues <owner/repo>#<N>`.
 
 Called from another skill (`--defer-questions`), file it the same way and return the ref instead of asking.
 
@@ -137,13 +136,13 @@ A repo's **repo board** is its first open linked project, whose Status field has
 2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `bash "$S/board.sh" -C <target clone dir> dep-add <owner/repo>#<N>`. It sets no Status. Exit **5**: the dependency board is out of reach from this session; say so once.
 3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
-Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:triage-issues <repo>` to triage it (when the repo has a board), or `/optivem:solve-issues <owner/repo>#<N>` (it splits a big issue, or plans and runs it when needed). If a board step fails, say so. Never report the issue as on the board when it isn't.
+Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:implement-issues` to triage the repo and work its queue (when the repo has a board), or `/optivem:implement-issues <owner/repo>#<N>` for this issue (it splits a big issue, or plans and runs it when needed). If a board step fails, say so. Never report the issue as on the board when it isn't.
 
 ## Rules
 
-- **No code changes, no plan files.** Work that needs a working document gets its plan from `/optivem:solve-issues` on the issue afterwards.
+- **No code changes, no plan files.** Work that needs a working document gets its plan from `/optivem:implement-issues` on the issue afterwards.
 - **Create without approval** (a default), but only after the open questions are settled; never put sensitive content in a public repo, which is visible to everyone.
-- **Every new issue lands in its repo board's intake status** when the repo has a board and hasn't opted out (and on the dependency board, when `dependencyBoard` is set). The order of the queue is the user's call, set via `/optivem:triage-issues` or by dragging, never at creation.
+- **Every new issue lands in its repo board's intake status** when the repo has a board and hasn't opted out (and on the dependency board, when `dependencyBoard` is set). The order of the queue is the user's call, set via triage in `/optivem:implement-issues` or by dragging, never at creation.
 - **Dependencies are native "blocked by" links**, not just a sentence in the body. A board's "Blocked" view only sees links.
 - **Strategy goes to the `strategyRepo`** when that setting is non-null. Never put business strategy, client or product-naming content in a public repo.
 - **Recommend, don't enumerate.** Every question carries a recommendation; minimize the choices the user has to make.

@@ -19,7 +19,7 @@ A correction or new instruction from the user is never only saved to Claude's me
 
 ## File automatically
 
-File each gap as soon as it is noted (Draft, then File, below), without asking, and carry on. The hand-back lists the filed tickets under FYI. Workers and subagents called with `--defer-questions` return their drafts to the caller, which files them.
+File each gap as soon as it is noted (Draft, then File, below), without asking, and carry on. The hand-back lists the filed tickets under FYI. Workers, read-only subagents and skills called with `--defer-questions` return their drafts to the caller, which files them.
 
 ## Draft
 

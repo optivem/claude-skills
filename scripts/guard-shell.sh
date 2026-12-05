@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook for the Bash and PowerShell tools. Reads the hook JSON on stdin and blocks (exit 2,
 # reason on stderr) when the command line runs:
-#   - raw `git commit` / `git push` / `git pull`  -> use /optivem:commit or /optivem:sync
+#   - raw `git commit` / `git push` / `git pull`  -> use /optivem:commit or /optivem:commit --sync
 #   - `gh api` on a `/contents/` path             -> clone the repo locally instead
 # A command line that starts with OPTIVEM_ALLOW_RAW_GIT=1 (bash) or $env:OPTIVEM_ALLOW_RAW_GIT=1
 # (PowerShell) is allowed raw git for the whole line. The gh api rule has no override.
@@ -46,7 +46,7 @@ while IFS= read -r seg; do
       [ "$i" -lt "$n" ] || continue
       case "${w[$i]}" in
         commit|push|pull)
-          block "raw \`git ${w[$i]}\` is blocked. Use /optivem:commit (commit + pull + push) or /optivem:sync (pull + push). Only if the user explicitly asked for this single git operation, prefix the command line with OPTIVEM_ALLOW_RAW_GIT=1." ;;
+          block "raw \`git ${w[$i]}\` is blocked. Use /optivem:commit (commit + pull + push) or /optivem:commit --sync (pull + push). Only if the user explicitly asked for this single git operation, prefix the command line with OPTIVEM_ALLOW_RAW_GIT=1." ;;
       esac
       ;;
     gh)

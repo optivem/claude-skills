@@ -6,6 +6,6 @@
   "homepage": "https://github.com/optivem/claude-skills",
   "repository": "https://github.com/optivem/claude-skills",
   "license": "MIT",
-  "skills": ["./skills/issues/", "./skills/plans/", "./skills/git/", "./skills/maintenance/"],
+  "skills": ["./skills/issues/", "./skills/git/", "./skills/maintenance/"],
   "keywords": ["github", "issues", "project-board", "trunk-based-development", "planning"]
 }

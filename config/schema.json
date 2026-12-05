@@ -36,11 +36,11 @@
             "string",
             "null"
           ],
-          "description": "Optional. Issues chosen to do soon but not yet refined, in board order. triage-issues moves chosen issues here; solve-issues refines the top one and moves it to ready when ready is empty. null = no selected step: chosen issues go straight to ready."
+          "description": "Optional. Issues chosen to do soon but not yet refined, in board order. triage (implement-issues) moves chosen issues here; implement-issues refines the top one and moves it to ready when ready is empty. null = no selected step: chosen issues go straight to ready."
         },
         "ready": {
           "type": "string",
-          "description": "Refined issues that can be started, in board order; solve-issues takes the top one."
+          "description": "Refined issues that can be started, in board order; implement-issues takes the top one."
         },
         "inProgress": {
           "type": "string",
@@ -55,21 +55,21 @@
             "string",
             "null"
           ],
-          "description": "Optional. Code review: where solve-issues moves an issue when its work is done and a person reviews the code, before acceptance. null = no review step."
+          "description": "Optional. Code review: where implement-issues moves an issue when its work is done and a person reviews the code, before acceptance. null = no review step."
         },
         "inAcceptance": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Optional. Where solve-issues moves an issue once its commits are pushed, while the pipeline runs the acceptance tests; solve-issues stops there and the pipeline or a person moves it on. null = no acceptance step."
+          "description": "Optional. Where implement-issues moves an issue once its commits are pushed, while the pipeline runs the acceptance tests; implement-issues stops there and the pipeline or a person moves it on. null = no acceptance step."
         },
         "inQa": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Optional. Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by pipeline automation, not by solve-issues; a person sets done. null = no QA step."
+          "description": "Optional. Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by pipeline automation, not by implement-issues; a person sets done. null = no QA step."
         }
       }
     },
@@ -96,7 +96,7 @@
         "null"
       ],
       "minimum": 1,
-      "description": "Most issues a run works or triage puts in the queue. null = no limit: triage proposes every still-valid issue, /optivem:solve-issues takes the whole queue (or the whole open list)."
+      "description": "Most issues a run works or triage puts in the queue. null = no limit: triage proposes every still-valid issue, /optivem:implement-issues takes the whole queue (or the whole open list)."
     },
     "strategyRepo": {
       "type": [

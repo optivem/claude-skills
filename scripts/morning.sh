@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# Start an unattended /optivem:manage run (e.g. from a morning cron job or Windows Task Scheduler) with stop
-# conditions, and save its output to a log file.
+# Start an unattended /optivem:implement-issues run (e.g. from a morning cron job or Windows Task Scheduler) with
+# stop conditions, and save its output to a log file.
 #
-# Usage: morning.sh [-C <clone-dir>] [--max-turns N] [--max-budget-usd X] [--log-dir D] [--dry-run] [manage args...]
+# Usage: morning.sh [-C <clone-dir>] [--max-turns N] [--max-budget-usd X] [--log-dir D] [--dry-run] [implement-issues args...]
 #   -C <clone-dir>       the repo to run in (default: the current directory)
 #   --max-turns N        stop after N agentic turns (default 300)
 #   --max-budget-usd X   stop once the estimated spend passes X dollars (default 25; a client-side estimate that
 #                        can overshoot; subagent spend counts)
-#   --log-dir D          where the log goes (default ~/.claude/optivem-runs); one file per run, manage-<time>.log
+#   --log-dir D          where the log goes (default ~/.claude/optivem-runs); one file per run,
+#                        implement-issues-<time>.log
 #   --dry-run            print the claude command instead of running it
-#   manage args          passed on, e.g. --workspace or --repo api; --unattended is always added
+#   implement-issues args  passed on, e.g. --workspace or --repo api; --unattended is always added
 #
-# Runs: claude -p "/optivem:manage --unattended <args>" --permission-mode auto [--permission-prompts none]
+# Runs: claude -p "/optivem:implement-issues --unattended <args>" --permission-mode auto [--permission-prompts none]
 #       --max-turns N --max-budget-usd X
 # --permission-prompts none (Claude Code v2.1.259+) denies any call that would prompt; it is added when this
 # claude lists it. Exit code: claude's.
 set -euo pipefail
 
-usage() { sed -n '5,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false args=()
 while [ $# -gt 0 ]; do
@@ -35,17 +36,17 @@ done
 command -v claude >/dev/null 2>&1 || { echo "optivem: claude is not on PATH (a scheduled task may have a shorter PATH; use its full path)" >&2; exit 1; }
 cd "$dir" || { echo "optivem: cannot cd to $dir" >&2; exit 1; }
 
-prompt="/optivem:manage --unattended${args[*]:+ ${args[*]}}"
+prompt="/optivem:implement-issues --unattended${args[*]:+ ${args[*]}}"
 cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget")
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
 
 if $dry; then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
 
 mkdir -p "$logdir"
-log="$logdir/manage-$(date +%Y-%m-%d-%H%M%S).log"
+log="$logdir/implement-issues-$(date +%Y-%m-%d-%H%M%S).log"
 { echo "# $(date -Iseconds) in $(pwd)"; printf '# %q ' "${cmd[@]}"; echo; } >"$log"
 rc=0
 "${cmd[@]}" </dev/null >>"$log" 2>&1 || rc=$?
 echo "# $(date -Iseconds) exit $rc" >>"$log"
-echo "optivem: manage run finished (exit $rc); log: $log"
+echo "optivem: implement-issues run finished (exit $rc); log: $log"
 exit "$rc"

@@ -8,7 +8,7 @@
 #        improve.sh [-C <dir>] link <title> <body-file>      print a prefilled issues/new link instead
 #        improve.sh [-C <dir>] count                         from-users issues: last 7 days, open, open by skill
 # -C picks the repo whose settings apply (default: the current directory). Titles start with the skill name
-# ("manage: ..."), so `count` can group by it.
+# ("implement-issues: ..."), so `count` can group by it.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 improvementRepo is null (the feature is off: do nothing),
 # 4 (file, plus-one) not filed: the prefilled link (file) or the reason is printed, hand it to the user.
