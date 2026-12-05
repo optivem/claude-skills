@@ -17,6 +17,7 @@
 # one: its download hosts are probed, all reachable: `info toolchain` with the install line the run runs itself, a blocked
 # host: `warn toolchain` naming it, with a setup-script line; docker can't be installed there: `info`),
 # an installed one older than the repo pins (global.json, .nvmrc/.node-version, engines.node, pom.xml/build.gradle): `warn toolchain`,
+# the image registries the repos' compose files pull from (cloud, with docker: each host probed; blocked: `warn registry`),
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
@@ -113,9 +114,19 @@ has_rules() { # <settings file>: every allow rule present
   [ -f "$1" ] && jq -e --argjson r "$(printf '%s\n' "${rules[@]}" | jq -R . | jq -s .)" \
     '(.permissions.allow // []) as $a | all($r[]; . as $x | $a | index($x))' "$1" >/dev/null 2>&1
 }
+image_refs() { # <compose file>: the image of each `image:` line (grep, no YAML parser), quotes and trailing comments dropped
+  sed -nE 's/^[[:space:]]*(-[[:space:]]*)?image:[[:space:]]*//p' "$1" | tr -d '\r' \
+    | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//; s/^["'"'"']//; s/["'"'"']$//'
+}
+registry_of() { # <image>: its registry host; no host part (first path segment without '.' or ':', not localhost): Docker Hub
+  local first="${1%%/*}"
+  if [ "$first" != "$1" ] && { case "$first" in *.*|*:*|localhost) true ;; *) false ;; esac; }; then echo "$first"
+  else echo registry-1.docker.io; fi
+}
 slugs=()
 pins=()  # toolchain versions the repos pin (cloud only, optivem/claude-skills#201)
 needs=() # "<tool> <repo name>" per toolchain the repo's files ask for (cloud sessions only, optivem/claude-skills#185)
+images=() # "<image>\t<repo name>" per image: line in the repo's compose files (cloud sessions only, optivem/claude-skills#213)
 cloud=false; [ "${CLAUDE_CODE_REMOTE:-}" = true ] && cloud=true
 user_rules=false; has_rules "$HOME/.claude/settings.json" && user_rules=true
 
@@ -207,7 +218,12 @@ for d in "${dirs[@]}"; do
         break
       fi
     done
-    grep -qxE '(docker-)?compose(\.[^.]+)*\.ya?ml' <<<"$files" && needs+=("docker $name")
+    composes="$(git -C "$top" ls-files 2>/dev/null | grep -E '(^|/)(docker-)?compose(\.[^./]+)*\.ya?ml$' || true)"
+    [ -n "$composes" ] && needs+=("docker $name")
+    while IFS= read -r c; do
+      [ -n "$c" ] && [ -f "$top/$c" ] || continue
+      while IFS= read -r img; do [ -n "$img" ] && images+=("$img"$'\t'"$name"); done < <(image_refs "$top/$c")
+    done <<<"$composes"
   fi
 
   # A workflow left from before 2.0.0 (renamed implement.yml, optivem/claude-skills#181): with both, two runs can start.
@@ -268,6 +284,31 @@ for t in dotnet java node docker; do
     warn "toolchain: $t is not installed in this cloud session, but $repos needs it ($why), and $blocked can't be reached from here (blocked by the environment's network settings), so its gate can't run; fix: allow $blocked in the cloud environment, and add to its setup script: $(tc_install "$t")"
   fi
 done
+
+# Image registries (cloud only, with docker there; optivem/claude-skills#213): each distinct registry host in the repos'
+# compose files is probed; a blocked one is a warn naming it, so it is asked up front, not when `docker compose up` fails.
+if command -v docker >/dev/null 2>&1 && [ ${#images[@]} -gt 0 ]; then
+  regs=""
+  for e in "${images[@]}"; do
+    IFS=$'\t' read -r img repo <<<"$e"
+    case "$img" in *'$'*) regs="$regs"$'\n'"-"$'\t'"$img"$'\t'"$repo"; continue ;; esac
+    regs="$regs"$'\n'"$(registry_of "$img")"$'\t'"$img"$'\t'"$repo"
+  done
+  regs="$(sed '/^$/d' <<<"$regs" | sort -u)"
+  while IFS=$'\t' read -r _ img repo; do
+    info "registry: $img (compose file in $repo) names its registry through a variable, so it isn't checked"
+  done < <(grep $'^-\t' <<<"$regs")
+  while IFS= read -r h; do
+    [ -n "$h" ] || continue
+    imgs="$(awk -F'\t' -v h="$h" '$1 == h { print $2 }' <<<"$regs" | sort -u | paste -sd, - | sed 's/,/, /g')"
+    repos="$(awk -F'\t' -v h="$h" '$1 == h { print $3 }' <<<"$regs" | sort -u | paste -sd, - | sed 's/,/, /g')"
+    case "$h" in
+      localhost|localhost:*|127.*) info "registry: $h is a local registry (needed by $imgs), not checked" ;;
+      *) if probe "$h"; then ok "registry: $h reachable (needed by $imgs)"
+         else warn "registry: $h blocked (needed by $imgs), so docker compose can't pull it and $repos's system tests can't run in this session; fix: allow $h in the cloud environment's network settings"; fi ;;
+    esac
+  done < <(cut -f1 <<<"$regs" | grep -vx -- - | sort -u)
+fi
 
 # Pinned versions (cloud only, warn-only): the installed tool must satisfy what the repo pins; the first number is the major.
 major_of() { grep -oE '[0-9]+' <<<"$1" | head -n1; }
