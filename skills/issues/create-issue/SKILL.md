@@ -11,7 +11,7 @@ Turn an idea, a bug, a backlog item or a hand-off into a GitHub issue in the rep
 - `/optivem:create-issue` (this one): you have an **idea, a bug or a hand-off** and no issue yet.
 - `/optivem:solve-issues`: an issue **already exists** and you want it done.
 - `/optivem:fix-failure`: you have a **failure to diagnose** (CI run, log, stack trace). It root-causes it and then files the issue itself.
-- `/optivem:create-plan`: one **big** issue (multi-session, multi-repo, or decisions to record as you go) needs a working plan file. Small issues never need one.
+- `/optivem:create-plan`: one **big** issue needs a working plan file because it can't be split into sub-issues up front (see its description). Other big issues are split by `/optivem:solve-issues`.
 
 ## Input
 
@@ -107,7 +107,7 @@ A repo's **repo board** is its first open linked project, whose Status field has
 2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `gh project item-add <dependencyBoard> --owner <owner> --url <issue-url>`. Don't set a Status.
 3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
-Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:triage-issues <repo>` to triage it (when the repo has a board), `/optivem:solve-issues <owner/repo>#<N>`, or `/optivem:create-plan <owner/repo>#<N>` if the issue is big. If a board step fails, say so. Never report the issue as on the board when it isn't.
+Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:triage-issues <repo>` to triage it (when the repo has a board), `/optivem:solve-issues <owner/repo>#<N>`, or `/optivem:create-plan <owner/repo>#<N>` if the issue is big and needs a plan. If a board step fails, say so. Never report the issue as on the board when it isn't.
 
 ## Rules
 

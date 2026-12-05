@@ -1,6 +1,6 @@
 ---
 name: create-plan
-description: Turn one big GitHub issue into a working plan file in the issue's repo (outcomes first, steps below), then discuss and refine it in place with the user, committing only on confirmation. Use when a multi-session, multi-repo or decision-heavy issue is about to be worked on; small issues go straight to /optivem:solve-issues.
+description: Turn one big GitHub issue into a working plan file in the issue's repo (outcomes first, steps below), then discuss and refine it in place with the user, committing only on confirmation. Use only when a big issue can't just be split into sub-issues - next steps depend on what earlier steps find, decisions mid-work need a running log, or changes in several repos must land together. Other big issues are split by /optivem:solve-issues; small ones go straight to it.
 argument-hint: "<issue ref> [notes]"
 ---
 
@@ -9,12 +9,12 @@ Turn one **big** GitHub issue into a working plan file, then discuss it with the
 ## When to use which plan command
 
 - `/optivem:create-issue` — you have an **idea, a bug or a hand-off**: it becomes an issue, not a plan. Start there.
-- `/optivem:solve-issues` — implement **small** issues directly from the issue, with no plan file.
-- `/optivem:create-plan` (this one) — a **big issue** is about to be worked on and needs a working plan. Creates the file, then iterates with you. Outputs a new `plans/*.md` in the **issue's repo**.
+- `/optivem:solve-issues` — implement **small** issues directly from the issue, with no plan file; a big issue is split into sub-issues there by default.
+- `/optivem:create-plan` (this one) — a **big issue** is about to be worked on and needs a working plan: its next steps depend on what earlier steps find, mid-work decisions need a running log, or changes in several repos must land together. Creates the file, then iterates with you. Outputs a new `plans/*.md` in the **issue's repo**.
 - `/optivem:execute-plan` — **implement** an existing plan (code changes + commits).
 - `/optivem:coordinate-plans` — several plans are in flight; work out their dependencies, conflicts and which can run in parallel.
 
-If the user invoked `/optivem:create-plan` but a plan file for this issue already exists, point that out and offer to continue discussing it here, or `/optivem:execute-plan` (its pre-flight settles open questions). If the issue is small (one session, one repo, no decisions to record), recommend `/optivem:solve-issues` instead of a plan.
+If the user invoked `/optivem:create-plan` but a plan file for this issue already exists, point that out and offer to continue discussing it here, or `/optivem:execute-plan` (its pre-flight settles open questions). If the issue is small, or big but splittable into sub-issues that each ship alone (none of the three cases above), recommend `/optivem:solve-issues` instead of a plan.
 
 ## Input
 

@@ -1,10 +1,10 @@
 ---
 name: solve-issues
-description: Do the work for one or more GitHub issues end to end - check each issue is ready, implement it (in the session, or via issue-worker agents for several), verify it the way the repo requires, commit, and then propose closing it. Use it to work issues by ref or filter, or with no arguments to work the queue on the repo's board.
+description: Do the work for one or more GitHub issues end to end - check each issue is ready, implement it (in the session, or via issue-worker agents for several), verify it the way the repo requires, commit, and then propose closing it. A big issue is split into sub-issues worked in the same run; it is sent to /optivem:create-plan only when a plan is really needed. Use it to work issues by ref or filter, or with no arguments to work the queue on the repo's board.
 argument-hint: "[issue refs | --repo <name> --label <label>] [--defer-questions]"
 ---
 
-Do the work for one or more GitHub issues end to end: check each issue is ready, implement it (in this session for one small issue, via `optivem:issue-worker` agents for several), verify it the way the repo requires, commit, and then propose closing it. Autonomous by default: questions up front, one hand-back at the end. Small issues run straight from the issue; a big one is handed to `/optivem:create-plan` instead.
+Do the work for one or more GitHub issues end to end: check each issue is ready, implement it (in this session for one small issue, via `optivem:issue-worker` agents for several), verify it the way the repo requires, commit, and then propose closing it. Autonomous by default: questions up front, one hand-back at the end. Small issues run straight from the issue; a big one is split into sub-issues that run in the same run, and goes to `/optivem:create-plan` only when a plan is really needed (see the size gate).
 
 ## Always surface a recommended answer
 
@@ -50,13 +50,16 @@ Map each issue's repo to its local clone with `bash "${CLAUDE_SKILL_DIR}/../../.
 3. **Check it isn't already done**: grep the code and `git log --oneline -i --grep "<keyword>"` in the clone. If it's done, list it for closing with the evidence (commit SHA, `file:line`) instead of redoing it.
 4. **Done when**: if the body has no testable "Done when", derive one and include it in the up-front questions.
 5. **Open questions**: collect every unresolved decision (an `Open questions` section, `Decide:` titles, TBD markers, steps that depend on a choice). Never let a worker guess a design fork.
-6. **Size gate**: an issue is **big** when it needs several sessions, changes several repos in a coordinated way, or must record decisions as it goes. Recommend `/optivem:create-plan <owner/repo>#<N>` for it and leave it out of this run. Everything else is small and runs here.
+6. **Size gate**: an issue is **big** when it needs several sessions, changes several repos, or must record decisions as it goes. Everything else is small and runs here. For a big issue, in this order:
+   - **Has a plan**: if its repo's `plans/` already has a plan for it (grep for the issue ref), continue that plan with `/optivem:execute-plan <plan>` instead of splitting, and leave the issue out of this run.
+   - **Needs a plan**: recommend `/optivem:create-plan <owner/repo>#<N>` and leave it out of this run **only** when at least one holds, and say which: (1) next steps depend on what earlier steps find (migration, investigation, large refactor), so sub-issues can't be named up front; (2) decisions will come up mid-work and later steps need a running log of them; (3) changes in several repos must land together to work, so no sub-issue could ship alone.
+   - **Otherwise, split it (default)**: propose sub-issues as one table (title, repo, one-line summary, blocked-by) for the up-front batch. On approval, create them with `/optivem:create-issue` in batch mode, link each as a native sub-issue (`bash "${CLAUDE_SKILL_DIR}/../../../scripts/link.sh" sub-issue <owner/repo>#<N> <owner/repo>#<child>`) and their order with `link.sh blocked-by`, and work them in this run in dependency order, like any other issue. The big issue stays open as the parent.
 7. **Refine** (an issue taken from `selected`, or any issue whose body lacks a clear **Why**, **Done when** or **Steps**): draft the missing parts from the issue, its comments and the code, and include the drafted body in the up-front questions. On approval, write it to the issue (`gh issue edit <N> -R <owner/repo> --body-file -`) and set its board Status to `statuses.ready`. If it can't be refined (an open question the user can't settle now, or it turns out to be big), leave it in `selected`, propose a comment saying what is missing, and leave it out of this run.
 8. **Repo rules**: read the target repo's `CLAUDE.md` for its verification gate (build, tests, lint, and any parity or priority rules it states). Those rules apply to the work.
 
-Then ask **once**, batched: which issues are in scope (with your recommendation), every open question with a recommendation, and any derived "Done when". After this the user is assumed to be away.
+Then ask **once**, batched: which issues are in scope (with your recommendation), any sub-issue split, every open question with a recommendation, and any derived "Done when". After this the user is assumed to be away.
 
-**Called from another skill** (`--defer-questions`): run Phase 1 but do not ask, and change nothing (no claim, no issue edit, no board move). Return to the caller: the in-scope list with your recommendation, the skipped issues with reasons, every open question with a recommendation, any derived "Done when" and any drafted refined body. The caller asks them in its own up-front batch. Start Phase 2 only on the caller's go-ahead, with its answers; from there the run is as usual.
+**Called from another skill** (`--defer-questions`): run Phase 1 but do not ask, and change nothing (no claim, no issue edit, no board move). Return to the caller: the in-scope list with your recommendation, the skipped issues with reasons, any proposed sub-issue table, every open question with a recommendation, any derived "Done when" and any drafted refined body. The caller asks them in its own up-front batch. Start Phase 2 only on the caller's go-ahead, with its answers; from there the run is as usual.
 
 ## Phase 2: Work
 
@@ -74,13 +77,13 @@ Then ask **once**, batched: which issues are in scope (with your recommendation)
 
 ## Phase 3: Hand back
 
-1. Per issue: done / blocked / skipped, commit SHAs, gate output (pass/fail with the evidence), and decisions you or the worker made on the user's behalf. Never claim "done" without evidence.
+1. Per issue: done / blocked / skipped, commit SHAs, gate output (pass/fail with the evidence), and decisions you or the worker made on the user's behalf. Never claim "done" without evidence. For a split big issue, list the sub-issues created and the state of each.
 2. If a person needs to verify something (UI behaviour, a judgment call), say exactly what to check.
 3. **Waiting states** (only when the repo has a board; each is skipped when its setting is null):
    - **Code review** (`statuses.inReview`): when the issue's work is done, move it to **inReview** and say what the reviewer should look at. When the review passes, continue below.
    - **Acceptance** (`statuses.inAcceptance`): once the commits are pushed (and review, if any, has passed), move it to **inAcceptance** and **stop there**: the pipeline runs the acceptance tests, and a pipeline workflow (e.g. In Acceptance → In QA on a green run) or a person moves it on. Say so in the hand-back, and don't propose closing it.
    - **QA** (`statuses.inQa`, when `inAcceptance` is not set): once the commits are pushed, move it to **inQa** and stop there: a person tests it and sets Done.
-4. **Propose closing** the issues that are done and not left in **inAcceptance** or **inQa**: *"Close <owner/repo>#N, #M? (yes / not yet)"*. On yes: `gh issue close <N> -R <owner/repo> --comment "Done in <sha(s)>."`.
+4. **Propose closing** the issues that are done and not left in **inAcceptance** or **inQa**: *"Close <owner/repo>#N, #M? (yes / not yet)"*. Propose closing a split big issue only once all its sub-issues are done. On yes: `gh issue close <N> -R <owner/repo> --comment "Done in <sha(s)>."`.
    If the board has an "Item closed" workflow it moves the item to the done status. If the board still shows it in progress or in review, set it to `statuses.done` yourself (no board or opted out: skip).
 5. **Blocked or partly done**: unassign yourself (`--remove-assignee @me`), set its board Status back to the **ready** status (never leave it active; no board or opted out: skip), and propose a comment that records what was done and what remains, so the next session on any computer can resume from the issue.
    - **Waiting on another issue or a release**: propose a native "blocked by" link rather than leaving the wait in prose. On approval: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. If no issue tracks the release or blocker yet, propose one with `/optivem:create-issue`.
