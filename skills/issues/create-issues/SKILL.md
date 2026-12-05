@@ -1,6 +1,6 @@
 ---
 name: create-issues
-description: Get work onto the board - turn an idea, bug, failure (CI run, log, stack trace), hand-off, list or transcript (or a path to one) into GitHub issues in the repos that will do the work. Settles open questions, checks duplicates, creates.
+description: Get work onto the board - turn an idea, bug, failure (CI run, log, stack trace), hand-off, list, transcript, or a user's question worth discussing (a discussion ticket) into GitHub issues in the repos that will do the work.
 argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list | transcript or path to one] [--defer-questions]"
 ---
 
@@ -14,6 +14,8 @@ Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-
 ## Input
 
 `$ARGUMENTS` is free-form: one idea, several ideas, a bug description, a failure (a GitHub Actions run URL or id, a log path, or pasted error text), or a hand-off ("next session: do X, Y"). If empty, ask for it in one line.
+
+**A question worth discussing**: when the user asks a question, in this skill or any other, that is worth discussing (a design question, a trade-off, a direction for the project or the plugin; not a quick factual one), answer it in chat and also file it as a ticket labelled `discussion` (a default, no approval): title `Discussion: <the question>`, body **Why** (the question in the user's words and its context), the answer given as the first **Findings**, and **Open questions**. It is then worked and closed as any discussion ticket (`implement-issues` rules: never closed without the user's yes).
 
 Several ideas, a list or a transcript → [Batch mode](#batch-mode). A path to a transcript (or any text file) is read as the input. A failure → [Failures](#failures).
 

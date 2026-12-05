@@ -2,6 +2,8 @@
 
 Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, trunk-based development, packaged as an installable Claude Code plugin named `optivem`.
 
+**Goal:** get from idea to implementation with the least hassle and the least micromanaging of AI. You give Claude the goal and the big picture; it organises the work itself (tickets, order, splits, plans, fixes, commits) and comes back only for what truly needs you.
+
 ## Commands
 
 Two main commands carry the workflow: **create issues**, then **implement them**. Three utilities cover the rest.
@@ -273,6 +275,8 @@ The owner (organisation or user) is always derived at runtime from the clone's `
 
 ## Design principles
 
+Every principle below serves the **Goal** at the top. `/audit-goal` (maintainer tooling in this repo's `.claude/skills/`) checks the plugin against it.
+
 - **Generic:** no hardcoded organisations, repositories or paths. Owner, board and workspace are derived at runtime; personal policies come from your own `CLAUDE.md`.
 - **Issues are the source of truth:** work starts as a GitHub issue and progress lives in commits and issue checkboxes.
 - **Autonomous by default:** questions up front, one hand-back at the end.
@@ -294,7 +298,7 @@ Decided in optivem/claude-skills#64 and #94 (2026-12-05). A default is done with
 
 Open design decisions are still asked up front. Other approvals (priority labels, queue order, deleting leftover plans of closed issues) are unchanged; the internal plan of a finished ticket is deleted when it closes.
 
-**Discussion tickets.** The `discussion` label marks discussion, spike, research and exploratory tickets. `/optivem:setup` creates it with the priority labels; `/optivem:create-issues` adds it to every `Decide:` title and whenever the ticket asks a question rather than a change; triage (in `/optivem:implement-issues`) adds it, as a default, to open `Decide:` and research tickets that lack it. `/optivem:implement-issues` works such a ticket by posting its findings and a recommendation as a comment and lists it under **Needs your attention**; it stays open until you approve closing it. The label is the signal; a `Decide:` title without it counts too only in a run that skipped triage.
+**Discussion tickets.** The `discussion` label marks discussion, spike, research and exploratory tickets. `/optivem:setup` creates it with the priority labels; `/optivem:create-issues` adds it to every `Decide:` title and whenever the ticket asks a question rather than a change, and a question you ask Claude that is worth discussing (a design question, a trade-off, a direction; not a quick factual one) is filed as a `discussion` ticket, with the answer as its first findings; triage (in `/optivem:implement-issues`) adds it, as a default, to open `Decide:` and research tickets that lack it. `/optivem:implement-issues` works such a ticket by posting its findings and a recommendation as a comment and lists it under **Needs your attention**; it stays open until you approve closing it. The label is the signal; a `Decide:` title without it counts too only in a run that skipped triage.
 
 ### Continuous improvement
 
