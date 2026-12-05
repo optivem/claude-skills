@@ -3,7 +3,8 @@
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
 # Status line: label mode when the board can't be reached (optivem/claude-skills#173).
 # Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181).
-# Toolchain lines: only in a cloud session (optivem/claude-skills#185); a missing one's hosts probed (optivem/claude-skills#212).
+# Toolchain lines: only in a cloud session (optivem/claude-skills#185); a missing one's hosts probed (optivem/claude-skills#212);
+# install lines at the pinned version (optivem/claude-skills#221).
 # Registry lines: the compose files' image registries probed (optivem/claude-skills#213), built services skipped (#224), Docker Hub's auth and blob hosts too (#223). --needs for setup (optivem/claude-skills#215).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -193,6 +194,29 @@ check "--needs: a service with build: is not listed" '! grep -q "registry.exampl
 check "--needs: interpolated image skipped" 'grep -qx "skip \${REGISTRY}/x:1" <<<"$out"'
 check "--needs: no toolchain the repo does not ask for" '! grep -qE "^toolchain (java|node) " <<<"$out"'
 check "--needs: no gh calls, no plugin line" '! grep -q " plugin:" <<<"$out"'
+# Pinned versions (optivem/claude-skills#221): --needs prints each pin, and the install line installs the pinned version.
+printf '{"sdk":{"version":"9.0.100"}}\n' > "$repo/global.json"; printf 'v20.11.1\n' > "$repo/.nvmrc"
+printf '{"name":"x"}\n' > "$repo/package.json"; printf '3.12.1\n' > "$repo/.python-version"
+git -C "$repo" add global.json .nvmrc package.json .python-version
+needs() { out="$(PATH="$nobin" bash "$plugin/scripts/preflight.sh" --needs "$repo" 2>&1)"; }
+needs
+check "--needs: pin lines for global.json, .nvmrc and .python-version" 'grep -qxF "pin dotnet 9.0.100 global.json a/b" <<<"$out" && grep -qxF "pin node v20.11.1 .nvmrc a/b" <<<"$out" && grep -qxF "pin python 3.12.1 .python-version a/b" <<<"$out"'
+check "--needs: installed dotnet older than global.json: outdated, install line for that version" 'grep -qxF "toolchain dotnet outdated curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --version 9.0.100 --install-dir /usr/local/dotnet && ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet" <<<"$out"'
+check "--needs: node missing, install line for the .nvmrc version" 'grep -qxF "toolchain node missing curl -fsSL https://nodejs.org/dist/v20.11.1/node-v20.11.1-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1" <<<"$out"'
+printf '#!/usr/bin/env bash\necho 9.0.101\n' > "$nobin/dotnet"
+printf '20\n' > "$repo/.nvmrc"
+needs
+check "--needs: dotnet meeting global.json: installed" 'grep -q "^toolchain dotnet installed .*--version 9.0.100 " <<<"$out"'
+check "--needs: .nvmrc with a major only: the line resolves the latest v20" 'grep -q "^toolchain node missing .*nodejs.org/dist/index.json.*startswith(\"v20.\")" <<<"$out"'
+git -C "$repo" rm -q --cached .nvmrc; rm -f "$repo/.nvmrc"; printf 'nodejs 18.20.4\n# comment\ndotnet 8.0.400\n' > "$repo/.tool-versions"; git -C "$repo" add .tool-versions
+needs
+check "--needs: .tool-versions pins" 'grep -qxF "pin node 18.20.4 .tool-versions a/b" <<<"$out" && grep -qxF "pin dotnet 8.0.400 .tool-versions a/b" <<<"$out"'
+check "--needs: .tool-versions node version installed" 'grep -q "^toolchain node missing .*node-v18.20.4-linux-x64" <<<"$out"'
+# The run's own install line (preflight, cloud) follows the pin too.
+git -C "$repo" rm -q --cached .python-version; rm -f "$repo/.python-version" "$nobin/dotnet"
+CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
+check "cloud, no dotnet, global.json pinned: the run installs that version" 'grep -q "^info toolchain: dotnet is not installed .*--version 9.0.100 " <<<"$out"'
+git -C "$repo" rm -q --cached global.json package.json .tool-versions; rm -f "$repo/global.json" "$repo/package.json" "$repo/.tool-versions"
 rm -f "$nobin/docker"
 git -C "$repo" rm -q --cached App.csproj system-test/docker-compose.yml; rm -rf "$repo/App.csproj" "$repo/system-test"
 

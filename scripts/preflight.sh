@@ -105,15 +105,64 @@ tc_hosts() { # <tool>: the hosts its install line downloads from
     node) echo "nodejs.org registry.npmjs.org" ;;
   esac
 }
-tc_install() { # <tool>: the line that installs it (in the session, or in the cloud environment's setup script)
+major_of() { grep -oE '[0-9]+' <<<"$1" | head -n1; }
+pin_of() { # <tool>: "<kind>\t<spec>" of the pin its install line follows (the first exact pin, else the first minimum), or empty
+  local p t r k v src best=""
+  for p in "${pins[@]+"${pins[@]}"}"; do
+    IFS=$'\t' read -r t r k v src <<<"$p"
+    [ "$t" = "$1" ] || continue
+    if [ "$k" = exact ]; then printf '%s\t%s\n' "$k" "$v"; return; fi
+    [ -n "$best" ] || best="$k"$'\t'"$v"
+  done
+  [ -z "$best" ] || printf '%s\n' "$best"
+}
+tc_install() { # <tool>: the line that installs it (in the session, or in the cloud environment's setup script), at the
+  # version the repos pin (optivem/claude-skills#221); a minimum the default already meets keeps the default
+  local kind="" spec="" m n
+  IFS=$'\t' read -r kind spec <<<"$(pin_of "$1")"
+  m="$(major_of "$spec")"
   case "$1" in
-    dotnet) echo "curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel LTS --install-dir /usr/local/dotnet && ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet" ;;
-    java) echo "apt-get update && apt-get install -y openjdk-21-jdk-headless" ;;
-    node) echo "curl -fsSL https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1" ;;
+    dotnet)
+      if [[ "$spec" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then n="--version $spec"
+      elif [[ "$spec" =~ ^[0-9]+\.[0-9]+$ ]]; then n="--channel $spec"
+      elif [[ "$spec" =~ ^[0-9]+$ ]]; then n="--channel $spec.0"
+      else n="--channel LTS"; fi
+      echo "curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- $n --install-dir /usr/local/dotnet && ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet" ;;
+    java)
+      n=21; [ -n "$m" ] && { [ "$kind" = exact ] || [ "$m" -gt 21 ]; } && n="$m"
+      echo "apt-get update && apt-get install -y openjdk-$n-jdk-headless" ;;
+    node)
+      n="${spec#v}"
+      if [[ "$n" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "curl -fsSL https://nodejs.org/dist/v$n/node-v$n-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1"
+      elif [ -n "$m" ] && [[ "$spec" != lts* ]] && { [ "$kind" = exact ] || [ "$m" -gt 22 ]; }; then
+        echo "v=\"\$(curl -fsSL https://nodejs.org/dist/index.json | jq -r '[.[] | select(.version | startswith(\"v$m.\"))][0].version')\" && curl -fsSL \"https://nodejs.org/dist/\$v/node-\$v-linux-x64.tar.xz\" | tar -xJ -C /usr/local --strip-components=1"
+      else
+        echo "curl -fsSL https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1"
+      fi ;;
   esac
 }
+have_version() { # <tool>: the installed version, or empty
+  case "$1" in
+    dotnet) dotnet --version 2>/dev/null | head -n1 ;;
+    node) node --version 2>/dev/null | head -n1 ;;
+    java) local j; j="$(java -version 2>&1 | head -n1 | sed -E 's/^[^"]*"([^"]*)".*/\1/')"; echo "${j#1.}" ;;
+    python) python3 --version 2>/dev/null | head -n1 | sed 's/^Python //' ;;
+  esac
+}
+pin_ok() { # <tool> <kind> <spec> <installed version>: exit 1 when the installed one doesn't meet the pin (major; Python major.minor)
+  local hm sm
+  if [ "$1" = python ]; then
+    hm="$(grep -oE '^[0-9]+\.[0-9]+' <<<"$4")"; sm="$(grep -oE '[0-9]+\.[0-9]+' <<<"$3" | head -n1)"
+    [ -n "$hm" ] && [ -n "$sm" ] || return 0
+    [ "$hm" = "$sm" ]; return
+  fi
+  hm="$(major_of "$4")"; sm="$(major_of "$3")"
+  [ -n "$hm" ] && [ -n "$sm" ] || return 0
+  if [ "$2" = exact ]; then [ "$hm" -eq "$sm" ]; else [ "$hm" -ge "$sm" ]; fi
+}
 detect() { # <clone top> <repo name>: adds to needs, pins and images what the repo's files ask for
-  local top="$1" name="$2" files v f composes c img
+  local top="$1" name="$2" files v f k composes c img
   files="$(git -C "$top" ls-files 2>/dev/null | sed 's#.*/##' | sort -u)"
   grep -qE '\.(csproj|sln)$' <<<"$files" && needs+=("dotnet $name")
   grep -qxE 'pom\.xml|build\.gradle(\.kts)?' <<<"$files" && needs+=("java $name")
@@ -145,6 +194,20 @@ detect() { # <clone top> <repo name>: adds to needs, pins and images what the re
       break
     fi
   done
+  if [ -f "$top/.python-version" ]; then
+    v="$(head -n1 "$top/.python-version" | tr -d '\r' | awk '{ print $1 }')"
+    [ -n "$v" ] && pins+=("python"$'\t'"$name"$'\t'exact$'\t'"$v"$'\t'".python-version")
+  fi
+  if [ -f "$top/.tool-versions" ]; then # asdf/mise: "<tool> <version>..." per line
+    while read -r f v _; do
+      case "$f" in
+        nodejs|node) f=node ;; dotnet|dotnet-core) f=dotnet ;; java) ;; python) ;; *) continue ;;
+      esac
+      [ -n "$v" ] || continue
+      case "$f" in dotnet|java) k=min ;; *) k=exact ;; esac
+      pins+=("$f"$'\t'"$name"$'\t'"$k"$'\t'"$v"$'\t'".tool-versions")
+    done < <(tr -d '\r' <"$top/.tool-versions" | sed 's/#.*//')
+  fi
   composes="$(git -C "$top" ls-files 2>/dev/null | grep -E '(^|/)(docker-)?compose(\.[^./]+)*\.ya?ml$' || true)"
   [ -n "$composes" ] && needs+=("docker $name")
   while IFS= read -r c; do
@@ -165,8 +228,15 @@ if $needs_mode; then
     printf '%s\n' "${needs[@]+"${needs[@]}"}" | grep -q "^$t " || continue
     st=missing; command -v "$t" >/dev/null 2>&1 && st=installed
     if [ "$t" = docker ]; then echo "toolchain docker $st -"; continue; fi
+    if [ "$st" = installed ] && [ -n "$(pin_of "$t")" ]; then
+      IFS=$'\t' read -r k spec <<<"$(pin_of "$t")"
+      pin_ok "$t" "$k" "$spec" "$(have_version "$t")" || st=outdated
+    fi
     echo "toolchain $t $st $(tc_install "$t")"
     for h in $(tc_hosts "$t"); do probe "$h" && echo "host $h reachable toolchain:$t" || echo "host $h blocked toolchain:$t"; done
+  done
+  for p in "${pins[@]+"${pins[@]}"}"; do
+    IFS=$'\t' read -r t r k spec src <<<"$p"; echo "pin $t $spec $src $r"
   done
   for e in "${images[@]+"${images[@]}"}"; do
     img="${e%%$'\t'*}"
@@ -368,28 +438,18 @@ if command -v docker >/dev/null 2>&1 && [ ${#images[@]} -gt 0 ]; then
   done < <(cut -f1 <<<"$regs" | grep -vx -- - | sort -u)
 fi
 
-# Pinned versions (cloud only, warn-only): the installed tool must satisfy what the repo pins; the first number is the major.
-major_of() { grep -oE '[0-9]+' <<<"$1" | head -n1; }
+# Pinned versions (cloud only, warn-only): the installed tool must satisfy what the repo pins (the major; Python major.minor).
 for p in "${pins[@]+"${pins[@]}"}"; do
   IFS=$'\t' read -r t repo kind spec src <<<"$p"
-  command -v "$t" >/dev/null 2>&1 || continue
+  bin="$t"; [ "$t" = python ] && bin=python3
+  command -v "$bin" >/dev/null 2>&1 || continue
+  have="$(have_version "$t" || true)"
+  pin_ok "$t" "$kind" "$spec" "$have" && continue
   case "$t" in
-    dotnet) have="$(dotnet --version 2>/dev/null | head -n1 || true)" ;;
-    node) have="$(node --version 2>/dev/null | head -n1 || true)" ;;
-    java) have="$(java -version 2>&1 | head -n1 | sed -E 's/^[^"]*"([^"]*)".*/\1/' || true)"; case "$have" in 1.*) have="${have#1.}" ;; esac ;;
+    python) fix="install Python $spec in the cloud environment's setup script (e.g. with uv or pyenv)" ;;
+    *) fix="install it in the cloud environment's setup script: $(tc_install "$t") (/optivem:setup proposes it)" ;;
   esac
-  hm="$(major_of "$have")"; sm="$(major_of "$spec")"
-  [ -n "$hm" ] && [ -n "$sm" ] || continue
-  bad=false
-  if [ "$kind" = exact ]; then [ "$hm" -ne "$sm" ] && bad=true; else [ "$hm" -lt "$sm" ] && bad=true; fi
-  if $bad; then
-    case "$t" in
-      dotnet) fix="install that SDK in the cloud setup script (dotnet-install.sh --version $spec --install-dir /usr/local/dotnet)" ;;
-      node) fix="install that Node in the cloud setup script (a nodejs.org tarball of version $spec)" ;;
-      java) fix="install that JDK in the cloud setup script (apt-get install -y openjdk-$sm-jdk-headless)" ;;
-    esac
-    warn "toolchain: $t $have is installed in this cloud session, but $repo pins $spec ($src), so its gate may not run; fix: $fix"
-  fi
+  warn "toolchain: $t $have is installed in this cloud session, but $repo pins $spec ($src), so its gate may not run; fix: $fix"
 done
 
 # Tracking issue: strategyRepo wins; null = the one repo, or the first by repoPriority (else alphabetical); none = off.
