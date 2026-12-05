@@ -24,10 +24,10 @@ Follow the `solve-issues` rules for questions (always show a recommended answer)
 2. **Tickets from the transcript** (only when one was given): `/optivem:create-issue --defer-questions` in batch mode, into `<repo>` (`--workspace`: the repo each ticket belongs to). It returns the proposed tickets and their open questions; it creates nothing yet.
 3. **Triage**: `/optivem:triage-issues <repo> --defer-questions` (`--workspace`: `/optivem:triage-issues --workspace --defer-questions`). It returns the report and its questions; it changes nothing yet.
 4. **Pre-flight**: for the queued issues of the repo (or of every repo), `/optivem:solve-issues --defer-questions`. It runs Phase 1 (workable? already done? open decisions? Done when? big?) and returns the in-scope list and its questions; it changes nothing yet.
-5. **One batch of questions**: everything from steps 1-4 in a single `AskUserQuestion` round: tickets to create, triage approvals, open decisions per ticket, and the tracking issue. Send a notification (see below) that input is needed. After the answers the user is assumed to be away.
+5. **One sitting of questions**: everything from steps 1-4 (tickets to create, triage approvals, every open decision per ticket, the tracking issue), **one question per ticket decision** (never merged), recommended option first, in consecutive `AskUserQuestion` rounds of up to 4 until all are answered. Send a notification (see below) that input is needed. Write each answer onto its ticket as soon as it is given (a line under a `## Decisions` section of the body, or the ticked checkbox, with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>`), so a `/clear` or a new session loses nothing. After the last answer the user is away: see **Unattended**.
 6. **Apply**: create the approved tickets, apply the approved triage, then create the tracking issue.
-7. **Solve** in the order below, with `/optivem:solve-issues` (its inline-or-workers rule, one version bump per repo per run). Tick the tracking checklist as each ticket finishes. Ask again only before closing tickets, or for the same mid-run reasons `solve-issues` lists (expensive to reverse, unexpected).
-8. **Final summary**: per ticket done / blocked / skipped with commit SHAs and gate evidence, as in `solve-issues` Phase 3, plus the closing proposal. Close the tracking issue only on approval.
+7. **Solve** in the order below, with `/optivem:solve-issues` (its inline-or-workers rule, one version bump per repo per run). Tick the tracking checklist as each ticket finishes. No mid-run questions (see **Unattended**).
+8. **Final summary**: per ticket done / blocked / parked / skipped with commit SHAs and gate evidence, as in `solve-issues` Phase 3, and every decision made on the user's behalf. Then a **Needs you** section, answerable in one batch: parked decisions (each with its recommended answer), blocked tickets (with any patch file), closing proposals. Close the tracking issue only on approval.
 
 ## Solve order
 
@@ -38,6 +38,15 @@ Never reorder by your own judgment; apply these keys in this order. In single-re
 3. **`repoPriority`** setting (bare repo names, unlisted repos after listed ones, alphabetically) breaks the remaining ties between repos.
 
 Repo list (`--workspace`): `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh" --code-workspace`; settings per repo: `scripts/config.sh`.
+
+## Unattended
+
+After the up-front answers the run never waits on a question. Decide everything yourself and record each such decision in the final summary and on its ticket (a `## Decisions` line), so it can be reviewed and reversed. Two cases **park** the ticket instead, and the run continues with the next one:
+
+- **A decision expensive to rework** (architecture, schema or settings shape, data loss, a release, spending money).
+- **A blocked tool call** (a permission refusal, a refused push, `commit.sh` exit 6 or 7). Save the ticket's uncommitted work as a patch (`git -C <clone> diff -- <files> > <scratchpad>/<repo>-<N>.patch`), then restore those files (`git -C <clone> checkout HEAD -- <files>`). Later tickets that touch the same files are parked too.
+
+To park: unassign yourself, set its board Status back to ready (no board: it stays open), add the `parked` label only if the repo has it (`gh api repos/<owner/repo>/labels/parked`), and comment the question (or the refusal and the patch file) with a recommended answer. List it under **Needs you**.
 
 ## Notifications
 
