@@ -52,11 +52,10 @@ Skills are grouped in folders by area under `skills/`; the folder doesn't change
 
 | Folder | Skill | What it does |
 |---|---|---|
-| `issues/` | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue; batch mode turns a list or transcript into several issues across repos with one approval |
+| `issues/` | `create-issue` | Turn an idea, bug, failure (CI run, log, stack trace) or hand-off into a well-formed GitHub issue of native type Bug, Feature or Task; a failure is filed straight away; batch mode turns a list or transcript into several issues across repos with one approval |
 | | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue; `--workspace` does it for every repo in the workspace in one report |
-| | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5). A big issue is split into sub-issues by default and worked in the same run |
+| | `solve-issues` | Work issues end to end: pre-flight, root-cause a Bug, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5). A big issue is split into sub-issues by default and worked in the same run |
 | | `manage` | Run the whole workspace from one session: check pipelines, turn a transcript into tickets, triage and solve every repo's queue (blocked-by links, then board order, then `repoPriority`), with phone notifications and a tracking issue |
-| | `fix-failure` | Root-cause a failure (CI run, log, stack trace), file it, and optionally solve it |
 | `plans/` | `create-plan`, `execute-plan`, `coordinate-plans` | Plan and execute a big issue that can't be split into sub-issues up front: next steps depend on earlier findings, mid-work decisions need a log, or several repos must land together |
 | `git/` | `commit`, `sync`, `check-actions` | Commit, sync and check CI across one repo or the whole workspace (`commit "message"`, `sync --all`) |
 | `maintenance/` | `setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you |
@@ -94,7 +93,7 @@ A repo's board is its first open linked GitHub project. Its `Status` field plays
 
 | Role | Default | What happens there |
 |---|---|---|
-| `backlog` | Backlog | New issues land here (`/optivem:create-issue`, `/optivem:fix-failure`) |
+| `backlog` | Backlog | New issues land here (`/optivem:create-issue`) |
 | `selected` (optional) | none | Chosen to do soon, not yet refined, in board order. `/optivem:triage-issues` moves chosen issues here |
 | `ready` | Ready | Refined and ready to start, in board order. Without `selected`, `/optivem:triage-issues` moves chosen issues straight here; with it, `/optivem:solve-issues` refines the issues in `selected` (Why / Done when / Steps on the issue) and moves them here |
 | `inProgress` | In Progress | `/optivem:solve-issues` with no arguments takes the queue (`ready`, then `selected`) and moves each issue here while working |

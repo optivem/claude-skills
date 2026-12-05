@@ -10,7 +10,7 @@ Follow the `solve-issues` rules for questions (always show a recommended answer)
 
 ## Phases
 
-1. **Pipelines**: `/optivem:check-actions`. Red pipelines come first ("keep pipelines green"): put each into the up-front batch with a proposal to file or fix it (`/optivem:fix-failure`), and put those tickets at the head of the solve order.
+1. **Pipelines**: `/optivem:check-actions`. Red pipelines come first ("keep pipelines green"): file each straight away as a Bug with `/optivem:create-issue --defer-questions` (its Failures section; no approval needed), put those tickets at the head of the solve order, and propose solving them in the up-front batch. `/optivem:solve-issues` root-causes each before fixing it.
 2. **Tickets from the transcript** (only when `$ARGUMENTS` has one; a path is read as a file): `/optivem:create-issue --defer-questions` in batch mode. It returns the proposed tickets and their open questions; it creates nothing yet.
 3. **Triage**: `/optivem:triage-issues --workspace --defer-questions`. It returns the report and its questions; it changes nothing yet.
 4. **Pre-flight**: for the queued issues, `/optivem:solve-issues --defer-questions`. It runs Phase 1 (workable? already done? open decisions? Done when? big?) and returns the in-scope list and its questions; it changes nothing yet.
