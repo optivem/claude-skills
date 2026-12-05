@@ -47,6 +47,7 @@ Issues already in the queue (or in a later status) are classified too, but never
    - **Drift**: a queue item ranked above one of higher priority (e.g. a `P3` above `P1`s). Ask about each once: *"#97 is ranked first but labelled P3. Raise it to P1? (yes, recommended / keep P3)"*.
    - **Guards**: warn when more than 2 `P0`s are open. For each `P3` untouched for 90 days (`updated_at`), propose closing it (not planned) or re-prioritising it.
 9. **Discussion label** (a default): every open issue without the `discussion` label whose title starts with `Decide:`, or whose body asks for a decision, research or an evaluation rather than a change (the `create-issues` test), gets it, so the label alone marks discussion tickets. If the repo lacks the label (`priority.sh missing`), creating it joins the priority-label question.
+10. **Human label** (a default): every open issue without `human` that only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye; no code or repo change) gets it, so auto-close leaves it to the user and `status --walk` walks them through it. A missing label is created with the others.
 
 ## Output
 
@@ -71,6 +72,9 @@ A single markdown report with these sections:
 
 ## Labelled discussion (default)
 - #NN — <title> — <Decide: title | asks for research / a decision>
+
+## Labelled human (default)
+- #NN — <title> — <the action only a person can do>
 
 ## Unclear (need user input)
 - #NN — <title> — <question>
@@ -98,7 +102,7 @@ Keep each bullet to one line. Do not pad.
 
 ## Apply (step 5)
 
-**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, merging a duplicate's missing detail into the issue it duplicates, and the `discussion` labels (implement-issues lists them under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed by default: one found done, obsolete or a duplicate is proposed for closing in the questions instead.
+**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, merging a duplicate's missing detail into the issue it duplicates, and the `discussion` and `human` labels (implement-issues lists them under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed by default: one found done, obsolete or a duplicate is proposed for closing in the questions instead.
 
 Apply the defaults and the approved rest:
 
@@ -107,7 +111,7 @@ Close = comment first (`gh api repos/<repo>/issues/<N>/comments -f body="<commen
 - **Done**: reason `completed`, comment `Done: <evidence>`.
 - **Obsolete, or not for now**: reason `not_planned`, comment `<why>`.
 - **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M.
-- **Discussion**: `gh api -X POST repos/<repo>/issues/<N>/labels -f 'labels[]=discussion'` for each issue in the report's Labelled discussion section.
+- **Discussion** and **human**: `gh api -X POST repos/<repo>/issues/<N>/labels -f 'labels[]=<discussion|human>'` for each issue in the report's Labelled discussion and Labelled human sections.
 - **Priority**: create the missing labels if approved (`bash "$PRI" -C <target clone dir> create`), then for each issue whose label changes, `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (it removes the old priority label).
 - **To the queue**: `bash "$BOARD" -C <target clone dir> move <item-id> selected` (or `ready` when `statuses.selected` is not set). If the script fails because the status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
 - **Delete plan**: for each approved plan (a leftover, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths (via the `commitCommand` setting, or `scripts/commit.sh` when it is null) as `Remove plans of closed issues (<repo>#N, …)`.
@@ -117,7 +121,7 @@ Closed issues move to the done status through the board's "Item closed" workflow
 
 ## Rules
 
-- Read-only until step 5. Then run only the default and approved closes (with their closing comment), duplicate merges, plan deletions, `discussion` and priority labels and Status moves. Never add other comments, edit other bodies or change other labels.
+- Read-only until step 5. Then run only the default and approved closes (with their closing comment), duplicate merges, plan deletions, `discussion`, `human` and priority labels and Status moves. Never add other comments, edit other bodies or change other labels.
 - Never use `gh api` to read external repo file contents. Use local clones under the workspace root.
 - Do not create plan files or intermediate docs. Return the report inline.
 

@@ -1,0 +1,11 @@
+# status --walk: the `human` tickets, one by one
+
+Walks the user through the open `human` tickets (actions only a person can do: a secret, an account, a purchase, a setting in a web UI, a check by eye) and closes each one the user confirms. The only part of `status` that writes, and only that: a comment and a close per confirmed ticket.
+
+1. **List** them per repo in scope (REST, one call per repo): `gh api -X GET search/issues -f q='repo:<repo> is:issue is:open label:human' -f per_page=100 --jq '.items[] | {number,title,body,labels:[.labels[].name]}'`, by priority label (`P0` first, none = `P2`), then oldest. None: say so and stop. Show the list first (ref, title, one line each).
+2. **Per ticket**, in that order, one at a time (the user acts between questions):
+   - **What to do**: the concrete steps from the body (where to click, what to run, which value goes where), short enough to follow on a phone. Fill gaps from the repo (e.g. the secret's name in a workflow file), never invent values.
+   - **How to prove it**: the ticket's Done when. Where it can be checked read-only, check it yourself after the user says it is done (e.g. `gh api repos/<repo>/actions/secrets --jq '.secrets[].name'` for a secret, a label or setting via `gh api`, a URL with `curl -sI`) and show the result; otherwise say what the user's proof is (a screenshot, a link, a value).
+   - **Ask** (`implement-issues` **Ask one by one**: one question naming `<owner/repo>#N`): **Done, close it** (Recommended when the check passed), **Not yet, keep it open** (Recommended when the check failed or couldn't run: say what is missing), **Skip**. Never one question for several tickets; never close on a check alone.
+   - **Close** only on that ticket's yes: `gh api repos/<repo>/issues/<N>/comments -f body="Done: <the proof: check output, or the user's confirmation>"`, then `gh api -X PATCH repos/<repo>/issues/<N> -f state=closed -f state_reason=completed`. Not yet: leave it as it is (no comment, no label change), unless the user gives a reason to note.
+3. **Report** (Report format): Verdict (*N of M done*), **Needs your attention** (the ones kept open, each with what is missing), **FYI** (closed: ref and proof).

@@ -36,6 +36,8 @@ Reversible actions are done without asking and listed in the final summary (the 
 
 **Discussion tickets** (label `discussion`, the single signal: triage adds it to `Decide:` and research tickets; a `Decide:` title without the label counts too only when triage didn't run, i.e. refs, `--label` or `--no-triage`): their outcome is a finding or a decision, not a gated change. Work one by researching it (read-only) and posting the findings and a recommendation as a comment (a default), then list it under **Needs your attention** with that recommendation. It is never closed, as done, obsolete or duplicate either, without the user's explicit yes, even under these defaults or unattended. A question the user asks during a run that is worth discussing becomes such a ticket too (`create-issues`, a default). Other skills follow this rule too.
 
+**Human tickets** (label `human`): a step only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye), found anywhere in a run, becomes its own `human` ticket (`create-issues`, a default), never a line in prose; triage labels such existing tickets (a default). They close only on the user's yes (`/optivem:status --walk`). Other skills follow this rule too.
+
 ## Plugin gaps
 
 Note each plugin gap as it happens (a fallback, a script error, a refused command, an unclear step, a manual step, a user correction or extra instruction, avoidable token waste) and carry on. File each as an improvement ticket straight away, without asking, per [improvements.md](improvements.md) (off with `improvementRepo: null`). A user correction is never only saved to memory: it becomes a ticket, and in the plugin's own repo a skill change. Other skills follow this rule too.

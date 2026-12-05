@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Priority labels P0 (drop everything) to P3 (someday), Jira-style. An issue without one counts as P2.
-# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, discussion, status)
+# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, discussion, human, parked, status)
 #        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (--dry-run: only print them)
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list                open, unassigned, non-parked issues by priority, then
 #                                                        oldest: "#<N> <P> <title>" per line
 # The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
-# `missing` and `create` also cover `discussion` (discussion, spike, research: closed only with a person's approval)
-# and, when the repo uses label mode (board.sh source prints labels), the `status: <role>` labels (board.sh labels).
+# `missing` and `create` also cover `discussion` (discussion, spike, research: closed only with a person's approval),
+# `human` (an action only a person can do), `parked` (not for now, or waiting on a decision) and, when the repo uses label mode (board.sh source prints labels), the `status: <role>` labels (board.sh labels).
 # REST only, so it also works where GraphQL is blocked (phone and web sessions).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 (set) the repo lacks the label: run `create` first (with the
@@ -18,13 +18,15 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '3,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
-color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; discussion) echo d4c5f9 ;; *) echo bfdadc ;; esac; }
+color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; discussion) echo d4c5f9 ;; human) echo 0e8a16 ;; parked) echo ededed ;; *) echo bfdadc ;; esac; }
 desc() {
   case "$1" in
     status:*) echo "Status (label mode: used instead of a board)" ;;
     P0) echo "Priority: drop everything" ;; P1) echo "Priority: high" ;;
     P2) echo "Priority: normal (the default when unlabelled)" ;; P3) echo "Priority: someday" ;;
     discussion) echo "Discussion, spike or research: closed only with a person's approval" ;;
+    human) echo "An action only a person can do: closed when they confirm it (status --walk)" ;;
+    parked) echo "Not for now, or waiting on a decision: skipped by implement-issues" ;;
   esac
 }
 
@@ -36,10 +38,11 @@ case "$cmd" in -h|--help) usage ;; esac
 
 repo_here() { repo_of "$dir" || die "could not resolve the repo of '$dir' from its origin remote"; }
 
-# The labels to have: priorities, discussion, and (unless $1 is "priority") the status labels in label mode.
+# The labels to have: priorities, discussion, human, parked, and (unless $1 is "priority") the status labels in label mode.
 names() {
   printf '%s\n' P0 P1 P2 P3 discussion
   [ "${1:-}" != priority ] || return 0
+  printf '%s\n' human parked
   [ "$(bash "$here/board.sh" -C "$dir" source 2>/dev/null)" != labels ] || bash "$here/board.sh" -C "$dir" labels
 }
 # The labels <repo> lacks (label names are case-insensitive on GitHub); $2 as for names.
@@ -60,7 +63,7 @@ case "$cmd" in
     [ $# -eq 0 ] || usage
     repo="$(repo_here)"
     todo="$(missing "$repo")"
-    [ -n "$todo" ] || { echo "$repo has all priority, discussion and status labels"; exit 0; }
+    [ -n "$todo" ] || { echo "$repo has all priority, discussion, human, parked and status labels"; exit 0; }
     while IFS= read -r n; do
       if [ "$dry" -eq 1 ]; then echo "would create $repo label $n ($(desc "$n"))"; continue; fi
       ghs api -X POST "repos/$repo/labels" -f name="$n" -f color="$(color "$n")" -f description="$(desc "$n")" \

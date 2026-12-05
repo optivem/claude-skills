@@ -28,7 +28,7 @@ How `/optivem:implement-issues` runs:
 
 | Command | What it does |
 |---|---|
-| `/optivem:status` | Read-only: open tickets per board status (no board: by priority label), red pipelines with their errors (tracked or not), and what waits on you (decisions, discussion tickets, parked tickets, the last run's **Needs your attention**). `--repo <name>` or `--workspace` |
+| `/optivem:status` | Read-only: open tickets per board status (no board: by priority label), red pipelines with their errors (tracked or not), and what waits on you (decisions, discussion tickets, parked tickets, `human` tickets, the last run's **Needs your attention**). `--repo <name>` or `--workspace`. `--walk` takes you through the open `human` tickets one by one (what to do, how to prove it, a check where it can run one) and closes each only when you confirm it: the one thing `status` writes |
 | `/optivem:commit` | Commit, pull and push the current repo or every dirty repo in the workspace (`commit "message"`; `--repo` and `--paths` for a surgical commit). `--sync [--all]` pulls and pushes without committing. `--stop` winds a session down: stops background tasks, commits and pushes everything, leaves a **Resume notes** comment and the right board status on every touched issue, updates active plans, and ends with the resume command and "Safe to /clear" or why not (only when you type it) |
 | `/optivem:setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you. `/optivem:setup "<change>"` (e.g. `"turn off In Review, except shop"`) changes settings across the workspace: your file for the rule, repo files for the exceptions, one diff to confirm, one commit per repo. `--update` updates the plugin. Only runs when you type it |
 
@@ -307,12 +307,14 @@ Decided in optivem/claude-skills#64 and #94 (2026-12-05). A default is done with
 | Sub-issue splits and refined issue bodies | Default | Reversible (edit history, close the sub-issue) |
 | Closing a finished ticket (commits pushed, gate passed, every Done-when item verified), with a `Done in <sha>, released in <version>` comment; the tracking issue once every ticket is closed or listed for you | Default | Reversible (reopen); the gate and the comment carry the evidence |
 | Closing a ticket with an unverified Done-when item (e.g. a live check that couldn't run), a split parent with open sub-issues, or one in a waiting status | Not done: listed under **Needs your attention** with the gap | It isn't finished yet |
-| Closing a `human` ticket (an action only you can do) | Asked: it closes when you confirm with proof | Only you know it's done |
+| Closing a `human` ticket (an action only you can do) | Asked: it closes when you confirm with proof, per ticket, in `/optivem:status --walk` | Only you know it's done |
 | Closing a **discussion** ticket (label `discussion`) | Asked, always, also unattended and when triage finds it done or obsolete | Its outcome is a finding or a decision, not a change a gate can verify |
 
 Open design decisions are still asked up front. Other approvals (priority labels, queue order, deleting leftover plans of closed issues) are unchanged; the internal plan of a finished ticket is deleted when it closes.
 
 **Discussion tickets.** The `discussion` label marks discussion, spike, research and exploratory tickets. `/optivem:setup` creates it with the priority labels; `/optivem:create-issues` adds it to every `Decide:` title and whenever the ticket asks a question rather than a change, and a question you ask Claude that is worth discussing (a design question, a trade-off, a direction; not a quick factual one) is filed as a `discussion` ticket, with the answer as its first findings; triage (in `/optivem:implement-issues`) adds it, as a default, to open `Decide:` and research tickets that lack it. `/optivem:implement-issues` works such a ticket by posting its findings and a recommendation as a comment and lists it under **Needs your attention**; it stays open until you approve closing it. The label is the signal; a `Decide:` title without it counts too only in a run that skipped triage.
+
+**Human tickets.** The `human` label marks an action only you can do (a secret, an account, a purchase, a setting in a web UI, a check by eye). `/optivem:create-issues` and `/optivem:implement-issues` file such a step as its own `human` ticket, with what to do and how to prove it, instead of a line in another ticket; triage adds the label, as a default, to open tickets that need it. Runs never close them; `/optivem:status --walk` walks you through them one by one and closes each you confirm. `/optivem:setup` creates `human` and `parked` with the priority labels (`scripts/priority.sh missing` lists them when absent).
 
 ### Continuous improvement
 
