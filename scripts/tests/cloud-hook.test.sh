@@ -125,5 +125,29 @@ check "opt-out: no update run" '[ ! -s "$tmp/claude.log" ]'
 check "opt-out: only warns, naming the setting" 'printf "%s" "$out" | grep -q "a newer version is out, the latest is 2.1.0 on main" && printf "%s" "$out" | grep -q "pluginAutoUpdate setting is false"'
 rm -f "$HOME/.claude/optivem.json"
 
+# Update lock (optivem/claude-skills#175): a portable mkdir lock, so two concurrent hooks update once (no flock needed).
+cat > "$tmp/bin/claude" <<SH
+#!/usr/bin/env bash
+case "\$*" in
+  "plugin marketplace"*) echo marketplace >> "$tmp/claude.log" ;;
+  "plugin update"*) sleep 2; echo '{"plugins":{"optivem@claude-skills":[{"version":"2.1.0"}]}}' > "$HOME/.claude/plugins/installed_plugins.json"; echo '{"oldVersion":"2.0.0"}' ;;
+  "plugin list"*) echo '[{"id":"optivem@claude-skills","version":"2.1.0","installPath":"$tmp/new"}]' ;;
+esac
+SH
+printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
+printf '#!/usr/bin/env bash\necho "{\\"version\\":\\"2.1.0\\"}"\n' > "$tmp/bin/curl"
+rm -f "$tmp"/optivem-version-* "$tmp/claude.log"; rm -rf "$tmp/optivem-update.lock.d"
+lockrun() { (unset CLAUDE_CODE_REMOTE; cd "$tmp" && PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$cache/scripts/version.sh" --check --hook); }
+lockrun > "$tmp/o1" & p1=$!
+lockrun > "$tmp/o2" & p2=$!
+wait $p1 $p2
+check "two concurrent hooks: one update only" '[ "$(grep -c marketplace "$tmp/claude.log")" = 1 ]'
+check "two concurrent hooks: exactly one prints" '[ "$(cat "$tmp/o1" "$tmp/o2" | grep -c systemMessage)" = 1 ]'
+check "lock released after the update" '[ ! -d "$tmp/optivem-update.lock.d" ]'
+mkdir "$tmp/optivem-update.lock.d"; touch -d "@$(( $(date +%s) - 300 ))" "$tmp/optivem-update.lock.d"
+printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"; rm -f "$tmp"/optivem-version-* "$tmp/claude.log"
+lockrun >/dev/null
+check "stale lock (older than 120 s) is taken over" 'grep -q marketplace "$tmp/claude.log"'
+
 echo "cloud-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

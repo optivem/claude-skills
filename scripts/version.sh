@@ -109,13 +109,16 @@ quick_check() {
   if [ "$hook" = "--hook" ] && [ "$(bash "$here/config.sh" --get pluginAutoUpdate 2>/dev/null | tr -d '\r')" = false ]; then
     line="$line Not updated automatically: the pluginAutoUpdate setting is false (pins the installed version)."
   elif [ "$hook" = "--hook" ] && command -v claude >/dev/null 2>&1; then
-    # Two hooks may run this at once (the plugin's own and the user-level one from cloud-hook.sh,
+    # Two hooks may run this at once (the plugin's own and the user-level one from self-update-hook.sh,
     # optivem/claude-skills#158): one updates, the other waits and, finding the install current, stays silent.
-    if command -v flock >/dev/null 2>&1; then
-      exec 9>"${TMPDIR:-/tmp}/optivem-update.lock"
-      flock -w 100 9 || true
-      [ "$(registry_version)" = "$latest" ] && return 0
-    fi
+    # A portable mkdir lock (macOS has no flock, optivem/claude-skills#175), stale after 120 s, waits up to 100 s.
+    local lock="${TMPDIR:-/tmp}/optivem-update.lock.d" waited=0
+    until mkdir "$lock" 2>/dev/null; do
+      if [ -n "$(find "$lock" -mmin +1 2>/dev/null)" ]; then rm -rf "$lock"; continue; fi
+      sleep 1; waited=$((waited + 1)); [ "$waited" -ge 100 ] && break
+    done
+    [ "$waited" -lt 100 ] && { trap "rm -rf '$lock'" EXIT; }
+    [ "$(registry_version)" = "$latest" ] && return 0
     local new="" where="on this computer"
     [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && where="in this container"
     if out="$(update 2>&1)"; then
