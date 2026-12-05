@@ -17,7 +17,7 @@ Two main commands carry the workflow: **create issues**, then **implement them**
 
 How `/optivem:implement-issues` runs:
 
-- **Environment** (`scripts/preflight.sh`): settings files, gh login and scopes, repo access, board, the commit/sync allow rules, the `parked` label, where the tracking issue goes, missing clones, an installed plugin older than `main`; what is missing is listed among the up-front questions.
+- **Environment** (`scripts/preflight.sh`): settings files, gh login and scopes, repo access, board, the commit/sync allow rules, the `parked` label, where the tracking issue goes, missing clones, an installed plugin older than `main` (asked first, recommended: update, then restart the run; `--unattended` updates and ends with "restart required"); what is missing is listed among the up-front questions.
 - **One dialog**: a numbered list of every decision grouped by topic, each with its recommendation, then "Accept all recommendations?" with "yes, except …" and "one by one"; each answer is written onto its ticket. Triage and pre-flight run in a read-only Sonnet subagent that returns only the report and its questions, so their evidence reads stay out of the main session.
 - **Unattended** after that: it decides the rest itself, and **parks** a ticket (unassigned, back to Ready, a comment with the question and a recommended answer) for a decision that is expensive to rework or a refused commit, and moves on.
 - **Solve order**: pipeline Bugs, then blocked-by links, then board order (no board: the open list by priority label); `--workspace` adds the dependency board and `repoPriority` across repos.
