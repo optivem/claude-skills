@@ -53,7 +53,7 @@ Skills are grouped in folders by area under `skills/`; the folder doesn't change
 | Folder | Skill | What it does |
 |---|---|---|
 | `issues/` | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue; batch mode turns a list or transcript into several issues across repos with one approval |
-| | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue |
+| | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue; `--workspace` does it for every repo in the workspace in one report |
 | | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5) |
 | | `fix-failure` | Root-cause a failure (CI run, log, stack trace), file it, and optionally solve it |
 | `plans/` | `create-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
@@ -147,7 +147,7 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 | `actionsStatusCommand` | `null`: `gh run list` per repo in the workspace | Custom command used to report CI status across the workspace |
 | `strategyRepo` | `null`: no special routing | Private `owner/repo` that receives strategy, product, roadmap and client issues, never a public repo |
 | `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |
-| `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order |
+| `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering (also the repo order of `/optivem:triage-issues --workspace`) when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order |
 
 The owner (organisation or user) is always derived at runtime with `gh repo view`.
 

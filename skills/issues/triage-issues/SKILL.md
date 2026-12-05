@@ -1,7 +1,7 @@
 ---
 name: triage-issues
 description: Triage the intake status of a repo's board. Classifies each issue as done, obsolete, duplicate/merge or still-valid against the current repo state, then, after the user approves, moves each one to the queue or closes it with evidence. Read-only until the user approves the report.
-argument-hint: "[<owner>/<repo>] [issue numbers | date range] [--all]"
+argument-hint: "[<owner>/<repo>] [issue numbers | date range] [--all] [--workspace] [--defer-questions]"
 ---
 
 Triage the **backlog** status of a repo's board: classify each issue as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then, after the user approves, move each one to the **ready** status or close it with evidence. Read-only until the user approves the report.
@@ -9,6 +9,16 @@ Triage the **backlog** status of a repo's board: classify each issue as done, ob
 ## Input
 
 `$ARGUMENTS` is the repo (e.g. `my-org/api`) and optionally a subset of issue numbers or a date range. If no repo is given, use the current repo. `--all` triages every open issue instead of only intake (classification only, no board moves, no board needed).
+
+## Workspace mode (`--workspace`)
+
+Triage the intake of every repo in the workspace in one run: one report, one approval. Not combinable with `--all` or a repo argument (say so and stop). Without `--workspace`, nothing changes.
+
+1. List the repos: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh" --code-workspace` (the repos in the workspace's `.code-workspace`; `<owner/repo> <path>` per line). Order them by the `repoPriority` setting of the current repo (bare repo names; listed first in that order, then the rest alphabetically).
+2. For each repo, run `board.sh -C <path> list backlog`. Exit 3 or 4: skip the repo with one line in the report (`repoBoard: none` / no open board). An empty intake gets no section.
+3. Run the Process below per repo, then print one report grouped by repo (`### <owner/repo>`, same sections per repo). Ask the single Apply question once for all repos, then apply per repo in the same order.
+
+With `--defer-questions` (or when called from `/optivem:manage`), return the report and questions to the caller instead of asking; apply only on the caller's go-ahead.
 
 ## Repo board
 
