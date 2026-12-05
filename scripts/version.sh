@@ -32,6 +32,9 @@ check() {
   raw="$(curl -fsSL "$url")" || { echo "optivem: could not fetch $url (check your network connection, or that the repository is public)" >&2; exit 1; }
   latest="$(printf '%s' "$raw" | jqr '.version')" || { echo "optivem: no version in $url (the manifest on main may be malformed)" >&2; exit 1; }
   echo "installed=$installed"
+  # A newer install on disk than this copy: updated, but this session still runs this copy until /reload-plugins.
+  on_disk="$(registry_version)"
+  [ -n "$on_disk" ] && [ "$on_disk" != "$installed" ] && echo "on_disk=$on_disk"
   echo "latest=$latest"
   if [ "$installed" = "$latest" ]; then echo "status=up-to-date"; else echo "status=update-available"; fi
 }

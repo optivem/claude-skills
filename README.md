@@ -33,6 +33,7 @@ How `/optivem:implement-issues` runs:
 | `/optivem:commit` | Commit, pull and push the current repo or every dirty repo in the workspace (`commit "message"`, or no message: written from the diff and shown; `--repo` and `--paths` for a surgical commit; changes another session made are asked about once, for all repos). `--sync [--all]` pulls and pushes without committing. |
 | `/optivem:pause` | Pause work safely: stops background tasks, commits and pushes everything, leaves a **Resume notes** comment and the right board status on every touched issue, updates active plans, and ends with the resume command and "Safe to /clear" or why not. Formerly `/optivem:commit --stop`. Only runs when you type it |
 | `/optivem:setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you. `/optivem:setup "<change>"` (e.g. `"turn off In Review, except shop"`) changes settings across the workspace: your file for the rule, repo files for the exceptions, one diff to confirm, one commit per repo. `--update` updates the plugin. Only runs when you type it |
+| `/optivem:version` | Print the plugin version this session runs, the version on `main`, and whether an update is waiting (read-only). |
 
 Plus one agent, `issue-worker`, that implements one lane of tickets (one commit each) on behalf of `/optivem:implement-issues` when a run has several tickets or a broad change; a single small ticket is done in the session itself, which costs fewer tokens.
 
@@ -113,7 +114,7 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 
 ## What's inside
 
-Skills are grouped in folders by area under `skills/` (`issues/`: `create-issues`, `implement-issues`, `status`, `discuss`; `git/`: `commit`, `pause`; `maintenance/`: `setup`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement-issues/triage.md`, `commit/sync.md`), read only at that step, so it costs no context otherwise.
+Skills are grouped in folders by area under `skills/` (`issues/`: `create-issues`, `implement-issues`, `status`, `discuss`; `git/`: `commit`, `pause`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement-issues/triage.md`, `commit/sync.md`), read only at that step, so it costs no context otherwise.
 
 `evals/`: Skill eval suite for `claude plugin eval` (a prompt.md plus graders/*.md per case); runs in CI when the ANTHROPIC_API_KEY secret is set (optivem/claude-skills#87).
 
