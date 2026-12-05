@@ -4,9 +4,13 @@
 # from this session: report it once, ask nothing), `warn <check>: ...` (the run continues without it, and the user can
 # fix it now: ask) or `fail <check>: ...` (the run can't work).
 #
-# Usage: preflight.sh [--workspace] [clone-dir...]
+# Usage: preflight.sh [--workspace] [clone-dir...] | preflight.sh --needs [clone-dir...]
 #   clone-dir    the repos to check (default: the current directory's repo)
 #   --workspace  check every repo in `workspace.sh --code-workspace`, and list folders named there with no clone
+#   --needs      only print what a cloud environment needs for these repos (/optivem:setup), from the same detection, one per line:
+#                `toolchain <name> installed|missing <install line, or - for docker>`, `host <host> reachable|blocked
+#                toolchain:<name>|image:<image,...>` (each needed toolchain's download hosts, each image registry), `skip <image>`
+#                (an image named through a variable); exit 0
 #
 # Checks (the plugin line first): settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
 # gh login and token scopes (REST), push access per repo, where statuses live (`board.sh source`: labels -> one
@@ -30,12 +34,13 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-ws=false dirs=()
+ws=false needs_mode=false dirs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --workspace) ws=true; shift ;;
+    --needs) needs_mode=true; shift ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) dirs+=("$1"); shift ;;
@@ -48,6 +53,117 @@ warn() { echo "warn $*"; }
 info() { echo "info $*"; }
 fail() { echo "fail $*"; failed=1; }
 
+slug_of() { # <clone top>: owner/repo of its github origin, or empty
+  local url; url="$(git -C "$1" remote get-url origin 2>/dev/null || true)"
+  sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p' <<<"${url%.git}"
+}
+
+pins=()  # toolchain versions the repos pin (cloud only, optivem/claude-skills#201)
+needs=() # "<tool> <repo name>" per toolchain the repo's files ask for (cloud sessions only, optivem/claude-skills#185)
+images=() # "<image>\t<repo name>" per image: line in the repo's compose files (cloud sessions only, optivem/claude-skills#213)
+image_refs() { # <compose file>: the image of each `image:` line (grep, no YAML parser), quotes and trailing comments dropped
+  sed -nE 's/^[[:space:]]*(-[[:space:]]*)?image:[[:space:]]*//p' "$1" | tr -d '\r' \
+    | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//; s/^["'"'"']//; s/["'"'"']$//'
+}
+registry_of() { # <image>: its registry host; no host part (first path segment without '.' or ':', not localhost): Docker Hub
+  local first="${1%%/*}"
+  if [ "$first" != "$1" ] && { case "$first" in *.*|*:*|localhost) true ;; *) false ;; esac; }; then echo "$first"
+  else echo registry-1.docker.io; fi
+}
+# Download hosts probe (optivem/claude-skills#212): one HTTPS HEAD request through the session's proxy, 3s, cached per host.
+# OPTIVEM_PROBE_CURL overrides the curl command (tests). A blocked host (proxy refusal) or no network: not reachable.
+probed=" "
+probe() { # <host>: exit 0 when reachable
+  case "$probed" in *" $1=ok "*) return 0 ;; *" $1=no "*) return 1 ;; esac
+  if ${OPTIVEM_PROBE_CURL:-curl} -sI --max-time 3 -o /dev/null "https://$1" >/dev/null 2>&1; then probed="$probed$1=ok "; return 0; fi
+  probed="$probed$1=no "; return 1
+}
+blocked_of() { # <host>...: the ones not reachable, comma-separated
+  local h b=""; for h in "$@"; do probe "$h" || b="${b:+$b, }$h"; done; echo "$b"
+}
+tc_hosts() { # <tool>: the hosts its install line downloads from
+  case "$1" in
+    dotnet) echo "dot.net builds.dotnet.microsoft.com api.nuget.org" ;;
+    java) echo "archive.ubuntu.com security.ubuntu.com repo.maven.apache.org" ;;
+    node) echo "nodejs.org registry.npmjs.org" ;;
+  esac
+}
+tc_install() { # <tool>: the line that installs it (in the session, or in the cloud environment's setup script)
+  case "$1" in
+    dotnet) echo "curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel LTS --install-dir /usr/local/dotnet && ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet" ;;
+    java) echo "apt-get update && apt-get install -y openjdk-21-jdk-headless" ;;
+    node) echo "curl -fsSL https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1" ;;
+  esac
+}
+detect() { # <clone top> <repo name>: adds to needs, pins and images what the repo's files ask for
+  local top="$1" name="$2" files v f composes c img
+  files="$(git -C "$top" ls-files 2>/dev/null | sed 's#.*/##' | sort -u)"
+  grep -qE '\.(csproj|sln)$' <<<"$files" && needs+=("dotnet $name")
+  grep -qxE 'pom\.xml|build\.gradle(\.kts)?' <<<"$files" && needs+=("java $name")
+  grep -qx 'package\.json' <<<"$files" && needs+=("node $name")
+  # Versions the repo pins (root files only; warn-only, optivem/claude-skills#201): "<tool>\t<repo>\t<kind>\t<spec>\t<source>"
+  if [ -f "$top/global.json" ]; then
+    v="$(jq -r '.sdk.version // empty' "$top/global.json" 2>/dev/null || true)"
+    [ -n "$v" ] && pins+=("dotnet"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"global.json")
+  fi
+  for f in .nvmrc .node-version; do
+    if [ -f "$top/$f" ]; then
+      v="$(head -n1 "$top/$f" | tr -d '[:space:]')"
+      [ -n "$v" ] && pins+=("node"$'\t'"$name"$'\t'exact$'\t'"$v"$'\t'"$f")
+      break
+    fi
+  done
+  if [ -f "$top/package.json" ]; then
+    v="$(jq -r '.engines.node // empty' "$top/package.json" 2>/dev/null || true)"
+    [ -n "$v" ] && pins+=("node"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"package.json engines.node")
+  fi
+  if [ -f "$top/pom.xml" ]; then
+    v="$(grep -oE '<(maven\.compiler\.release|maven\.compiler\.source|java\.version)>[0-9.]+<' "$top/pom.xml" 2>/dev/null | head -n1 | sed -E 's/^<[^>]*>//; s/<$//' || true)"
+    [ -n "$v" ] && pins+=("java"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"pom.xml")
+  fi
+  for f in build.gradle build.gradle.kts; do
+    if [ -f "$top/$f" ]; then
+      v="$(grep -oE 'JavaLanguageVersion\.of\([0-9]+\)' "$top/$f" 2>/dev/null | head -n1 | grep -oE '[0-9]+' || true)"
+      [ -n "$v" ] && pins+=("java"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"$f")
+      break
+    fi
+  done
+  composes="$(git -C "$top" ls-files 2>/dev/null | grep -E '(^|/)(docker-)?compose(\.[^./]+)*\.ya?ml$' || true)"
+  [ -n "$composes" ] && needs+=("docker $name")
+  while IFS= read -r c; do
+    [ -n "$c" ] && [ -f "$top/$c" ] || continue
+    while IFS= read -r img; do [ -n "$img" ] && images+=("$img"$'\t'"$name"); done < <(image_refs "$top/$c")
+  done <<<"$composes"
+}
+
+# --needs (optivem/claude-skills#215): what a cloud environment needs for these repos, for /optivem:setup; no other check.
+if $needs_mode; then
+  $ws && usage
+  [ ${#dirs[@]} -gt 0 ] || dirs=(.)
+  for d in "${dirs[@]}"; do
+    top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { echo "$d is not a git clone" >&2; exit 2; }
+    slug="$(slug_of "$top")"; detect "$top" "${slug:-$top}"
+  done
+  for t in dotnet java node docker; do
+    printf '%s\n' "${needs[@]+"${needs[@]}"}" | grep -q "^$t " || continue
+    st=missing; command -v "$t" >/dev/null 2>&1 && st=installed
+    if [ "$t" = docker ]; then echo "toolchain docker $st -"; continue; fi
+    echo "toolchain $t $st $(tc_install "$t")"
+    for h in $(tc_hosts "$t"); do probe "$h" && echo "host $h reachable toolchain:$t" || echo "host $h blocked toolchain:$t"; done
+  done
+  for e in "${images[@]+"${images[@]}"}"; do
+    img="${e%%$'\t'*}"
+    case "$img" in *'$'*) echo "skip $img"; continue ;; esac
+    echo "$(registry_of "$img") $img"
+  done | sort -u | awk '$1 == "skip" { print; next } { i[$1] = (i[$1] == "" ? "" : i[$1] ",") $2 } END { for (h in i) print h, i[h] }' \
+    | sort | while read -r h imgs; do
+      if [ "$h" = skip ]; then echo "skip $imgs"; continue; fi
+      case "$h" in localhost|localhost:*|127.*) continue ;; esac
+      probe "$h" && echo "host $h reachable image:$imgs" || echo "host $h blocked image:$imgs"
+    done
+  exit 0
+fi
+
 if $ws; then
   [ ${#dirs[@]} -eq 0 ] || usage
   list="$(bash "$here/workspace.sh" --code-workspace 2>/dev/null)" || { fail "workspace: workspace.sh failed; run it to see why"; list=; }
@@ -58,10 +174,6 @@ if $ws; then
 fi
 [ ${#dirs[@]} -gt 0 ] || dirs=(.)
 
-slug_of() { # <clone top>: owner/repo of its github origin, or empty
-  local url; url="$(git -C "$1" remote get-url origin 2>/dev/null || true)"
-  sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p' <<<"${url%.git}"
-}
 plugin_slug="$(jq -r '.repository // empty' "$here/../.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' \
   | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')"
 own=false
@@ -114,19 +226,9 @@ has_rules() { # <settings file>: every allow rule present
   [ -f "$1" ] && jq -e --argjson r "$(printf '%s\n' "${rules[@]}" | jq -R . | jq -s .)" \
     '(.permissions.allow // []) as $a | all($r[]; . as $x | $a | index($x))' "$1" >/dev/null 2>&1
 }
-image_refs() { # <compose file>: the image of each `image:` line (grep, no YAML parser), quotes and trailing comments dropped
-  sed -nE 's/^[[:space:]]*(-[[:space:]]*)?image:[[:space:]]*//p' "$1" | tr -d '\r' \
-    | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//; s/^["'"'"']//; s/["'"'"']$//'
-}
-registry_of() { # <image>: its registry host; no host part (first path segment without '.' or ':', not localhost): Docker Hub
-  local first="${1%%/*}"
-  if [ "$first" != "$1" ] && { case "$first" in *.*|*:*|localhost) true ;; *) false ;; esac; }; then echo "$first"
-  else echo registry-1.docker.io; fi
-}
 slugs=()
-pins=()  # toolchain versions the repos pin (cloud only, optivem/claude-skills#201)
-needs=() # "<tool> <repo name>" per toolchain the repo's files ask for (cloud sessions only, optivem/claude-skills#185)
-images=() # "<image>\t<repo name>" per image: line in the repo's compose files (cloud sessions only, optivem/claude-skills#213)
+
+
 cloud=false; [ "${CLAUDE_CODE_REMOTE:-}" = true ] && cloud=true
 user_rules=false; has_rules "$HOME/.claude/settings.json" && user_rules=true
 
@@ -186,45 +288,7 @@ for d in "${dirs[@]}"; do
   fi
 
   # Toolchains the gate needs, inferred from the repo's tracked files; checked only in a cloud session (a fresh image).
-  if $cloud; then
-    files="$(git -C "$top" ls-files 2>/dev/null | sed 's#.*/##' | sort -u)"
-    grep -qE '\.(csproj|sln)$' <<<"$files" && needs+=("dotnet $name")
-    grep -qxE 'pom\.xml|build\.gradle(\.kts)?' <<<"$files" && needs+=("java $name")
-    grep -qx 'package\.json' <<<"$files" && needs+=("node $name")
-    # Versions the repo pins (root files only; warn-only, optivem/claude-skills#201): "<tool>\t<repo>\t<kind>\t<spec>\t<source>"
-    if [ -f "$top/global.json" ]; then
-      v="$(jq -r '.sdk.version // empty' "$top/global.json" 2>/dev/null || true)"
-      [ -n "$v" ] && pins+=("dotnet"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"global.json")
-    fi
-    for f in .nvmrc .node-version; do
-      if [ -f "$top/$f" ]; then
-        v="$(head -n1 "$top/$f" | tr -d '[:space:]')"
-        [ -n "$v" ] && pins+=("node"$'\t'"$name"$'\t'exact$'\t'"$v"$'\t'"$f")
-        break
-      fi
-    done
-    if [ -f "$top/package.json" ]; then
-      v="$(jq -r '.engines.node // empty' "$top/package.json" 2>/dev/null || true)"
-      [ -n "$v" ] && pins+=("node"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"package.json engines.node")
-    fi
-    if [ -f "$top/pom.xml" ]; then
-      v="$(grep -oE '<(maven\.compiler\.release|maven\.compiler\.source|java\.version)>[0-9.]+<' "$top/pom.xml" 2>/dev/null | head -n1 | sed -E 's/^<[^>]*>//; s/<$//' || true)"
-      [ -n "$v" ] && pins+=("java"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"pom.xml")
-    fi
-    for f in build.gradle build.gradle.kts; do
-      if [ -f "$top/$f" ]; then
-        v="$(grep -oE 'JavaLanguageVersion\.of\([0-9]+\)' "$top/$f" 2>/dev/null | head -n1 | grep -oE '[0-9]+' || true)"
-        [ -n "$v" ] && pins+=("java"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"$f")
-        break
-      fi
-    done
-    composes="$(git -C "$top" ls-files 2>/dev/null | grep -E '(^|/)(docker-)?compose(\.[^./]+)*\.ya?ml$' || true)"
-    [ -n "$composes" ] && needs+=("docker $name")
-    while IFS= read -r c; do
-      [ -n "$c" ] && [ -f "$top/$c" ] || continue
-      while IFS= read -r img; do [ -n "$img" ] && images+=("$img"$'\t'"$name"); done < <(image_refs "$top/$c")
-    done <<<"$composes"
-  fi
+  $cloud && detect "$top" "$name"
 
   # A workflow left from before 2.0.0 (renamed implement.yml, optivem/claude-skills#181): with both, two runs can start.
   for old in implement-issues.yml implement-issues.yaml; do
@@ -237,32 +301,6 @@ for d in "${dirs[@]}"; do
     warn "allow rules $name: commit.sh/sync.sh/close.sh not all allowed; auto mode may refuse commits and closes (README: Allow the commit, sync and close scripts; /optivem:setup adds them)"
   fi
 done
-
-# Download hosts probe (optivem/claude-skills#212): one HTTPS HEAD request through the session's proxy, 3s, cached per host.
-# OPTIVEM_PROBE_CURL overrides the curl command (tests). A blocked host (proxy refusal) or no network: not reachable.
-probed=" "
-probe() { # <host>: exit 0 when reachable
-  case "$probed" in *" $1=ok "*) return 0 ;; *" $1=no "*) return 1 ;; esac
-  if ${OPTIVEM_PROBE_CURL:-curl} -sI --max-time 3 -o /dev/null "https://$1" >/dev/null 2>&1; then probed="$probed$1=ok "; return 0; fi
-  probed="$probed$1=no "; return 1
-}
-blocked_of() { # <host>...: the ones not reachable, comma-separated
-  local h b=""; for h in "$@"; do probe "$h" || b="${b:+$b, }$h"; done; echo "$b"
-}
-tc_hosts() { # <tool>: the hosts its install line downloads from
-  case "$1" in
-    dotnet) echo "dot.net builds.dotnet.microsoft.com api.nuget.org" ;;
-    java) echo "archive.ubuntu.com security.ubuntu.com repo.maven.apache.org" ;;
-    node) echo "nodejs.org registry.npmjs.org" ;;
-  esac
-}
-tc_install() { # <tool>: the line that installs it (in the session, or in the cloud environment's setup script)
-  case "$1" in
-    dotnet) echo "curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel LTS --install-dir /usr/local/dotnet && ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet" ;;
-    java) echo "apt-get update && apt-get install -y openjdk-21-jdk-headless" ;;
-    node) echo "curl -fsSL https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1" ;;
-  esac
-}
 
 # Toolchains (cloud only): one line per missing tool, naming the repos that need it. Its download hosts reachable: the run
 # installs it itself (info); a host blocked: warn naming it, with the environment fix.
@@ -279,9 +317,9 @@ for t in dotnet java node docker; do
   # shellcheck disable=SC2046
   blocked="$(blocked_of $(tc_hosts "$t"))"
   if [ -z "$blocked" ]; then
-    info "toolchain: $t is not installed in this cloud session, but $repos needs it ($why); its download hosts ($(tc_hosts "$t" | sed 's/ /, /g')) are reachable, so the run installs it itself before the gate: $(tc_install "$t"); to have it in every session, add that line to the cloud environment's setup script"
+    info "toolchain: $t is not installed in this cloud session, but $repos needs it ($why); its download hosts ($(tc_hosts "$t" | sed 's/ /, /g')) are reachable, so the run installs it itself before the gate: $(tc_install "$t"); to have it in every session, /optivem:setup adds that line to the cloud environment's setup script"
   else
-    warn "toolchain: $t is not installed in this cloud session, but $repos needs it ($why), and $blocked can't be reached from here (blocked by the environment's network settings), so its gate can't run; fix: allow $blocked in the cloud environment, and add to its setup script: $(tc_install "$t")"
+    warn "toolchain: $t is not installed in this cloud session, but $repos needs it ($why), and $blocked can't be reached from here (blocked by the environment's network settings), so its gate can't run; fix: /optivem:setup (proposes the cloud environment change), or by hand: allow $blocked in the cloud environment, and add to its setup script: $(tc_install "$t")"
   fi
 done
 
@@ -305,7 +343,7 @@ if command -v docker >/dev/null 2>&1 && [ ${#images[@]} -gt 0 ]; then
     case "$h" in
       localhost|localhost:*|127.*) info "registry: $h is a local registry (needed by $imgs), not checked" ;;
       *) if probe "$h"; then ok "registry: $h reachable (needed by $imgs)"
-         else warn "registry: $h blocked (needed by $imgs), so docker compose can't pull it and $repos's system tests can't run in this session; fix: allow $h in the cloud environment's network settings"; fi ;;
+         else warn "registry: $h blocked (needed by $imgs), so docker compose can't pull it and $repos's system tests can't run in this session; fix: /optivem:setup (proposes the cloud environment change), or by hand: allow $h in the cloud environment's network settings"; fi ;;
     esac
   done < <(cut -f1 <<<"$regs" | grep -vx -- - | sort -u)
 fi

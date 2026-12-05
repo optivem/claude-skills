@@ -4,7 +4,7 @@
 # Status line: label mode when the board can't be reached (optivem/claude-skills#173).
 # Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181).
 # Toolchain lines: only in a cloud session (optivem/claude-skills#185); a missing one's hosts probed (optivem/claude-skills#212).
-# Registry lines: the compose files' image registries probed (optivem/claude-skills#213).
+# Registry lines: the compose files' image registries probed (optivem/claude-skills#213). --needs for setup (optivem/claude-skills#215).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -112,12 +112,12 @@ rm -f "$tmp/probe.log"; STUB_LATEST=2.1.0 tc
 check "desktop: no toolchain line" '! grep -q " toolchain:" <<<"$out"'
 check "desktop: no host probes" '[ ! -s "$tmp/probe.log" ]'
 CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
-check "cloud, no dotnet, hosts reachable: info line, the run installs it" '[ "$(grep -c "^info toolchain: dotnet is not installed in this cloud session, but a/b needs it .*are reachable, so the run installs it itself before the gate: curl .*dotnet-install.sh.*setup script" <<<"$out")" -eq 1 ]'
+check "cloud, no dotnet, hosts reachable: info line, the run installs it" '[ "$(grep -c "^info toolchain: dotnet is not installed in this cloud session, but a/b needs it .*are reachable, so the run installs it itself before the gate: curl .*dotnet-install.sh.*/optivem:setup adds that line to the cloud environment.s setup script" <<<"$out")" -eq 1 ]'
 check "cloud, no dotnet, hosts reachable: no toolchain warn" '! grep -q "^warn toolchain" <<<"$out"'
 check "cloud: each dotnet host probed once" '[ "$(grep -c "^https://builds.dotnet.microsoft.com$" "$tmp/probe.log")" -eq 1 ]'
 rm -f "$tmp/probe.log"
 CLAUDE_CODE_REMOTE=true STUB_BLOCKED=builds.dotnet.microsoft.com STUB_LATEST=2.1.0 tc
-check "cloud, no dotnet, a host blocked: one warn naming that host and a setup-script line" '[ "$(grep -c "^warn toolchain: dotnet is not installed in this cloud session, but a/b needs it (.csproj/.sln), and builds.dotnet.microsoft.com can.t be reached .*fix: allow builds.dotnet.microsoft.com in the cloud environment.*setup script: curl" <<<"$out")" -eq 1 ]'
+check "cloud, no dotnet, a host blocked: one warn naming that host and a setup-script line" '[ "$(grep -c "^warn toolchain: dotnet is not installed in this cloud session, but a/b needs it (.csproj/.sln), and builds.dotnet.microsoft.com can.t be reached .*fix: /optivem:setup (proposes the cloud environment change), or by hand: allow builds.dotnet.microsoft.com in the cloud environment.*setup script: curl" <<<"$out")" -eq 1 ]'
 check "cloud, a host blocked: no info line for dotnet" '! grep -q "^info toolchain: dotnet" <<<"$out"'
 check "cloud, no docker: system tests skipped there" 'grep -q "^info toolchain: docker .*system tests .*skipped in the cloud" <<<"$out"'
 check "cloud: no line for a toolchain the repo does not need" '! grep -qE " toolchain: (java|node)" <<<"$out"'
@@ -159,7 +159,7 @@ CLAUDE_CODE_REMOTE=true STUB_BLOCKED=quay.io STUB_LATEST=2.1.0 tc
 check "registries, no docker: not probed" '! grep -q " registry:" <<<"$out" && ! grep -q quay.io "$tmp/probe.log" 2>/dev/null'
 printf '#!/usr/bin/env bash\n' > "$nobin/docker"; chmod +x "$nobin/docker"
 CLAUDE_CODE_REMOTE=true STUB_BLOCKED=quay.io STUB_LATEST=2.1.0 tc
-check "registry blocked: one warn naming the host, the image and the fix" '[ "$(grep -c "^warn registry: quay.io blocked (needed by quay.io/keycloak/keycloak:26.0), .*fix: allow quay.io in the cloud environment" <<<"$out")" -eq 1 ]'
+check "registry blocked: one warn naming the host, the image and the fix" '[ "$(grep -c "^warn registry: quay.io blocked (needed by quay.io/keycloak/keycloak:26.0), .*fix: /optivem:setup (proposes the cloud environment change), or by hand: allow quay.io in the cloud environment" <<<"$out")" -eq 1 ]'
 check "registry: Docker Hub for images without a host, one line" '[ "$(grep -c "^ok registry: registry-1.docker.io reachable (needed by nginx, postgres:16)" <<<"$out")" -eq 1 ]'
 check "registry: ghcr.io reachable" 'grep -q "^ok registry: ghcr.io reachable (needed by ghcr.io/o/app:1)" <<<"$out"'
 check "registry: interpolated image skipped with an info line" 'grep -q "^info registry: \${REGISTRY}/x:1 (compose file in a/b) names its registry through a variable" <<<"$out"'
@@ -168,6 +168,17 @@ CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
 check "registries all reachable: no registry warn" '! grep -q "^warn registry" <<<"$out"'
 STUB_LATEST=2.1.0 tc
 check "desktop: no registry line" '! grep -q " registry:" <<<"$out"'
+# --needs (optivem/claude-skills#215): what the cloud environment needs, for /optivem:setup; same detection, any session.
+rm -f "$nobin/docker"; rm -f "$tmp/probe.log"
+out="$(PATH="$nobin" STUB_BLOCKED="quay.io api.nuget.org" bash "$plugin/scripts/preflight.sh" --needs "$repo" 2>&1)"; rc=$?
+check "--needs: exit 0, no check lines" '[ "$rc" -eq 0 ] && ! grep -qE "^(ok|warn|info|fail) " <<<"$out"'
+check "--needs: dotnet installed, with its install line" 'grep -qx "toolchain dotnet installed curl -fsSL https://dot.net/v1/dotnet-install.sh .*" <<<"$out"'
+check "--needs: docker missing, no install line" 'grep -qx "toolchain docker missing -" <<<"$out"'
+check "--needs: a toolchain host, blocked" 'grep -qx "host api.nuget.org blocked toolchain:dotnet" <<<"$out" && grep -qx "host dot.net reachable toolchain:dotnet" <<<"$out"'
+check "--needs: registry hosts with their images" 'grep -qx "host quay.io blocked image:quay.io/keycloak/keycloak:26.0" <<<"$out" && grep -qx "host registry-1.docker.io reachable image:nginx,postgres:16" <<<"$out"'
+check "--needs: interpolated image skipped" 'grep -qx "skip \${REGISTRY}/x:1" <<<"$out"'
+check "--needs: no toolchain the repo does not ask for" '! grep -qE "^toolchain (java|node) " <<<"$out"'
+check "--needs: no gh calls, no plugin line" '! grep -q " plugin:" <<<"$out"'
 rm -f "$nobin/docker"
 git -C "$repo" rm -q --cached App.csproj system-test/docker-compose.yml; rm -rf "$repo/App.csproj" "$repo/system-test"
 
