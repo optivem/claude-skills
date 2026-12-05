@@ -104,11 +104,20 @@ A repo's board is its first open linked GitHub project. Its `Status` field plays
 | `ready` | Ready | Refined and ready to start, in board order. Without `selected`, `/optivem:triage-issues` moves chosen issues straight here; with it, `/optivem:solve-issues` refines the issues in `selected` (Why / Done when / Steps on the issue) and moves them here |
 | `inProgress` | In Progress | `/optivem:solve-issues` with no arguments takes the queue (`ready`, then `selected`) and moves each issue here while working |
 | `inReview` (optional) | none | Code review: where `/optivem:solve-issues` moves an issue when its work is done and waits for a person to review the code. On trunk-based repos review usually happens inside In Progress, so leave it off |
-| `inAcceptance` (optional) | none | Where `/optivem:solve-issues` moves an issue once its commits are pushed, while the pipeline runs the acceptance tests. `solve-issues` stops there: a pipeline workflow or a person moves it on |
+| `inAcceptance` (optional) | none | Where `/optivem:solve-issues` moves an issue once its commits are pushed, while the pipeline runs the acceptance tests. `solve-issues` stops there: the `acceptance-result` workflow (below) or a person moves it on |
 | `inQa` (optional) | none | Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by a pipeline workflow; a person sets Done |
 | `done` | Done | Closed work |
 
 The optional roles are off until you set them, e.g. `"selected": "Selected"`, `"inReview": "In Review"`, `"inAcceptance": "In Acceptance"`, `"inQa": "In QA"`. With none of `inReview`, `inAcceptance` or `inQa` set, `/optivem:solve-issues` proposes closing an issue as soon as its work is verified. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), `triage-issues` only closes, merges or marks issues done; add a separate Ready column to let it move issues forward. A repo with no linked board, or with `repoBoard: "none"`, skips every board step. With no board (`"auto"`): `/optivem:triage-issues` runs as `--all` (classify and close, no queue); `/optivem:solve-issues` with no arguments asks once: set up a board with `/optivem:setup` (recommended), solve from the open list, or set `repoBoard: "none"`; `/optivem:create-issue` creates the issue off-board. The **open list** is open, unassigned, non-`parked` issues, by priority label, then oldest first (after blocked-by links), up to `queueLimit` per run (no limit by default); with `repoBoard: "none"`, `solve-issues` uses it without asking.
+
+### Acceptance results
+
+With `inAcceptance` set, `/optivem:setup` offers to install `templates/workflows/acceptance-result.yml` into `.github/workflows/`. Call it as the last job of your acceptance pipeline with `result: pass|fail` (the header shows the job). It finds the tickets from the `owner/repo#N` references in the commit messages since the pipeline's previous run, then via `scripts/acceptance.sh`:
+
+- **pass**: comments "Acceptance passed: <run link>", removes the `acceptance-failed` label, moves the ticket to `inQa` (or `done`, closing it, when `inQa` is not set).
+- **fail**: comments "Acceptance failed: <run link>" with the failing tests, adds the `acceptance-failed` label and moves the ticket back to `inProgress`, assignee unchanged. It is the same ticket, not a new Bug; after Done, problems are new Bugs. `/optivem:solve-issues` reads that comment first when it picks the ticket up again.
+
+It needs the repo secret `OPTIVEM_PROJECT_TOKEN` (a token with project access: classic PAT with `repo` + `project`), and the repo's `.claude/optivem.json` must set `statuses.inAcceptance` (and `inQa`), because the workflow has no user-level settings.
 
 ### Rank and priority
 
