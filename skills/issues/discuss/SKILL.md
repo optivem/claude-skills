@@ -55,7 +55,10 @@ The user may stop at any point (*"stop"*, *"enough for today"*): record what was
 
 ## 4. Report
 
-In the Report format: **Verdict** (*N of M topics decided*), **Needs your attention** (topics left for later, each with its recommendation; or *nothing*), **FYI** (per topic: the decision, the tickets closed, unparked or filed). End with *"Next: `/optivem:implement-issues`"* when a decision unblocked work.
+In the Report format: **Verdict** (*N of M topics decided*), **Needs your attention** (topics left for later, each with its recommendation; or *nothing*), **FYI** (per topic: the decision, the tickets closed, parked, unparked or filed).
+
+- **Every topic answered** (none left as Later): the Verdict is **Discussion finished** (*all M topics decided*), and the report ends with *"Next: `/clear`, then `/optivem:implement-issues`"* (just *"`/clear`"* when no decision unblocked work): the discussion's research would otherwise ride along in every later turn (optivem/claude-skills#146). This is the one hand-back that tells the user to `/clear`.
+- **Topics left for later**: never say finished; end with *"Next: `/optivem:implement-issues`"* when a decision unblocked work.
 
 ## Rules
 
