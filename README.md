@@ -15,6 +15,8 @@ To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then th
 
 ### Update
 
+**On your computer**, run:
+
 ```
 /optivem:update
 /reload-plugins
@@ -32,6 +34,8 @@ claude plugin list
 `claude plugin update` refreshes the marketplace and installs the newer version; `claude plugin list` shows the result. `claude plugin marketplace update claude-skills` on its own only refreshes the marketplace's catalog and leaves the installed version as it was. Start a new session (or `/reload-plugins` in an open one) to load the update.
 
 Don't type `/plugin update optivem@claude-skills` in a session. The `/plugin` slash command has no `update` argument, so it opens the plugin browser on **Discover**. The cursor starts on the top result there, and pressing Enter installs that plugin (for example Superpowers).
+
+**In cloud sessions (the Claude app on a phone, or Claude Code on the web)** there is nothing to run: put the setup script from [Phone and web sessions](#phone-and-web-sessions) in your cloud environment once, and every new session starts on the latest version.
 
 ### Check the installed version
 
