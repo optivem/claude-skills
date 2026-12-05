@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Environment pre-flight for an unattended run (implement-issues): finds what would stop the run after the user has left.
-# Read-only. Prints one line per finding: `ok <check>: ...`, `warn <check>: ...` (the run continues without it)
-# or `fail <check>: ...` (the run can't work).
+# Read-only. Prints one line per finding: `ok <check>: ...`, `info <check>: ...` (handled by the run, or not fixable
+# from this session: report it once, ask nothing), `warn <check>: ...` (the run continues without it, and the user can
+# fix it now: ask) or `fail <check>: ...` (the run can't work).
 #
 # Usage: preflight.sh [--workspace] [clone-dir...]
 #   clone-dir    the repos to check (default: the current directory's repo)
@@ -34,6 +35,7 @@ done
 failed=0
 ok() { echo "ok $*"; }
 warn() { echo "warn $*"; }
+info() { echo "info $*"; }
 fail() { echo "fail $*"; failed=1; }
 
 if $ws; then
@@ -70,7 +72,7 @@ if v="$(bash "$here/version.sh" 2>&1)"; then
     warn "$msg"
   fi
 else
-  warn "plugin: could not compare the installed version with main ($(tail -1 <<<"$v"))"
+  info "plugin: could not compare the installed version with main ($(tail -1 <<<"$v"))"
 fi
 
 for t in gh jq git; do command -v "$t" >/dev/null 2>&1 || fail "tool: $t is not installed"; done
@@ -124,7 +126,7 @@ for d in "${dirs[@]}"; do
 
   if $gh_ok && [ -n "$slug" ]; then
     if gh api "repos/$slug/labels/parked" >/dev/null 2>&1; then ok "label $name: parked"
-    else warn "label $name: no 'parked' label; parked tickets are only unassigned and commented (create it: gh api repos/$slug/labels -f name=parked)"; fi
+    else info "label $name: no 'parked' label yet; the run creates it when it first parks a ticket (priority.sh create)"; fi
   fi
 
   [ -z "$slug" ] || slugs+=("$slug")
@@ -133,8 +135,8 @@ for d in "${dirs[@]}"; do
   case "$rc" in
     0) ok "board $name: reachable" ;;
     3) ok "board $name: opted out (repoBoard: none)" ;;
-    4) warn "board $name: no open board; board steps are skipped (create one with /optivem:setup)" ;;
-    5) warn "board $name: can't be reached from this session (GraphQL blocked or repo not attached); board steps are skipped" ;;
+    4) info "board $name: no open board; the run solves from the open list (/optivem:setup adds a board)" ;;
+    5) info "board $name: can't be reached from this session (GraphQL blocked or repo not attached); the run solves from the open list" ;;
     *) warn "board $name: board.sh find failed (exit $rc); run it to see why" ;;
   esac
 
@@ -159,13 +161,13 @@ else
     why="strategyRepo"
   fi
   if [ -z "$strat" ]; then
-    warn "tracking: no GitHub repo to put the tracking issue in; the run has none"
+    info "tracking: no GitHub repo to put the tracking issue in; the run has none"
   elif $gh_ok; then
     if has="$(gh api "repos/$strat" --jq '.has_issues' 2>/dev/null)"; then
       [ "$has" = true ] && ok "tracking: the tracking issue goes to $strat ($why)" \
-        || warn "tracking: $strat ($why) has issues turned off, so the run has no tracking issue (turn issues on, or set strategyRepo)"
+        || info "tracking: $strat ($why) has issues turned off, so the run has no tracking issue (turn issues on, or set strategyRepo)"
     else
-      warn "tracking: $strat ($why) can't be read (no access, or not attached to this session), so the run has no tracking issue (set strategyRepo, or /optivem:setup)"
+      info "tracking: $strat ($why) can't be read (no access, or not attached to this session), so the run has no tracking issue (set strategyRepo, or /optivem:setup)"
     fi
   fi
 fi
