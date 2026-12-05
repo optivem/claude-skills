@@ -158,6 +158,17 @@ To start it every morning, use a local scheduled task, since the session needs y
 - **cron** (Linux, macOS): `crontab -e`, then `0 7 * * 1-5 cd ~/code/api && PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin optivem-morning`. Cron has a short `PATH`; include the folders of `claude`, `gh`, `git` and `jq`.
 - **Task Scheduler** (Windows): a daily task whose action is `"C:\Program Files\Git\bin\bash.exe"` with arguments `-lc "cd ~/code/api && ~/.local/bin/optivem-morning"`, set to run only when you are logged on (it needs your Claude and `gh` logins).
 
+### Unattended runs on GitHub Actions
+
+Without your computer on, `templates/workflows/implement-issues.yml` runs `/optivem:implement-issues --unattended` on GitHub Actions, through [`anthropics/claude-code-action`](https://github.com/anthropics/claude-code-action), which installs this plugin from its marketplace: every weekday at 05:00 UTC, on a manual dispatch, and when one of your pipelines fails on the default branch (`workflow_run`; list their names in the file), so the failure is filed as a Bug and worked first. `/optivem:setup` offers to copy it into `.github/workflows/`.
+
+- **Secret**: `ANTHROPIC_API_KEY` under the repo's Actions secrets. Runs are billed to that key.
+- **Limits**: one cycle per run, capped at `--max-turns 200` and `--max-budget-usd 10` (change them in `claude_args`; the budget is an estimate that includes subagents and can overshoot), 120 minutes, one run at a time. Tools are pre-allowed (`--permission-mode dontAsk`), so nothing waits on a prompt.
+- **Board**: the default `GITHUB_TOKEN` can't see GitHub projects, so the run finds no board. Use [status labels](#status-labels) (`statusSource` `"labels"`, or `"auto"` with the labels), or add the `OPTIVEM_PROJECT_TOKEN` secret (classic PAT: `repo` + `project`), which the workflow then uses for `gh`, git and the board; without either it works the open list by priority label.
+- **Settings**: the run has no `~/.claude/optivem.json`; it reads only the repo's `.claude/optivem.json`.
+
+Check it once with **Run workflow** on the Actions tab and read the tracking issue it posts.
+
 ## Prerequisites
 
 | Needed by | Prerequisite |

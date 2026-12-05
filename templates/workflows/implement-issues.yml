@@ -1,0 +1,62 @@
+# Optivem: run /optivem:implement-issues --unattended on GitHub Actions, without your computer: every weekday
+# morning, and when one of the repo's pipelines fails on the default branch (the run files the failure as a Bug
+# and works it first). Install: copy to .github/workflows/implement-issues.yml (/optivem:setup does it) and list
+# your pipeline workflows under workflow_run.workflows.
+#
+# Needs the repo secret ANTHROPIC_API_KEY (each run is billed to it; the budget cap below bounds one run).
+# Optional OPTIVEM_PROJECT_TOKEN (classic PAT: repo + project) lets the run see and move the repo board: the
+# default GITHUB_TOKEN can't see projects, so without it use status labels (statusSource "labels" or "auto" with
+# the status: labels, /optivem:setup) or the run works the open list by priority label. The run has no user
+# settings: the repo's .claude/optivem.json is all it reads.
+name: Implement issues
+
+on:
+  schedule:
+    - cron: "0 5 * * 1-5" # weekdays 05:00 UTC
+  workflow_run:
+    workflows: ["CI"] # the names of your pipeline workflows
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: read
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  group: optivem-implement-issues
+  cancel-in-progress: false
+
+jobs:
+  implement:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.head_branch == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.OPTIVEM_PROJECT_TOKEN || github.token }}
+      - name: Git identity for the run's commits
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ secrets.OPTIVEM_PROJECT_TOKEN || github.token }}
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.OPTIVEM_PROJECT_TOKEN || github.token }}
+          plugin_marketplaces: https://github.com/optivem/claude-skills.git
+          plugins: optivem@claude-skills
+          prompt: /optivem:implement-issues --unattended
+          claude_args: >-
+            --max-turns 200
+            --max-budget-usd 10
+            --permission-mode dontAsk
+            --allowedTools Bash,Read,Edit,Write,Glob,Grep,Agent,WebFetch,TodoWrite
