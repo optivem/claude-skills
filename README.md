@@ -145,6 +145,8 @@ To check: run `/permissions` in a session and look for the three rules under **A
 
 `scripts/morning.sh` runs `/optivem:implement-issues --unattended` headless in **cycles**, each a fresh `claude -p` session (state lives in issues and commits, so tokens don't pile up), until a cycle's last line says `optivem-cycle: done` or `no-progress` (or is missing), or the `maxCycles` setting (default 5) is reached; `--once` runs one cycle. Each cycle's output is saved to `~/.claude/optivem-runs/implement-issues-<time>-c<cycle>.log`. In the plugin's own repo, between cycles, it updates the installed plugin (`scripts/version.sh update`) only when `claude plugin validate .` passes there, so the next cycle runs the new skills. Install its launcher once, `optivem-morning` in `~/.local/bin` (or the folder you pass after `--install`); the launcher finds the installed plugin with `claude plugin list` on every run, so it keeps working after updates:
 
+When the loop stops at `maxCycles` (or on no-progress) with work left, `morning.sh` comments on the run's tracking issue (`--tracking owner/repo#N`, else the newest open `Implement run` issue in `strategyRepo` or the repo) with why it stopped and what is left, and sends a phone push through a short `claude -p` with the PushNotification tool where available.
+
 ```sh
 bash "$(claude plugin list --json | jq -r '.[] | select(.id == "optivem@claude-skills") | .installPath')/scripts/morning.sh" --install
 optivem-morning -C ~/code/api                 # one repo
