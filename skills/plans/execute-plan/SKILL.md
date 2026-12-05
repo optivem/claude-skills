@@ -130,7 +130,7 @@ When all items in scope are done (or only blocked/deferred ones remain):
 1. Summarize per repo: items completed, files changed, test/build results, commits made, decisions you made on the user's behalf, and anything blocked or deferred (with output for failures). Don't claim "all done" without evidence.
 2. **If human verification is needed** (UI behaviour, manual testing, a judgment call on the result, reviewing risky diffs), ask the user to test/review and say exactly what to check. Otherwise just report completion.
 3. Include the hand-off block (see above) if items remain.
-4. **When the plan is finished** (file deleted), and it names an `**Issue:**`, propose closing that issue: *"Close <owner/repo>#N? (yes / not yet)"*. On yes: `gh issue close <N> -R <owner/repo> --comment "Done in <sha(s)>."`. Never close without approval.
+4. **When the plan is finished** (file deleted), and it names an `**Issue:**`, propose closing that issue: *"Close <owner/repo>#N? (yes / not yet)"*. On yes, comment, then close: `gh api repos/<owner/repo>/issues/<N>/comments -f body="Done in <sha(s)>."`, then `gh api -X PATCH repos/<owner/repo>/issues/<N> -f state=closed -f state_reason=completed`. Never close without approval.
 
 ---
 

@@ -15,7 +15,7 @@ Triage the **backlog** status of a repo's board: classify each issue as done, ob
 Triage the intake of every repo in the workspace in one run: one report, one approval. Not combinable with `--all` or a repo argument (say so and stop). Without `--workspace`, nothing changes.
 
 1. List the repos: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh" --code-workspace` (the repos in the workspace's `.code-workspace`; `<owner/repo> <path>` per line). Order them by the `repoPriority` setting of the current repo (bare repo names; listed first in that order, then the rest alphabetically).
-2. For each repo, run `board.sh -C <path> list backlog`. Exit 3 or 4: skip the repo with one line in the report (`repoBoard: none` / no open board). An empty intake gets no section.
+2. For each repo, run `board.sh -C <path> list backlog`. Exit 3, 4 or 5: skip the repo with one line in the report (`repoBoard: none` / no open board / board unreachable from this session). An empty intake gets no section.
 3. Run the Process below per repo, then print one report grouped by repo (`### <owner/repo>`, same sections per repo). Ask the single Apply question once for all repos, then apply per repo in the same order.
 
 With `--defer-questions` (or when called from `/optivem:manage`), return the report and questions to the caller instead of asking; apply only on the caller's go-ahead.
@@ -26,7 +26,7 @@ Load the target repo's plugin settings (see the plugin README → Settings): `CF
 
 The board is the repo's first open linked project. All board steps go through `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <target clone dir> <command>` (written `bash "$BOARD"` below; the script's header documents the commands).
 
-- Exit code **3** means the repo opted out of the board workflow (`repoBoard: none`): never read or move board items; say so once and stop (unless `--all` was given), suggesting `--all`. Exit code **4** means it has no open board: switch to `--all` in the same run, without asking, and say once that a board (`/optivem:setup`) would let triage fill a queue.
+- Exit code **3** means the repo opted out of the board workflow (`repoBoard: none`): never read or move board items; say so once and stop (unless `--all` was given), suggesting `--all`. Exit code **4** means it has no open board: switch to `--all` in the same run, without asking, and say once that a board (`/optivem:setup`) would let triage fill a queue. Exit code **5** means this session can't reach boards (GraphQL blocked, e.g. a phone or web session): switch to `--all` the same way, never read or move board items, and say so once.
 - **intake == queue** (e.g. GitHub's basic board, with both set to `Todo`): there is no separate queue to fill. Triage only closes, merges and marks done; it moves nothing to another status. It may still reorder items within that one status if the user asks.
 
 Read the triage set and the current queue, in board order (each line is `<item-id> <ref> <title>`, open issues only):
@@ -38,7 +38,7 @@ bash "$BOARD" -C <target clone dir> list selected   # or list ready     # the qu
 
 ## Process
 
-1. **List issues** — `gh issue list --repo <repo> --state open --limit 200 --json number,title,body,labels,createdAt,updatedAt`, then keep only the triage set. If there are more than ~60 issues, fetch in pages and note the total.
+1. **List issues** — `gh api "repos/<repo>/issues?state=open&per_page=100&page=1" --jq '.[] | select(.pull_request|not) | {number,title,body,labels:[.labels[].name],created_at,updated_at}'` (then `page=2`, … while a page returns 100), then keep only the triage set. If there are more than ~60 issues, note the total.
 
 2. **For each issue**, read the title and body. Extract the claim being made (what the issue wants done). Be careful: titles are often shorthand — the body usually has the real scope.
 
@@ -94,9 +94,11 @@ Keep each bullet to one line. Do not pad.
 
 Ask once, batched: *"Apply? Close: #… (done), #… (not planned); queue in this order: #…, #…; leave in intake: #…"* (only the closes when intake == queue). On yes:
 
-- **Done**: `gh issue close <N> -R <repo> --reason completed --comment "Done: <evidence>"`.
-- **Obsolete, or not for now**: `gh issue close <N> -R <repo> --reason "not planned" --comment "<why>"`.
-- **Duplicate**: `gh issue close <N> -R <repo> --reason "not planned" --comment "Duplicate of <owner/repo>#M"`, after merging any missing detail into #M (propose the merged text first).
+Close = comment first (`gh api repos/<repo>/issues/<N>/comments -f body="<comment>"`), then `gh api -X PATCH repos/<repo>/issues/<N> -f state=closed -f state_reason=<reason>`:
+
+- **Done**: reason `completed`, comment `Done: <evidence>`.
+- **Obsolete, or not for now**: reason `not_planned`, comment `<why>`.
+- **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M (propose the merged text first).
 - **To the queue**: `bash "$BOARD" -C <target clone dir> move <item-id> selected` (or `ready` when `statuses.selected` is not set). If the script fails because the status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
 - **Order inside the queue**: if the user gave an order, place the items top-down: `bash "$BOARD" -C <target clone dir> position <item-id> [<previous item-id>]` (no previous item = top). If that fails, list the order and ask the user to drag the items.
 
@@ -112,8 +114,8 @@ Closed issues move to the done status through the board's "Item closed" workflow
 
 The authenticated REST limit is 5000 req/hr shared across all parallel agents. Respect it:
 
-- **One batched call** for all issue bodies — `gh issue list --repo <repo> --state open --limit 200 --json number,title,body,labels,createdAt,updatedAt`. Never `gh issue view` per issue.
+- **One batched call** (per 100 issues) for all issue bodies — the list call in Process step 1. Never read issues one by one.
 - **Zero `gh` calls** in the per-issue loop. All evidence comes from local files (Glob/Grep/Read on repos under the workspace root).
 - If you genuinely need extra `gh` calls (e.g. checking if a referenced repo is archived), batch related queries and cap the total at ~5 per triage run. State the count in your report footer. The board queries above count toward this cap.
-- The Apply step is the only exception: one call per approved close, plus about two per Status move or reorder (`board.sh` looks up the board each run).
+- The Apply step is the only exception: two calls per approved close (comment and close), plus about two per Status move or reorder (`board.sh` looks up the board each run).
 - Never call `gh api` for file contents. If you need a file from a repo that is not cloned locally, stop and ask the user to clone it.

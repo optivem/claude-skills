@@ -104,6 +104,10 @@ A repo's board is its first open linked GitHub project. Its `Status` field plays
 
 The optional roles are off until you set them, e.g. `"selected": "Selected"`, `"inReview": "In Review"`, `"inAcceptance": "In Acceptance"`, `"inQa": "In QA"`. With none of `inReview`, `inAcceptance` or `inQa` set, `/optivem:solve-issues` proposes closing an issue as soon as its work is verified. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), `triage-issues` only closes, merges or marks issues done; add a separate Ready column to let it move issues forward. A repo with no linked board, or with `repoBoard: "none"`, skips every board step. With no board (`"auto"`): `/optivem:triage-issues` runs as `--all` (classify and close, no queue); `/optivem:solve-issues` with no arguments asks once: set up a board with `/optivem:setup` (recommended), solve from the open list, or set `repoBoard: "none"`; `/optivem:create-issue` creates the issue off-board. The **open list** is open, unassigned, non-`parked` issues, oldest first, at most 5 per run; with `repoBoard: "none"`, `solve-issues` uses it without asking.
 
+### Phone and web sessions
+
+Cloud sessions (the Claude app on a phone, or Claude Code on the web) block GitHub GraphQL. So the skills read and write issues through the REST API (`gh api repos/<owner>/<repo>/issues/...`, never `gh issue ...`), and the board and issue-type scripts exit **5** there: board steps are skipped, and `solve-issues` uses the open list as with no board. For the full board workflow from your phone, drive a session running on your computer with Remote Control.
+
 ## Settings
 
 Every setting has a default, and you override only what you need, in two JSON files:
@@ -151,7 +155,7 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 | `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |
 | `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering (also the repo order of `/optivem:triage-issues --workspace`) when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order |
 
-The owner (organisation or user) is always derived at runtime with `gh repo view`.
+The owner (organisation or user) is always derived at runtime from the clone's `origin` remote (`gh repo view` as a fallback).
 
 ## Design principles
 

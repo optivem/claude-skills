@@ -19,16 +19,43 @@
 # -C picks the clone whose settings and GitHub repo are used (default: the current directory);
 # -R overrides the GitHub repo.
 #
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 3 the repo opted out (repoBoard: none), 4 the repo has no open board.
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 3 the repo opted out (repoBoard: none), 4 the repo has no open board,
+# 5 the board can't be reached from this session (GitHub GraphQL blocked, e.g. a cloud/phone session): skip board steps.
 # create can't switch on the project's "Item closed -> Done" workflow (no API): do it at <url>/workflows.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-die() { echo "optivem: $*" >&2; exit 1; }
+usage() { sed -n '5,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+# A failure that already exited 5 (session block) keeps its code and message.
+die() { local rc=$?; [ "$rc" -ne 5 ] || exit 5; echo "optivem: $*" >&2; exit 1; }
 # jq on Windows ends lines with CRLF; strip the CR so values compare cleanly.
 jqr() { jq -r "$@" | tr -d '\r'; }
-gql() { gh api graphql "$@" | tr -d '\r'; }
+errf="$(mktemp)"; trap 'rm -f "$errf"' EXIT
+blocked='GraphQL is not available|sessions are bound to their configured repositories'
+# gh, but a session that blocks GraphQL or REST paths outside its repos exits 5 with one line.
+ghs() {
+  local out rc=0
+  out="$(gh "$@" 2>"$errf")" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if grep -qE "$blocked" "$errf" || grep -qE "$blocked" <<<"$out" \
+      || { [ "${1:-} ${2:-}" = "api graphql" ] && grep -q 'HTTP 403' "$errf"; }; then
+      echo "optivem: the board can't be reached from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping board steps" >&2
+      exit 5
+    fi
+    cat "$errf" >&2
+    return "$rc"
+  fi
+  [ -z "$out" ] || tr -d '\r' <<<"$out"
+}
+gql() { ghs api graphql "$@"; }
+# owner/repo of a clone, from its origin remote (gh repo view only when that isn't a GitHub URL).
+repo_of() {
+  local slug
+  slug="$(git -C "$1" remote get-url origin 2>/dev/null | tr -d '\r' \
+    | sed -nE 's#^(https://([^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com(:22)?/)([^/]+/[^/]+)/?$#\4#p')" || slug=""
+  slug="${slug%.git}"
+  if [ -n "$slug" ]; then echo "$slug"; else (cd "$1" && gh repo view --json nameWithOwner -q .nameWithOwner | tr -d '\r'); fi
+}
 
 dir=. slug=
 while [ $# -gt 0 ]; do
@@ -53,7 +80,7 @@ esac
 
 cfg="$(bash "$here/config.sh" "$dir")"
 if [ -z "$slug" ]; then
-  slug="$(cd "$dir" && gh repo view --json nameWithOwner -q .nameWithOwner | tr -d '\r')" \
+  slug="$(repo_of "$dir")" \
     || die "could not resolve the GitHub repo of '$dir' (run it in a clone, or pass -R owner/repo)"
 fi
 if [ "$(jqr '.repoBoard // "auto"' <<<"$cfg")" = none ]; then
@@ -74,7 +101,7 @@ query($owner:String!,$name:String!){repository(owner:$owner,name:$name){projects
 # Create the repo board with the given Status options, linked to the repo.
 create_board() {
   local owner_id repo_id project url field
-  owner_id="$(gh api "users/${slug%%/*}" --jq .node_id | tr -d '\r')" || die "could not read the owner of $slug"
+  owner_id="$(ghs api "users/${slug%%/*}" --jq .node_id)" || die "could not read the owner of $slug"
   repo_id="$(gh api "repos/$slug" --jq .node_id | tr -d '\r')" || die "could not read $slug"
   project="$(gql -f owner="$owner_id" -f title="${slug#*/}" -f repo="$repo_id" -f query='
 mutation($owner:ID!,$title:String!,$repo:ID!){createProjectV2(input:{ownerId:$owner,title:$title,repositoryId:$repo}){projectV2{
@@ -86,7 +113,7 @@ mutation($owner:ID!,$title:String!,$repo:ID!){createProjectV2(input:{ownerId:$ow
   jq -n --arg f "$field" '{query: "mutation($f:ID!,$o:[ProjectV2SingleSelectFieldOptionInput!]){updateProjectV2Field(input:{fieldId:$f,singleSelectOptions:$o}){projectV2Field{... on ProjectV2SingleSelectField{id}}}}",
     variables: {f: $f, o: ($ARGS.positional | map({name: ., description: "",
       color: ({"Backlog":"GRAY","Selected":"PURPLE","Ready":"BLUE","In Progress":"YELLOW","In Review":"ORANGE","In Acceptance":"PINK","In QA":"RED","Done":"GREEN"}[.] // "GRAY")}))}}' \
-    --args "$@" | gh api graphql --input - >/dev/null \
+    --args "$@" | gql --input - >/dev/null \
     || die "created $url, but could not set its Status options; set them by hand to: $* ($url/settings)"
 }
 

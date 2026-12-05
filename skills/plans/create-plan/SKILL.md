@@ -18,7 +18,7 @@ If the user invoked `/optivem:create-plan` but a plan file for this issue alread
 
 ## Input
 
-`$ARGUMENTS` is an issue ref (`#12`, `api#12`, `my-org/api#12`, or a URL), optionally followed by notes. Read it with `gh issue view <N> -R <owner/repo> --json title,body,comments`; its Why / Done when become the plan's TL;DR and Outcomes. For a bare `#12` or `api#12`, derive the owner at runtime (`gh repo view --json owner -q .owner.login`).
+`$ARGUMENTS` is an issue ref (`#12`, `api#12`, `my-org/api#12`, or a URL), optionally followed by notes. Read it with `gh api repos/<owner/repo>/issues/<N> --jq '{title,body}'` and `gh api repos/<owner/repo>/issues/<N>/comments --jq '.[].body'`; its Why / Done when become the plan's TL;DR and Outcomes. For a bare `#12` or `api#12`, derive the owner at runtime from `git remote get-url origin`.
 
 If `$ARGUMENTS` is an idea with no issue, don't write a plan for it: run `/optivem:create-issue` first (recommend this), then come back with the issue ref. If no argument is given, ask for the issue in one line.
 

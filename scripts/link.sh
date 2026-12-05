@@ -7,13 +7,21 @@ set -euo pipefail
 
 usage() { sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
+# owner/repo of the current clone, from its origin remote (gh repo view only when that isn't a GitHub URL).
+repo_of() {
+  local slug
+  slug="$(git remote get-url origin 2>/dev/null | tr -d '\r' \
+    | sed -nE 's#^(https://([^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com(:22)?/)([^/]+/[^/]+)/?$#\4#p')" || slug=""
+  slug="${slug%.git}"
+  if [ -n "$slug" ]; then echo "$slug"; else gh repo view --json nameWithOwner -q .nameWithOwner | tr -d '\r'; fi
+}
 
 # Split an issue ref into "<owner/repo> <N>".
 parse() {
   local arg="$1" repo num
   case "$arg" in
     */*#*) repo="${arg%%#*}"; num="${arg#*#}" ;;
-    \#*|[0-9]*) repo="$(gh repo view --json nameWithOwner -q .nameWithOwner | tr -d '\r')" \
+    \#*|[0-9]*) repo="$(repo_of)" \
                   || die "could not resolve the current repo for '$arg'; write it as owner/repo#N"
                 num="${arg#\#}" ;;
     *) die "'$arg' is not an issue ref (owner/repo#N or #N)" ;;

@@ -45,7 +45,7 @@ A repository may publish to **multiple** SonarCloud project keys (e.g. a monorep
 
 2. **API fallback** — only if the grep finds no project key (e.g. the project is bound through SonarCloud's automatic analysis, with no CI scan job). Derive the organisation and search for projects that match the repo name:
    ```bash
-   read OWNER REPO < <(cd "<repo>" && gh repo view --json owner,name -q '"\(.owner.login) \(.name)"')
+   IFS=/ read OWNER REPO < <(git -C "<repo>" remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
    ORG="${SONAR_ORG:-$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')}"   # SonarCloud org keys are usually the lower-cased GitHub owner
    curl -s ${SONAR_TOKEN:+-H "Authorization: Bearer $SONAR_TOKEN"} \
      "https://sonarcloud.io/api/components/search?organization=$ORG&qualifiers=TRK&q=$REPO&ps=100" \
@@ -164,7 +164,7 @@ After the commit (Phase 5), if anything was deferred, the main thread merges the
 - **Body** (the `/optivem:create-issue` shape): **Why** (these findings need a decision or an API change, so they were not auto-fixed), **Done when** (each finding is fixed or marked won't-fix with a reason), **Steps** (one checkbox per finding, grouped per SonarCloud project key, each with rule, file:line, message, what was tried and the decision needed, with a recommendation).
 - **Label**: `sonar` if the repo has it, otherwise none.
 
-Check first for an open issue from an earlier run (`gh issue list -R <owner>/<repo> --search "SonarCloud deferred findings in:title" --state open`). If one exists, propose adding the new findings to it as a comment instead.
+Check first for an open issue from an earlier run (`gh api -X GET search/issues -f q='repo:<owner>/<repo> is:issue is:open "SonarCloud" "deferred findings" in:title' --jq '.items[] | "#\(.number) \(.title)"'`). If one exists, propose adding the new findings to it as a comment instead.
 
 Creating the issue is the one step that waits for the user (Phase 6). Delete the `.tmp/sonar/deferred*.md` notes once the issue exists.
 

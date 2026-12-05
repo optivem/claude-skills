@@ -41,16 +41,16 @@ Load the plugin settings (see the plugin README → Settings) for the target rep
 
 ## Phase 1: Draft
 
-1. **Pick the target repo**: the repo whose code or content will change. Resolve the GitHub owner/repo from the local clone (`gh repo view --json nameWithOwner -q .nameWithOwner`, run in that clone).
+1. **Pick the target repo**: the repo whose code or content will change. Resolve the GitHub owner/repo from the local clone's `git remote get-url origin`.
    - If the `strategyRepo` setting is non-null: strategy, product direction, positioning, naming, pricing, roadmap and client items go in that repo, never in a public repo.
-   - Before filing in a public repo (`gh repo view <repo> --json visibility`), keep out anything sensitive: business strategy, client names, personal details, secrets, internal URLs.
+   - Before filing in a public repo (`gh api repos/<repo> --jq .visibility`), keep out anything sensitive: business strategy, client names, personal details, secrets, internal URLs.
    - If two repos must change, file in the repo that must change first and name the other in **Steps**. Use two issues only when the work can ship independently.
-2. **Check for duplicates**: `gh issue list -R <repo> --state all --search "<2-4 keywords>" -L 10 --json number,title,state`. If an open issue already covers it, propose a comment on that issue instead of a new one. If a closed one covers it, say so and ask whether to reopen.
+2. **Check for duplicates**: `gh api -X GET search/issues -f q='repo:<repo> is:issue <2-4 keywords>' -f per_page=10 --jq '.items[] | "#\(.number) \(.state) \(.title)"'`. If an open issue already covers it, propose a comment on that issue instead of a new one. If a closed one covers it, say so and ask whether to reopen.
 3. **Check it isn't already done**: for a concrete change, a quick grep of the code or `git log --oneline -i --grep` on the target repo. Don't file work that already shipped.
 4. **Draft the issue**:
    - **Type**: work it out from the input and show it in the draft: **Bug** (something that worked, or should work, is broken), **Feature** (new behaviour for users), **Task** (other work: chores, docs, refactors, decisions). It becomes the issue's native type in Phase 3; never a `bug` or `enhancement` label.
    - **Title**: imperative or outcome-shaped, specific, under ~80 characters. Prefix `Decide:` for decision-only issues.
-   - **Labels**: only labels that exist in the repo (`gh label list -R <repo>`). Add `parked` when the user says it's not for now or it waits on a trigger (if the label exists).
+   - **Labels**: only labels that exist in the repo (`gh api "repos/<repo>/labels?per_page=100" --jq '.[].name'`). Add `parked` when the user says it's not for now or it waits on a trigger (if the label exists).
    - **Body** for a Bug:
 
      ```markdown
@@ -102,12 +102,12 @@ For several issues, show one table (title, repo, type, labels, one-line summary)
 Ask once: *"Create this issue in `<repo>`? (yes / change …)"*, or *"Create these N issues?"* for a table. On yes:
 
 ```bash
-gh issue create -R <owner/repo> --title "<title>" --label "<a,b>" --body-file - <<'EOF'
+gh api repos/<owner/repo>/issues -f title="<title>" -f 'labels[]=<a>' -F body=@- --jq '"\(.number) \(.html_url)"' <<'EOF'
 <body>
 EOF
 ```
 
-Then set its native type: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/issue-type.sh" <owner/repo>#<N> <Bug|Feature|Task>`. Exit code **3** means the owner has no issue types: say so once and go on without a type, never a label instead. Any other failure: pass the script's message on.
+(One `-f 'labels[]=<x>'` per label; none for no labels.) Then set its native type: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/issue-type.sh" <owner/repo>#<N> <Bug|Feature|Task>`. Exit code **3** means the owner has no issue types, **5** that this session can't set types (GraphQL blocked): say so once and go on without a type, never a label instead. Any other failure: pass the script's message on.
 
 Create issues one at a time in a stable order, so references between them can use the real numbers. Then run Phase 4 for each one.
 
@@ -116,7 +116,7 @@ Create issues one at a time in a stable order, so references between them can us
 A failing CI run, a log or a stack trace is filed as a **Bug** straight away, without Phases 2-3's approval, so it outlives the session. No diagnosis here: `/optivem:solve-issues` pins the root cause when it solves the issue.
 
 1. **Evidence**: for a run link or id, `gh run view <run-id> -R <owner/repo>` (failing job and step), then `gh run view <run-id> -R <owner/repo> --log-failed` for the first real error, not the noise after it. If `gh` fails (auth, not found), pass its error on and stop. Read a log path; parse pasted text as-is.
-2. **Duplicates**: `gh issue list -R <owner/repo> --state open --search "<error keywords>" -L 10`. If an open issue covers it, add the run link and error tail as a comment there instead.
+2. **Duplicates**: `gh api -X GET search/issues -f q='repo:<owner/repo> is:issue is:open <error keywords>' -f per_page=10 --jq '.items[] | "#\(.number) \(.title)"'`. If an open issue covers it, add the run link and error tail as a comment there instead.
 3. **File it** with the Bug body (run link, failing job and step, error tail), then set the type and run Phase 4.
 4. Report the URL and ask: *"Filed <owner/repo>#<N>. Solve it now? (yes, recommended: the failure is fresh / no)"*. Yes → `/optivem:solve-issues <owner/repo>#<N>`.
 
@@ -132,7 +132,7 @@ A repo's **repo board** is its first open linked project, whose Status field has
    bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog
    ```
 
-   Exit code **3** means the repo opted out (`repoBoard: none`), exit code **4** that it has no open board: the issue stays off the repo board; say so once (for exit 4, adding that `/optivem:setup` can create a board) and go to step 2. Any other failure (e.g. `statuses.backlog` missing on the board) is loud: pass the script's message on, which names the setting key to fix; never fall back to another status.
+   Exit code **3** means the repo opted out (`repoBoard: none`), **4** that it has no open board, **5** that this session can't reach boards (GraphQL blocked, e.g. a phone or web session): the issue stays off the repo board; say so once (for exit 4, adding that `/optivem:setup` can create a board) and go to step 2 (for exit 5, to step 3: the dependency board is out of reach too). Any other failure (e.g. `statuses.backlog` missing on the board) is loud: pass the script's message on, which names the setting key to fix; never fall back to another status.
 2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `gh project item-add <dependencyBoard> --owner <owner> --url <issue-url>`. Don't set a Status.
 3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
