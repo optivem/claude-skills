@@ -6,18 +6,20 @@
 #   --root     print only the workspace root
 #   --code-workspace  list only the git repos named in the workspace root's *.code-workspace `folders[].path`
 #              (relative paths resolve against the root; with no such file, all git subfolders, with a note on stderr)
+#   --missing  print only the folders named in that file that are not git clones, one path per line
 # repo-dir picks the repo whose settings are used (default: the current directory).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { echo "Usage: workspace.sh [--root] [--code-workspace] [repo-dir]" >&2; exit 2; }
+usage() { echo "Usage: workspace.sh [--root] [--code-workspace | --missing] [repo-dir]" >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
-root_only=false cw=false
+root_only=false cw=false missing=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) root_only=true; shift ;;
     --code-workspace) cw=true; shift ;;
+    --missing) cw=true; missing=true; shift ;;
     *) break ;;
   esac
 done
@@ -59,12 +61,13 @@ if $cw; then
     while IFS= read -r p; do
       [ -n "$p" ] || continue
       case "$p" in /*|[A-Za-z]:*) ;; *) p="$root/$p" ;; esac
-      d="$(cd "$p" 2>/dev/null && { pwd -W 2>/dev/null || pwd; })" || continue
-      [ -e "$d/.git" ] || continue
-      emit "$d"
+      d="$(cd "$p" 2>/dev/null && { pwd -W 2>/dev/null || pwd; })" && [ -e "$d/.git" ] \
+        || { if $missing; then echo "$p"; fi; continue; }
+      $missing || emit "$d"
     done <<<"$paths"
     exit 0
   fi
+  $missing && exit 0
   echo "optivem: no .code-workspace file in $root; listing all git subfolders" >&2
 fi
 
