@@ -1,6 +1,6 @@
 # implement-issues: triage (step 2)
 
-Triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then close the done, obsolete and duplicate ones with an evidence comment (a default). With a reachable board, also propose the queue from the still-valid intake issues and move them as the user approves. Run in step 2's read-only subagent: it returns the report and its questions and changes nothing; implement-issues asks them in its step 4 batch and applies them at step 5 (**Apply** below).
+Triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then close the done, obsolete and duplicate ones with an evidence comment, set priorities and, with a reachable board, fill the queue from the still-valid intake issues (all defaults, optivem/claude-skills#110). Run in step 2's read-only subagent: it returns the report and its questions and changes nothing; implement-issues asks them in its step 4 batch and applies them at step 5 (**Apply** below).
 
 `$S` is the plugin's `scripts` folder (`${CLAUDE_SKILL_DIR}/../../../scripts`). Settings: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys).
 
@@ -30,8 +30,9 @@ Issues already in the queue (or in a later status) are classified too, but never
 
 ## Process
 
-1. **List issues**: `gh api "repos/<repo>/issues?state=open&per_page=100&page=1" --jq '.[] | select(.pull_request|not) | {number,title,body,labels:[.labels[].name],created_at,updated_at}'` (then `page=2`, … while a page returns 100): the triage set is every open issue. If there are more than ~60 issues, note the total.
-2. **For each issue**, read the title and body. Extract the claim being made (what the issue wants done). Titles are often shorthand; the body usually has the real scope.
+1. **List issues**: `gh api "repos/<repo>/issues?state=open&per_page=100&page=1" --jq '.[] | select(.pull_request|not) | {number,title,body,labels:[.labels[].name],created_at,updated_at}'` (then `page=2`, … while a page returns 100). If there are more than ~60 issues, note the total.
+   **Triage set** (optivem/claude-skills#116): find the previous run's tracking issue, one call: `gh api "repos/<tracking repo>/issues?state=all&per_page=30" --jq '[.[] | select(.title | test("^(Implement|Manage) run"))][0].created_at'` (the tracking repo from step 0's `tracking` line). If it is less than 7 days old, the triage set is the open issues with `updated_at` after it, plus those a commit since then names (`git -C <clone> log --since=<date> --format=%B | grep -oE '#[0-9]+'`); the rest are counted as *unchanged since <date>* and not re-read. Otherwise (no previous run, or older than 7 days: a weekly full triage), every open issue. Leftover plans (step 6) and duplicate detection (step 7) still use the full list.
+2. **For each issue in the triage set**, read the title and body. Extract the claim being made (what the issue wants done). Titles are often shorthand; the body usually has the real scope.
 3. **Compare against current repo state.** Evidence comes from local clones under the workspace root (`bash "$S/workspace.sh"`). Start with the target repo's own clone, then scan the other repos that are relevant to the issue: repos the issue text names or links (`owner/repo#N`, repo names, paths), and repos the target repo depends on (e.g. workflow `uses:`, package manifests, submodules). Use Glob/Grep/Read on the local copies. Do **not** use `gh api` to read files from external repos.
 4. **Classify each issue** into exactly one bucket:
    - **done**: the change described has been made. Cite the file path + evidence.
@@ -43,10 +44,10 @@ Issues already in the queue (or in a later status) are classified too, but never
 6. **Leftover plans.** In the target repo's clone, list `plans/<N>-*.md` files (skip names that don't start with a number) whose issue #N is not in the open-issue list from step 1 (so it is closed; no extra `gh` call). Plans of issues closed in this run count too.
 7. **Duplicate detection.** After classifying individually, do one pass looking for overlaps across the full list, especially issues filed months apart that describe the same thing.
 8. **Priority** (labels `P0` drop everything, `P1`, `P2`, `P3` someday; none counts as `P2`). The board's rank sets the order; the label is shown and informs it. `PRI="$S/priority.sh"`.
-   - Propose a priority for every issue you keep (still-valid or unclear), keeping its current label unless it is clearly wrong. If `bash "$PRI" -C <target clone dir> missing` lists labels, creating them (`bash "$PRI" -C <target clone dir> create`) joins the questions.
-   - **Drift**: a queue item ranked above one of higher priority (e.g. a `P3` above `P1`s). Ask about each once: *"#97 is ranked first but labelled P3. Raise it to P1? (yes, recommended / keep P3)"*.
+   - Set a priority for every issue you keep (still-valid or unclear), keeping its current label unless it is clearly wrong (a default). If `bash "$PRI" -C <target clone dir> missing` lists labels, they are created at Apply (`bash "$PRI" -C <target clone dir> create`, a default).
+   - **Drift**: a queue item ranked above one of higher priority (e.g. a `P3` above `P1`s). The user's rank wins: raise the item's label to match its rank (a default, listed with the old label), never move the item.
    - **Guards**: warn when more than 2 `P0`s are open. For each `P3` untouched for 90 days (`updated_at`), propose closing it (not planned) or re-prioritising it.
-9. **Discussion label** (a default): every open issue without the `discussion` label whose title starts with `Decide:`, or whose body asks for a decision, research or an evaluation rather than a change (the `create-issues` test), gets it, so the label alone marks discussion tickets. If the repo lacks the label (`priority.sh missing`), creating it joins the priority-label question.
+9. **Discussion label** (a default): every open issue without the `discussion` label whose title starts with `Decide:`, or whose body asks for a decision, research or an evaluation rather than a change (the `create-issues` test), gets it, so the label alone marks discussion tickets. If the repo lacks the label (`priority.sh missing`), it is created at Apply with the others (a default).
 10. **Human label** (a default): every open issue without `human` that only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye; no code or repo change) gets it, so auto-close leaves it to the user and `status --walk` walks them through it. A missing label is created with the others.
 
 ## Output
@@ -79,30 +80,31 @@ A single markdown report with these sections:
 ## Unclear (need user input)
 - #NN — <title> — <question>
 
-## Leftover plans (issue closed, safe to delete)
+## Leftover plans (issue closed, deleted by default)
 - plans/NN-<slug>.md — #NN closed
 
 ## Priority
-- Drift: #NN (P3) ranked above #MM (P1) — raise #NN to P1?
+- Drift: #NN ranked above #MM (P1) — label raised P3 → P1 (default)
 - Guards: N open P0s (more than 2) | #NN P3, untouched since <date> — close or re-prioritise?
 
 ## From users (only when the repo is the `improvementRepo` setting: `bash "$S/improve.sh" -C <target clone dir> count`)
 - from-users: N in the last 7 days, M open (<skill> N, …)
 
-## Queue (proposed order)
-1. #NN — <title> (already queued | from intake)
-- Not now (stays in intake, or close as not planned): #NN, #MM
+## Queue (default; the user's existing rank is kept)
+1. #NN — <title> (already queued | added from intake)
+- Over queueLimit (stays in intake): #NN, #MM
+- Unchanged since <date> (not re-triaged): N
 ```
 
 Keep each bullet to one line. Do not pad.
 
-**Queue proposal** (skip it when intake == queue or without a reachable board). An open issue not on the board counts as intake. Show the current queue in board order, then the still-valid intake issues you recommend adding, marked **recommended** with one sentence of why, keeping the queue within `queueLimit` (with the default `null`, recommend every still-valid issue). Place each one right after the last queue item of equal or higher priority, so the default rank follows priority. Which issues go in, and their order, is the user's call: ask for it. Don't rank silently. Still-valid issues that don't fit stay in intake, or are closed as "not planned" if the user says they are not for now. There is no separate parked state.
+**Queue** (a default, optivem/claude-skills#110; skip it when intake == queue or without a reachable board). An open issue not on the board counts as intake. Keep the current queue in its board order: items the user ranked are never moved. Add the still-valid intake issues, up to `queueLimit` (with the default `null`, every still-valid issue), each right after the last queue item of equal or higher priority, so the new items' rank follows priority. Still-valid issues over `queueLimit` stay in intake. There is no separate parked state.
 
-**Questions** (returned for the step 4 batch, each asked as its own question there): close #… as not planned; delete plans/<N>-….md; #… to P1 (and create the P0–P3 labels); the queue order #…, #…; leave #… in intake (no queue when intake == queue or without a board); plus each drift question.
+**Questions** (returned for the step 4 batch, each asked as its own question there), only what is the user's judgment: close #… as not planned (a `P3` untouched for 90 days, an issue you think is not worth doing: each with a recommendation), closing a discussion ticket, and each **unclear** issue's question. Priorities, drift labels, the queue, leftover plan deletions and label creation are defaults, listed in the report, not asked (optivem/claude-skills#110).
 
 ## Apply (step 5)
 
-**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, merging a duplicate's missing detail into the issue it duplicates, and the `discussion` and `human` labels (implement-issues lists them under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed by default: one found done, obsolete or a duplicate is proposed for closing in the questions instead.
+**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, merging a duplicate's missing detail into the issue it duplicates, the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), the queue additions and their positions, and deleting leftover plans (implement-issues lists them under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed by default: one found done, obsolete or a duplicate is proposed for closing in the questions instead.
 
 Apply the defaults and the approved rest:
 
@@ -112,20 +114,20 @@ Close = comment first (`gh api repos/<repo>/issues/<N>/comments -f body="<commen
 - **Obsolete, or not for now**: reason `not_planned`, comment `<why>`.
 - **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M.
 - **Discussion** and **human**: `gh api -X POST repos/<repo>/issues/<N>/labels -f 'labels[]=<discussion|human>'` for each issue in the report's Labelled discussion and Labelled human sections.
-- **Priority**: create the missing labels if approved (`bash "$PRI" -C <target clone dir> create`), then for each issue whose label changes, `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (it removes the old priority label).
+- **Priority**: create the missing labels (`bash "$PRI" -C <target clone dir> create`), then for each issue whose label changes, `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (it removes the old priority label).
 - **To the queue**: `bash "$BOARD" -C <target clone dir> move <item-id> selected` (or `ready` when `statuses.selected` is not set). If the script fails because the status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
-- **Delete plan**: for each approved plan (a leftover, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths (via the `commitCommand` setting, or `scripts/commit.sh` when it is null) as `Remove plans of closed issues (<repo>#N, …)`.
-- **Order inside the queue**: the approved order (by default, each new item right after the last queue item of equal or higher priority): place the items top-down: `bash "$BOARD" -C <target clone dir> position <item-id> [<previous item-id>]` (no previous item = top). If that fails, list the order and ask the user to drag the items (under **Needs your attention**).
+- **Delete plan**: for each leftover plan (of an issue closed before, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths (via the `commitCommand` setting, or `scripts/commit.sh` when it is null) as `Remove plans of closed issues (<repo>#N, …)`.
+- **Order inside the queue**: place each added item right after the last queue item of equal or higher priority, top-down: `bash "$BOARD" -C <target clone dir> position <item-id> [<previous item-id>]` (no previous item = top). If that fails, list the order and ask the user to drag the items (under **Needs your attention**).
 
 Closed issues move to the done status through the board's "Item closed" workflow.
 
 ## Rules
 
-- Read-only until step 5. Then run only the default and approved closes (with their closing comment), duplicate merges, plan deletions, `discussion`, `human` and priority labels and Status moves. Never add other comments, edit other bodies or change other labels.
+- Read-only until step 5. Then run only the default and approved closes (with their closing comment), duplicate merges, plan deletions, label creation, `discussion`, `human` and priority labels and Status moves. Never add other comments, edit other bodies or change other labels.
 - Never use `gh api` to read external repo file contents. Use local clones under the workspace root.
 - Do not create plan files or intermediate docs. Return the report inline.
 
 ## GitHub rate-limit discipline (strict)
 
-- **Read:** one batched list call per 100 issues (Process step 1), zero `gh` calls per issue (evidence comes from local clones), and at most ~5 extra `gh` calls per run, board queries, `priority.sh missing` and `improve.sh count` included; state the count in the report footer. Never read issues one by one or file contents via `gh api`; if a repo isn't cloned, say so in the report (a question for the user).
+- **Read:** one batched list call per 100 issues (Process step 1), zero `gh` calls per issue (evidence comes from local clones), and at most ~6 extra `gh` calls per run, the previous tracking issue, board queries, `priority.sh missing` and `improve.sh count` included; state the count in the report footer. Never read issues one by one or file contents via `gh api`; if a repo isn't cloned, say so in the report (a question for the user).
 - **Apply** is the only exception: two calls per close, up to three per priority change, about two per Status move or reorder.
