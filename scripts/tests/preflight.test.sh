@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/preflight.sh with `gh`, `claude` and `curl` stubbed on PATH (no network). Run: bash scripts/tests/preflight.test.sh
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
+# Status line: label mode when the board can't be reached (optivem/claude-skills#173).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -57,6 +58,24 @@ check "session branch: names the branch and the fix" 'grep -q "on claude/session
 mkdir -p "$repo/.claude"; printf '{"branchingStrategy":"scaled-trunk-based"}\n' > "$repo/.claude/optivem.json"
 STUB_LATEST=2.1.0 run
 check "PR strategy: no branch line" '! grep -q "^warn branch " <<<"$out"'
+
+# Label mode (optivem/claude-skills#173): an unreachable board falls back to the status labels, never the open list.
+git -C "$repo" symbolic-ref HEAD refs/heads/main; rm -f "$repo/.claude/optivem.json"
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *graphql*) echo "GraphQL is not available in this session" >&2; exit 1 ;;
+  *repos/a/b/labels*) printf '%s\n' "status: backlog" "status: ready" "status: in-progress" ${STUB_ALL_LABELS:+"status: done"} ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"
+STUB_LATEST=2.1.0 run
+check "label mode: no open-list line" '! grep -q "open list" <<<"$out"'
+check "label mode: one info status line naming the label to create" '[ "$(grep -c "^info status: labels (status: <role>) in a/b; it lacks status: done, which the run creates" <<<"$out")" -eq 1 ]'
+STUB_ALL_LABELS=1 STUB_LATEST=2.1.0 run
+check "label mode, labels present: ok status line" 'grep -qx "ok status: labels (status: <role>) in a/b" <<<"$out"'
+check "label mode: no board line" '! grep -q "^[a-z]* board " <<<"$out"'
 
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

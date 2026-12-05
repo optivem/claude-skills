@@ -9,7 +9,8 @@
 #   --workspace  check every repo in `workspace.sh --code-workspace`, and list folders named there with no clone
 #
 # Checks (the plugin line first): settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
-# gh login and token scopes (REST), push access per repo, board reachability (`board.sh find`: exit 3/4/5),
+# gh login and token scopes (REST), push access per repo, where statuses live (`board.sh source`: labels -> one
+# `status:` line, naming any status label still to create; board -> its reachability, `board.sh find`: exit 3/4/5),
 # the commit/sync/close allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150),
@@ -142,14 +143,27 @@ for d in "${dirs[@]}"; do
     fi
   fi
 
-  bash "$here/board.sh" -C "$top" find >/dev/null 2>&1; rc=$?
-  case "$rc" in
-    0) ok "board $name: reachable" ;;
-    3) ok "board $name: opted out (repoBoard: none)" ;;
-    4) info "board $name: no open board; the run solves from the open list (/optivem:setup adds a board)" ;;
-    5) info "board $name: can't be reached from this session (GraphQL blocked or repo not attached); the run solves from the open list" ;;
-    *) warn "board $name: board.sh find failed (exit $rc); run it to see why" ;;
-  esac
+  # Where statuses live first (board.sh source): with no reachable board, the status labels take its place
+  # (optivem/claude-skills#173); the open list only when the board is pinned (statusSource: board) and missing.
+  if [ "$(bash "$here/board.sh" -C "$top" source 2>/dev/null)" = labels ]; then
+    lacks=""
+    if [ -n "$slug" ] && have="$(gh api --paginate "repos/$slug/labels?per_page=100" --jq '.[].name' 2>/dev/null)"; then
+      while IFS= read -r l; do
+        [ -z "$l" ] || grep -qixF "$l" <<<"$have" || lacks="${lacks:+$lacks, }$l"
+      done < <(bash "$here/board.sh" -C "$top" labels 2>/dev/null)
+    fi
+    if [ -z "$lacks" ]; then ok "status: labels (status: <role>) in $name"
+    else info "status: labels (status: <role>) in $name; it lacks $lacks, which the run creates (priority.sh create, a default)"; fi
+  else
+    bash "$here/board.sh" -C "$top" find >/dev/null 2>&1; rc=$?
+    case "$rc" in
+      0) ok "board $name: reachable" ;;
+      3) ok "board $name: opted out (repoBoard: none)" ;;
+      4) info "board $name: no open board; the run solves from the open list (/optivem:setup adds a board or status labels)" ;;
+      5) info "board $name: can't be reached from this session (GraphQL blocked or repo not attached); the run solves from the open list" ;;
+      *) warn "board $name: board.sh find failed (exit $rc); run it to see why" ;;
+    esac
+  fi
 
   if $user_rules || has_rules "$top/.claude/settings.json" || has_rules "$top/.claude/settings.local.json"; then
     ok "allow rules $name: commit.sh, sync.sh and close.sh"
