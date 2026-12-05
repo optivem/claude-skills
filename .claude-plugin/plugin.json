@@ -1,6 +1,6 @@
 {
   "name": "optivem",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "Issue-driven, trunk-based development in two commands: /optivem:create and /optivem:implement (pipelines, triage, solve, commit, tracking), plus status, discuss, commit, pause, setup and version.",
   "author": { "name": "Optivem" },
   "homepage": "https://github.com/optivem/claude-skills",
