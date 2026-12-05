@@ -1,6 +1,6 @@
 ---
 name: create-plan
-description: Turn one big GitHub issue into a working plan file in the issue's repo (outcomes first, steps below), then discuss and refine it in place with the user, committing only on confirmation. Use only when a big issue can't just be split into sub-issues - next steps depend on what earlier steps find, decisions mid-work need a running log, or changes in several repos must land together. Normally called by /optivem:solve-issues, which then runs the plan in the same run; other big issues are split there, and small ones go straight to it.
+description: Turn one big GitHub issue into a working plan file in its repo (outcomes first, then steps) and refine it with the user. Only when the issue can't be split into sub-issues. Normally called by /optivem:solve-issues, which runs the plan.
 argument-hint: "<issue ref> [notes]"
 ---
 

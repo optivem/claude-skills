@@ -14,7 +14,7 @@ Commit, pull and push. `$ARGUMENTS` supports:
 
 A commit message is required whenever a repo has changes. If none is given, look at the diff, suggest a message, and wait for approval. Never invent one silently.
 
-Load the plugin settings once (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh")`, then read single values with `jq -r '.<key> // empty' <<<"$CFG"`.
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh")`, read with `jq -r '.<key> // empty' <<<"$CFG"`.
 
 ## With a configured command
 
@@ -31,7 +31,7 @@ If the `commitCommand` setting is non-null, run it and report its output:
 Run [`scripts/commit.sh`](../../../scripts/commit.sh) (the same arguments as `commitCommand`; its header documents them):
 
 ```bash
-bash "${CLAUDE_SKILL_DIR}/../../../scripts/commit.sh" [--all] $ARGUMENTS
+bash "$S/commit.sh" [--all] $ARGUMENTS
 ```
 
 Pass `--all` for a whole-workspace sweep (after the per-repo question above). It stages (`--paths`, or tracked files, plus untracked with `--include-untracked`), commits, then pulls and pushes each repo per its `branchingStrategy` setting (README → Settings); clean repos are only synced. It never resolves a conflict, never force-pushes `main`, and force-pushes (with lease) only your own branch under `scaled-trunk-based`.

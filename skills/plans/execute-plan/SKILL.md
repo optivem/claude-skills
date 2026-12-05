@@ -6,13 +6,7 @@ argument-hint: "[plan file]"
 
 Execute a plan file item by item. Default is autonomous (ask questions upfront, work via `optivem:issue-worker` agents with incremental commits, hand back at the end); step-by-step (per-item approval gates) and batch-then-review (one review-and-commit gate at the end) are available on request.
 
-## Always surface a recommended answer (applies to every question)
-
-**Whenever you ask the user a question in this command — mode choice, scope choice, an approval gate, a clarification, anything — always show which option you recommend and one sentence of why.** Never present a neutral menu and make the user choose blind.
-
-- When using the `AskUserQuestion` tool, make the recommended option the **first** in the list and append `(Recommended)` to its label.
-- When asking inline (plain prose), lead with the recommendation: *"I'd go with X because <reason> — or do you want Y?"*
-- If the user just says "what do you recommend" / "go with your recommendation" / "you decide", take that as approval of your stated recommendation and proceed; don't re-ask.
+Every question shows a recommended answer (`solve-issues` rule). `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`.
 
 ## Input
 
@@ -25,7 +19,7 @@ The plan file path can be:
 
 Resolve the workspace root from the `workspaceRoot` setting in the plugin settings (see the plugin README → Settings), defaulting to the parent folder of the current repo:
 ```bash
-CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh")
+CFG=$(bash "$S/config.sh")
 WORKSPACE_ROOT=$(jq -r '.workspaceRoot // empty' <<<"$CFG")
 WORKSPACE_ROOT="${WORKSPACE_ROOT:-$(cd "$(git rev-parse --show-toplevel)/.." && pwd)}"
 ```
@@ -44,7 +38,7 @@ Plan files are processed by removal: each item is deleted from the plan as soon 
 
 Every commit in this skill stages only the files the item (or batch) changed in one repo, and references the plan's issue as `(<owner>/<repo>#N)`, never with `Fixes`/`Closes` keywords:
 
-Resolve the command per target repo: `jq -r '.commitCommand // empty'` on `bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" <clone-dir>` (a repo's own settings override the user's).
+Resolve the command per target repo: `jq -r '.commitCommand // empty'` on `bash "$S/config.sh" <clone-dir>` (a repo's own settings override the user's).
 
 - With a non-null `commitCommand`: `<commitCommand> --repo <repo-name> --yes --paths "<space-separated files>" "<message>"` (`--yes` is required because the agent shell has no TTY).
 - Without it, plain git: `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report; never force-push.

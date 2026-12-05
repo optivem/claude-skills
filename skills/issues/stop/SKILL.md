@@ -6,14 +6,14 @@ disable-model-invocation: true
 
 Wind the session down so the user can `/clear`, close the session or switch computers without losing anything: everything committed and pushed, every touched issue on the right board status with a **Resume notes** comment, every active plan current, and the command to resume. Running this skill is the user's consent for the comments and board moves below; everything else follows the `solve-issues` rules.
 
-Load each repo's settings once (README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" "<clone dir>")`. Board steps go through `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <clone dir> move <owner/repo#N> <role>`; exit **3**, **4** or **5** means skip board steps for that repo (say so once). Issue reads and writes use REST (`gh api repos/...`).
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings per repo (README → Settings): `CFG=$(bash "$S/config.sh" <clone dir>)`. Board steps go through `bash "$S/board.sh" -C <clone dir> move <owner/repo#N> <role>`; exit **3**, **4** or **5** means skip board steps for that repo (say so once). Issue reads and writes use REST (`gh api repos/...`).
 
 ## 1. Find the work in flight
 
 - **Background tasks** this session started: background shells, agents (e.g. `issue-worker`), workflows and monitors.
 - **Issues** worked this session: claimed, edited, committed against or named in a running worker's brief.
 - **Active plans**: `plans/*.md` this session executed or edited (the 🤖 pickup marker).
-- **Dirty repos**: every repo from `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh"` with `git -C <path> status --porcelain` output or commits ahead of its upstream.
+- **Dirty repos**: every repo from `bash "$S/workspace.sh"` with `git -C <path> status --porcelain` output or commits ahead of its upstream.
 
 ## 2. Stop the background tasks
 
@@ -26,7 +26,7 @@ Load each repo's settings once (README → Settings): `CFG=$(bash "${CLAUDE_SKIL
 
 ## 4. Commit and push every dirty repo
 
-Per repo, run its verification gate (its `CLAUDE.md`) on the changes, then commit as `/optivem:commit` does (the `commitCommand` setting, or `bash "${CLAUDE_SKILL_DIR}/../../../scripts/commit.sh"`) with `--repo <name> --yes --paths "<files>"` and a message `<summary> (<owner/repo>#N)` (`WIP: …` for unfinished work). Only commit changes this session made; list any others and leave them alone.
+Per repo, run its verification gate (its `CLAUDE.md`) on the changes, then commit as `/optivem:commit` does (the `commitCommand` setting, or `bash "$S/commit.sh"`) with `--repo <name> --yes --paths "<files>"` and a message `<summary> (<owner/repo>#N)` (`WIP: …` for unfinished work). Only commit changes this session made; list any others and leave them alone.
 
 - **Gate fails**: ask the user **once**, for all such repos together: *commit anyway* (recommended only if the change is self-contained and the failure is known) or *leave it uncommitted*. Never commit red work to trunk silently. Left uncommitted: record the files and the branch in the Resume notes, and the verdict becomes "Not safe to /clear".
 - **PR strategy on `main`** (commit exit 7): switch to the issue's branch (`issue-<N>-<slug>` or `feature/<N>-<slug>`) and commit there; no PR is opened.

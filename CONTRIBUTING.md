@@ -25,7 +25,18 @@ How to develop and publish the `optivem` plugin.
 | `scripts/priority.sh` | Priority labels `P0`–`P3` (REST): `missing` lists the ones a repo lacks, `create [--dry-run]` creates them (`setup`, or with approval in `triage-issues` / `create-issue`), `set <issue> <P>` swaps an issue's priority label (exit 3 when the repo lacks it), `open-list` prints open, unassigned, non-`parked` issues by label (none = `P2`), then oldest (`solve-issues`, `manage`) |
 | `scripts/lib.sh` | Helpers sourced by `board.sh`, `issue-type.sh`, `link.sh` and `priority.sh`: `repo_of` (owner/repo from the origin remote), `ghs` (`gh` that exits 5 when the session blocks the call or the repo isn't attached to it; set `blocked_msg` first), `die` (keeps an exit 5) and `jqr` (CRLF-safe `jq -r`) |
 
-**Deterministic steps go in `scripts/`; skills keep only the judgment** (what to write, what to ask, how to explain a failure). A command sequence that runs the same way every time (a `gh` query, an id lookup, a board move) belongs in a script that fails loudly with an actionable message, so every skill runs it the same way and it can be tested without Claude. Skills call scripts as `${CLAUDE_SKILL_DIR}/../../../scripts/<name>.sh`. Issue reads and writes use REST (`gh api repos/<owner>/<repo>/issues/...`), never `gh issue ...`, which uses GraphQL and fails in phone and web sessions; scripts take the repo from `git remote get-url origin`, not `gh repo view`.
+**Deterministic steps go in `scripts/`; skills keep only the judgment** (what to write, what to ask, how to explain a failure). A command sequence that runs the same way every time (a `gh` query, an id lookup, a board move) belongs in a script that fails loudly with an actionable message, so every skill runs it the same way and it can be tested without Claude. Skills call scripts as `$S/<name>.sh` (see Skill conventions). Issue reads and writes use REST (`gh api repos/<owner>/<repo>/issues/...`), never `gh issue ...`, which uses GraphQL and fails in phone and web sessions; scripts take the repo from `git remote get-url origin`, not `gh repo view`.
+
+## Skill conventions
+
+Skill text is loaded into every session that runs the skill (`manage` loads several at once), so these shared rules are written in full only here; each skill carries a one-line form.
+
+- **Scripts path**: a skill says once "`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`" and then calls `bash "$S/<name>.sh"`. A skill that calls a script only once writes the full path instead.
+- **Settings**: `CFG=$(bash "$S/config.sh" [<clone dir>])`, read with `jq -r '.<key> // empty' <<<"$CFG"`; pass the target repo's clone so its own settings apply.
+- **Board exits** (`board.sh`, and `issue-type.sh` for 3 and 5): **3** the repo opted out (`repoBoard: none`) or, for `issue-type.sh`, the owner has no issue types; **4** no open linked board; **5** the session blocks GraphQL (a phone or web session). Skills skip the board step, say so once, and state only what they do differently.
+- **Recommended answer**: every question shows the recommended option first, marked `(Recommended)`, with one sentence of why; "go with your recommendation" is approval. Stated in `solve-issues`; other skills point to it.
+- **Rare paths in supporting files**: text needed only for a non-default setting goes in a file beside `SKILL.md` that the skill reads on demand (e.g. `solve-issues/rare-paths.md`: plans, PR strategies, waiting states).
+- **User-started skills** (`setup`, `audit-tokens`, `fix-sonar-warnings`, `stop`, `update`) set `disable-model-invocation: true`, so their description isn't loaded into every session. Keep other descriptions to 250 characters or less.
 
 ## Develop
 

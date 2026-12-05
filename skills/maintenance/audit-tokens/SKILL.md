@@ -2,6 +2,7 @@
 name: audit-tokens
 description: Review skills, agents, commands and CLAUDE.md files for token waste and propose edits that keep their behaviour but cost fewer tokens. Use on this plugin's skills (including this one), your own skills, or any folder of them.
 argument-hint: "[paths or globs] [--apply]"
+disable-model-invocation: true
 ---
 
 Find token waste in skill-like files and propose behaviour-preserving edits.

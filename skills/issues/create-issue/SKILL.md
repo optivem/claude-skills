@@ -1,10 +1,10 @@
 ---
 name: create-issue
-description: Turn an idea, a bug, a failure (CI run, log, stack trace), a backlog item or a hand-off into a GitHub issue of native type Bug, Feature or Task, in the repo that will do the work. Drafts the issue, settles open questions with the user, checks for duplicates, and creates it (in the repo board's intake status, if the repo has a board) only after the user approves; a failure is filed straight away, with an offer to solve it.
+description: Turn an idea, a bug, a failure (CI run, log, stack trace) or a hand-off into a GitHub issue (Bug, Feature or Task) in the repo that will do the work. Drafts it, settles open questions, checks duplicates, creates on approval.
 argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list or transcript] [--defer-questions]"
 ---
 
-Turn an idea, a bug, a failure, a backlog item or a hand-off into a GitHub issue in the repo that will do the work. Drafts the issue, settles open questions with the user, checks for duplicates, and creates it only after the user approves. No code changes and no plan file: the issue is the single source of truth for the work.
+Turn an idea, a bug, a failure, a backlog item or a hand-off into a GitHub issue in the repo that will do the work. Drafts the issue, settles open questions with the user, checks for duplicates, and creates it only after the user approves. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer (`solve-issues` rule).
 
 ## When to use which command
 
@@ -23,7 +23,7 @@ Several ideas, a list or a transcript → [Batch mode](#batch-mode). A failure �
 For a list or a voice-note transcript, run the phases once for the whole batch:
 
 1. **Split**: extract the work items and drop chit-chat. One issue per item.
-2. **Route** each item per Phase 1 (target repo = the repo whose code changes; strategy items to `strategyRepo`). Resolve repos with `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh"` (`<owner/repo> <path>` per line).
+2. **Route** each item per Phase 1 (target repo = the repo whose code changes; strategy items to `strategyRepo`). Resolve repos with `bash "$S/workspace.sh"` (`<owner/repo> <path>` per line).
 3. **Duplicates** per repo (Phase 1 step 2). A hit becomes a "comment on #N instead" row in the same table, not a separate question.
 4. **One table** (title, repo, type, priority, labels, one-line summary; parent or blocked-by where set) and **all open questions** underneath, each with a recommendation. One approval covers the batch.
 5. **Create in dependency order** (parents and blockers first, otherwise stable), so references and links use real numbers. Parent/sub-issue and blocked-by links between issues of the batch go through `link.sh` (Phase 4). Phase 4 board steps run per issue; look up board ids once per board per run.
@@ -32,7 +32,7 @@ For a list or a voice-note transcript, run the phases once for the whole batch:
 
 ## Settings
 
-Load the plugin settings (see the plugin README → Settings) for the target repo once it is picked: `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" "<target clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. Before the target repo is known (Phase 1 routing), load them without a dir. This skill uses:
+Settings (README → Settings) for the target repo once it is picked: `CFG=$(bash "$S/config.sh" <target clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`. Before the target repo is known (Phase 1 routing), load them without a dir. This skill uses:
 
 - `strategyRepo`: if non-null, strategy items are filed there (Phase 1). If null, skip that routing rule.
 - `dependencyBoard`: if non-null, every new issue is also added to that owner-level project (Phase 4). If null, skip that step.
@@ -51,7 +51,7 @@ Load the plugin settings (see the plugin README → Settings) for the target rep
    - **Type**: work it out from the input and show it in the draft: **Bug** (something that worked, or should work, is broken), **Feature** (new behaviour for users), **Task** (other work: chores, docs, refactors, decisions). It becomes the issue's native type in Phase 3; never a `bug` or `enhancement` label.
    - **Title**: imperative or outcome-shaped, specific, under ~80 characters. Prefix `Decide:` for decision-only issues.
    - **Labels**: only labels that exist in the repo (`gh api "repos/<repo>/labels?per_page=100" --jq '.[].name'`). Add `parked` when the user says it's not for now or it waits on a trigger (if the label exists).
-   - **Priority**: propose one label: `P0` (drop everything), `P1`, `P2` (the default) or `P3` (someday), with one sentence of why. It informs the rank the user sets on the board; it doesn't place the issue. If the repo lacks the labels (`bash "${CLAUDE_SKILL_DIR}/../../../scripts/priority.sh" -C <target clone dir> missing`), creating them (`priority.sh -C <target clone dir> create`) joins the approval.
+   - **Priority**: propose one label: `P0` (drop everything), `P1`, `P2` (the default) or `P3` (someday), with one sentence of why. It informs the rank the user sets on the board; it doesn't place the issue. If the repo lacks the labels (`bash "$S/priority.sh" -C <target clone dir> missing`), creating them (`priority.sh -C <target clone dir> create`) joins the approval.
    - **Body** for a Bug:
 
      ```markdown
@@ -108,7 +108,7 @@ gh api repos/<owner/repo>/issues -f title="<title>" -f 'labels[]=<a>' -F body=@-
 EOF
 ```
 
-(One `-f 'labels[]=<x>'` per label, the priority label included; none for no labels.) Then set its native type: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/issue-type.sh" <owner/repo>#<N> <Bug|Feature|Task>`. Exit code **3** means the owner has no issue types, **5** that this session can't set types (GraphQL blocked): say so once and go on without a type, never a label instead. Any other failure: pass the script's message on.
+(One `-f 'labels[]=<x>'` per label, the priority label included; none for no labels.) Then set its native type: `bash "$S/issue-type.sh" <owner/repo>#<N> <Bug|Feature|Task>`. Exit **3** (owner has no issue types) or **5** (blocked from this session): say so once and go on without a type, never a label instead. Any other failure: pass the script's message on.
 
 Create issues one at a time in a stable order, so references between them can use the real numbers. Then run Phase 4 for each one.
 
@@ -130,12 +130,12 @@ A repo's **repo board** is its first open linked project, whose Status field has
 1. **Repo board → intake.** Add the issue to the repo's open board in the intake status:
 
    ```bash
-   bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog
+   bash "$S/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog
    ```
 
-   Exit code **3** means the repo opted out (`repoBoard: none`), **4** that it has no open board, **5** that this session can't reach boards (GraphQL blocked, e.g. a phone or web session): the issue stays off the repo board; say so once (for exit 4, adding that `/optivem:setup` can create a board) and go to step 2 (for exit 5, to step 3: the dependency board is out of reach too). Any other failure (e.g. `statuses.backlog` missing on the board) is loud: pass the script's message on, which names the setting key to fix; never fall back to another status.
-2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <target clone dir> dep-add <owner/repo>#<N>`. It sets no Status. Exit code **5**: the dependency board is out of reach from this session; say so once.
-3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
+   Exit **3** (opted out), **4** (no open board) or **5** (boards unreachable): the issue stays off the repo board; say so once (for exit 4, adding that `/optivem:setup` can create a board) and go to step 2 (for exit 5, to step 3: the dependency board is out of reach too). Any other failure (e.g. `statuses.backlog` missing on the board) is loud: pass the script's message on, which names the setting key to fix; never fall back to another status.
+2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `bash "$S/board.sh" -C <target clone dir> dep-add <owner/repo>#<N>`. It sets no Status. Exit **5**: the dependency board is out of reach from this session; say so once.
+3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
 Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:triage-issues <repo>` to triage it (when the repo has a board), or `/optivem:solve-issues <owner/repo>#<N>` (it splits a big issue, or plans and runs it when needed). If a board step fails, say so. Never report the issue as on the board when it isn't.
 
