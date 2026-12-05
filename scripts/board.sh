@@ -17,15 +17,16 @@
 #   dep-add <item>            add an issue to the dependency board (the `dependencyBoard` setting: a project number
 #                             under the repo's owner), with no Status. Ignores repoBoard; exit 4 when dependencyBoard
 #                             is not set
-#   source                    print where statuses live for this repo: labels (label mode) or board (also when board
-#                             steps are skipped)
+#   source                    print where statuses live for this repo: labels (label mode, or would be once the repo
+#                             has the status labels) or board (also when board steps are skipped)
 #   labels                    print the status labels of label mode, one per line (no network)
 #
-# Label mode (the `statusSource` setting: labels, or auto when the repo has no reachable board): statuses are the
-# issue labels `status: <role>` (status: ready, status: in-progress, ...; roles sharing a status name share the label
-# of the last of them), for the roles set in `statuses.*`, over REST, with no token. list prints the open issues with
-# that label by priority label (P0..P3, none = P2), then oldest: <owner/repo#N> #N <title>. move swaps the issue's
-# `status: *` label (the label must exist: priority.sh create); BOARD_DRY_RUN=1 prints the label writes instead.
+# Label mode (the `statusSource` setting: labels, or auto when the repo has no reachable board and has the status
+# labels): statuses are the issue labels `status: <role>` (status: ready, status: in-progress, ...; roles sharing a
+# status name share the label of the last of them), for the roles set in `statuses.*`, over REST, with no token.
+# list prints the open issues with that label by priority label (P0..P3, none = P2), then oldest:
+# <owner/repo#N> #N <title>; backlog also lists those with no status label (unless it shares ready's label).
+# move swaps the issue's `status: *` label (it must exist: priority.sh create); BOARD_DRY_RUN=1 prints the writes.
 # position is a no-op there (no rank). In auto, an unreachable board (exit 5) in a clone with board-move.yml still
 # counts as the board. With a board in use, labels are never written. find, create and dep-add are board-only.
 #
@@ -44,7 +45,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,43p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 blocked_msg="the board can't be reached from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping board steps"
 . "$here/lib.sh"
 gql() { ghs api graphql "$@"; }
@@ -84,6 +85,12 @@ status_labels() {
     | [$set[] as $k | [$set[] | select($s[.] == $s[$k])] | last | "status: " + gsub("(?<c>[A-Z])"; "-" + (.c | ascii_downcase))]
     | reduce .[] as $l ([]; if index([$l]) then . else . + [$l] end) | .[]' <<<"$cfg"
 }
+# Whether the repo has every status label (label names are case-insensitive on GitHub).
+has_status_labels() {
+  local have l
+  have="$(ghs api --paginate "repos/$slug/labels?per_page=100" --jq '.[].name')" || return 1
+  while IFS= read -r l; do grep -qixF "$l" <<<"$have" || return 1; done < <(status_labels)
+}
 # A role key or a status name -> its label.
 label_of() {
   local arg="$1" name
@@ -116,11 +123,17 @@ label_mode() {
     source) echo labels ;;
     list)
       label="$(label_of "$1")"
-      items="$(ghs api -X GET --paginate "repos/$slug/issues" -f state=open -f labels="$label" -f per_page=100 \
-        --jq '.[] | select(.pull_request | not) | {number, title, created_at,
+      # backlog (when it has its own label) also holds the open issues with no status label.
+      intake=0
+      [ "$label" != "$(label_of backlog)" ] || [ "$label" = "$(label_of ready)" ] || intake=1
+      if [ "$intake" -eq 1 ]; then set -- -f state=open; else set -- -f state=open -f labels="$label"; fi
+      items="$(ghs api -X GET --paginate "repos/$slug/issues" "$@" -f per_page=100 \
+        --jq '.[] | select(.pull_request | not) | {number, title, created_at, l: [.labels[].name | ascii_downcase],
                 p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
         || die "could not list the open issues of $slug labelled '$label'"
-      [ -z "$items" ] || jqr -s --arg r "$slug" 'sort_by([.p, .created_at]) | .[] | "\($r)#\(.number) #\(.number) \(.title)"' <<<"$items"
+      [ -z "$items" ] || jqr -s --arg r "$slug" --arg w "$label" --argjson i "$intake" '
+        map(select((.l | index([$w | ascii_downcase])) or ($i == 1 and (.l | all(startswith("status: ") | not)))))
+        | sort_by([.p, .created_at]) | .[] | "\($r)#\(.number) #\(.number) \(.title)"' <<<"$items"
       ;;
     move)
       label="$(label_of "$2")"
@@ -158,10 +171,12 @@ case "$cmd" in
       else
         out="$(BOARD_INNER=1 bash "${BASH_SOURCE[0]}" "${orig[@]}" 2>"$errs")" || rc=$?
       fi
-      # auto: no board (opted out or none) or an unreachable one not known to exist -> label mode.
+      # auto: no board (opted out or none) or an unreachable one not known to exist -> label mode, once the repo
+      # has the status labels (source: whether or not it has them).
       if [ "$src" = auto ] && { [ "$rc" -eq 3 ] || [ "$rc" -eq 4 ] \
           || { [ "$rc" -eq 5 ] && [ ! -f "$dir/.github/workflows/board-move.yml" ]; }; }; then
-        rm -f "$errs"; label_mode "$@"
+        if [ "$cmd" = source ] || has_status_labels; then rm -f "$errs"; label_mode "$@"; fi
+        echo "optivem: $slug lacks the status labels, so label mode is off (priority.sh create adds them)" >>"$errs"
       fi
       if [ "$cmd" = source ]; then rm -f "$errs"; echo board; exit 0; fi
       cat "$errs" >&2; rm -f "$errs"

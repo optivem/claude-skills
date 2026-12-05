@@ -60,7 +60,7 @@ In single-repo mode `<repo>` below is that repo's `owner/repo`. A transcript or 
 
 Status names come from `statuses.*` by role: **backlog** (new issues), **selected** (optional: chosen, not yet refined), **ready** (refined, can start; the user's ordered work list), **inProgress**, **inReview**, **inAcceptance**, **inQa** (optional waiting states) and **done**. backlog and ready may be the same status.
 
-The **repo board** is the repo's first open linked GitHub project. Board steps go through `bash "$S/board.sh" -C <clone dir> <command>` (written `bash "$BOARD"`; its header documents the commands). Exit **3**: opted out (`repoBoard: none`), **4**: no open board, **5**: boards unreachable from this session; in all three, skip every board step and say it once. Read the queue in board order:
+The **repo board** is the repo's first open linked GitHub project. Board steps go through `bash "$S/board.sh" -C <clone dir> <command>` (written `bash "$BOARD"`; its header documents the commands). In label mode (`statusSource`; README → Status labels) the same commands work on `status: <role>` labels over REST, ordered by priority label then oldest, without these exits. Exit **3**: opted out (`repoBoard: none`), **4**: no open board, **5**: boards unreachable from this session; in all three, skip every board step and say it once. Read the queue in board order:
 
 ```bash
 bash "$BOARD" -C <clone dir> list ready      # <item-id> <ref> <title>, open issues only

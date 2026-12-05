@@ -20,7 +20,7 @@ A short, read-only picture of where the work stands: open tickets per status, re
 
 One issue list per repo (REST; `page=2`, … while a page returns 100): `gh api "repos/<repo>/issues?state=open&per_page=100&page=1" --jq '.[] | select(.pull_request|not) | {number,title,body,labels:[.labels[].name],assignees:[.assignees[].login],updated_at}'`.
 
-- **With a board**: per status role that is set (`statuses.*`, in board order: backlog, selected, ready, inProgress, inReview, inAcceptance, inQa), `bash "$S/board.sh" -C <clone dir> list <role>` (`<item-id> <ref> <title>`, open issues only): the count, and the top 3 of `ready` (the next work). Open issues on no status count as intake.
+- **With a board or status labels** (label mode, `statusSource`): per status role that is set (`statuses.*`, in board order: backlog, selected, ready, inProgress, inReview, inAcceptance, inQa), `bash "$S/board.sh" -C <clone dir> list <role>` (`<item-id> <ref> <title>`, open issues only): the count, and the top 3 of `ready` (the next work). Open issues on no status count as intake.
 - **No board** (`board.sh` exit 3, 4 or 5; say which once): counts from the issue list by priority label (`P0`–`P3`, none = `P2`), plus how many are assigned and `parked`.
 
 ## 2. Pipelines
