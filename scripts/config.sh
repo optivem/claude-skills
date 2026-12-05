@@ -2,6 +2,8 @@
 # Print the effective optivem plugin settings as JSON.
 # Merge order (later wins, key by key): plugin defaults, ~/.claude/optivem.json, <repo>/.claude/optivem.json.
 # Usage: config.sh [repo-dir]   (default: the current directory's repo)
+#        config.sh --get <key> [repo-dir]   print one effective value (dots for nested keys, e.g. statuses.ready);
+#                                      empty for null or a missing key; objects and arrays as compact JSON
 #        config.sh --validate <file>   check a settings file's keys and types against config/schema.json;
 #                                      prints one line per error and exits 1, or exits 0 when valid
 set -euo pipefail
@@ -30,6 +32,11 @@ if [ "${1:-}" = "--validate" ]; then
   [ -z "$errs" ] || { printf 'optivem: %s does not match config/schema.json:\n%s\n' "$f" "$errs" >&2; exit 1; }
   exit 0
 fi
+key=""
+if [ "${1:-}" = "--get" ]; then
+  key="${2:?usage: config.sh --get <key> [repo-dir]}"; shift 2
+  [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$ ]] || { echo "optivem: bad key '$key' (letters, digits, _ and dots)" >&2; exit 2; }
+fi
 repo="$(git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null || true)"
 for f in "$here/../config/defaults.json" "$HOME/.claude/optivem.json" "${repo:+$repo/.claude/optivem.json}"; do
   if [ -n "$f" ] && [ -f "$f" ]; then
@@ -38,4 +45,6 @@ for f in "$here/../config/defaults.json" "$HOME/.claude/optivem.json" "${repo:+$
   else
     echo '{}'
   fi
-done | jq -s '.[0] * .[1] * .[2] | del(."$schema")'
+done | jq -s '.[0] * .[1] * .[2] | del(."$schema")' | if [ -n "$key" ]; then
+  jq -r --arg k "$key" 'getpath($k | split(".")) | if . == null then empty elif type == "object" or type == "array" then tojson else tostring end' | tr -d '\r'
+else cat; fi
