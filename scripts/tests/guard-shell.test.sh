@@ -75,6 +75,23 @@ expect block 'gh api repos/o/r/contents/README.md'
 expect block 'gh api "repos/o/r/contents/README.md"'
 expect block 'OPTIVEM_ALLOW_RAW_GIT=1 gh api repos/o/r/contents/x'
 expect allow 'gh api repos/o/r/issues/1'
+expect block 'gh api "repos/$R/contents/x"'
+expect block "gh api 'repos/o/r/contents/x?ref=main'"
+expect block "bash <<'EOF'${nl}gh api repos/o/r/contents/x${nl}EOF"
+expect block "cat <<EOF | sh${nl}gh api repos/o/r/contents/x${nl}EOF"
+expect block "python3 - <<'PY'${nl}print(1)${nl}PY${nl}gh api repos/o/r/contents/x"
+
+# Heredoc bodies fed to a non-shell interpreter or a file are data for both rules.
+expect allow "python3 - <<'PY'${nl}print('gh api repos/o/r/contents/x')${nl}PY"
+expect allow "python3 - <<'PY'${nl}import subprocess${nl}subprocess.run(['gh', 'api', 'repos/o/r/contents/x'])${nl}PY"
+expect allow "python3 - <<'PY'${nl}import subprocess${nl}subprocess.run(['git', 'commit', '-m', 'x'])${nl}os.system(\"git push\")${nl}PY"
+expect allow "cd x && python3 - <<'PY' 2>&1 | tail -5${nl}s = \"don't (git commit); gh api repos/o/r/contents/x\"${nl}PY"
+expect allow "node <<'JS'${nl}console.log('a'); git push; gh api repos/o/r/contents/x${nl}JS"
+expect allow "cat > notes.md <<'EOF'${nl}Run git commit, then gh api repos/o/r/contents/x${nl}EOF"
+expect allow "python3 - <<'PY' # git push${nl}x = 1${nl}PY"
+expect allow "cat > a <<'A'; cat > b <<'B'${nl}git push${nl}A${nl}git pull${nl}B${nl}echo ok"
+expect block "cat > a <<'A'; cat > b <<'B'${nl}git push${nl}A${nl}git pull${nl}B${nl}git commit -m x"
+expect block "cat > a <<'A'${nl}A${nl}git push"
 
 echo "guard-shell: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

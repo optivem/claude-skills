@@ -8,7 +8,9 @@
 # The git rule looks only at code: `#` comments, heredoc bodies and quoted strings are data and are
 # ignored, except what runs as code (a `bash -c` / `sh -c` / `eval` payload, a `pwsh` / `powershell`
 # `-Command` / `-c` payload, a heredoc fed to a shell, a `$(...)` or backtick substitution inside double
-# quotes). Tests: scripts/tests/guard-shell.test.sh.
+# quotes). The gh api rule ignores comments and heredoc bodies the same way (a body fed to python3, node
+# or `cat > file` is data; one fed to a shell is code) but keeps quoted strings, so a quoted /contents/
+# path still counts. Tests: scripts/tests/guard-shell.test.sh.
 set -euo pipefail
 set -f  # no globbing while splitting words
 export LC_ALL=C  # byte-wise string indexing (fast on long heredocs)
@@ -43,7 +45,9 @@ is_code_arg() {
   return 1
 }
 
-# Prints the command text with heredoc bodies and quoted-string contents removed (see header).
+# Prints the command text with comments, heredoc bodies and quoted-string contents removed (see header).
+# With keep_quotes=1 (the gh api rule), quoted strings that are not code are kept as they are.
+keep_quotes=0
 # Works on a shrinking copy of the text, moving whole runs of plain characters at a time (bash's
 # ${s:i:1} costs O(length), so a byte loop would be quadratic on long heredocs), and starts no
 # subshell per string, only per payload that runs as code.
@@ -101,7 +105,9 @@ sanitize() {
           out+="$nl$(sanitize "$body")$nl"
         else
           # One plain word stays (`git "commit"`, `-C "dir"`); anything else is data.
-          if [[ -n "$body" && ! "$body" =~ [[:space:]\;\&\|\(\)\{\}\`\$\<\>] ]]; then
+          if [ "$keep_quotes" -eq 1 ]; then
+            out+="$c$body$c"
+          elif [[ -n "$body" && ! "$body" =~ [[:space:]\;\&\|\(\)\{\}\`\$\<\>] ]]; then
             out+="$body"
           else
             out+='""'
@@ -139,7 +145,19 @@ sanitize() {
           fi
           for h in "${!hd_words[@]}"; do
             body=""
-            while [ -n "$rest" ]; do
+            if [ "${hd_dash[$h]}" = 0 ]; then
+              # Find the terminator line in one step (a line-by-line copy of the rest is quadratic).
+              word="${hd_words[$h]}"; r="$nl$rest"
+              if [[ "$r" == *"$nl$word$nl"* ]]; then
+                body="${r%%"$nl$word$nl"*}"; rest="${r:${#body}+${#word}+2}"
+              elif [[ "$r" == *"$nl$word" ]]; then
+                body="${r%"$nl$word"}"; rest=""
+              else
+                body="$r"; rest=""
+              fi
+              body="${body#"$nl"}"; [ -n "$body" ] && body+="$nl"
+            fi
+            while [ "${hd_dash[$h]}" = 1 ] && [ -n "$rest" ]; do
               line="${rest%%"$nl"*}"; rest="${rest:${#line}+1}"
               [ "${hd_dash[$h]}" = 1 ] && line="${line#"${line%%[!$'\t']*}"}"
               [ "$line" = "${hd_words[$h]}" ] && break
@@ -155,7 +173,7 @@ sanitize() {
 }
 
 # Split into simple commands on ; & | ( ) { } ` and newlines, then inspect each one's words.
-# $1: git (the sanitized text) or gh (the raw text, so quoted /contents/ paths still count).
+# $1: git or gh (the text sanitized with keep_quotes=1, so quoted /contents/ paths still count).
 check() {
   local rule="$1" seg i n prog j lw
   local -a w
@@ -214,7 +232,7 @@ check() {
   done < <(printf '%s\n' "$2" | sed -E 's/[;&|(){}`]/\n/g')
 }
 
-check gh "$cmd"
 # If sanitizing fails, fall back to the raw text (fail closed).
+if text="$(keep_quotes=1; sanitize "$cmd")"; then check gh "$text"; else check gh "$cmd"; fi
 if code="$(sanitize "$cmd")"; then check git "$code"; else check git "$cmd"; fi
 exit 0
