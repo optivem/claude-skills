@@ -5,8 +5,12 @@
 #   - `gh api` on a `/contents/` path             -> clone the repo locally instead
 # A command line that starts with OPTIVEM_ALLOW_RAW_GIT=1 (bash) or $env:OPTIVEM_ALLOW_RAW_GIT=1
 # (PowerShell) is allowed raw git for the whole line. The gh api rule has no override.
+# The git rule looks only at code: heredoc bodies and quoted strings are data and are ignored, except
+# what runs as code (a `bash -c` / `sh -c` / `eval` payload, a heredoc fed to a shell, a `$(...)` or
+# backtick substitution inside double quotes). Tests: scripts/tests/guard-shell.test.sh.
 set -euo pipefail
 set -f  # no globbing while splitting words
+export LC_ALL=C  # byte-wise string indexing (fast on long heredocs)
 
 cmd="$(jq -r '.tool_input.command // empty' | tr -d '\r')"
 [ -n "$cmd" ] || exit 0
@@ -18,45 +22,171 @@ fi
 
 block() { echo "optivem: $1" >&2; exit 2; }
 
-# Split into simple commands on ; & | ( ) { } ` and newlines, then inspect each one's words.
-while IFS= read -r seg; do
-  read -r -a w <<<"$seg" || true
-  i=0; n=${#w[@]}
-  # Skip env assignments, the PowerShell call operator and command wrappers.
-  while [ "$i" -lt "$n" ]; do
-    case "${w[$i]}" in
-      *=*|'$env:'*|env|command|exec|time|nohup|sudo) i=$((i + 1)) ;;
-      *) break ;;
+# A shell program (optionally behind env assignments / wrappers), as a regex fragment.
+shell_re='(^|[[:space:];&|(])(sudo[[:space:]]+|env[[:space:]]+|command[[:space:]]+|exec[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)(\.exe)?'
+
+# True when the text before a quoted string ($1: the last few hundred bytes of output) makes that
+# string code: `bash -c`, `sh -lc`, `eval`.
+is_code_arg() {
+  local sep=$'*[;&|(){}`\n]'
+  local seg="${1##$sep}"
+  [[ "$seg" =~ ${shell_re}([[:space:]]+-[A-Za-z]+)*[[:space:]]+-[A-Za-z]*c[A-Za-z]*[[:space:]]*$ ]] && return 0
+  [[ "$seg" =~ (^|[[:space:]])eval([[:space:]].*)?$ ]] && return 0
+  return 1
+}
+
+# Prints the command text with heredoc bodies and quoted-string contents removed (see header).
+# Works on a shrinking copy of the text, moving whole runs of plain characters at a time (bash's
+# ${s:i:1} costs O(length), so a byte loop would be quadratic on long heredocs), and starts no
+# subshell per string, only per payload that runs as code.
+sanitize() {
+  local rest="$1" nl=$'\n'
+  local out="" c pre body sub inner r depth word dash line feed lstart=0 h tl
+  local plain=$'[\\\\\'"<\n]' dq='[\\"$`]'
+  local -a hd_words=() hd_dash=()
+  while [ -n "$rest" ]; do
+    pre="${rest%%$plain*}"; out+="$pre"; rest="${rest:${#pre}}"
+    [ -n "$rest" ] || break
+    c="${rest:0:1}"
+    case "$c" in
+      \\) out+="${rest:0:2}"; rest="${rest:2}" ;;
+      "'"|'"')
+        rest="${rest:1}"; body=""; sub=""
+        if [ "$c" = "'" ]; then
+          body="${rest%%\'*}"; rest="${rest:${#body}+1}"
+        else
+          # Double quotes: collect $(...) and `...`, which run as code.
+          while [ -n "$rest" ]; do
+            pre="${rest%%$dq*}"; body+="$pre"; rest="${rest:${#pre}}"
+            [ -n "$rest" ] || break
+            case "${rest:0:1}" in
+              '"') rest="${rest:1}"; break ;;
+              \\) body+="${rest:0:2}"; rest="${rest:2}" ;;
+              '`') rest="${rest:1}"; inner="${rest%%\`*}"; rest="${rest:${#inner}+1}"
+                   sub+="$nl$inner$nl"; body+="\`$inner\`" ;;
+              '$')
+                if [ "${rest:1:1}" = '(' ]; then
+                  r="${rest:2}"; depth=1; inner=""
+                  while [ -n "$r" ] && [ "$depth" -gt 0 ]; do
+                    pre="${r%%[()]*}"; inner+="$pre"; r="${r:${#pre}}"
+                    [ -n "$r" ] || break
+                    if [ "${r:0:1}" = '(' ]; then depth=$((depth + 1)); else depth=$((depth - 1)); fi
+                    [ "$depth" -gt 0 ] && inner+="${r:0:1}"
+                    r="${r:1}"
+                  done
+                  rest="$r"; sub+="$nl$inner$nl"; body+="\$($inner)"
+                else
+                  body+='$'; rest="${rest:1}"
+                fi ;;
+            esac
+          done
+        fi
+        tl=${#out}; [ "$tl" -gt 300 ] && tl=300
+        if is_code_arg "${out:${#out}-tl}"; then
+          out+="$nl$(sanitize "$body")$nl"
+        else
+          # One plain word stays (`git "commit"`, `-C "dir"`); anything else is data.
+          if [[ -n "$body" && ! "$body" =~ [[:space:]\;\&\|\(\)\{\}\`\$\<\>] ]]; then
+            out+="$body"
+          else
+            out+='""'
+          fi
+          [ -n "$sub" ] && out+="$nl$(sanitize "$sub")$nl"
+        fi ;;
+      '<')
+        if [ "${rest:0:2}" = '<<' ] && [ "${rest:2:1}" != '<' ]; then
+          r="${rest:2}"; dash=0
+          [ "${r:0:1}" = '-' ] && { dash=1; r="${r:1}"; }
+          r="${r#"${r%%[![:blank:]]*}"}"
+          word=""
+          while [ -n "$r" ]; do
+            c="${r:0:1}"
+            case "$c" in
+              "'"|'"') r="${r:1}"; pre="${r%%"$c"*}"; word+="$pre"; r="${r:${#pre}+1}" ;;
+              \\) word+="${r:1:1}"; r="${r:2}" ;;
+              [[:space:]]|';'|'&'|'|'|'('|')'|'<'|'>') break ;;
+              *) word+="$c"; r="${r:1}" ;;
+            esac
+          done
+          if [ -n "$word" ]; then hd_words+=("$word"); hd_dash+=("$dash"); fi
+          out+=' << '; rest="$r"
+        else
+          out+='<'; rest="${rest:1}"
+        fi ;;
+      $'\n')
+        line="${out:lstart}"; out+="$nl"; lstart=${#out}; rest="${rest:1}"
+        if [ "${#hd_words[@]}" -gt 0 ]; then
+          # The line just ended opened heredocs: their bodies follow. A body fed to a shell is code.
+          feed=0
+          if [[ "$line" =~ ${shell_re}([[:space:]]+-[A-Za-z]+)*[[:space:]]*'<<' ]] \
+             || [[ "$line" =~ \|[[:space:]]*${shell_re#'(^|[[:space:];&|(])'}([[:space:]]|$) ]]; then
+            feed=1
+          fi
+          for h in "${!hd_words[@]}"; do
+            body=""
+            while [ -n "$rest" ]; do
+              line="${rest%%"$nl"*}"; rest="${rest:${#line}+1}"
+              [ "${hd_dash[$h]}" = 1 ] && line="${line#"${line%%[!$'\t']*}"}"
+              [ "$line" = "${hd_words[$h]}" ] && break
+              body+="$line$nl"
+            done
+            [ "$feed" -eq 1 ] && out+="$(sanitize "$body")$nl"
+          done
+          lstart=${#out}; hd_words=(); hd_dash=()
+        fi ;;
     esac
   done
-  [ "$i" -lt "$n" ] || continue
-  prog="${w[$i]//[\"\']/}"; prog="${prog##*[/\]}"; prog="${prog%.exe}"
-  case "$prog" in
-    git)
-      [ "$allow_git" -eq 1 ] && continue
-      i=$((i + 1))
-      # Skip git's global options (and the argument of those that take one).
-      while [ "$i" -lt "$n" ]; do
-        case "${w[$i]}" in
-          -C|-c|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env) i=$((i + 2)) ;;
-          -*) i=$((i + 1)) ;;
-          *) break ;;
-        esac
-      done
-      [ "$i" -lt "$n" ] || continue
+  printf '%s' "$out"
+}
+
+# Split into simple commands on ; & | ( ) { } ` and newlines, then inspect each one's words.
+# $1: git (the sanitized text) or gh (the raw text, so quoted /contents/ paths still count).
+check() {
+  local rule="$1" seg i n prog j
+  local -a w
+  while IFS= read -r seg; do
+    read -r -a w <<<"$seg" || true
+    i=0; n=${#w[@]}
+    # Skip env assignments, the PowerShell call operator and command wrappers.
+    while [ "$i" -lt "$n" ]; do
       case "${w[$i]}" in
-        commit|push|pull)
-          block "raw \`git ${w[$i]}\` is blocked. Use /optivem:commit (commit + pull + push) or /optivem:commit --sync (pull + push). Only if the user explicitly asked for this single git operation, prefix the command line with OPTIVEM_ALLOW_RAW_GIT=1." ;;
+        *=*|'$env:'*|env|command|exec|time|nohup|sudo) i=$((i + 1)) ;;
+        *) break ;;
       esac
-      ;;
-    gh)
-      [ "${w[$((i + 1))]:-}" = api ] || continue
-      for ((j = i + 2; j < n; j++)); do
-        if printf '%s' "${w[$j]}" | grep -Eq '/contents([/?"'"'"']|$)'; then
-          block "\`gh api\` on a /contents/ path is blocked. Clone the repo locally (gh repo clone into a temp dir, with the user's permission), read the files there, then delete the clone."
-        fi
-      done
-      ;;
-  esac
-done < <(printf '%s\n' "$cmd" | sed -E 's/[;&|(){}`]/\n/g')
+    done
+    [ "$i" -lt "$n" ] || continue
+    prog="${w[$i]//[\"\']/}"; prog="${prog##*[/\\]}"; prog="${prog%.exe}"
+    case "$rule:$prog" in
+      git:git)
+        [ "$allow_git" -eq 1 ] && continue
+        i=$((i + 1))
+        # Skip git's global options (and the argument of those that take one).
+        while [ "$i" -lt "$n" ]; do
+          case "${w[$i]}" in
+            -C|-c|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env) i=$((i + 2)) ;;
+            -*) i=$((i + 1)) ;;
+            *) break ;;
+          esac
+        done
+        [ "$i" -lt "$n" ] || continue
+        case "${w[$i]//[\"\']/}" in
+          commit|push|pull)
+            block "raw \`git ${w[$i]//[\"\']/}\` is blocked. Use /optivem:commit (commit + pull + push) or /optivem:commit --sync (pull + push). Only if the user explicitly asked for this single git operation, prefix the command line with OPTIVEM_ALLOW_RAW_GIT=1." ;;
+        esac
+        ;;
+      gh:gh)
+        [ "${w[$((i + 1))]:-}" = api ] || continue
+        for ((j = i + 2; j < n; j++)); do
+          if printf '%s' "${w[$j]}" | grep -Eq '/contents([/?"'"'"']|$)'; then
+            block "\`gh api\` on a /contents/ path is blocked. Clone the repo locally (gh repo clone into a temp dir, with the user's permission), read the files there, then delete the clone."
+          fi
+        done
+        ;;
+    esac
+  done < <(printf '%s\n' "$2" | sed -E 's/[;&|(){}`]/\n/g')
+}
+
+check gh "$cmd"
+# If sanitizing fails, fall back to the raw text (fail closed).
+if code="$(sanitize "$cmd")"; then check git "$code"; else check git "$cmd"; fi
 exit 0
