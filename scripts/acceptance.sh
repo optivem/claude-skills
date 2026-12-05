@@ -91,6 +91,8 @@ for ref in "$@"; do
     fi
     "${board[@]}" move "$ref" "$next" >/dev/null
     if [ "$next" = done ]; then
+      # Not close.sh (optivem/claude-skills#154): the comment is already posted above, with the label and board
+      # move before the close, and this runs on GitHub Actions (GITHUB_TOKEN, no auto mode to deny a raw close).
       gh api -X PATCH "repos/$repo/issues/$n" -f state=closed -f state_reason=completed >/dev/null
     fi
   } || { echo "optivem: could not record $cmd on $ref" >&2; rc=1; continue; }
