@@ -21,5 +21,15 @@ check "branch exists on origin" 'git --git-dir="$tmp/origin.git" rev-parse -q --
 check "upstream set" '[ "$(git rev-parse --abbrev-ref @{u})" = origin/feature-x ]'
 check "no skipped message" '[[ "$out" != *skipped* ]]'
 
+# Quiet output (optivem/claude-skills#216): trunk-based pull and push print only the summary line.
+git switch -q main
+git clone -q "$tmp/origin.git" "$tmp/other" 2>/dev/null
+( cd "$tmp/other" && git switch -q -c noise-1 && git commit -q --allow-empty -m n1 && git push -q origin noise-1 \
+  && git switch -q main && git commit -q --allow-empty -m upstream && git push -q origin main )
+git commit -q --allow-empty -m local
+out="$(bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
+check "quiet: exit 0" '[ "$rc" -eq 0 ]'
+check "quiet: only the summary line" '[ "$(wc -l <<<"$out")" -eq 1 ] && [[ "$out" == "w: pushed 1 commit(s)"* ]]'
+
 echo "sync: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

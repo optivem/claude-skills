@@ -89,13 +89,13 @@ merge_in() {  # merge $1 into HEAD
 }
 pull_rebase() {
   local stash=(); $autostash && stash=(--autostash)
-  g pull --rebase "${stash[@]}" && return 0
+  g pull -q --rebase "${stash[@]}" && return 0
   if in_rebase; then g rebase --abort; why="conflict pulling $branch (pull --rebase); aborted, nothing changed. Resolve it yourself"; return 6; fi
   why="git pull --rebase failed"; return 1
 }
 pull_merge() {
   local stash=(); $autostash && stash=(--autostash)
-  g pull --no-rebase --no-edit "${stash[@]}" && return 0
+  g pull -q --no-rebase --no-edit "${stash[@]}" && return 0
   if in_merge; then g merge --abort; why="conflict pulling $branch (merge); aborted, nothing changed. Resolve it yourself"; return 6; fi
   why="git pull failed"; return 1
 }
@@ -122,7 +122,7 @@ sync_one() {
     if [ -z "$up" ]; then
       # No upstream: trunk-based publishes the branch (push -u); a PR strategy never pushes <main>.
       [ "$strategy" = trunk-based ] || { why="skipped: $branch has no upstream"; return 0; }
-      g push -u origin "$branch" || { why="git push -u origin $branch failed"; return 1; }
+      g push -q -u origin "$branch" || { why="git push -u origin $branch failed"; return 1; }
       why="pushed $branch to origin/$branch, upstream set ($strategy)"; return 0
     fi
     if [ "$strategy" = feature-branching ]; then pull_merge || return; else pull_rebase || return; fi
@@ -132,7 +132,7 @@ sync_one() {
       why="refused: $n local commit(s) on $main; with $strategy work goes into $main through a PR. Move them to a branch (git switch -c issue-<N>-<slug>)"
       return 7
     fi
-    g push || { why="git push failed"; return 1; }
+    g push -q || { why="git push failed"; return 1; }
     why="pushed $n commit(s) to $up ($strategy)"; return 0
   fi
 
@@ -149,7 +149,7 @@ sync_one() {
     if has_ref "$remote"; then
       [ "$(git -C "$d" rev-parse HEAD)" != "$(git -C "$d" rev-parse "$remote")" ] || { why="up to date ($strategy, $branch)"; return 0; }
       if git -C "$d" merge-base --is-ancestor "$remote" HEAD; then
-        g push -u origin "$branch" || { why="git push failed"; return 1; }
+        g push -q -u origin "$branch" || { why="git push failed"; return 1; }
         why="pushed $branch, rebased on origin/$main ($strategy)"; return 0
       fi
       mine="$(my_email)"
@@ -159,9 +159,9 @@ sync_one() {
         return 7
       fi
       lease="$(git -C "$d" rev-parse "$remote")"
-      g push --force-with-lease="refs/heads/$branch:$lease" -u origin "$branch" || { why="git push --force-with-lease failed (the branch changed on origin?)"; return 1; }
+      g push -q --force-with-lease="refs/heads/$branch:$lease" -u origin "$branch" || { why="git push --force-with-lease failed (the branch changed on origin?)"; return 1; }
     else
-      g push -u origin "$branch" || { why="git push failed"; return 1; }
+      g push -q -u origin "$branch" || { why="git push failed"; return 1; }
     fi
     why="pushed $branch, rebased on origin/$main ($strategy)"; return 0
   fi
@@ -172,7 +172,7 @@ sync_one() {
   fi
   merge_in "origin/$main" || return
   if has_ref "$remote" && [ "$(ahead "$remote")" -eq 0 ]; then why="up to date ($strategy, $branch)"; return 0; fi
-  g push -u origin "$branch" || { why="git push failed"; return 1; }
+  g push -q -u origin "$branch" || { why="git push failed"; return 1; }
   why="pushed $branch, merged origin/$main in ($strategy)"
 }
 
