@@ -39,11 +39,14 @@ check() {
 # The installed version: this copy's manifest when it is the plugin cache; run from a clone (the plugin's own
 # repo), the version Claude Code actually loaded, from installed_plugins.json, so a stale install isn't hidden
 # behind the clone's newer manifest (optivem/claude-skills#133).
+registry_version() {
+  jq -r '.plugins["optivem@claude-skills"][0].version // empty' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json" 2>/dev/null | tr -d '\r' || true
+}
 installed_version() {
-  local v reg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
+  local v
   case "$here" in
     */plugins/cache/*) ;;
-    *) v="$(jq -r '.plugins["optivem@claude-skills"][0].version // empty' "$reg" 2>/dev/null | tr -d '\r')" || v=""
+    *) v="$(registry_version)"
        [ -n "$v" ] && { echo "$v"; return 0; } ;;
   esac
   jqr '.version' "$manifest" 2>/dev/null
@@ -71,6 +74,13 @@ quick_check() {
   [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" = "$installed" ] || return 0   # older only
   line="optivem plugin $installed is installed, $latest is on main: update (computer: /optivem:setup --update, then /reload-plugins; cloud session: claude plugin update optivem@claude-skills, then a new session)."
   if [ "$hook" = "--hook" ] && [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && command -v claude >/dev/null 2>&1; then
+    # Two hooks may run this at once (the plugin's own and the user-level one from cloud-hook.sh,
+    # optivem/claude-skills#158): one updates, the other waits and, finding the install current, stays silent.
+    if command -v flock >/dev/null 2>&1; then
+      exec 9>"${TMPDIR:-/tmp}/optivem-update.lock"
+      flock -w 100 9 || true
+      [ "$(registry_version)" = "$latest" ] && return 0
+    fi
     if out="$(update 2>/dev/null)" && path="$(claude plugin list --json 2>/dev/null | tr -d '\r' | jq -r '.[] | select(.id == "optivem@claude-skills") | .installPath' 2>/dev/null)" && [ -n "$path" ]; then
       line="optivem plugin updated from $installed to $(printf '%s\n' "$out" | sed -n 's/^installed=//p') in this container; this session still has $installed's /optivem commands loaded. For any /optivem:<name> command (also one reported as missing), read and follow $path/skills/*/<name>/SKILL.md instead, with \$S = $path/scripts; a new session loads the new version."
     fi

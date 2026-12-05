@@ -109,7 +109,7 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 
 `/optivem:setup` shows the installed and the latest version, and offers to update when they differ.
 
-**Out-of-date warning**: a `SessionStart` hook and the first step of every skill run `scripts/version.sh --check` (one 3-second fetch of `plugin.json` on `main`, cached for an hour in your temp folder; silent when current or offline). When the installed version is older it prints one line: the installed and latest versions and how to update (on your computer `/optivem:setup --update`, then `/reload-plugins`). **In a cloud session the hook updates the plugin itself**: the environment's setup script runs only when a container is built fresh, so a reused container would otherwise keep an old install. That session still has the old commands loaded, so the hook tells Claude to follow the new copy's skill files; the next session loads the new version (optivem/claude-skills#124). A skill repeats that line at the top of its output, so a run in a long-open session warns too.
+**Out-of-date warning**: a `SessionStart` hook and the first step of every skill run `scripts/version.sh --check` (one 3-second fetch of `plugin.json` on `main`, cached for an hour in your temp folder; silent when current or offline). When the installed version is older it prints one line: the installed and latest versions and how to update (on your computer `/optivem:setup --update`, then `/reload-plugins`). **In a cloud session the hook updates the plugin itself**: the environment's setup script runs once and new sessions start from its cached result, so the install would otherwise stay old; the user-level hook from `scripts/cloud-hook.sh` (see [Phone and web sessions](#phone-and-web-sessions)) does the same from any installed version, and a lock keeps the two hooks from updating twice (optivem/claude-skills#158). That session still has the old commands loaded, so the hook tells Claude to follow the new copy's skill files; the next session loads the new version (optivem/claude-skills#124). A skill repeats that line at the top of its output, so a run in a long-open session warns too.
 
 ## What's inside
 
@@ -233,9 +233,10 @@ claude plugin marketplace add optivem/claude-skills || true
 claude plugin marketplace update claude-skills || true
 claude plugin install optivem@claude-skills || true
 claude plugin update optivem@claude-skills || true
+bash ~/.claude/plugins/marketplaces/claude-skills/scripts/cloud-hook.sh || true
 ```
 
-Every new session in that environment then starts on the latest version, so you don't need `/optivem:setup --update` there. The `update` lines matter: without them a session can start on an older cached version. The script runs only when a session's container is built, so an open session keeps the version it started with. The `|| true` keeps a failed step from stopping the session from starting.
+The setup script runs once and its result is cached: new sessions start from that saved disk, so the plugin it installed would never be updated (optivem/claude-skills#158). The last line fixes that: `scripts/cloud-hook.sh` adds a `SessionStart` hook to `~/.claude/settings.json` (which is part of the saved disk) that, in every session, refreshes the marketplace and runs its `version.sh --check --hook`, which updates a stale install whatever version it is. That session still has the old commands loaded and is told where the new skill files are; the next session loads the new version. The `|| true` keeps a failed step from stopping the session from starting. Changing the setup script also makes the environment build afresh once.
 
 ## Settings
 
