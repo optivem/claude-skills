@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Priority labels P0 (drop everything) to P3 (someday), Jira-style. An issue without one counts as P2.
 # Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, discussion, human, parked, status)
-#        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (--dry-run: only print them)
+#        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (a default in every skill; --dry-run: only print)
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list                open, unassigned, non-parked issues by priority, then
 #                                                        oldest: "#<N> <P> <title>" per line
@@ -10,8 +10,8 @@
 # `human` (an action only a person can do), `parked` (not for now, or waiting on a decision) and, when the repo uses label mode (board.sh source prints labels), the `status: <role>` labels (board.sh labels).
 # REST only, so it also works where GraphQL is blocked (phone and web sessions).
 #
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 3 (set) the repo lacks the label: run `create` first (with the
-# user's approval), 5 the repo isn't attached to this session (cloud session): attach it.
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 3 (set) the repo lacks the label: run `create` first (a default,
+# no question), 5 the repo isn't attached to this session (cloud session): attach it.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -83,7 +83,7 @@ case "$cmd" in
     have="$(ghs api "repos/$repo/issues/$num" --jq '.labels[].name')" || die "could not read issue $repo#$num"
     if ! grep -qxF "$p" <<<"$have"; then
       if grep -qx "$p" <<<"$(missing "$repo" priority)"; then
-        echo "optivem: $repo has no $p label; create the priority labels first (priority.sh create, with the user's approval, or /optivem:setup)" >&2
+        echo "optivem: $repo has no $p label; create the plugin labels first (priority.sh create)" >&2
         exit 3
       fi
       ghs api -X POST "repos/$repo/issues/$num/labels" -f "labels[]=$p" >/dev/null || die "could not label $repo#$num $p"
