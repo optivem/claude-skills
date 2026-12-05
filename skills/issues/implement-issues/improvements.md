@@ -30,7 +30,7 @@ Title `<skill>: <the gap, in a few words>`. Body in the plugin's issue format: *
 
 ## File
 
-**Always through `improve.sh`, never a raw `gh api .../issues` call** (optivem/claude-skills#159): also when the user asks in plain words, outside a skill run, to record a bug or idea in the plugin's repo. Only the script dedupes, labels `from-users` and puts the ticket on the board's backlog. For a Bug, Feature or Task type, pass `--type <T>` to `file`.
+**Never a hand-made `gh api .../issues` call** (optivem/claude-skills#159). A gap a skill notes itself is filed through `improve.sh`, which dedupes, labels it `from-users` and puts it on the board's backlog. When the user asks to record a bug, idea or ticket (in the plugin's repo or any other), that is `/optivem:create-issues`, also outside a skill run. For a Bug, Feature or Task type, pass `--type <T>` to `file`.
 
 For each approved draft (body in a scratch file):
 

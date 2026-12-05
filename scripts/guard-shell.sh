@@ -3,7 +3,6 @@
 # reason on stderr) when the command line runs:
 #   - raw `git commit` / `git push` / `git pull`  -> use /optivem:commit or /optivem:commit --sync
 #   - `gh api` on a `/contents/` path             -> clone the repo locally instead
-#   - `gh api` creating an issue in the improvementRepo -> improve.sh file (optivem/claude-skills#159)
 # A command line that starts with OPTIVEM_ALLOW_RAW_GIT=1 (bash) or $env:OPTIVEM_ALLOW_RAW_GIT=1
 # (PowerShell) is allowed raw git for the whole line. The gh api rule has no override.
 # The git rule looks only at code: `#` comments, heredoc bodies and quoted strings are data and are
@@ -173,14 +172,6 @@ sanitize() {
   printf '%s' "$out"
 }
 
-# The improvementRepo setting, lowercased (default optivem/claude-skills); read only when a command creates an issue.
-improvement_repo() {
-  local here r
-  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  r="$(bash "$here/config.sh" --get improvementRepo . 2>/dev/null)" || r="optivem/claude-skills"
-  printf '%s' "${r,,}"
-}
-
 # Split into simple commands on ; & | ( ) { } ` and newlines, then inspect each one's words.
 # $1: git or gh (the text sanitized with keep_quotes=1, so quoted /contents/ paths still count).
 check() {
@@ -231,26 +222,11 @@ check() {
         ;;
       gh:gh)
         [ "${w[$((i + 1))]:-}" = api ] || continue
-        local method="" fields=0 create=""
         for ((j = i + 2; j < n; j++)); do
-          lw="${w[$j]//[\"\']/}"
           if printf '%s' "${w[$j]}" | grep -Eq '/contents([/?"'"'"']|$)'; then
             block "\`gh api\` on a /contents/ path is blocked. Clone the repo locally (gh repo clone into a temp dir, with the user's permission), read the files there, then delete the clone."
           fi
-          case "$lw" in
-            -X|--method) method="${w[$((j + 1))]//[\"\']/}" ;;
-            -X*) method="${lw#-X}" ;;
-            --method=*) method="${lw#--method=}" ;;
-            -f|-F|--field|--raw-field|--input|-f*|-F*|--field=*|--raw-field=*|--input=*) fields=1 ;;
-          esac
-          [[ "$lw" =~ ^/?repos/([^/[:space:]]+/[^/[:space:]]+)/issues/?$ ]] && create="${BASH_REMATCH[1]}"
         done
-        # Creating an issue in the plugin's improvement repo goes through improve.sh (dedupe, from-users label,
-        # board backlog), never a raw call (optivem/claude-skills#159). gh api POSTs when fields are given.
-        if [ -n "$create" ] && { [ "${method^^}" = POST ] || { [ -z "$method" ] && [ "$fields" -eq 1 ]; }; } \
-          && [ "${create,,}" = "$(improvement_repo)" ]; then
-          block "filing an issue in $create with a raw \`gh api\` call is blocked. File it with the plugin's improve.sh: \`bash <plugin>/scripts/improve.sh search <words>\`, then \`improve.sh file [--type Bug|Feature|Task] \"<skill>: <gap>\" <body-file>\` (or \`plus-one <N>\`), as skills/issues/implement-issues/improvements.md says."
-        fi
         ;;
     esac
   done < <(printf '%s\n' "$2" | sed -E 's/[;&|(){}`]/\n/g')

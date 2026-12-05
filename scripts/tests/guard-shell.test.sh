@@ -81,18 +81,6 @@ expect block "bash <<'EOF'${nl}gh api repos/o/r/contents/x${nl}EOF"
 expect block "cat <<EOF | sh${nl}gh api repos/o/r/contents/x${nl}EOF"
 expect block "python3 - <<'PY'${nl}print(1)${nl}PY${nl}gh api repos/o/r/contents/x"
 
-# Creating an issue in the improvementRepo (default optivem/claude-skills) goes through improve.sh (#159).
-expect block 'gh api repos/optivem/claude-skills/issues -f title=x -F body=@b.md'
-expect block 'gh api -X POST repos/optivem/claude-skills/issues -f title=x'
-expect block 'gh api --method POST "/repos/Optivem/Claude-Skills/issues" --input b.json'
-expect block "cd x && gh api repos/optivem/claude-skills/issues -f title='a b'"
-expect allow 'gh api repos/optivem/claude-skills/issues --jq ".[].title"'
-expect allow 'gh api -X GET search/issues -f q=repo:optivem/claude-skills'
-expect allow 'gh api repos/optivem/claude-skills/issues/12/comments -f body=x'
-expect allow 'gh api -X PATCH repos/optivem/claude-skills/issues/12 -f state=closed'
-expect allow 'gh api repos/o/r/issues -f title=x'
-expect allow 'bash scripts/improve.sh file --type Bug "x: y" b.md'
-
 # Heredoc bodies fed to a non-shell interpreter or a file are data for both rules.
 expect allow "python3 - <<'PY'${nl}print('gh api repos/o/r/contents/x')${nl}PY"
 expect allow "python3 - <<'PY'${nl}import subprocess${nl}subprocess.run(['gh', 'api', 'repos/o/r/contents/x'])${nl}PY"
