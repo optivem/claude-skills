@@ -29,6 +29,7 @@
 # move swaps the issue's `status: *` label (it must exist: priority.sh create); BOARD_DRY_RUN=1 prints the writes.
 # position is a no-op there (no rank). In auto, an unreachable board (exit 5) in a clone with board-move.yml still
 # counts as the board. With a board in use, labels are never written. find, create and dep-add are board-only.
+# OPTIVEM_STATUS_SOURCE=board|labels|auto overrides the `statusSource` setting (the board-move workflow pins board).
 #
 # <status> is a role key from `statuses.*` (backlog, selected, ready, inProgress, inReview, inAcceptance, inQa, done),
 # which resolves to its configured name, or a literal Status name (e.g. Ready).
@@ -45,7 +46,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 blocked_msg="the board can't be reached from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping board steps"
 . "$here/lib.sh"
 gql() { ghs api graphql "$@"; }
@@ -163,7 +164,8 @@ if [ "$cmd" = labels ]; then status_labels; exit 0; fi
 case "$cmd" in
   list|move|position|source)
     if [ -z "${BOARD_INNER:-}" ]; then
-      src="$(jqr '.statusSource // "auto"' <<<"$cfg")"
+      src="${OPTIVEM_STATUS_SOURCE:-$(jqr '.statusSource // "auto"' <<<"$cfg")}"
+      case "$src" in auto|board|labels) ;; *) die "OPTIVEM_STATUS_SOURCE must be auto, board or labels, not '$src'" ;; esac
       [ "$src" != labels ] || label_mode "$@"
       errs="$(mktemp)"; rc=0
       if [ "$cmd" = source ]; then

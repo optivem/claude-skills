@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Record an acceptance-test run on the tickets it covered. Runs on GitHub at the end of the acceptance
-# pipeline (templates/workflows/acceptance-result.yml), but works anywhere gh is authenticated with a token that
-# has project access.
+# pipeline (templates/workflows/acceptance-result.yml), but works anywhere gh is authenticated: with a board, a
+# token with project access; in label mode (`statusSource`, board.sh source: labels) one that can write issues
+# (GITHUB_TOKEN with issues: write) is enough.
 #
 # Usage: acceptance.sh [-C <clone-dir>] [-R <owner/repo>] refs                       (commit messages on stdin)
 #        acceptance.sh [-C <clone-dir>] [-R <owner/repo>] pass <run-url> <issue>...
@@ -11,13 +12,14 @@
 #          to the next status (`inQa`, or `done` when `inQa` is not set; a ticket moved to Done is also closed)
 #   fail   per open issue: comment "Acceptance failed: <run-url>" (+ the failing tests from --tests), add the
 #          `acceptance-failed` label and move it back to `inProgress` (its assignee is left as it is)
-# <issue> is owner/repo#N. Closed issues are skipped. Does nothing (exit 0) when `statuses.inAcceptance` is not set
-# or the repo opted out of the board (repoBoard: none). The repo's settings come from -C (default: the current
+# <issue> is owner/repo#N. Closed issues are skipped. Statuses move through board.sh: the board, or in label mode
+# the `status: <role>` labels. Does nothing (exit 0) when `statuses.inAcceptance` is not set, or the repo opted out
+# of the board (repoBoard: none) and isn't in label mode. The repo's settings come from -C (default: the current
 # directory), so the repo's .claude/optivem.json must hold its statuses.
 # Exit codes: 0 ok, 1 an issue failed (the others are still processed), 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '5,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 dir=. slug=
 while [ $# -gt 0 ]; do
@@ -47,12 +49,16 @@ if [ "${1:-}" = --tests ]; then [ -n "${2:-}" ] || usage; tests="$2"; shift 2; f
 
 . "$here/lib.sh"
 cfg="$(bash "$here/config.sh" "$dir")"
-if [ "$(jqr '.repoBoard // "auto"' <<<"$cfg")" = none ] || [ -z "$(jqr '.statuses.inAcceptance // empty' <<<"$cfg")" ]; then
-  echo "optivem: no inAcceptance status (or repoBoard: none); nothing to record" >&2
+if [ -z "$(jqr '.statuses.inAcceptance // empty' <<<"$cfg")" ]; then
+  echo "optivem: no inAcceptance status; nothing to record" >&2
   exit 0
 fi
 board=(bash "$here/board.sh" -C "$dir")
 [ -z "$slug" ] || board+=(-R "$slug")
+if [ "$(jqr '.repoBoard // "auto"' <<<"$cfg")" = none ] && [ "$("${board[@]}" source 2>/dev/null)" != labels ]; then
+  echo "optivem: repoBoard: none and no status labels (statusSource); nothing to record" >&2
+  exit 0
+fi
 if [ "$cmd" = pass ]; then
   next=done
   [ -z "$(jqr '.statuses.inQa // empty' <<<"$cfg")" ] || next=inQa

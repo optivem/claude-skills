@@ -5,6 +5,8 @@
 # Needs the repo secret OPTIVEM_PROJECT_TOKEN: a token that can edit the project (classic PAT: repo + project
 # scopes; fine-grained: Issues read, Projects read/write on the owner); the default GITHUB_TOKEN can't write org
 # projects. The repo's .claude/optivem.json must hold the statuses.* names, because the run has no user settings.
+# The run is pinned to the board (OPTIVEM_STATUS_SOURCE: board): a token that can't see the project fails the
+# move instead of writing status labels, and it never re-dispatches itself (BOARD_NO_DISPATCH).
 name: Board move
 
 on:
@@ -31,6 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.OPTIVEM_PROJECT_TOKEN }}
+      OPTIVEM_STATUS_SOURCE: board
+      BOARD_NO_DISPATCH: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4

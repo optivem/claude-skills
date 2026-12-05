@@ -6,14 +6,20 @@
 #     needs: acceptance            # the job that runs the acceptance tests
 #     if: always() && needs.acceptance.result != 'skipped'
 #     uses: ./.github/workflows/acceptance-result.yml
+#     permissions:                 # a called workflow gets at most what its caller job grants
+#       contents: read
+#       actions: read
+#       issues: write
 #     with:
 #       result: ${{ needs.acceptance.result == 'success' && 'pass' || 'fail' }}
 #       failing-tests: ''          # optional: names of the failing tests
 #     secrets: inherit
 #
-# Needs the repo secret OPTIVEM_PROJECT_TOKEN: a token that can comment on and edit the issues and edit the
-# project (classic PAT: repo + project scopes; fine-grained: Issues and Pull requests read/write on the repos,
-# Projects read/write on the owner). The repo's .claude/optivem.json must set statuses.inAcceptance (and inQa).
+# With a board: the repo secret OPTIVEM_PROJECT_TOKEN, a token that can comment on and edit the issues and edit
+# the project (classic PAT: repo + project scopes; fine-grained: Issues and Pull requests read/write on the repos,
+# Projects read/write on the owner). With status labels (statusSource "labels", or "auto" without a board the
+# token can see, README: Status labels) no secret is needed: the run's GITHUB_TOKEN with issues: write moves the
+# `status:` labels. The repo's .claude/optivem.json must set statuses.inAcceptance (and inQa).
 name: Acceptance result
 
 on:
@@ -33,17 +39,18 @@ on:
         default: main
     secrets:
       OPTIVEM_PROJECT_TOKEN:
-        required: true
+        required: false
 
 permissions:
   contents: read
   actions: read
+  issues: write
 
 jobs:
   record:
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ secrets.OPTIVEM_PROJECT_TOKEN }}
+      GH_TOKEN: ${{ secrets.OPTIVEM_PROJECT_TOKEN || github.token }}
       REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
