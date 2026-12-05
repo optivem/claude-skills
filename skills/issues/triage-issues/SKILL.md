@@ -22,7 +22,7 @@ With `--defer-questions` (or when called from `/optivem:manage`), return the rep
 
 ## Repo board
 
-Load the target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" "<target clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **backlog** (where new issues land, e.g. Inbox), **selected** (optional: issues chosen to do soon, not yet refined) and **ready** (refined, can start). The **queue** this skill fills is `statuses.selected` when it is set, otherwise `statuses.ready`: the user's ordered work list, at most ~5, top = next to do, in board order. Done is `statuses.done`.
+Load the target repo's plugin settings (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" "<target clone dir>")`, then read values with `jq -r '.<key> // empty' <<<"$CFG"`. The Status names come from `statuses.*` by role: **backlog** (where new issues land, e.g. Inbox), **selected** (optional: issues chosen to do soon, not yet refined) and **ready** (refined, can start). The **queue** this skill fills is `statuses.selected` when it is set, otherwise `statuses.ready`: the user's ordered work list, at most `queueLimit` issues (`null`, the default: no limit), top = next to do, in board order. Done is `statuses.done`.
 
 The board is the repo's first open linked project. All board steps go through `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <target clone dir> <command>` (written `bash "$BOARD"` below; the script's header documents the commands).
 
@@ -88,7 +88,7 @@ A single markdown report with these sections:
 
 Keep each bullet to one line. Do not pad.
 
-**Queue proposal** (skip it when intake == queue). Show the current queue in board order, then the still-valid intake issues you recommend adding, marked **recommended** with one sentence of why, keeping the queue at **at most ~5**. Which issues go in, and their order, is the user's call: ask for it. Don't rank silently. Still-valid issues that don't fit stay in intake, or are closed as "not planned" if the user says they are not for now. There is no separate parked state.
+**Queue proposal** (skip it when intake == queue). Show the current queue in board order, then the still-valid intake issues you recommend adding, marked **recommended** with one sentence of why, keeping the queue within `queueLimit` (with the default `null`, recommend every still-valid issue). Which issues go in, and their order, is the user's call: ask for it. Don't rank silently. Still-valid issues that don't fit stay in intake, or are closed as "not planned" if the user says they are not for now. There is no separate parked state.
 
 ## Apply (only after the user approves)
 

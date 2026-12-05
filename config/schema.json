@@ -90,6 +90,14 @@
       },
       "description": "Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order. null = alphabetical."
     },
+    "queueLimit": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "Most issues a run works or triage puts in the queue. null = no limit: triage proposes every still-valid issue, /optivem:solve-issues takes the whole queue (or the whole open list)."
+    },
     "strategyRepo": {
       "type": [
         "string",

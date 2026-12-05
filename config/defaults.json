@@ -14,6 +14,7 @@
   },
   "dependencyBoard": null,
   "repoPriority": null,
+  "queueLimit": null,
   "strategyRepo": null,
   "commitCommand": null,
   "syncCommand": null,

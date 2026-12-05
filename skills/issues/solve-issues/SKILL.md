@@ -30,11 +30,11 @@ bash "$BOARD" -C <clone dir> list ready      # <item-id> <ref> <title>, open iss
 bash "$BOARD" -C <clone dir> list selected   # only if statuses.selected is set
 ```
 
-The run takes every open issue in `ready`, then, if `statuses.selected` is set, every open issue in `selected`, in board order, up to **5** issues. Issues from `selected` must be **refined** in Phase 1 before work starts. Every issue goes through Phase 1 pre-flight; one that isn't workable is left out with the reason in the hand-back, and the rest still run.
+The run takes every open issue in `ready`, then, if `statuses.selected` is set, every open issue in `selected`, in board order, up to the `queueLimit` setting (`null`, the default: no limit). Issues from `selected` must be **refined** in Phase 1 before work starts. Every issue goes through Phase 1 pre-flight; one that isn't workable is left out with the reason in the hand-back, and the rest still run.
 
 - **No open board** (exit 4): ask one question, then continue in the same run: (1) **set up a board now** with `/optivem:setup`, then read its queue (recommended: it fixes the cause); (2) **solve from the open list** (below); (3) **opt out**: write `repoBoard: "none"` to `<repo>/.claude/optivem.json` and solve from the open list. With `--defer-questions` it goes back to the caller with the others.
 - **Opted out** (exit 3) **or board unreachable** (exit 5): solve from the open list, without asking.
-- **Open list**: open, unassigned issues without the `parked` label, oldest first (`gh api -X GET search/issues -f q='repo:<owner/repo> is:issue is:open no:assignee -label:parked sort:created-asc' --jq '.items[] | "#\(.number) \(.title)"'`): the first **5**, no board steps. List the rest for the next run.
+- **Open list**: open, unassigned issues without the `parked` label, oldest first (`gh api -X GET search/issues -f q='repo:<owner/repo> is:issue is:open no:assignee -label:parked sort:created-asc' --jq '.items[] | "#\(.number) \(.title)"'`): up to `queueLimit` (default: all of them), no board steps. List any left over for the next run.
 - **Both ready and selected (if set) are empty**: say so and suggest `/optivem:triage-issues <owner/repo>` to fill it from intake (when intake and queue are different statuses). Don't pick something yourself.
 
 To set an item's Status: `bash "$BOARD" -C <clone dir> move <item-id | owner/repo#N> <role>`, with the role key (e.g. `inProgress`). An issue not yet on the board is added. If the script fails because a status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
