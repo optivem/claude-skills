@@ -93,5 +93,14 @@ expect allow "cat > a <<'A'; cat > b <<'B'${nl}git push${nl}A${nl}git pull${nl}B
 expect block "cat > a <<'A'; cat > b <<'B'${nl}git push${nl}A${nl}git pull${nl}B${nl}git commit -m x"
 expect block "cat > a <<'A'${nl}A${nl}git push"
 
+# A `<<` marker inside a heredoc body is data, not a new heredoc (optivem/claude-skills#161).
+expect allow "cat > /tmp/x.md <<'EOF'${nl}python3 - <<'PY'${nl}gh api repos/o/r/contents/x${nl}PY${nl}EOF"
+expect allow "python3 - <<'PY'${nl}cat > x <<'EOF'${nl}gh api repos/o/r/contents/x${nl}EOF${nl}PY"
+expect allow "cat > /tmp/x.md <<'EOF'${nl}python3 - <<'PY'${nl}git push${nl}PY${nl}EOF"
+expect allow "gh issue create --body \"\$(cat <<'EOF'${nl}python3 - <<'PY'${nl}gh api repos/o/r/contents/x${nl}PY${nl}EOF${nl})\""
+expect block "cat > /tmp/x.md <<'EOF'${nl}python3 - <<'PY'${nl}x${nl}PY${nl}EOF${nl}gh api repos/o/r/contents/x"
+expect block "gh issue create --body \"\$(gh api repos/o/r/contents/x)\""
+expect block "cat <<< foo${nl}git push"
+
 echo "guard-shell: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

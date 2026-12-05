@@ -53,7 +53,7 @@ keep_quotes=0
 # subshell per string, only per payload that runs as code.
 sanitize() {
   local rest="$1" nl=$'\n'
-  local out="" c pre body sub inner r depth word dash line feed lstart=0 h tl
+  local out="" c pre body kbody sub inner r depth word dash line feed lstart=0 h tl
   local plain=$'[\\\\\'"<#\n]' dq='[\\"$`]'
   local -a hd_words=() hd_dash=()
   while [ -n "$rest" ]; do
@@ -70,19 +70,19 @@ sanitize() {
           out+='#'; rest="${rest:1}"
         fi ;;
       "'"|'"')
-        rest="${rest:1}"; body=""; sub=""
+        rest="${rest:1}"; body=""; kbody=""; sub=""
         if [ "$c" = "'" ]; then
           body="${rest%%\'*}"; rest="${rest:${#body}+1}"
         else
           # Double quotes: collect $(...) and `...`, which run as code.
           while [ -n "$rest" ]; do
-            pre="${rest%%$dq*}"; body+="$pre"; rest="${rest:${#pre}}"
+            pre="${rest%%$dq*}"; body+="$pre"; kbody+="$pre"; rest="${rest:${#pre}}"
             [ -n "$rest" ] || break
             case "${rest:0:1}" in
               '"') rest="${rest:1}"; break ;;
-              \\) body+="${rest:0:2}"; rest="${rest:2}" ;;
+              \\) body+="${rest:0:2}"; kbody+="${rest:0:2}"; rest="${rest:2}" ;;
               '`') rest="${rest:1}"; inner="${rest%%\`*}"; rest="${rest:${#inner}+1}"
-                   sub+="$nl$inner$nl"; body+="\`$inner\`" ;;
+                   sub+="$nl$inner$nl"; body+="\`$inner\`"; kbody+='``' ;;
               '$')
                 if [ "${rest:1:1}" = '(' ]; then
                   r="${rest:2}"; depth=1; inner=""
@@ -93,9 +93,9 @@ sanitize() {
                     [ "$depth" -gt 0 ] && inner+="${r:0:1}"
                     r="${r:1}"
                   done
-                  rest="$r"; sub+="$nl$inner$nl"; body+="\$($inner)"
+                  rest="$r"; sub+="$nl$inner$nl"; body+="\$($inner)"; kbody+='$()'
                 else
-                  body+='$'; rest="${rest:1}"
+                  body+='$'; kbody+='$'; rest="${rest:1}"
                 fi ;;
             esac
           done
@@ -106,7 +106,7 @@ sanitize() {
         else
           # One plain word stays (`git "commit"`, `-C "dir"`); anything else is data.
           if [ "$keep_quotes" -eq 1 ]; then
-            out+="$c$body$c"
+            out+="$c${kbody:-$body}$c"
           elif [[ -n "$body" && ! "$body" =~ [[:space:]\;\&\|\(\)\{\}\`\$\<\>] ]]; then
             out+="$body"
           else
@@ -131,6 +131,8 @@ sanitize() {
           done
           if [ -n "$word" ]; then hd_words+=("$word"); hd_dash+=("$dash"); fi
           out+=' << '; rest="$r"
+        elif [ "${rest:0:3}" = '<<<' ]; then
+          out+='<<<'; rest="${rest:3}"  # a here-string, not a heredoc marker
         else
           out+='<'; rest="${rest:1}"
         fi ;;
