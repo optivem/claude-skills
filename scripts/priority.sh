@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Priority labels P0 (drop everything) to P3 (someday), Jira-style. An issue without one counts as P2.
-# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, discussion)
+# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, discussion, status)
 #        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (--dry-run: only print them)
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list                open, unassigned, non-parked issues by priority, then
 #                                                        oldest: "#<N> <P> <title>" per line
 # The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
-# `missing` and `create` also cover `discussion` (discussion, spike, research: closed only with a person's approval).
+# `missing` and `create` also cover `discussion` (discussion, spike, research: closed only with a person's approval)
+# and, when the repo uses label mode (board.sh source prints labels), the `status: <role>` labels (board.sh labels).
 # REST only, so it also works where GraphQL is blocked (phone and web sessions).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 (set) the repo lacks the label: run `create` first (with the
@@ -17,10 +18,10 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '3,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
-names="P0 P1 P2 P3 discussion"
-color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; discussion) echo d4c5f9 ;; esac; }
+color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; discussion) echo d4c5f9 ;; *) echo bfdadc ;; esac; }
 desc() {
   case "$1" in
+    status:*) echo "Status (label mode: used instead of a board)" ;;
     P0) echo "Priority: drop everything" ;; P1) echo "Priority: high" ;;
     P2) echo "Priority: normal (the default when unlabelled)" ;; P3) echo "Priority: someday" ;;
     discussion) echo "Discussion, spike or research: closed only with a person's approval" ;;
@@ -35,11 +36,17 @@ case "$cmd" in -h|--help) usage ;; esac
 
 repo_here() { repo_of "$dir" || die "could not resolve the repo of '$dir' from its origin remote"; }
 
-# The priority labels <repo> lacks (label names are case-insensitive on GitHub).
+# The labels to have: priorities, discussion, and (unless $1 is "priority") the status labels in label mode.
+names() {
+  printf '%s\n' P0 P1 P2 P3 discussion
+  [ "${1:-}" != priority ] || return 0
+  [ "$(bash "$here/board.sh" -C "$dir" source 2>/dev/null)" != labels ] || bash "$here/board.sh" -C "$dir" labels
+}
+# The labels <repo> lacks (label names are case-insensitive on GitHub); $2 as for names.
 missing() {
   local have n
   have="$(ghs api --paginate "repos/$1/labels?per_page=100" --jq '.[].name')" || die "could not list the labels of $1"
-  for n in $names; do grep -qixF "$n" <<<"$have" || echo "$n"; done
+  while IFS= read -r n; do grep -qixF "$n" <<<"$have" || echo "$n"; done < <(names "${2:-}")
 }
 
 case "$cmd" in
@@ -53,13 +60,13 @@ case "$cmd" in
     [ $# -eq 0 ] || usage
     repo="$(repo_here)"
     todo="$(missing "$repo")"
-    [ -n "$todo" ] || { echo "$repo has all priority and discussion labels"; exit 0; }
-    for n in $todo; do
+    [ -n "$todo" ] || { echo "$repo has all priority, discussion and status labels"; exit 0; }
+    while IFS= read -r n; do
       if [ "$dry" -eq 1 ]; then echo "would create $repo label $n ($(desc "$n"))"; continue; fi
       ghs api -X POST "repos/$repo/labels" -f name="$n" -f color="$(color "$n")" -f description="$(desc "$n")" \
         >/dev/null || die "could not create label $n in $repo (no write access?)"
       echo "created $repo label $n"
-    done
+    done <<<"$todo"
     ;;
   set)
     [ $# -eq 2 ] || usage
@@ -72,7 +79,7 @@ case "$cmd" in
     [[ "$num" =~ ^[0-9]+$ ]] || { echo "optivem: '$1' is not an issue ref (owner/repo#N or #N)" >&2; exit 2; }
     have="$(ghs api "repos/$repo/issues/$num" --jq '.labels[].name')" || die "could not read issue $repo#$num"
     if ! grep -qxF "$p" <<<"$have"; then
-      if grep -qx "$p" <<<"$(missing "$repo")"; then
+      if grep -qx "$p" <<<"$(missing "$repo" priority)"; then
         echo "optivem: $repo has no $p label; create the priority labels first (priority.sh create, with the user's approval, or /optivem:setup)" >&2
         exit 3
       fi

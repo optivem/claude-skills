@@ -22,6 +22,14 @@
       ],
       "description": "auto = use the repo's first open linked GitHub project as its board (skipped when there is none). none = this repo opts out: skills never read or move items on any board."
     },
+    "statusSource": {
+      "enum": [
+        "auto",
+        "board",
+        "labels"
+      ],
+      "description": "Where issue statuses live. auto = the repo board when one exists and is reachable, otherwise status labels. board = the repo board only (board steps are skipped without one). labels = issue labels `status: <role>` (e.g. status: ready, status: in-progress) for the roles set in statuses, over REST with no token. With a board in use, labels are never written."
+    },
     "statuses": {
       "type": "object",
       "additionalProperties": false,

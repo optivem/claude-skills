@@ -17,6 +17,17 @@
 #   dep-add <item>            add an issue to the dependency board (the `dependencyBoard` setting: a project number
 #                             under the repo's owner), with no Status. Ignores repoBoard; exit 4 when dependencyBoard
 #                             is not set
+#   source                    print where statuses live for this repo: labels (label mode) or board (also when board
+#                             steps are skipped)
+#   labels                    print the status labels of label mode, one per line (no network)
+#
+# Label mode (the `statusSource` setting: labels, or auto when the repo has no reachable board): statuses are the
+# issue labels `status: <role>` (status: ready, status: in-progress, ...; roles sharing a status name share the label
+# of the last of them), for the roles set in `statuses.*`, over REST, with no token. list prints the open issues with
+# that label by priority label (P0..P3, none = P2), then oldest: <owner/repo#N> #N <title>. move swaps the issue's
+# `status: *` label (the label must exist: priority.sh create); BOARD_DRY_RUN=1 prints the label writes instead.
+# position is a no-op there (no rank). In auto, an unreachable board (exit 5) in a clone with board-move.yml still
+# counts as the board. With a board in use, labels are never written. find, create and dep-add are board-only.
 #
 # <status> is a role key from `statuses.*` (backlog, selected, ready, inProgress, inReview, inAcceptance, inQa, done),
 # which resolves to its configured name, or a literal Status name (e.g. Ready).
@@ -27,12 +38,13 @@
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 the repo opted out (repoBoard: none), 4 the repo has no open board,
 # 5 the board can't be reached from this session (GitHub GraphQL blocked, e.g. a cloud/phone session, or the repo
-# isn't attached to it, and no board-move workflow could take the move): skip board steps.
+# isn't attached to it, and no board-move workflow could take the move): skip board steps. In label mode list, move
+# and position don't exit 3 or 4 (5 only when the repo isn't attached to the session).
 # create can't switch on the project's "Item closed -> Done" workflow (no API): do it at <url>/workflows.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,43p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 blocked_msg="the board can't be reached from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping board steps"
 . "$here/lib.sh"
 gql() { ghs api graphql "$@"; }
@@ -51,7 +63,7 @@ done
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
 case "$cmd:$#" in
-  find:0|list:1|move:2|position:1|position:2|dep-add:1) ;;
+  find:0|list:1|move:2|position:1|position:2|dep-add:1|source:0|labels:0) ;;
   create:0) usage ;;
   create:*) for s in "$@"; do [ -n "$s" ] || usage; done
             dup="$(printf '%s\n' "$@" | sort | uniq -d | paste -sd, -)"
@@ -59,32 +71,122 @@ case "$cmd:$#" in
   *) usage ;;
 esac
 
-# move from a session that can't reach the board: queue the board-move workflow instead (issues only).
-if [ "$cmd" = move ] && [ -z "${BOARD_NO_DISPATCH:-}" ]; then
-  rc=0; BOARD_NO_DISPATCH=1 bash "${BASH_SOURCE[0]}" "${orig[@]}" || rc=$?
-  [ "$rc" -eq 5 ] || exit "$rc"
-  wf=board-move.yml
-  case "$1" in PVTI_*) exit 5 ;; esac
-  [ -f "$dir/.github/workflows/$wf" ] || exit 5
-  [ -n "$slug" ] || slug="$(repo_of "$dir")" || exit 5
-  ref="$(git -C "$dir" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')" || ref=""
-  [ -n "$ref" ] || [ -n "${BOARD_DRY_RUN:-}" ] || ref="$(ghs api "repos/$slug" --jq .default_branch)" || exit 5
-  ref="${ref:-main}"
-  if [ -n "${BOARD_DRY_RUN:-}" ]; then
-    echo "dry run: gh api -X POST repos/$slug/actions/workflows/$wf/dispatches -f ref=$ref -f inputs[issue]=$1 -f inputs[status]=$2"
-  else
-    ghs api -X POST "repos/$slug/actions/workflows/$wf/dispatches" -f ref="$ref" -f "inputs[issue]=$1" -f "inputs[status]=$2" >/dev/null \
-      || die "could not dispatch $wf on $slug"
-  fi
-  echo "move queued: https://github.com/$slug/actions/workflows/$wf"
-  exit 0
-fi
-
 cfg="$(bash "$here/config.sh" "$dir")"
 if [ -z "$slug" ]; then
   slug="$(repo_of "$dir")" \
     || die "could not resolve the GitHub repo of '$dir' (run it in a clone, or pass -R owner/repo)"
 fi
+# --- label mode: statuses as `status: <role>` issue labels, over REST ---------
+roles='["backlog","selected","ready","inProgress","inReview","inAcceptance","inQa","done"]'
+# The status labels of the roles that are set, one per line, in workflow order.
+status_labels() {
+  jqr --argjson r "$roles" '.statuses as $s | [$r[] | select($s[.] != null)] as $set
+    | [$set[] as $k | [$set[] | select($s[.] == $s[$k])] | last | "status: " + gsub("(?<c>[A-Z])"; "-" + (.c | ascii_downcase))]
+    | reduce .[] as $l ([]; if index([$l]) then . else . + [$l] end) | .[]' <<<"$cfg"
+}
+# A role key or a status name -> its label.
+label_of() {
+  local arg="$1" name
+  if jq -e --arg k "$arg" '.statuses | has($k)' <<<"$cfg" >/dev/null; then
+    name="$(jqr --arg k "$arg" '.statuses[$k] // empty' <<<"$cfg")"
+    [ -n "$name" ] || die "statuses.$arg is not set, so there is no '$arg' status; set it in ~/.claude/optivem.json or <repo>/.claude/optivem.json (/optivem:setup)"
+  else
+    name="$arg"
+  fi
+  jqr --argjson r "$roles" --arg n "$name" '.statuses as $s | [$r[] | select($s[.] == $n)] | last // empty
+    | "status: " + gsub("(?<c>[A-Z])"; "-" + (.c | ascii_downcase))' <<<"$cfg" | grep . \
+    || die "'$arg' is neither a status role nor a status name in statuses.* ($(jqr '[.statuses | to_entries[] | select(.value != null) | .key] | join(", ")' <<<"$cfg"))"
+}
+uri() { jqr -n --arg s "$1" '$s | @uri'; }
+# An issue ref (#N, N, owner/repo#N or issue URL) -> "owner/repo N".
+issue_of() {
+  local arg="$1" repo num
+  case "$arg" in
+    https://github.com/*/issues/*) repo="$(sed -E 's#^https://github\.com/([^/]+/[^/]+)/issues/.*#\1#' <<<"$arg")"; num="${arg##*/issues/}"; num="${num%%[/?#]*}" ;;
+    */*#*) repo="${arg%%#*}"; num="${arg#*#}" ;;
+    \#*) repo="$slug"; num="${arg#\#}" ;;
+    *) repo="$slug"; num="$arg" ;;
+  esac
+  [[ "$num" =~ ^[0-9]+$ ]] || die "'$arg' is not an issue (#N, owner/repo#N, issue URL)"
+  echo "$repo $num"
+}
+label_mode() {
+  local label items repo num have l
+  case "$cmd" in
+    source) echo labels ;;
+    list)
+      label="$(label_of "$1")"
+      items="$(ghs api -X GET --paginate "repos/$slug/issues" -f state=open -f labels="$label" -f per_page=100 \
+        --jq '.[] | select(.pull_request | not) | {number, title, created_at,
+                p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
+        || die "could not list the open issues of $slug labelled '$label'"
+      [ -z "$items" ] || jqr -s --arg r "$slug" 'sort_by([.p, .created_at]) | .[] | "\($r)#\(.number) #\(.number) \(.title)"' <<<"$items"
+      ;;
+    move)
+      label="$(label_of "$2")"
+      case "$1" in PVTI_*) die "'$1' is a board item id, but $slug uses status labels; pass the issue (#N, owner/repo#N)" ;; esac
+      read -r repo num <<<"$(issue_of "$1")"
+      have="$(ghs api "repos/$repo/issues/$num" --jq '.labels[].name')" || die "could not read issue $repo#$num"
+      ghs api "repos/$repo/labels/$(uri "$label")" >/dev/null 2>&1 \
+        || die "$repo has no '$label' label; create the status labels first (priority.sh create, with the user's approval, or /optivem:setup)"
+      if ! grep -qixF "$label" <<<"$have"; then
+        if [ -n "${BOARD_DRY_RUN:-}" ]; then echo "dry run: gh api -X POST repos/$repo/issues/$num/labels -f labels[]=$label"
+        else ghs api -X POST "repos/$repo/issues/$num/labels" -f "labels[]=$label" >/dev/null || die "could not label $repo#$num '$label'"; fi
+      fi
+      while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        if [ -n "${BOARD_DRY_RUN:-}" ]; then echo "dry run: gh api -X DELETE repos/$repo/issues/$num/labels/$(uri "$l")"
+        else ghs api -X DELETE "repos/$repo/issues/$num/labels/$(uri "$l")" >/dev/null || die "could not remove label '$l' from $repo#$num"; fi
+      done < <(grep -i '^status: ' <<<"$have" | grep -vixF "$label" || true)
+      echo "$repo#$num $label"
+      ;;
+    position) echo "optivem: $slug uses status labels: no rank to set (order is priority label, then oldest)" >&2 ;;
+  esac
+  exit 0
+}
+
+# Pick the status source for list, move, position and source: the board (as below) or label mode.
+if [ "$cmd" = labels ]; then status_labels; exit 0; fi
+case "$cmd" in
+  list|move|position|source)
+    if [ -z "${BOARD_INNER:-}" ]; then
+      src="$(jqr '.statusSource // "auto"' <<<"$cfg")"
+      [ "$src" != labels ] || label_mode "$@"
+      errs="$(mktemp)"; rc=0
+      if [ "$cmd" = source ]; then
+        BOARD_INNER=1 bash "${BASH_SOURCE[0]}" "${orig[@]:0:${#orig[@]}-1}" find >/dev/null 2>"$errs" || rc=$?
+      else
+        out="$(BOARD_INNER=1 bash "${BASH_SOURCE[0]}" "${orig[@]}" 2>"$errs")" || rc=$?
+      fi
+      # auto: no board (opted out or none) or an unreachable one not known to exist -> label mode.
+      if [ "$src" = auto ] && { [ "$rc" -eq 3 ] || [ "$rc" -eq 4 ] \
+          || { [ "$rc" -eq 5 ] && [ ! -f "$dir/.github/workflows/board-move.yml" ]; }; }; then
+        rm -f "$errs"; label_mode "$@"
+      fi
+      if [ "$cmd" = source ]; then rm -f "$errs"; echo board; exit 0; fi
+      cat "$errs" >&2; rm -f "$errs"
+      [ -z "$out" ] || echo "$out"
+      [ "$rc" -eq 5 ] && [ "$cmd" = move ] || exit "$rc"
+      # move from a session that can't reach the board: queue the board-move workflow instead (issues only).
+      [ -z "${BOARD_NO_DISPATCH:-}" ] || exit 5
+      wf=board-move.yml
+      case "$1" in PVTI_*) exit 5 ;; esac
+      [ -f "$dir/.github/workflows/$wf" ] || exit 5
+      ref="$(git -C "$dir" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')" || ref=""
+      [ -n "$ref" ] || [ -n "${BOARD_DRY_RUN:-}" ] || ref="$(ghs api "repos/$slug" --jq .default_branch)" || exit 5
+      ref="${ref:-main}"
+      if [ -n "${BOARD_DRY_RUN:-}" ]; then
+        echo "dry run: gh api -X POST repos/$slug/actions/workflows/$wf/dispatches -f ref=$ref -f inputs[issue]=$1 -f inputs[status]=$2"
+      else
+        ghs api -X POST "repos/$slug/actions/workflows/$wf/dispatches" -f ref="$ref" -f "inputs[issue]=$1" -f "inputs[status]=$2" >/dev/null \
+          || die "could not dispatch $wf on $slug"
+      fi
+      echo "move queued: https://github.com/$slug/actions/workflows/$wf"
+      exit 0
+    fi
+    ;;
+esac
+
 # --- the dependency board (owner-level, independent of the repo board) ---------
 read_dep_board() {
   local number owner data

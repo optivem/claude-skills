@@ -2,6 +2,7 @@
   "$schema": "./schema.json",
   "workspaceRoot": null,
   "repoBoard": "auto",
+  "statusSource": "auto",
   "statuses": {
     "backlog": "Backlog",
     "selected": null,

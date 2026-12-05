@@ -253,6 +253,7 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 |---|---|---|
 | `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that `--workspace`, `--all` and cross-repo work cover |
 | `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
+| `statusSource` | `"auto"` | Where statuses live. `"auto"`: the repo board when one exists and is reachable, otherwise `status: <role>` labels. `"board"`: the board only (board steps are skipped without one). `"labels"`: always labels |
 | `statuses` | `{ "backlog": "Backlog", "selected": null, "ready": "Ready", "inProgress": "In Progress", "inReview": null, "inAcceptance": null, "inQa": null, "done": "Done" }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
 | `branchingStrategy` | `"trunk-based"` | How work reaches `main`; see the table below |
 | `commitCommand` | `null`: [`scripts/commit.sh`](scripts/commit.sh) (stage the given paths, commit, then pull and push per `branchingStrategy`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
