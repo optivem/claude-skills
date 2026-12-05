@@ -7,7 +7,8 @@
 # Optional OPTIVEM_PROJECT_TOKEN (classic PAT: repo + project) lets the run see and move the repo board: the
 # default GITHUB_TOKEN can't see projects, so without it use status labels (statusSource "labels" or "auto" with
 # the status: labels, /optivem:setup) or the run works the open list by priority label. The run has no user
-# settings: the repo's .claude/optivem.json is all it reads.
+# settings: the repo's .claude/optivem.json is all it reads. The last step logs the plugin version the run used and
+# the latest on main, with a warning annotation when they differ (optivem/claude-skills#168).
 name: Implement issues
 
 on:
@@ -60,3 +61,15 @@ jobs:
             --max-budget-usd 10
             --permission-mode dontAsk
             --allowedTools Bash,Read,Edit,Write,Glob,Grep,Agent,WebFetch,TodoWrite
+      - name: Optivem plugin version
+        if: always()
+        run: |
+          reg="$HOME/.claude/plugins/installed_plugins.json"
+          path="$(jq -r '.plugins["optivem@claude-skills"][0].installPath // empty' "$reg" 2>/dev/null || true)"
+          if [ -z "$path" ] || [ ! -f "$path/scripts/version.sh" ]; then echo "optivem plugin: no installed copy found in $reg"; exit 0; fi
+          v="$(bash "$path/scripts/version.sh" --check --status || true)"
+          inst="$(sed -n 's/^installed=//p' <<<"$v")"; latest="$(sed -n 's/^latest=//p' <<<"$v")"
+          echo "optivem plugin: installed ${inst:-unknown}, latest ${latest:-unknown (offline)} on main"
+          if grep -qx 'status=update-available' <<<"$v"; then
+            echo "::warning::optivem plugin: installed $inst is older than $latest on main, so this run may have followed outdated skills"
+          fi

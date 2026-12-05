@@ -30,6 +30,8 @@
 # left (its unticked checklist lines), and sends a phone push through a short `claude -p` with the
 # PushNotification tool where that tool is available. No tracking issue (or strategyRepo "none"): a log line
 # instead of the comment.
+# At start it prints `optivem plugin: installed <v>, latest <v> on main` (version.sh --check --status) and a warning
+# line when the installed plugin is older (optivem/claude-skills#168).
 # Run from outside a plugin folder (the optivem-morning launcher), it finds the installed plugin with
 # `claude plugin list --json` and runs that copy's morning.sh, so the launcher always runs the current version.
 set -euo pipefail
@@ -74,6 +76,14 @@ cd "$dir" || { echo "optivem: cannot cd to $dir" >&2; exit 1; }
 prompt="/optivem:implement-issues --unattended${args[*]:+ ${args[*]}}"
 cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget")
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
+
+# Which plugin version the cycles run (optivem/claude-skills#168); never stops the run.
+v="$(bash "$here/version.sh" --check --status 2>/dev/null || true)"
+inst="$(sed -n 's/^installed=//p' <<<"$v")" latest="$(sed -n 's/^latest=//p' <<<"$v")"
+echo "optivem plugin: installed ${inst:-unknown}, latest ${latest:-unknown (offline)} on main"
+if grep -qx 'status=update-available' <<<"$v"; then
+  echo "optivem: warning: installed $inst is older than $latest on main, so the run may follow outdated skills; its session-start check updates it unless pluginAutoUpdate is false (by hand: claude plugin update optivem@claude-skills)"
+fi
 
 cycles="$(bash "$here/config.sh" --get maxCycles . 2>/dev/null || true)"
 [[ "$cycles" =~ ^[1-9][0-9]*$ ]] || cycles=5

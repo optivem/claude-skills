@@ -35,7 +35,18 @@ case "$args" in
   *) echo "gh stub: unexpected: $args" >&2; exit 1 ;;
 esac
 SH
-chmod +x "$tmp/bin/claude" "$tmp/bin/gh"
+# curl stub: the plugin.json on main says $STUB_LATEST (empty: offline).
+cat > "$tmp/bin/curl" <<'SH'
+#!/usr/bin/env bash
+[ -n "${STUB_LATEST:-}" ] || exit 7
+echo "{\"version\":\"$STUB_LATEST\"}"
+SH
+export TMPDIR="$tmp"
+installed_v="$(jq -r .version "$scripts/../.claude-plugin/plugin.json")"
+mkdir -p "$HOME/.claude/plugins"
+printf '{"plugins":{"optivem@claude-skills":[{"version":"%s"}]}}\n' "$installed_v" > "$HOME/.claude/plugins/installed_plugins.json"
+export STUB_LATEST="$installed_v"
+chmod +x "$tmp/bin/claude" "$tmp/bin/gh" "$tmp/bin/curl"
 
 repo="$tmp/repo"
 mkdir -p "$repo/.claude"
@@ -92,6 +103,17 @@ case="--dry-run"
 settings; run continue --dry-run
 ok "names the stop notice" "$(grep -q 'comment on the newest open Implement run issue' <<<"$out"; echo $?)"
 ok "runs no cycle" "$(! grep -q 'finished' <<<"$out"; echo $?)"
+
+case="plugin version line (optivem/claude-skills#168)"
+settings; run done --once
+ok "prints installed and latest" "$(grep -qx "optivem plugin: installed $installed_v, latest $installed_v on main" <<<"$out"; echo $?)"
+ok "current: no warning" "$(! grep -q 'warning' <<<"$out"; echo $?)"
+rm -f "$tmp"/optivem-version-*; STUB_LATEST=99.0.0
+settings; run done --once
+ok "stale: warns" "$(grep -q "optivem: warning: installed $installed_v is older than 99.0.0 on main" <<<"$out"; echo $?)"
+rm -f "$tmp"/optivem-version-*; STUB_LATEST=""
+settings; run done --once
+ok "offline: says so, no warning" "$(grep -q 'latest unknown (offline) on main' <<<"$out" && ! grep -q warning <<<"$out"; echo $?)"
 
 echo "morning: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
