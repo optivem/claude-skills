@@ -110,6 +110,22 @@ check "cloud: no line for a toolchain the repo does not need" '! grep -qE " tool
 printf '#!/usr/bin/env bash\n' > "$nobin/dotnet"; chmod +x "$nobin/dotnet"
 CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
 check "cloud, dotnet installed: ok line, no warn" 'grep -q "^ok toolchain: dotnet (needed by a/b)" <<<"$out" && ! grep -q "^warn toolchain" <<<"$out"'
+# Pinned versions (optivem/claude-skills#201): warn when the installed SDK doesn't satisfy what the repo pins.
+printf '#!/usr/bin/env bash\necho 8.0.100\n' > "$nobin/dotnet"
+printf '{"sdk":{"version":"9.0.100"}}\n' > "$repo/global.json"; git -C "$repo" add global.json
+CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
+check "cloud, dotnet older than global.json: one version warn" '[ "$(grep -c "^warn toolchain: dotnet 8.0.100 is installed in this cloud session, but a/b pins 9.0.100 (global.json)" <<<"$out")" -eq 1 ]'
+printf '#!/usr/bin/env bash\necho 9.0.101\n' > "$nobin/dotnet"
+CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
+check "cloud, dotnet satisfies global.json: no version warn" '! grep -q "pins" <<<"$out"'
+printf '#!/usr/bin/env bash\necho 8.0.100\n' > "$nobin/dotnet"
+STUB_LATEST=2.1.0 tc
+check "desktop: silent about pinned versions" '! grep -q "pins" <<<"$out"'
+printf '{"name":"x","engines":{"node":">=20"}}\n' > "$repo/package.json"; git -C "$repo" add package.json
+printf '#!/usr/bin/env bash\necho v18.19.0\n' > "$nobin/node"; chmod +x "$nobin/node"
+CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
+check "cloud, node older than engines.node: version warn" 'grep -q "^warn toolchain: node v18.19.0 is installed .* pins >=20 (package.json engines.node)" <<<"$out"'
+git -C "$repo" rm -q --cached global.json package.json; rm -f "$repo/global.json" "$repo/package.json" "$nobin/node"
 git -C "$repo" rm -q --cached App.csproj system-test/docker-compose.yml; rm -rf "$repo/App.csproj" "$repo/system-test"
 
 echo "preflight: $pass passed, $fail failed"

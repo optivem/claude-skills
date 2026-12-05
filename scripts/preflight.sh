@@ -15,6 +15,7 @@
 # a leftover .github/workflows/implement-issues.yml (renamed implement.yml in 2.0.0, optivem/claude-skills#181),
 # in a cloud session (CLAUDE_CODE_REMOTE=true) the toolchains the repos' files ask for (dotnet, java, node, docker; a missing
 # one: `warn toolchain` with the hosts to allow and a setup-script line; docker can't be installed there: `info`),
+# an installed one older than the repo pins (global.json, .nvmrc/.node-version, engines.node, pom.xml/build.gradle): `warn toolchain`,
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
@@ -112,6 +113,7 @@ has_rules() { # <settings file>: every allow rule present
     '(.permissions.allow // []) as $a | all($r[]; . as $x | $a | index($x))' "$1" >/dev/null 2>&1
 }
 slugs=()
+pins=()  # toolchain versions the repos pin (cloud only, optivem/claude-skills#201)
 needs=() # "<tool> <repo name>" per toolchain the repo's files ask for (cloud sessions only, optivem/claude-skills#185)
 cloud=false; [ "${CLAUDE_CODE_REMOTE:-}" = true ] && cloud=true
 user_rules=false; has_rules "$HOME/.claude/settings.json" && user_rules=true
@@ -177,6 +179,33 @@ for d in "${dirs[@]}"; do
     grep -qE '\.(csproj|sln)$' <<<"$files" && needs+=("dotnet $name")
     grep -qxE 'pom\.xml|build\.gradle(\.kts)?' <<<"$files" && needs+=("java $name")
     grep -qx 'package\.json' <<<"$files" && needs+=("node $name")
+    # Versions the repo pins (root files only; warn-only, optivem/claude-skills#201): "<tool>\t<repo>\t<kind>\t<spec>\t<source>"
+    if [ -f "$top/global.json" ]; then
+      v="$(jq -r '.sdk.version // empty' "$top/global.json" 2>/dev/null || true)"
+      [ -n "$v" ] && pins+=("dotnet"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"global.json")
+    fi
+    for f in .nvmrc .node-version; do
+      if [ -f "$top/$f" ]; then
+        v="$(head -n1 "$top/$f" | tr -d '[:space:]')"
+        [ -n "$v" ] && pins+=("node"$'\t'"$name"$'\t'exact$'\t'"$v"$'\t'"$f")
+        break
+      fi
+    done
+    if [ -f "$top/package.json" ]; then
+      v="$(jq -r '.engines.node // empty' "$top/package.json" 2>/dev/null || true)"
+      [ -n "$v" ] && pins+=("node"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"package.json engines.node")
+    fi
+    if [ -f "$top/pom.xml" ]; then
+      v="$(grep -oE '<(maven\.compiler\.release|maven\.compiler\.source|java\.version)>[0-9.]+<' "$top/pom.xml" 2>/dev/null | head -n1 | sed -E 's/^<[^>]*>//; s/<$//' || true)"
+      [ -n "$v" ] && pins+=("java"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"pom.xml")
+    fi
+    for f in build.gradle build.gradle.kts; do
+      if [ -f "$top/$f" ]; then
+        v="$(grep -oE 'JavaLanguageVersion\.of\([0-9]+\)' "$top/$f" 2>/dev/null | head -n1 | grep -oE '[0-9]+' || true)"
+        [ -n "$v" ] && pins+=("java"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"$f")
+        break
+      fi
+    done
     grep -qxE '(docker-)?compose(\.[^.]+)*\.ya?ml' <<<"$files" && needs+=("docker $name")
   fi
 
@@ -203,6 +232,30 @@ for t in dotnet java node docker; do
     node) warn "toolchain: node is not installed in this cloud session, but $repos needs it (package.json), so its gate can't run; fix: allow the hosts nodejs.org and registry.npmjs.org in the cloud environment, and add to its setup script: curl -fsSL https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1" ;;
     docker) info "toolchain: docker is not available in this cloud session and can't be installed there, so $repos's system tests (compose files) are skipped in the cloud; run them on your computer" ;;
   esac
+done
+
+# Pinned versions (cloud only, warn-only): the installed tool must satisfy what the repo pins; the first number is the major.
+major_of() { grep -oE '[0-9]+' <<<"$1" | head -n1; }
+for p in "${pins[@]+"${pins[@]}"}"; do
+  IFS=$'\t' read -r t repo kind spec src <<<"$p"
+  command -v "$t" >/dev/null 2>&1 || continue
+  case "$t" in
+    dotnet) have="$(dotnet --version 2>/dev/null | head -n1 || true)" ;;
+    node) have="$(node --version 2>/dev/null | head -n1 || true)" ;;
+    java) have="$(java -version 2>&1 | head -n1 | sed -E 's/^[^"]*"([^"]*)".*/\1/' || true)"; case "$have" in 1.*) have="${have#1.}" ;; esac ;;
+  esac
+  hm="$(major_of "$have")"; sm="$(major_of "$spec")"
+  [ -n "$hm" ] && [ -n "$sm" ] || continue
+  bad=false
+  if [ "$kind" = exact ]; then [ "$hm" -ne "$sm" ] && bad=true; else [ "$hm" -lt "$sm" ] && bad=true; fi
+  if $bad; then
+    case "$t" in
+      dotnet) fix="install that SDK in the cloud setup script (dotnet-install.sh --version $spec --install-dir /usr/local/dotnet)" ;;
+      node) fix="install that Node in the cloud setup script (a nodejs.org tarball of version $spec)" ;;
+      java) fix="install that JDK in the cloud setup script (apt-get install -y openjdk-$sm-jdk-headless)" ;;
+    esac
+    warn "toolchain: $t $have is installed in this cloud session, but $repo pins $spec ($src), so its gate may not run; fix: $fix"
+  fi
 done
 
 # Tracking issue: strategyRepo wins; null = the one repo, or the first by repoPriority (else alphabetical); none = off.
