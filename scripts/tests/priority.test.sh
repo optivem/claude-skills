@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Tests for `priority.sh open-list` (optivem/claude-skills#148) with `gh` stubbed: one JSON object per line with
+# labels, assignees and updated_at from the list call; PRs dropped; sorted by priority (none = P2), then oldest;
+# workable is false for assigned or parked issues. No network. Run: bash scripts/tests/priority.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export PATH="$tmp/bin:$PATH"; mkdir -p "$tmp/bin" "$tmp/clone"
+git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
+
+# gh stub: the open-issues list of o/r, after applying the caller's --jq filter (as gh does, per page).
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+filter=""; path=""
+while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
+case "$path" in
+  "repos/o/r/issues?state=open&per_page=100") ;;
+  *) echo "gh stub: unexpected path: $path" >&2; exit 1 ;;
+esac
+cat <<'JSON' | jq -r "$filter"
+[
+ {"number":1,"title":"old plain","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
+ {"number":2,"title":"urgent","labels":[{"name":"P0"},{"name":"human"}],"assignees":[],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
+ {"number":3,"title":"a PR","labels":[],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
+ {"number":4,"title":"taken","labels":[{"name":"P1"}],"assignees":[{"login":"someone"}],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
+ {"number":5,"title":"parked one","labels":[{"name":"Parked"},{"name":"p3"}],"assignees":[],"created_at":"2025-01-01T00:00:00Z","updated_at":"2026-11-05T00:00:00Z"},
+ {"number":6,"title":"newer plain","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"}
+]
+JSON
+SH
+chmod +x "$tmp/bin/gh"
+
+ok() {  # $1 description, $2 condition result
+  if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi
+}
+
+out="$(bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$tmp/err")"; rc=$?
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "every line is a JSON object" "$(jq -e -s 'length == 5 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
+ok "order: P0, P1, P2 oldest first, P3; the PR dropped" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 4 1 6 5 ' ]; echo $?)"
+ok "priority none = P2, case-insensitive label" "$(jq -e -s '.[2].priority == "P2" and .[4].priority == "P3"' <<<"$out" >/dev/null; echo $?)"
+ok "labels, assignees and updated_at carried" "$(jq -e -s '.[0].labels == ["P0","human"] and .[1].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z"' <<<"$out" >/dev/null; echo $?)"
+ok "workable: false when assigned or parked" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '2 1 6 ' ]; echo $?)"
+
+echo "priority: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
