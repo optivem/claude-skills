@@ -70,6 +70,13 @@ expect allow 'pwsh -File build.ps1'
 expect allow 'OPTIVEM_ALLOW_RAW_GIT=1 git -C repo add -- f && git -C repo commit -m x && git -C repo push'
 expect allow '$env:OPTIVEM_ALLOW_RAW_GIT=1; git push'
 
+# Per-command prefix across &&, ; and newlines (optivem/claude-skills#183).
+expect allow 'OPTIVEM_ALLOW_RAW_GIT=1 git add -A && OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x'
+expect allow 'cd x && OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x; OPTIVEM_ALLOW_RAW_GIT=1 git push'
+expect allow "cd x${nl}OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x${nl}OPTIVEM_ALLOW_RAW_GIT=1 git push"
+expect block 'cd x && OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x && git push'
+expect block "cd x${nl}OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x${nl}git push"
+
 # gh api /contents/ stays blocked, quoted or not, with or without the override.
 expect block 'gh api repos/o/r/contents/README.md'
 expect block 'gh api "repos/o/r/contents/README.md"'

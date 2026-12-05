@@ -4,7 +4,8 @@
 #   - raw `git commit` / `git push` / `git pull`  -> use /optivem:commit or /optivem:commit --sync
 #   - `gh api` on a `/contents/` path             -> clone the repo locally instead
 # A command line that starts with OPTIVEM_ALLOW_RAW_GIT=1 (bash) or $env:OPTIVEM_ALLOW_RAW_GIT=1
-# (PowerShell) is allowed raw git for the whole line. The gh api rule has no override.
+# (PowerShell) is allowed raw git for the whole line; otherwise each git command is allowed on its own
+# when it carries the OPTIVEM_ALLOW_RAW_GIT=1 prefix (across &&, ; and newlines). The gh api rule has no override.
 # The git rule looks only at code: `#` comments, heredoc bodies and quoted strings are data and are
 # ignored, except what runs as code (a `bash -c` / `sh -c` / `eval` payload, a `pwsh` / `powershell`
 # `-Command` / `-c` payload, a heredoc fed to a shell, a `$(...)` or backtick substitution inside double
@@ -213,15 +214,16 @@ sanitize() {
 # Split into simple commands on ; & | ( ) { } ` and newlines, then inspect each one's words.
 # $1: git or gh (the text sanitized with keep_quotes=1, so quoted /contents/ paths still count).
 check() {
-  local rule="$1" seg i n prog j lw
+  local rule="$1" seg i n prog j lw seg_allow
   local -a w
   while IFS= read -r seg; do
     read -r -a w <<<"$seg" || true
-    i=0; n=${#w[@]}; prog=""
+    i=0; n=${#w[@]}; prog=""; seg_allow=0
     while :; do
       # Skip env assignments, the PowerShell call operator and command wrappers.
       while [ "$i" -lt "$n" ]; do
         case "${w[$i]}" in
+          OPTIVEM_ALLOW_RAW_GIT=1|OPTIVEM_ALLOW_RAW_GIT=\"1\"|OPTIVEM_ALLOW_RAW_GIT=\'1\') seg_allow=1; i=$((i + 1)) ;;
           *=*|'$env:'*|env|command|exec|time|nohup|sudo) i=$((i + 1)) ;;
           *) break ;;
         esac
@@ -242,7 +244,7 @@ check() {
     [ -n "$prog" ] || continue
     case "$rule:$prog" in
       git:git)
-        [ "$allow_git" -eq 1 ] && continue
+        [ "$allow_git" -eq 1 ] || [ "$seg_allow" -eq 1 ] && continue
         i=$((i + 1))
         # Skip git's global options (and the argument of those that take one).
         while [ "$i" -lt "$n" ]; do
