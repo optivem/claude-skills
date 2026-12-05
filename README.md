@@ -62,7 +62,7 @@ Skills are grouped in folders by area under `skills/`; the folder doesn't change
 | | `manage` | Run the whole workspace from one session: check pipelines, turn a transcript into tickets, triage and solve every repo's queue (blocked-by links, then board order, then `repoPriority`), with phone notifications and a tracking issue |
 | `plans/` | `create-plan`, `execute-plan`, `coordinate-plans` | Plan and execute a big issue that can't be split into sub-issues up front: next steps depend on earlier findings, mid-work decisions need a log, or several repos must land together |
 | `git/` | `commit`, `sync`, `check-actions` | Commit, sync and check CI across one repo or the whole workspace (`commit "message"`, `sync --all`) |
-| `maintenance/` | `setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you |
+| `maintenance/` | `setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you. `/optivem:setup "<change>"` (e.g. `"turn off In Review, except shop"`) changes settings across the workspace: your file for the rule, repo files for the exceptions, one diff to confirm, one commit per repo |
 | | `update` | Update the plugin to the latest version and say whether to run `setup` again. Only runs when you type `/optivem:update` |
 | | `audit-tokens` | Review skills, agents and `CLAUDE.md` files (including its own) for token waste and propose behaviour-preserving cuts |
 | | `fix-sonar-warnings` | Fix open SonarCloud issues for a project |

@@ -1,12 +1,14 @@
 ---
 name: setup
-description: Check the optivem plugin's prerequisites and create or update its settings files (~/.claude/optivem.json and a repo's .claude/optivem.json), working out values from the repo's board and workspace and confirming each with the user. Use after installing the plugin, on a new computer, or when a skill reports a missing or wrong setting.
-argument-hint: "[repo-dir] [--user-only | --repo-only]"
+description: Check the optivem plugin's prerequisites and create or update its settings files (~/.claude/optivem.json and a repo's .claude/optivem.json), working out values from the repo's board and workspace and confirming each with the user; or apply a change described in one sentence (e.g. "turn off In Review, except shop") across the user file and the workspace's repo files. Use after installing the plugin, on a new computer, when a skill reports a missing or wrong setting, or to change a setting.
+argument-hint: "[repo-dir] [--user-only | --repo-only] | \"<change>\""
 ---
 
 Set up the plugin's settings for this user and, optionally, for one repo. Work out every value you can, recommend one answer per question, and write nothing until the user confirms.
 
-`$ARGUMENTS`: an optional repo folder (default: the current repo), and `--user-only` or `--repo-only` to limit what gets written.
+`$ARGUMENTS`: an optional repo folder (default: the current repo), and `--user-only` or `--repo-only` to limit what gets written. An argument that is a sentence rather than a folder or flag is a **change** (e.g. `"turn off In Review, except shop"`): skip to [Change on request](#change-on-request).
+
+Validate any settings file before writing it: write its proposed content to a temp file and run `bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh" --validate <file>` (exit 1 lists each key or type that breaks `config/schema.json`). Fix the proposal; never write a file that fails.
 
 ## 1. Prerequisites
 
@@ -34,7 +36,7 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
 - **Repo board** (`repoBoard`, `statuses`): find the repo's board and its Status options with `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C "<repo-dir>" find` (prints `number=`, `title=`, `owner=` and one `status=<name>` line per option). Exit code 3 means the repo already has `repoBoard: "none"`. Exit code 5 means this session can't reach boards (GraphQL blocked, e.g. a phone or web session): keep the board settings as they are, say so once, and leave board setup and the dependency board for a session on your computer.
 
   - **No open linked project** (exit code 4): `triage-issues` needs a board to fill a queue. Offer three choices: **Triage with a board** (create one; recommended), **No triage: solve issues straight from the open list** (`repoBoard: "none"`), or **skip for now** (keep `"auto"`). To create one, propose its statuses in board order, and let the user keep or drop each optional one: Backlog, Selected (optional), Ready, In Progress, In Review (optional), In Acceptance (optional), In QA (optional), Done. Recommend the set (and names) the sibling repos' boards use: run `board.sh -C <path> find` for the repos `workspace.sh` lists. Map the chosen names to roles as below; the board is created in step 5.
-  - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. selected (optional): Selected, Next, Up next, Committed. ready: Ready, Refined, Todo, Next (when there is no separate selected column). inProgress: Now, In Progress, Doing. inReview (optional): In Review, Code Review, Review. inAcceptance (optional): In Acceptance, Acceptance. inQa (optional): In QA, QA, Testing. done: Done, Closed. Leave out any role whose name equals the default. Set each optional role the board has a status for.
+  - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. selected (optional): Selected, Next, Up next, Committed. ready: Ready, Refined, Todo, Next (when there is no separate selected column). inProgress: Now, In Progress, Doing. inReview (optional): In Review, Code Review, Review. inAcceptance (optional): In Acceptance, Acceptance. inQa (optional): In QA, QA, Testing. done: Done, Closed. Leave out any role whose name equals the default. For an optional role the board has a status for, **respect a role the user turned off**: if its effective setting is `null`, don't propose it; ask whether to turn it on (recommended: keep it off when a settings file sets it to `null` explicitly). Propose it only when no settings file exists yet.
   - **Statuses describe something else** (e.g. In Review / Waiting on author, a review or support queue), or the board is driven by automation: recommend `repoBoard: "none"` for this repo, so the skills never move its items.
 - **One column for backlog and ready** (e.g. GitHub's basic Todo board): say that `triage-issues` can then only close and merge, and recommend adding a separate Ready column.
 - **Where each value belongs:** a value that holds for all of the user's repos goes in `~/.claude/optivem.json`. One that applies to this repo only, such as `repoBoard: "none"` or statuses that differ from the user's usual ones, goes in `<repo>/.claude/optivem.json`. To judge "usual", look at the boards of two or three sibling repos in the workspace.
@@ -63,6 +65,23 @@ Ask once for any value you couldn't work out, each with a recommended answer. Th
 - **Fill a new board:** add each open issue (`gh api "repos/<owner/repo>/issues?state=open&per_page=100&page=<P>" --jq '.[] | select(.pull_request|not) | .number'`, page by page until one returns fewer than 100) with `board.sh -C "<repo-dir>" move <N> backlog`. If `dependencyBoard` is set, also add each to it as `create-issue` does: `board.sh -C "<repo-dir>" dep-add <N>` (no Status).
 - A repo-level file is shared with everyone who works on the repo: mention that it should be committed (`/optivem:commit`).
 - If an old `CLAUDE.md` settings section exists, offer to remove it now.
+
+## Change on request
+
+For a `"<change>"` argument. Prerequisites and detection (steps 1 and 3) are skipped.
+
+1. **Read the current state:** the user file `~/.claude/optivem.json`, and for each repo `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh"` lists (`<owner/repo> <path>`), its `<path>/.claude/optivem.json` and effective settings (`config.sh "<path>"`).
+2. **Map the sentence to keys** (key names and values in `config/schema.json`; status roles by name as in step 3, e.g. In Review → `statuses.inReview`, "off" → `null`). Ask once if the sentence can't be mapped to a key and value, or names a repo the workspace doesn't have.
+3. **Place each value:**
+   - The general rule goes in the user file.
+   - Each exception ("except shop", "only in api") goes in that repo's file, set to the value it should keep. Match repos by bare name.
+   - A repo file that sets the key to the general rule's value already: drop the key there (it's now redundant). A repo file that sets it to another value and isn't named as an exception: say it overrides the new rule, and recommend removing the key so the rule applies (ask).
+   - If the change targets only some repos ("turn on In QA in shop and api"), write only those repo files.
+   - Keep each file to `"$schema"` plus the keys that differ from what it would inherit; a repo file left with only `"$schema"` is deleted.
+4. **Validate** every proposed file with `config.sh --validate` (see above).
+5. **Confirm:** show one diff covering every file (path, then the diff; new files in full), plus each repo's effective value of the changed keys after the change. Ask: *"Write these files? (yes / change …)"*. Write nothing before yes.
+6. **Write:** the user file is just written. For each changed repo file, write it, then commit it, one commit per repo, staging only that file: with the `commitCommand` setting, `<commitCommand> --repo <path> --yes --paths ".claude/optivem.json" "<message>"`; when it's `null`, `bash "${CLAUDE_SKILL_DIR}/../../../scripts/commit.sh" --repo <path> --paths ".claude/optivem.json" "<message>"`. Message: `Settings: <change>`. Report a repo whose commit fails and carry on with the others.
+7. Re-run `config.sh "<path>"` for each repo touched and check the changed keys have the confirmed values.
 
 ## Report
 
