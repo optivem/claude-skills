@@ -8,7 +8,7 @@
 #                without it a repo with uncommitted changes to tracked files is skipped
 #
 # Per strategy (the remote is origin, <main> is its default branch):
-#   trunk-based         pull --rebase; push, never force. A branch without an upstream is skipped.
+#   trunk-based         pull --rebase; push, never force. A branch without an upstream is pushed with `push -u origin <branch>`.
 #   scaled-trunk-based  on a branch: rebase origin/<main> (after taking new commits from origin/<branch>);
 #                       push; when the rebase rewrote pushed commits, --force-with-lease, and only to a branch
 #                       whose remote commits are all yours.
@@ -97,7 +97,12 @@ sync_one() {
 
   # trunk-based (any branch), or <main> under a PR strategy: pull, then push only under trunk-based.
   if [ "$strategy" = trunk-based ] || [ "$branch" = "$main" ]; then
-    [ -n "$up" ] || { why="skipped: $branch has no upstream"; return 0; }
+    if [ -z "$up" ]; then
+      # No upstream: trunk-based publishes the branch (push -u); a PR strategy never pushes <main>.
+      [ "$strategy" = trunk-based ] || { why="skipped: $branch has no upstream"; return 0; }
+      g push -u origin "$branch" || { why="git push -u origin $branch failed"; return 1; }
+      why="pushed $branch to origin/$branch, upstream set ($strategy)"; return 0
+    fi
     if [ "$strategy" = feature-branching ]; then pull_merge || return; else pull_rebase || return; fi
     n="$(ahead "$up")"
     [ "$n" -gt 0 ] || { why="up to date ($strategy, $branch)"; return 0; }
