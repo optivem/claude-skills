@@ -23,6 +23,7 @@
   "syncCommand": null,
   "actionsStatusCommand": null,
   "improvementRepo": "optivem/claude-skills",
+  "pluginAutoUpdate": true,
   "atdd": false,
   "acceptanceTestPaths": [],
   "reviewGate": "code"

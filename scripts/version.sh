@@ -61,10 +61,12 @@ installed_version() {
 
 # Cheap check: never fails, never slows a session start by more than ~3s, at most one fetch per 5 minutes
 # (a 60-minute cache hid a release made during the session from every later check, optivem/claude-skills#157).
-# In a cloud session (CLAUDE_CODE_REMOTE=true) the hook form also updates a stale plugin itself: the environment's
-# setup script runs only when a container is built fresh, so a reused container keeps an old install for good
-# (optivem/claude-skills#124). The session that ran the hook still has the old commands loaded, so the message
-# points Claude at the new copy's skill files; the next session loads the new version.
+# The hook form also updates a stale plugin itself, on a computer as in a cloud session (optivem/claude-skills#167;
+# a cloud environment's setup script runs only when a container is built fresh, so a reused container would keep an
+# old install for good, optivem/claude-skills#124), and prints one line with the old, new and latest versions. The
+# session that ran the hook still has the old commands loaded, so the message points Claude at the new copy's skill
+# files; the next session loads the new version. A failed update says to update by hand (/reload-plugins after it).
+# The pluginAutoUpdate setting false pins the installed version: the hook then only warns.
 quick_check() {
   local hook="${1:-}" installed slug cache latest="" line out path
   installed="$(installed_version)" || return 0
@@ -102,8 +104,11 @@ quick_check() {
     esac
     return 0
   fi
-  line="optivem plugin $installed: a newer version is out, the latest is $latest on main. Update (computer: /optivem:setup --update, then /reload-plugins; cloud session: claude plugin update optivem@claude-skills, then a new session)."
-  if [ "$hook" = "--hook" ] && [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && command -v claude >/dev/null 2>&1; then
+  local how="Update (computer: /optivem:setup --update, then /reload-plugins; cloud session: claude plugin update optivem@claude-skills, then a new session)."
+  line="optivem plugin $installed: a newer version is out, the latest is $latest on main. $how"
+  if [ "$hook" = "--hook" ] && [ "$(bash "$here/config.sh" --get pluginAutoUpdate 2>/dev/null | tr -d '\r')" = false ]; then
+    line="$line Not updated automatically: the pluginAutoUpdate setting is false (pins the installed version)."
+  elif [ "$hook" = "--hook" ] && command -v claude >/dev/null 2>&1; then
     # Two hooks may run this at once (the plugin's own and the user-level one from cloud-hook.sh,
     # optivem/claude-skills#158): one updates, the other waits and, finding the install current, stays silent.
     if command -v flock >/dev/null 2>&1; then
@@ -111,8 +116,16 @@ quick_check() {
       flock -w 100 9 || true
       [ "$(registry_version)" = "$latest" ] && return 0
     fi
-    if out="$(update 2>/dev/null)" && path="$(claude plugin list --json 2>/dev/null | tr -d '\r' | jq -r '.[] | select(.id == "optivem@claude-skills") | .installPath' 2>/dev/null)" && [ -n "$path" ]; then
-      line="optivem plugin updated from $installed to $(printf '%s\n' "$out" | sed -n 's/^installed=//p') in this container (the latest on main is $latest); this session still has $installed's /optivem commands loaded. For any /optivem:<name> command (also one reported as missing), read and follow $path/skills/*/<name>/SKILL.md instead, with \$S = $path/scripts; a new session loads the new version."
+    local new="" where="on this computer"
+    [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && where="in this container"
+    if out="$(update 2>&1)"; then
+      new="$(printf '%s\n' "$out" | sed -n 's/^installed=//p')"; path="$(printf '%s\n' "$out" | sed -n 's/^path=//p')"
+    fi
+    if [ -n "$new" ] && [ "$new" != "$installed" ] && [ -n "$path" ]; then
+      line="optivem plugin updated from $installed to $new $where (the latest on main is $latest); this session still has $installed's /optivem commands loaded. For any /optivem:<name> command (also one reported as missing), read and follow $path/skills/*/<name>/SKILL.md instead, with \$S = $path/scripts; a new session loads the new version."
+    else
+      out="$(printf '%s\n' "$out" | grep '^optivem:' | tail -n1)"
+      line="optivem plugin $installed: a newer version is out, the latest is $latest on main, but the automatic update failed${out:+ ($out)}. $how"
     fi
   fi
   if [ "$hook" = "--hook" ]; then

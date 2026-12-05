@@ -108,5 +108,22 @@ SH
 out="$(PATH="$tmp/bin:$PATH" bash "$cache/scripts/version.sh" update)"
 check "update: prints old, installed and path" 'printf "%s\n" "$out" | grep -qx "old=2.0.0" && printf "%s\n" "$out" | grep -qx "installed=2.1.0" && printf "%s\n" "$out" | grep -qx "path=$tmp/new"'
 
+# Computer self-update (optivem/claude-skills#167): no CLAUDE_CODE_REMOTE, the hook still updates a stale install.
+mkdir -p "$cache/config" && cp "$scripts/config.sh" "$cache/scripts/" && cp "$scripts/../config/"*.json "$cache/config/"
+printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
+hook() { rm -f "$tmp"/optivem-version-*; (unset CLAUDE_CODE_REMOTE; cd "$tmp" && STUB_LATEST=2.1.0 PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$cache/scripts/version.sh" --check --hook); }
+out="$(hook | jq -r .systemMessage)"
+check "computer, stale: one line with old, new and latest" 'printf "%s" "$out" | grep -q "^optivem plugin updated from 2.0.0 to 2.1.0 on this computer (the latest on main is 2.1.0)"'
+check "computer, stale: points at the new copy" 'printf "%s" "$out" | grep -q "$tmp/new/skills/\*/<name>/SKILL.md" && ! printf "%s" "$out" | grep -q reload-plugins'
+printf '#!/usr/bin/env bash\ncase "$*" in "plugin marketplace"*) echo "network down" >&2; exit 1 ;; esac\n' > "$tmp/bin/claude"
+out="$(hook | jq -r .systemMessage)"
+check "failed update: says so and how to update by hand" 'printf "%s" "$out" | grep -q "the automatic update failed (optivem: .claude plugin marketplace update claude-skills. failed)" && printf "%s" "$out" | grep -q "/reload-plugins"'
+printf '#!/usr/bin/env bash\necho "$*" >> "%s/claude.log"\nexit 1\n' "$tmp" > "$tmp/bin/claude"; rm -f "$tmp/claude.log"
+printf '{"pluginAutoUpdate": false}\n' > "$HOME/.claude/optivem.json"
+out="$(hook | jq -r .systemMessage)"
+check "opt-out: no update run" '[ ! -s "$tmp/claude.log" ]'
+check "opt-out: only warns, naming the setting" 'printf "%s" "$out" | grep -q "a newer version is out, the latest is 2.1.0 on main" && printf "%s" "$out" | grep -q "pluginAutoUpdate setting is false"'
+rm -f "$HOME/.claude/optivem.json"
+
 echo "cloud-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
