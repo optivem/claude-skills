@@ -2,7 +2,7 @@
 
 Fix the open SonarCloud findings (warnings, code smells, bugs, vulnerabilities) of the SonarCloud project(s) connected to a repo: the current repo, or `--repo <name>` (a folder name resolved under the workspace root, or an absolute path). The findings are filed as one ticket, then implemented; findings that need a decision become one more ticket. This replaces steps 1 to 6 of SKILL.md; its defaults, plugin gaps, **Unattended** and hand-back rules still apply.
 
-`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings: `CFG=$(bash "$S/config.sh" <repo dir>)`.
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings: `bash "$S/config.sh" --get <key> <repo dir>`.
 
 `--min-severity <LEVEL>` (BLOCKER > CRITICAL > MAJOR > MINOR > INFO) is a severity floor: only findings at or above it are fixed; everything below is filtered out before any work (not deferred, not reported as skipped). Default INFO (everything). It is the knob that cuts tokens on a partial run, since a project left with no qualifying finding gets no subagent.
 

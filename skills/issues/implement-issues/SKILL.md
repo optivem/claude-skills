@@ -6,7 +6,7 @@ argument-hint: "[issue refs | --repo <name> [--label <label>] | --workspace] [--
 
 Get work off the board, end to end, in one run: keep the pipelines green, triage, check each ticket is ready, ask every question **once, up front**, then implement, verify and commit each ticket on its own (in this session for one small ticket, via `optivem:issue-worker` agents in **lanes** otherwise), with a tracking issue and phone notifications, and close each finished ticket automatically. After the up-front answers the run is unattended. A big ticket is split into sub-issues worked in the same run, or gets an internal plan only when one is really needed (size gate). The user works in issues and never runs or tracks a plan file.
 
-`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh" <clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`.
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`).
 
 **Supporting files**, each read only at the step that needs it: [pipelines.md](pipelines.md) (step 1), [triage.md](triage.md) (step 2), [plan.md](plan.md) (a ticket that has or needs a plan), [sonar.md](sonar.md) (`--sonar`), [rare-paths.md](rare-paths.md) (before step 6 when the repo's `branchingStrategy` is not `trunk-based`, or any of `statuses.inReview`, `statuses.inAcceptance`, `statuses.inQa` is set), [improvements.md](improvements.md) (the first plugin gap).
 
@@ -166,7 +166,7 @@ Never reorder by your own judgment; apply these keys in this order. In single-re
 2. **Board position**: within each repo, its ready queue in board order (`bash "$BOARD" -C <clone dir> list ready`; board exit 3, 4 or 5: the open list). Priority labels never reorder a board queue. Refs keep the order given. Across repos, the order on the dependency board (`dependencyBoard` setting) when it is set.
 3. **`repoPriority`** setting (bare repo names, unlisted repos after listed ones, alphabetically) breaks the remaining ties between repos.
 
-Repo list (`--workspace`): `bash "$S/workspace.sh" --code-workspace`; settings per repo: `bash "$S/config.sh" <clone dir>`.
+Repo list (`--workspace`): `bash "$S/workspace.sh" --code-workspace`; settings per repo: `bash "$S/config.sh" --get <key> <clone dir>`.
 
 ## Unattended
 

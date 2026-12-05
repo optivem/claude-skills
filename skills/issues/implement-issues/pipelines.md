@@ -1,6 +1,6 @@
 # implement-issues: pipelines (step 1)
 
-Keep the pipelines green: red pipelines are worked before the queue. The read-only view of the same check is `/optivem:status`. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; settings: `CFG=$(bash "$S/config.sh")`.
+Keep the pipelines green: red pipelines are worked before the queue. The read-only view of the same check is `/optivem:status`. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; settings: `bash "$S/config.sh" --get <key>`.
 
 ## Check
 

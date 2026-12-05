@@ -6,7 +6,7 @@ argument-hint: "[--repo <owner/repo|path> | --workspace]"
 
 A short, read-only picture of where the work stands: open tickets per status, red pipelines, and what is waiting on the user. It changes nothing (no claims, moves, comments, labels or filed issues); to fix what it shows, run `/optivem:implement-issues` (red pipelines first). Plugin gaps are filed as improvement tickets without asking (`implement-issues` rules).
 
-`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings per repo (README → Settings): `CFG=$(bash "$S/config.sh" <clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`.
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings per repo (README → Settings): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`).
 
 ## Scope
 

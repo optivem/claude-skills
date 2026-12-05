@@ -19,7 +19,7 @@ Otherwise `$ARGUMENTS` supports:
 
 A commit message is required whenever a repo has changes. If none is given, look at the diff, suggest a message, and wait for approval. Never invent one silently.
 
-`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh")`, read with `jq -r '.<key> // empty' <<<"$CFG"`.
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `bash "$S/config.sh" --get <key>` (empty for null).
 
 ## With a configured command
 

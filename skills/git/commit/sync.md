@@ -5,7 +5,7 @@ Pull then push without committing anything. Unlike a commit, it skips repos with
 - `--sync`: the current repo.
 - `--sync --all`: every repo in the workspace.
 
-`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh")`, read with `jq -r '.<key> // empty' <<<"$CFG"`.
+`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `bash "$S/config.sh" --get <key>` (empty for null).
 
 ## With a configured command
 

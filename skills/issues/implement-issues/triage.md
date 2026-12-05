@@ -2,7 +2,7 @@
 
 Triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then close the done, obsolete and duplicate ones with an evidence comment (a default). With a reachable board, also propose the queue from the still-valid intake issues and move them as the user approves. Run in step 2's read-only subagent: it returns the report and its questions and changes nothing; implement-issues asks them in its step 4 batch and applies them at step 5 (**Apply** below).
 
-`$S` is the plugin's `scripts` folder (`${CLAUDE_SKILL_DIR}/../../../scripts`). Settings: `CFG=$(bash "$S/config.sh" <target clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`.
+`$S` is the plugin's `scripts` folder (`${CLAUDE_SKILL_DIR}/../../../scripts`). Settings: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys).
 
 ## Workspace mode (`--workspace`)
 
