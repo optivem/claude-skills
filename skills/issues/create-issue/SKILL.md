@@ -1,7 +1,7 @@
 ---
 name: create-issue
 description: Turn an idea, a bug, a backlog item or a hand-off into a GitHub issue in the repo that will do the work. Drafts the issue, settles open questions with the user, checks for duplicates, and creates it (in the repo board's intake status, if the repo has a board) only after the user approves.
-argument-hint: "[idea | bug description | hand-off]"
+argument-hint: "[idea | bug description | hand-off | list or transcript] [--defer-questions]"
 ---
 
 Turn an idea, a bug, a backlog item or a hand-off into a GitHub issue in the repo that will do the work. Drafts the issue, settles open questions with the user, checks for duplicates, and creates it only after the user approves. No code changes and no plan file: the issue is the single source of truth for the work.
@@ -17,7 +17,19 @@ Turn an idea, a bug, a backlog item or a hand-off into a GitHub issue in the rep
 
 `$ARGUMENTS` is free-form: one idea, several ideas, a bug description, or a hand-off ("next session: do X, Y"). If empty, ask for it in one line.
 
-Several unrelated ideas → one issue each, drafted together and approved together in one table.
+Several ideas, a list or a transcript → [Batch mode](#batch-mode).
+
+## Batch mode
+
+For a list or a voice-note transcript, run the phases once for the whole batch:
+
+1. **Split**: extract the work items and drop chit-chat. One issue per item.
+2. **Route** each item per Phase 1 (target repo = the repo whose code changes; strategy items to `strategyRepo`). Resolve repos with `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh"` (`<owner/repo> <path>` per line).
+3. **Duplicates** per repo (Phase 1 step 2). A hit becomes a "comment on #N instead" row in the same table, not a separate question.
+4. **One table** (title, repo, labels, one-line summary; parent or blocked-by where set) and **all open questions** underneath, each with a recommendation. One approval covers the batch.
+5. **Create in dependency order** (parents and blockers first, otherwise stable), so references and links use real numbers. Parent/sub-issue and blocked-by links between issues of the batch go through `link.sh` (Phase 4). Phase 4 board steps run per issue; look up board ids once per board per run.
+
+**Called from another skill** (`--defer-questions`, or the prompt says it is called from `/optivem:manage`): do steps 1-4 but do not ask. Return the table and open questions to the caller, which asks them in its up-front batch. Create (step 5) only on the caller's go-ahead.
 
 ## Settings
 

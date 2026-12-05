@@ -52,7 +52,7 @@ Skills are grouped in folders by area under `skills/`; the folder doesn't change
 
 | Folder | Skill | What it does |
 |---|---|---|
-| `issues/` | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue |
+| `issues/` | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue; batch mode turns a list or transcript into several issues across repos with one approval |
 | | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue |
 | | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5) |
 | | `fix-failure` | Root-cause a failure (CI run, log, stack trace), file it, and optionally solve it |
