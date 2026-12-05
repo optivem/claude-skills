@@ -5,9 +5,10 @@
 #   - `gh api` on a `/contents/` path             -> clone the repo locally instead
 # A command line that starts with OPTIVEM_ALLOW_RAW_GIT=1 (bash) or $env:OPTIVEM_ALLOW_RAW_GIT=1
 # (PowerShell) is allowed raw git for the whole line. The gh api rule has no override.
-# The git rule looks only at code: heredoc bodies and quoted strings are data and are ignored, except
-# what runs as code (a `bash -c` / `sh -c` / `eval` payload, a heredoc fed to a shell, a `$(...)` or
-# backtick substitution inside double quotes). Tests: scripts/tests/guard-shell.test.sh.
+# The git rule looks only at code: `#` comments, heredoc bodies and quoted strings are data and are
+# ignored, except what runs as code (a `bash -c` / `sh -c` / `eval` payload, a `pwsh` / `powershell`
+# `-Command` / `-c` payload, a heredoc fed to a shell, a `$(...)` or backtick substitution inside double
+# quotes). Tests: scripts/tests/guard-shell.test.sh.
 set -euo pipefail
 set -f  # no globbing while splitting words
 export LC_ALL=C  # byte-wise string indexing (fast on long heredocs)
@@ -25,13 +26,20 @@ block() { echo "optivem: $1" >&2; exit 2; }
 # A shell program (optionally behind env assignments / wrappers), as a regex fragment.
 shell_re='(^|[[:space:];&|(])(sudo[[:space:]]+|env[[:space:]]+|command[[:space:]]+|exec[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)(\.exe)?'
 
+# PowerShell program, and its -Command option (any unambiguous prefix, case-insensitive), as regexes
+# for lower-cased text.
+pwsh_re='(^|[[:space:];&|(])([^[:space:]]*[/\\])?(pwsh|powershell)(\.exe)?'
+pwsh_cmd_re='-(c|co|com|comm|comma|comman|command|commandwithargs|cwa)'
+
 # True when the text before a quoted string ($1: the last few hundred bytes of output) makes that
-# string code: `bash -c`, `sh -lc`, `eval`.
+# string code: `bash -c`, `sh -lc`, `eval`, `pwsh -Command`, `powershell -NoProfile -c`.
 is_code_arg() {
   local sep=$'*[;&|(){}`\n]'
   local seg="${1##$sep}"
   [[ "$seg" =~ ${shell_re}([[:space:]]+-[A-Za-z]+)*[[:space:]]+-[A-Za-z]*c[A-Za-z]*[[:space:]]*$ ]] && return 0
   [[ "$seg" =~ (^|[[:space:]])eval([[:space:]].*)?$ ]] && return 0
+  seg="${seg,,}"
+  [[ "$seg" =~ ${pwsh_re}([[:space:]]+[^[:space:]]+)*[[:space:]]+${pwsh_cmd_re}[[:space:]]*$ ]] && return 0
   return 1
 }
 
@@ -42,7 +50,7 @@ is_code_arg() {
 sanitize() {
   local rest="$1" nl=$'\n'
   local out="" c pre body sub inner r depth word dash line feed lstart=0 h tl
-  local plain=$'[\\\\\'"<\n]' dq='[\\"$`]'
+  local plain=$'[\\\\\'"<#\n]' dq='[\\"$`]'
   local -a hd_words=() hd_dash=()
   while [ -n "$rest" ]; do
     pre="${rest%%$plain*}"; out+="$pre"; rest="${rest:${#pre}}"
@@ -50,6 +58,13 @@ sanitize() {
     c="${rest:0:1}"
     case "$c" in
       \\) out+="${rest:0:2}"; rest="${rest:2}" ;;
+      '#')
+        # A `#` that starts a word starts a comment, up to the end of the line.
+        if [ -z "$out" ] || [[ "${out: -1}" =~ [[:space:]\;\&\|\(\)] ]]; then
+          pre="${rest%%"$nl"*}"; rest="${rest:${#pre}}"
+        else
+          out+='#'; rest="${rest:1}"
+        fi ;;
       "'"|'"')
         rest="${rest:1}"; body=""; sub=""
         if [ "$c" = "'" ]; then
@@ -142,20 +157,33 @@ sanitize() {
 # Split into simple commands on ; & | ( ) { } ` and newlines, then inspect each one's words.
 # $1: git (the sanitized text) or gh (the raw text, so quoted /contents/ paths still count).
 check() {
-  local rule="$1" seg i n prog j
+  local rule="$1" seg i n prog j lw
   local -a w
   while IFS= read -r seg; do
     read -r -a w <<<"$seg" || true
-    i=0; n=${#w[@]}
-    # Skip env assignments, the PowerShell call operator and command wrappers.
-    while [ "$i" -lt "$n" ]; do
-      case "${w[$i]}" in
-        *=*|'$env:'*|env|command|exec|time|nohup|sudo) i=$((i + 1)) ;;
-        *) break ;;
+    i=0; n=${#w[@]}; prog=""
+    while :; do
+      # Skip env assignments, the PowerShell call operator and command wrappers.
+      while [ "$i" -lt "$n" ]; do
+        case "${w[$i]}" in
+          *=*|'$env:'*|env|command|exec|time|nohup|sudo) i=$((i + 1)) ;;
+          *) break ;;
+        esac
+      done
+      [ "$i" -lt "$n" ] || break
+      prog="${w[$i]//[\"\']/}"; prog="${prog##*[/\\]}"; prog="${prog%.exe}"
+      # An unquoted `pwsh -Command git push`: its payload words are the command.
+      case "${prog,,}" in
+        pwsh|powershell)
+          for ((j = i + 1; j < n; j++)); do
+            lw="${w[$j],,}"
+            [[ "$lw" =~ ^${pwsh_cmd_re}$ ]] && break
+          done
+          if [ "$j" -lt "$((n - 1))" ]; then i=$((j + 1)); prog=""; continue; fi ;;
       esac
+      break
     done
-    [ "$i" -lt "$n" ] || continue
-    prog="${w[$i]//[\"\']/}"; prog="${prog##*[/\\]}"; prog="${prog%.exe}"
+    [ -n "$prog" ] || continue
     case "$rule:$prog" in
       git:git)
         [ "$allow_git" -eq 1 ] && continue

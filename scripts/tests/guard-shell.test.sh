@@ -36,6 +36,15 @@ expect block "eval 'git push'"
 expect block "bash <<'EOF'${nl}git commit -m x${nl}EOF"
 expect block "cat <<EOF | bash${nl}git push${nl}EOF"
 expect block "cat > f <<'EOF'${nl}data${nl}EOF${nl}git push"
+expect block "# note${nl}git push"
+expect block "echo a # note${nl}git commit -m x"
+expect block 'echo $# && git push'
+expect block 'pwsh -Command "git push"'
+expect block "powershell -c 'git commit -m x'"
+expect block 'pwsh.exe -NoProfile -ExecutionPolicy Bypass -Command "cd x; git pull"'
+expect block 'powershell -COMMAND "Set-Location x; git push"'
+expect block 'pwsh -Command git push'
+expect block 'pwsh -NoProfile -c git -C repo commit -m x'
 
 # Allowed: git words only as data.
 expect allow "cat > f <<'EOF'${nl}git commit -qm init${nl}EOF"
@@ -48,6 +57,14 @@ expect allow "python3 -c 'print(\"git commit -m x\")'"
 expect allow 'gh api repos/o/r/issues -f body="run git push later"'
 expect allow 'git status && git log --oneline'
 expect allow 'grep -n "git commit" scripts/*.sh'
+expect allow 'echo hi # git push'
+expect allow 'echo hi # do this; git push'
+expect allow 'ls # then: cd x && git push'
+expect allow 'echo a  # (git commit) `git pull` $(git push)'
+expect allow "# git commit -m x${nl}echo done"
+expect allow 'pwsh -Command "Write-Output done"'
+expect allow "pwsh -c 'echo \"git push\"'"
+expect allow 'pwsh -File build.ps1'
 
 # OPTIVEM_ALLOW_RAW_GIT=1 keeps working.
 expect allow 'OPTIVEM_ALLOW_RAW_GIT=1 git -C repo add -- f && git -C repo commit -m x && git -C repo push'
