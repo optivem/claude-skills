@@ -2,7 +2,8 @@
 # Run unattended /optivem:implement-issues cycles (e.g. from a morning cron job or Windows Task Scheduler), each in a
 # fresh `claude -p` session with stop conditions, and save each cycle's output to a log file.
 #
-# Usage: morning.sh [-C <clone-dir>] [--once] [--max-turns N] [--max-budget-usd X] [--log-dir D] [--dry-run] [implement-issues args...]
+# Usage: morning.sh [-C <clone-dir>] [--once] [--max-turns N] [--max-budget-usd X] [--log-dir D] [--tracking <owner/repo#N>]
+#                   [--dry-run] [implement-issues args...]
 #        morning.sh --install [bin-dir]   copy this script to <bin-dir>/optivem-morning (default ~/.local/bin): a
 #                                         launcher with a stable path for cron or Task Scheduler
 #   -C <clone-dir>       the repo to run in (default: the current directory)
@@ -13,6 +14,8 @@
 #                        estimate that can overshoot; subagent spend counts)
 #   --log-dir D          where the logs go (default ~/.claude/optivem-runs); one file per cycle,
 #                        implement-issues-<time>-c<cycle>.log
+#   --tracking <ref>     the run's tracking issue, for the stop notice below (default: the newest open
+#                        `Implement run` issue in the strategyRepo setting's repo, else the clone's repo)
 #   --dry-run            print the looped claude command and the cycle cap instead of running it
 #   implement-issues args  passed on, e.g. --workspace or --repo api; --unattended is always added
 #
@@ -22,12 +25,17 @@
 # (version.sh update) only when `claude plugin validate .` passes there, so the next cycle runs the new skills.
 # --permission-prompts none (Claude Code v2.1.259+) denies any call that would prompt; it is added when this
 # claude lists it. Exit code: the last cycle's claude exit code.
+# Stop notice (optivem/claude-skills#134): when the loop stops at maxCycles with work left (last outcome
+# `continue`; not with --once) or on `no-progress`, it comments on the tracking issue why it stopped and what is
+# left (its unticked checklist lines), and sends a phone push through a short `claude -p` with the
+# PushNotification tool where that tool is available. No tracking issue (or strategyRepo "none"): a log line
+# instead of the comment.
 # Run from outside a plugin folder (the optivem-morning launcher), it finds the installed plugin with
 # `claude plugin list --json` and runs that copy's morning.sh, so the launcher always runs the current version.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 if [ "${1:-}" = --install ]; then
   bin="${2:-$HOME/.local/bin}"
@@ -45,13 +53,14 @@ if [ ! -f "$here/../.claude-plugin/plugin.json" ] && [ -z "${OPTIVEM_MORNING_RES
   OPTIVEM_MORNING_RESOLVED=1 exec bash "$plugin/scripts/morning.sh" "$@"
 fi
 
-dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false args=()
+dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false tracking="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --max-turns) [[ "${2:-}" =~ ^[0-9]+$ ]] || usage; turns="$2"; shift 2 ;;
     --max-budget-usd) [[ "${2:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]] || usage; budget="$2"; shift 2 ;;
     --log-dir) [ -n "${2:-}" ] || usage; logdir="$2"; shift 2 ;;
+    --tracking) [[ "${2:-}" =~ ^[^/[:space:]]+/[^#[:space:]]+#[0-9]+$ ]] || usage; tracking="$2"; shift 2 ;;
     --dry-run) dry=true; shift ;;
     --once) once=true; shift ;;
     -h|--help) usage ;;
@@ -72,7 +81,9 @@ if $once; then cycles=1; fi
 
 if $dry; then
   echo "# up to $cycles cycle(s), each a fresh session, until optivem-cycle: done or no-progress:"
-  printf '%q ' "${cmd[@]}"; echo; exit 0
+  printf '%q ' "${cmd[@]}"; echo
+  echo "# stopped at maxCycles or no-progress with work left: comment on ${tracking:-the newest open Implement run issue} and send a push"
+  exit 0
 fi
 
 # The plugin's own repo: its manifest names the repository this plugin comes from.
@@ -80,6 +91,42 @@ own_repo=false own="$(jq -r '.repository // empty' "$here/../.claude-plugin/plug
 if [ -n "$own" ] && [ -f .claude-plugin/plugin.json ] && [ "$(jq -r '.repository // empty' .claude-plugin/plugin.json 2>/dev/null | tr -d '\r')" = "$own" ]; then
   own_repo=true
 fi
+
+# The stop notice (see the header). $1: why it stopped; $2: the last cycle's log. Never fails the run.
+notify() (
+  set +e
+  why="$1" log="$2" repo="" num="" body="" left="" msg=""
+  . "$here/lib.sh"
+  if [ -n "$tracking" ]; then
+    repo="${tracking%#*}" num="${tracking##*#}"
+  else
+    repo="$(bash "$here/config.sh" --get strategyRepo . 2>/dev/null | tr -d '\r')"
+    [ -n "$repo" ] || repo="$(repo_of . 2>/dev/null)"
+    if [ "$repo" != none ] && [ -n "$repo" ]; then
+      num="$(gh api "repos/$repo/issues?state=open&per_page=30" \
+        --jq '[.[] | select(.pull_request | not) | select(.title | test("^Implement run"))][0].number // empty' 2>/dev/null | tr -d '\r')"
+    fi
+  fi
+  msg="optivem morning run stopped: $why."
+  if [ -n "$num" ]; then
+    body="$(gh api "repos/$repo/issues/$num" --jq '.body // ""' 2>/dev/null | tr -d '\r')"
+    left="$(grep -E '^[[:space:]]*- \[ \]' <<<"$body" | sed -E 's/^[[:space:]]*- \[ \] */- /' | head -n 30)"
+    if gh api -X POST "repos/$repo/issues/$num/comments" -f body="$(printf '%s\n\n%s\n\n%s\n' "Morning run stopped: $why." \
+         "Left in this run ($(grep -c . <<<"$left") unticked):${left:+$'\n'$left}" \
+         "Run morning.sh again (or /optivem:implement-issues) to go on. Log: $log")" >/dev/null 2>>"$log"; then
+      echo "optivem: stop notice posted on $repo#$num"; msg+=" See $repo#$num."
+    else
+      echo "optivem: could not comment on $repo#$num (see $log)"
+    fi
+  else
+    echo "optivem: no tracking issue found (strategyRepo: ${repo:-unknown}); stop notice not posted"
+  fi
+  local_cmd=(claude -p "Send exactly one push notification with the PushNotification tool, text: \"$msg\" If that tool is not available, do nothing. Do nothing else." --permission-mode auto --max-turns 3 --max-budget-usd 0.5)
+  if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then local_cmd+=(--permission-prompts none); fi
+  { echo "# $(date -Iseconds) push notification"; "${local_cmd[@]}" </dev/null; } >>"$log" 2>&1 \
+    || echo "optivem: push notification failed (see $log)"
+  true
+)
 
 mkdir -p "$logdir"
 rc=0 n=0 outcome=""
@@ -104,5 +151,11 @@ while [ "$n" -lt "$cycles" ]; do
     fi
   fi
 done
-[ "$outcome" = continue ] && [ "$n" -ge "$cycles" ] && echo "optivem: stopped at maxCycles ($cycles); work is left for the next run"
+if [ "$outcome" = continue ] && [ "$n" -ge "$cycles" ]; then
+  echo "optivem: stopped at maxCycles ($cycles); work is left for the next run"
+  $once || notify "it reached maxCycles ($cycles) while cycle $n still had work (optivem-cycle: continue)" "$log"
+elif [ "$outcome" = no-progress ]; then
+  echo "optivem: stopped on no-progress; work is left for the next run"
+  notify "cycle $n of up to $cycles closed nothing (optivem-cycle: no-progress)" "$log"
+fi
 exit "$rc"
