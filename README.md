@@ -82,6 +82,8 @@ The plugin ships `PreToolUse` hooks (`hooks/hooks.json`) that enforce three rule
 
 Other git commands (`status`, `log`, `diff`, `fetch`, `add`, `rebase --continue`, ...) and `gh optivem commit` are not affected. To allow raw git, start the command line with `OPTIVEM_ALLOW_RAW_GIT=1` (PowerShell: `$env:OPTIVEM_ALLOW_RAW_GIT=1;`); the single leading prefix allows every git command on that line. The plugin's own plain-git fallbacks use it; otherwise Claude uses it only when you explicitly ask for a single git operation.
 
+A `PermissionDenied` hook (`scripts/record-denial.sh`) records each call that auto mode's classifier denies (not your own denials or deny rules) as one line in `<repo>/.git/optivem-denied.log` (outside a repo: `~/.claude/optivem-denied.log`): time, tool, the command or path, and the reason. It does not ask for a retry, so the denial stands; an unattended `/optivem:manage` run reads the log after each ticket, parks that ticket with the denial in its comment and **Needs you**, and carries on. Claude Code documents this event for hooks in general; plugin hooks use the same schema, but plugin support for it is not stated explicitly.
+
 ### Allow the commit and sync scripts
 
 In auto mode Claude Code judges each shell call on its own, and it has refused unattended commits (even through `scripts/commit.sh`) while letting the same command through elsewhere. An explicit allow rule is resolved before that check, so commits stop being refused. `/optivem:setup` offers to add these to the repo's `.claude/settings.json` (committed, so cloud sessions read it; your `~/.claude/settings.json` is the alternative):

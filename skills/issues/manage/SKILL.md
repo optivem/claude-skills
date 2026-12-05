@@ -51,6 +51,8 @@ After the up-front answers the run never waits on a question. Decide everything 
 - **A decision expensive to rework** (architecture, schema or settings shape, data loss, a release, spending money).
 - **A blocked tool call** (a permission refusal, a refused push, `commit.sh` exit 6 or 7). Save the ticket's uncommitted work as a patch (`git -C <clone> diff -- <files> > <scratchpad>/<repo>-<N>.patch`), then restore those files (`git -C <clone> checkout HEAD -- <files>`). Later tickets that touch the same files are parked too.
 
+**Denial log**: the plugin's `PermissionDenied` hook appends each call auto mode denied to a log (path: `bash "$S/record-denial.sh" --log <clone dir>`; one JSON line: time, tool_name, summary, reason). After each worker or inline ticket, read it; any line means that ticket hit a blocked tool call: park it as above, quote the summary and reason in its comment, its tracking-table status and **Needs you**, then empty the log (`: > <log>`).
+
 To park: unassign yourself, set its board Status back to ready (no board: it stays open), add the `parked` label only if the repo has it (`gh api repos/<owner/repo>/labels/parked`), and comment the question (or the refusal and the patch file) with a recommended answer. List it under **Needs you**.
 
 ## Notifications

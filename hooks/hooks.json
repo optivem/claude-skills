@@ -1,5 +1,5 @@
 {
-  "description": "optivem guards: block raw git commit/push/pull, worktree-isolated agents, and gh api reads of /contents/ paths",
+  "description": "optivem guards: block raw git commit/push/pull, worktree-isolated agents, and gh api reads of /contents/ paths; record auto-mode denials for unattended runs",
   "hooks": {
     "PreToolUse": [
       {
@@ -12,6 +12,13 @@
         "matcher": "Agent",
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/guard-agent.sh\"" }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/record-denial.sh\"" }
         ]
       }
     ]
