@@ -8,7 +8,7 @@ A short, read-only picture of where the work stands: open tickets per status, re
 
 `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings per repo (README → Settings): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`).
 
-**Version first**: run `bash "$S/version.sh" --check` (silent when current or offline) and put any line it prints at the top of your output.
+**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
 ## Scope
 

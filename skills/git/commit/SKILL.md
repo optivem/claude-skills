@@ -21,7 +21,7 @@ A commit message is required whenever a repo has changes. If none is given, writ
 
 `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `bash "$S/config.sh" --get <key>` (empty for null).
 
-**Version first**: run `bash "$S/version.sh" --check` (silent when current or offline) and put any line it prints at the top of your output.
+**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
 ## With a configured command
 

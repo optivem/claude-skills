@@ -6,7 +6,7 @@ argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | l
 
 Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-off, a list or a transcript into GitHub issues, each in the repo that will do the work. One input can become several tickets (batch mode). Drafts each issue, checks for duplicates, and creates it without asking for approval (a default) and reports it; only questions that decide which tickets exist are asked first, the rest are written onto the ticket for the `implement` up-front batch. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer, defaults are not asked, and plugin gaps are filed as improvement tickets without asking (`implement` rules).
 
-**Version first**: run `bash "$S/version.sh" --check` (silent when current or offline) and put any line it prints at the top of your output.
+**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
 ## When to use which command
 
