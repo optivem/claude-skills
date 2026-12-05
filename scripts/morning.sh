@@ -14,8 +14,9 @@
 #                        estimate that can overshoot; subagent spend counts)
 #   --log-dir D          where the logs go (default ~/.claude/optivem-runs); one file per cycle,
 #                        implement-issues-<time>-c<cycle>.log
-#   --tracking <ref>     the run's tracking issue, for the stop notice below (default: the newest open
-#                        `Implement run` issue in the strategyRepo setting's repo, else the clone's repo)
+#   --tracking <ref>     the run's tracking issue, for the stop notice below (default: the last cycle's
+#                        `optivem-tracking: owner/repo#N` line, else the newest open `Implement run` issue
+#                        in the strategyRepo setting's repo, else the clone's repo)
 #   --dry-run            print the looped claude command and the cycle cap instead of running it
 #   implement-issues args  passed on, e.g. --workspace or --repo api; --unattended is always added
 #
@@ -37,7 +38,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 if [ "${1:-}" = --install ]; then
   bin="${2:-$HOME/.local/bin}"
@@ -55,14 +56,14 @@ if [ ! -f "$here/../.claude-plugin/plugin.json" ] && [ -z "${OPTIVEM_MORNING_RES
   OPTIVEM_MORNING_RESOLVED=1 exec bash "$plugin/scripts/morning.sh" "$@"
 fi
 
-dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false tracking="" args=()
+dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false tracking="" tracking_given=false args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --max-turns) [[ "${2:-}" =~ ^[0-9]+$ ]] || usage; turns="$2"; shift 2 ;;
     --max-budget-usd) [[ "${2:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]] || usage; budget="$2"; shift 2 ;;
     --log-dir) [ -n "${2:-}" ] || usage; logdir="$2"; shift 2 ;;
-    --tracking) [[ "${2:-}" =~ ^[^/[:space:]]+/[^#[:space:]]+#[0-9]+$ ]] || usage; tracking="$2"; shift 2 ;;
+    --tracking) [[ "${2:-}" =~ ^[^/[:space:]]+/[^#[:space:]]+#[0-9]+$ ]] || usage; tracking="$2"; tracking_given=true; shift 2 ;;
     --dry-run) dry=true; shift ;;
     --once) once=true; shift ;;
     -h|--help) usage ;;
@@ -92,7 +93,7 @@ if $once; then cycles=1; fi
 if $dry; then
   echo "# up to $cycles cycle(s), each a fresh session, until optivem-cycle: done or no-progress:"
   printf '%q ' "${cmd[@]}"; echo
-  echo "# stopped at maxCycles or no-progress with work left: comment on ${tracking:-the newest open Implement run issue} and send a push"
+  echo "# stopped at maxCycles or no-progress with work left: comment on ${tracking:-the optivem-tracking issue of the cycle, else the newest open Implement run issue} and send a push"
   exit 0
 fi
 
@@ -147,6 +148,9 @@ while [ "$n" -lt "$cycles" ]; do
   rc=0
   "${cmd[@]}" </dev/null >>"$log" 2>&1 || rc=$?
   outcome="$(grep -oE 'optivem-cycle: *(continue|done|no-progress)' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
+  # The run names its tracking issue (optivem/claude-skills#156); an explicit --tracking wins.
+  seen="$(grep -oE 'optivem-tracking: *[^/[:space:]]+/[^#[:space:]]+#[0-9]+' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
+  if [ -n "$seen" ] && ! $tracking_given; then tracking="$seen"; fi
   echo "# $(date -Iseconds) exit $rc, outcome ${outcome:-none}" >>"$log"
   echo "optivem: cycle $n of up to $cycles finished (exit $rc, outcome ${outcome:-none}); log: $log"
   [ "$rc" -eq 0 ] && [ "$outcome" = continue ] || break

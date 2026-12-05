@@ -16,7 +16,7 @@ cat > "$tmp/bin/claude" <<'SH'
 #!/usr/bin/env bash
 case "${1:-} ${2:-}" in
   "--help "*) echo "  --permission-prompts <target>" ;;
-  "-p /optivem:implement-issues"*) echo "summary"; echo "optivem-cycle: $STUB_OUTCOME" ;;
+  "-p /optivem:implement-issues"*) echo "summary"; [ -z "${STUB_TRACKING:-}" ] || echo "optivem-tracking: $STUB_TRACKING"; echo "optivem-cycle: $STUB_OUTCOME" ;;
   "-p "*) printf '%s\n' "$2" >> "$STUB_DIR/push" ;;
 esac
 SH
@@ -79,6 +79,13 @@ ok "comment posted on o/r#77" "$([ -f "$STUB_DIR/comment-77" ] && [ ! -f "$STUB_
 ok "comment says why" "$(grep -q 'no-progress' "$STUB_DIR/comment-77"; echo $?)"
 ok "push sent" "$([ -f "$STUB_DIR/push" ]; echo $?)"
 
+case="optivem-tracking line (optivem/claude-skills#156)"
+settings; STUB_TRACKING=o/r#55 run continue
+ok "comment posted on o/r#55, not the searched o/r#40" "$([ -f "$STUB_DIR/comment-55" ] && [ ! -f "$STUB_DIR/comment-40" ]; echo $?)"
+ok "push names o/r#55" "$(grep -q 'o/r#55' "$STUB_DIR/push"; echo $?)"
+settings; STUB_TRACKING=o/r#55 run no-progress --tracking o/r#77
+ok "an explicit --tracking wins" "$([ -f "$STUB_DIR/comment-77" ] && [ ! -f "$STUB_DIR/comment-55" ]; echo $?)"
+
 case="done"
 settings; run done
 ok "no comment" "$(! ls "$STUB_DIR"/comment-* >/dev/null 2>&1; echo $?)"
@@ -101,7 +108,7 @@ ok "says so" "$(grep -q 'no tracking issue found (strategyRepo: o/none)' <<<"$ou
 
 case="--dry-run"
 settings; run continue --dry-run
-ok "names the stop notice" "$(grep -q 'comment on the newest open Implement run issue' <<<"$out"; echo $?)"
+ok "names the stop notice" "$(grep -q 'comment on the optivem-tracking issue of the cycle, else the newest open Implement run issue' <<<"$out"; echo $?)"
 ok "runs no cycle" "$(! grep -q 'finished' <<<"$out"; echo $?)"
 
 case="plugin version line (optivem/claude-skills#168)"
