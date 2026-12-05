@@ -54,23 +54,7 @@ fi
 g() { git -C "$d" "$@" >&2; }
 # Per-clone lock around the commit, shared with sync.sh (same lock, same rules; see there), so parallel lanes in
 # one clone never commit, pull or push at once (optivem/claude-skills#187).
-lock_dir=""
-lock() {
-  local gd start pid
-  gd="$(cd "$d" && cd "$(git rev-parse --git-common-dir)" && pwd)" || return 0
-  lock_dir="$gd/optivem.lock"; start="$(date +%s)"
-  until mkdir "$lock_dir" 2>/dev/null; do
-    pid="$(cat "$lock_dir/pid" 2>/dev/null)" || pid=""
-    if { [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; } || [ $(($(date +%s) - start)) -ge "${OPTIVEM_LOCK_STALE:-120}" ]; then
-      echo "optivem: taking over the stale lock $lock_dir" >&2
-      mv "$lock_dir" "$lock_dir.stale.$$" 2>/dev/null && rm -rf "$lock_dir.stale.$$"
-      continue
-    fi
-    sleep 0.2
-  done
-  echo "$$" >"$lock_dir/pid"
-}
-unlock() { [ -z "$lock_dir" ] || rm -rf "$lock_dir"; lock_dir=""; }
+. "$here/lock.sh"
 trap unlock EXIT
 default_branch() {
   local b
