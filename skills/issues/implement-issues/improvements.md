@@ -30,10 +30,12 @@ Title `<skill>: <the gap, in a few words>`. Body in the plugin's issue format: *
 
 ## File
 
+**Always through `improve.sh`, never a raw `gh api .../issues` call** (optivem/claude-skills#159): also when the user asks in plain words, outside a skill run, to record a bug or idea in the plugin's repo. Only the script dedupes, labels `from-users` and puts the ticket on the board's backlog. For a Bug, Feature or Task type, pass `--type <T>` to `file`.
+
 For each approved draft (body in a scratch file):
 
 1. `bash "$S/improve.sh" search <3-5 key words>`; if an open issue covers it, `bash "$S/improve.sh" plus-one <N> <body-file>` (a +1 and the new case as a comment) instead of filing.
-2. Otherwise `bash "$S/improve.sh" file "<title>" <body-file>` (labelled `from-users`; it also puts the issue in the improvement repo board's backlog, or says the board's Auto-add workflow will).
+2. Otherwise `bash "$S/improve.sh" file [--type Bug|Feature|Task] "<title>" <body-file>` (labelled `from-users`; it also puts the issue in the improvement repo board's backlog, or says the board's Auto-add workflow will).
 3. Exit 4: it printed a prefilled `issues/new` link (or the issue URL to react on): give it to the user to click.
 
 Report the issue URLs.

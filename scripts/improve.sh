@@ -4,11 +4,14 @@
 #        improve.sh [-C <dir>] search <words>                open issues in improvementRepo matching 2/3 of the words (one
 #                                                            cached list call, matched locally; no search API):
 #                                                            "#<N> <title>" per line (dedupe before filing)
-#        improve.sh [-C <dir>] file <title> <body-file>      file it, labelled from-users; prints the issue URL, then
-#                                                            puts it in the improvement repo board's backlog (board.sh)
+#        improve.sh [-C <dir>] file [--type <T>] <title> <body-file>
+#                                                            file it, labelled from-users (and of issue type <T>: Bug,
+#                                                            Feature or Task); prints the issue URL, then puts it in
+#                                                            the improvement repo board's backlog (board.sh)
 #        improve.sh [-C <dir>] plus-one <N> [<body-file>]    a +1 reaction on #N, and the file as a comment
 #        improve.sh [-C <dir>] link <title> <body-file>      print a prefilled issues/new link instead
 #        improve.sh [-C <dir>] count                         from-users issues: last 7 days, open, open by skill
+# The only way to file in the improvement repo: never a raw `gh api .../issues` POST (optivem/claude-skills#159).
 # -C picks the repo whose settings apply (default: the current directory). Titles start with the skill name
 # ("implement-issues: ..."), so `count` can group by it.
 #
@@ -17,7 +20,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 dir=.
@@ -84,9 +87,24 @@ case "$cmd" in
       | map(select(.s > 0 and .s * 3 >= $n * 2 and (.s >= 2 or $n == 1))) | sort_by(-.s) | .[:10][] | "#\(.i.number) \(.i.title)"' "$cache"
     ;;
   file)
+    type=""
+    if [ "${1:-}" = --type ]; then
+      [ $# -ge 2 ] && [[ "$2" =~ ^(Bug|Feature|Task)$ ]] || usage
+      type="$2"; shift 2
+    fi
     [ $# -eq 2 ] && [ -f "$2" ] || usage
-    if url="$(ghs api -X POST "repos/$repo/issues" -f title="$1" -F body=@"$2" -f 'labels[]=from-users' \
-        --jq .html_url 2>/dev/null)"; then
+    args=(api -X POST "repos/$repo/issues" -f title="$1" -F body=@"$2" -f 'labels[]=from-users' --jq .html_url)
+    # REST takes the issue type in the create call; an owner without issue types refuses it, so retry without.
+    if [ -n "$type" ] && url="$(ghs "${args[@]}" -f type="$type" 2>/dev/null)"; then
+      :
+    elif [ -n "$type" ] && url="$(ghs "${args[@]}" 2>/dev/null)"; then
+      echo "optivem: filed without the issue type $type ($repo refused it)" >&2
+    elif [ -z "$type" ] && url="$(ghs "${args[@]}" 2>/dev/null)"; then
+      :
+    else
+      url=""
+    fi
+    if [ -n "$url" ]; then
       echo "$url"
       intake "$url"
     else
