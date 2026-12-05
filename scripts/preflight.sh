@@ -21,7 +21,8 @@
 # one: its download hosts are probed, all reachable: `info toolchain` with the install line the run runs itself, a blocked
 # host: `warn toolchain` naming it, with a setup-script line; docker can't be installed there: `info`),
 # an installed one older than the repo pins (global.json, .nvmrc/.node-version, engines.node, pom.xml/build.gradle): `warn toolchain`,
-# the image registries the repos' compose files pull from (cloud, with docker: each host probed; blocked: `warn registry`),
+# the image registries the repos' compose files pull from (cloud, with docker: each host probed, for Docker Hub also its auth and
+# blob hosts; blocked: `warn registry`),
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
@@ -81,6 +82,10 @@ registry_of() { # <image>: its registry host; no host part (first path segment w
   local first="${1%%/*}"
   if [ "$first" != "$1" ] && { case "$first" in *.*|*:*|localhost) true ;; *) false ;; esac; }; then echo "$first"
   else echo registry-1.docker.io; fi
+}
+hub_hosts="registry-1.docker.io auth.docker.io production.cloudflare.docker.com"
+reg_hosts() { # <registry host>: every host a pull from it needs; Docker Hub also needs its auth and blob hosts (optivem/claude-skills#223)
+  if [ "$1" = registry-1.docker.io ]; then echo "$hub_hosts"; else echo "$1"; fi
 }
 # Download hosts probe (optivem/claude-skills#212): one HTTPS HEAD request through the session's proxy, 3s, cached per host.
 # OPTIVEM_PROBE_CURL overrides the curl command (tests). A blocked host (proxy refusal) or no network: not reachable.
@@ -171,7 +176,7 @@ if $needs_mode; then
     | sort | while read -r h imgs; do
       if [ "$h" = skip ]; then echo "skip $imgs"; continue; fi
       case "$h" in localhost|localhost:*|127.*) continue ;; esac
-      probe "$h" && echo "host $h reachable image:$imgs" || echo "host $h blocked image:$imgs"
+      for x in $(reg_hosts "$h"); do probe "$x" && echo "host $x reachable image:$imgs" || echo "host $x blocked image:$imgs"; done
     done
   exit 0
 fi
@@ -354,8 +359,11 @@ if command -v docker >/dev/null 2>&1 && [ ${#images[@]} -gt 0 ]; then
     repos="$(awk -F'\t' -v h="$h" '$1 == h { print $3 }' <<<"$regs" | sort -u | paste -sd, - | sed 's/,/, /g')"
     case "$h" in
       localhost|localhost:*|127.*) info "registry: $h is a local registry (needed by $imgs), not checked" ;;
-      *) if probe "$h"; then ok "registry: $h reachable (needed by $imgs)"
-         else warn "registry: $h blocked (needed by $imgs), so docker compose can't pull it and $repos's system tests can't run in this session; fix: /optivem:setup (proposes the cloud environment change), or by hand: allow $h in the cloud environment's network settings"; fi ;;
+      *) via=""; [ "$h" = registry-1.docker.io ] && via="; a Docker Hub pull needs $(sed 's/ /, /g' <<<"$hub_hosts")"
+         # shellcheck disable=SC2046
+         blocked="$(blocked_of $(reg_hosts "$h"))"
+         if [ -z "$blocked" ]; then ok "registry: $h reachable (needed by $imgs$via)"
+         else warn "registry: $blocked blocked (needed by $imgs$via), so docker compose can't pull it and $repos's system tests can't run in this session; fix: /optivem:setup (proposes the cloud environment change), or by hand: allow $blocked in the cloud environment's network settings"; fi ;;
     esac
   done < <(cut -f1 <<<"$regs" | grep -vx -- - | sort -u)
 fi

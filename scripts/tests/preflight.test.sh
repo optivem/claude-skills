@@ -4,7 +4,7 @@
 # Status line: label mode when the board can't be reached (optivem/claude-skills#173).
 # Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181).
 # Toolchain lines: only in a cloud session (optivem/claude-skills#185); a missing one's hosts probed (optivem/claude-skills#212).
-# Registry lines: the compose files' image registries probed (optivem/claude-skills#213), built services skipped (#224). --needs for setup (optivem/claude-skills#215).
+# Registry lines: the compose files' image registries probed (optivem/claude-skills#213), built services skipped (#224), Docker Hub's auth and blob hosts too (#223). --needs for setup (optivem/claude-skills#215).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -167,23 +167,28 @@ check "registries, no docker: not probed" '! grep -q " registry:" <<<"$out" && !
 printf '#!/usr/bin/env bash\n' > "$nobin/docker"; chmod +x "$nobin/docker"
 CLAUDE_CODE_REMOTE=true STUB_BLOCKED=quay.io STUB_LATEST=2.1.0 tc
 check "registry blocked: one warn naming the host, the image and the fix" '[ "$(grep -c "^warn registry: quay.io blocked (needed by quay.io/keycloak/keycloak:26.0), .*fix: /optivem:setup (proposes the cloud environment change), or by hand: allow quay.io in the cloud environment" <<<"$out")" -eq 1 ]'
-check "registry: Docker Hub for images without a host, one line" '[ "$(grep -c "^ok registry: registry-1.docker.io reachable (needed by nginx, postgres:16)" <<<"$out")" -eq 1 ]'
+check "registry: Docker Hub for images without a host, one line naming its three hosts" '[ "$(grep -c "^ok registry: registry-1.docker.io reachable (needed by nginx, postgres:16; a Docker Hub pull needs registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com)" <<<"$out")" -eq 1 ]'
+check "registry: Docker Hub auth and blob hosts probed" 'grep -qx "https://auth.docker.io" "$tmp/probe.log" && grep -qx "https://production.cloudflare.docker.com" "$tmp/probe.log"'
 check "registry: ghcr.io reachable" 'grep -q "^ok registry: ghcr.io reachable (needed by ghcr.io/o/app:1)" <<<"$out"'
 check "registry: interpolated image skipped with an info line" 'grep -q "^info registry: \${REGISTRY}/x:1 (compose file in a/b) names its registry through a variable" <<<"$out"'
 check "registry: a service with build: is skipped (local tag, never pulled)" '! grep -q "registry.example.com\|mytag/local2" <<<"$out" && ! grep -q registry.example.com "$tmp/probe.log"'
 check "registry: each host probed once" '[ "$(grep -c "^https://registry-1.docker.io$" "$tmp/probe.log")" -eq 1 ]'
+CLAUDE_CODE_REMOTE=true STUB_BLOCKED=auth.docker.io STUB_LATEST=2.1.0 tc
+check "Docker Hub auth host blocked: one warn naming it, the images and the fix" '[ "$(grep -c "^warn registry: auth.docker.io blocked (needed by nginx, postgres:16; a Docker Hub pull needs .*allow auth.docker.io in the cloud environment" <<<"$out")" -eq 1 ]'
+check "Docker Hub auth host blocked: no ok line for Docker Hub" '! grep -q "^ok registry: registry-1.docker.io" <<<"$out"'
 CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
 check "registries all reachable: no registry warn" '! grep -q "^warn registry" <<<"$out"'
 STUB_LATEST=2.1.0 tc
 check "desktop: no registry line" '! grep -q " registry:" <<<"$out"'
 # --needs (optivem/claude-skills#215): what the cloud environment needs, for /optivem:setup; same detection, any session.
 rm -f "$nobin/docker"; rm -f "$tmp/probe.log"
-out="$(PATH="$nobin" STUB_BLOCKED="quay.io api.nuget.org" bash "$plugin/scripts/preflight.sh" --needs "$repo" 2>&1)"; rc=$?
+out="$(PATH="$nobin" STUB_BLOCKED="quay.io api.nuget.org production.cloudflare.docker.com" bash "$plugin/scripts/preflight.sh" --needs "$repo" 2>&1)"; rc=$?
 check "--needs: exit 0, no check lines" '[ "$rc" -eq 0 ] && ! grep -qE "^(ok|warn|info|fail) " <<<"$out"'
 check "--needs: dotnet installed, with its install line" 'grep -qx "toolchain dotnet installed curl -fsSL https://dot.net/v1/dotnet-install.sh .*" <<<"$out"'
 check "--needs: docker missing, no install line" 'grep -qx "toolchain docker missing -" <<<"$out"'
 check "--needs: a toolchain host, blocked" 'grep -qx "host api.nuget.org blocked toolchain:dotnet" <<<"$out" && grep -qx "host dot.net reachable toolchain:dotnet" <<<"$out"'
 check "--needs: registry hosts with their images" 'grep -qx "host quay.io blocked image:quay.io/keycloak/keycloak:26.0" <<<"$out" && grep -qx "host registry-1.docker.io reachable image:nginx,postgres:16" <<<"$out"'
+check "--needs: Docker Hub auth and blob hosts listed, one blocked" 'grep -qx "host auth.docker.io reachable image:nginx,postgres:16" <<<"$out" && grep -qx "host production.cloudflare.docker.com blocked image:nginx,postgres:16" <<<"$out"'
 check "--needs: a service with build: is not listed" '! grep -q "registry.example.com\|mytag/local2" <<<"$out"'
 check "--needs: interpolated image skipped" 'grep -qx "skip \${REGISTRY}/x:1" <<<"$out"'
 check "--needs: no toolchain the repo does not ask for" '! grep -qE "^toolchain (java|node) " <<<"$out"'
