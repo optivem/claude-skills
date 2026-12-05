@@ -10,7 +10,8 @@
 # Checks: settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
 # gh login and token scopes (REST), push access per repo, board reachability (`board.sh find`: exit 3/4/5),
 # the commit/sync allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
-# the `strategyRepo` setting (reachable, issues on: the tracking issue goes there), and missing clones.
+# the `strategyRepo` setting (reachable, issues on: the tracking issue goes there), missing clones, and whether the
+# installed plugin (`claude plugin list`, else this copy) is older than the version on main (`version.sh`).
 #
 # Exit codes: 0 no `fail` line, 1 at least one `fail` line (invalid settings, gh not logged in, no repo access),
 # 2 bad arguments.
@@ -76,7 +77,9 @@ has_rules() { # <settings file>: both allow rules present
   [ -f "$1" ] && jq -e --argjson r "$(printf '%s\n' "${rules[@]}" | jq -R . | jq -s .)" \
     '(.permissions.allow // []) as $a | all($r[]; . as $x | $a | index($x))' "$1" >/dev/null 2>&1
 }
-checked=""
+checked="" own=false
+plugin_slug="$(jq -r '.repository // empty' "$here/../.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' \
+  | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')"
 user_rules=false; has_rules "$HOME/.claude/settings.json" && user_rules=true
 
 for d in "${dirs[@]}"; do
@@ -84,6 +87,7 @@ for d in "${dirs[@]}"; do
   url="$(git -C "$top" remote get-url origin 2>/dev/null || true)"
   slug="$(sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p' <<<"${url%.git}")"
   name="${slug:-$top}"
+  [ -z "$slug" ] || [ "$slug" != "$plugin_slug" ] || own=true
   check_settings "$top/.claude/optivem.json"
 
   if $gh_ok && [ -n "$slug" ]; then
@@ -127,5 +131,21 @@ for d in "${dirs[@]}"; do
     warn "allow rules $name: commit.sh/sync.sh not allowed; auto mode may refuse commits (README: Allow the commit and sync scripts; /optivem:setup adds them)"
   fi
 done
+
+# Plugin version: an older installed copy runs outdated skills without any sign of it.
+if v="$(bash "$here/version.sh" 2>&1)"; then
+  latest="$(sed -n 's/^latest=//p' <<<"$v")"
+  inst="$(claude plugin list --json 2>/dev/null | tr -d '\r' | jq -r '[.[] | select(.id == "optivem@claude-skills") | .version][0] // empty' 2>/dev/null || true)"
+  [ -n "$inst" ] || inst="$(sed -n 's/^installed=//p' <<<"$v")"
+  if [ "$inst" = "$latest" ] || [ "$(printf '%s\n' "$inst" "$latest" | sort -V | tail -1)" = "$inst" ]; then
+    ok "plugin: $inst installed, $latest on main"
+  else
+    msg="plugin: installed $inst is older than $latest on main, so this run would follow outdated skills; update with /optivem:setup --update, then /reload-plugins (cloud session: claude plugin update optivem@claude-skills, then a new session)"
+    $own && msg="$msg; this is the plugin's own repo: for this run, follow the clone's skills/ and agents/ files, not the installed copy"
+    warn "$msg"
+  fi
+else
+  warn "plugin: could not compare the installed version with main ($(tail -1 <<<"$v"))"
+fi
 
 exit "$failed"
