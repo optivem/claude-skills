@@ -1,7 +1,7 @@
 ---
 name: implement-issues
 description: Get work off the board - red pipelines first, triage, pre-flight, every question once, then implement, verify and commit each ticket (lanes in parallel) unattended, and close what is done. Takes refs, a filter, --workspace, --sonar or nothing.
-argument-hint: "[issue refs | --repo <name> [--label <label>] | --workspace] [--no-triage | --triage-only] [--sonar [--min-severity <level>]] [--unattended]"
+argument-hint: "[issue refs | --repo <name> [--label <label>] | --workspace] [--no-triage | --triage-only] [--sonar [--min-severity <level>]] [--unattended] [--once]"
 ---
 
 Get work off the board, end to end, in one run: keep the pipelines green, triage, check each ticket is ready, ask every question **once, up front**, then implement, verify and commit each ticket on its own (in this session for one small ticket, via `optivem:issue-worker` agents in **lanes** otherwise), with a tracking issue and phone notifications, and close each finished ticket automatically. After the up-front answers the run is unattended. A big ticket is split into sub-issues worked in the same run, or gets an internal plan only when one is really needed (size gate). The user works in issues and never runs or tracks a plan file.
@@ -52,6 +52,7 @@ Note each plugin gap as it happens (a fallback, a script error, a refused comman
 - **`--triage-only`**: triage without solving: steps 0-2 (step 1 read-only: red pipelines are reported, no Bugs filed), the step 4 questions (environment and triage items only), then step 5 applies only the triage, and the run ends with the hand-back. No pre-flight, tracking issue or work. With `--unattended`, only the triage defaults are applied (closes with evidence); the rest goes under **Needs your attention**.
 - **`--sonar [--min-severity <level>]`**: fix the repo's open SonarCloud findings instead of the queue: read [sonar.md](sonar.md) and follow it in place of steps 1 to 6.
 - **`--unattended`** (from `scripts/morning.sh`; nobody answers): step 4 asks nothing. A stale plugin (step 0): run `bash "$S/version.sh" update` and end the run with **restart required** at the top of the summary; if the update fails, go on and say so at the top. A `fail` line from step 0 skips that repo; each ticket with an open decision is parked (see **Unattended**) with its recommended answer; other questions take their recommended answer when it is reversible and are left undone otherwise. All of them go under **Needs your attention**.
+- **`--once`**: one **cycle**, which is what every run of this skill is (a manual run included); `scripts/morning.sh` loops cycles in fresh sessions unless given `--once`, reading each cycle's **Cycle line** (Hand back).
 
 In single-repo mode `<repo>` below is that repo's `owner/repo`. A transcript or an idea is not input here: `/optivem:create-issues` turns it into tickets first.
 
@@ -141,7 +142,7 @@ Return (or, run here, keep for step 4): the in-scope list with your recommendati
 
 ## Hand back
 
-In the **Report format**: the Verdict, then **Needs your attention** (items 2 and 6), then **FYI** (items 1, 3 to 5 and 7), then **Next** (item 8).
+In the **Report format**: the Verdict, then **Needs your attention** (items 2 and 6), then **FYI** (items 1, 3 to 5 and 7), then **Next** (item 8), then the **Cycle line** (item 9).
 
 1. Per ticket: done / blocked / parked / skipped (every skipped ticket with its sort reason), commit SHAs, gate output (pass/fail with the evidence), and every decision you or the worker made on the user's behalf. Never claim "done" without evidence. For a split big ticket, list the sub-issues created and the state of each.
 2. If a person needs to verify something (UI behaviour, a judgment call), say exactly what to check.
@@ -153,6 +154,7 @@ In the **Report format**: the Verdict, then **Needs your attention** (items 2 an
 6. **Needs your attention**, answerable in one batch: parked decisions (each with its recommended answer), discussion tickets with their findings comment and recommendation, blocked tickets (with any patch file), and every finished ticket **Auto-close** left open, with the reason (the unverified Done-when item and what would verify it; the action only the user can do). Under FYI: the improvement tickets filed from this run and its subagents and workers (Plugin gaps).
 7. **Usage**: actual tokens per step and subagent as their `Agent` results report them (the step 2 and 3 subagents, each worker; inline tickets and this session's own work have no figure), and their sum, in plain terms: per ticket, and against the previous run's figures in its tracking issue when there is one (higher or lower, and why if known). This session's total is not visible to the skill: say so and that `/cost` or `/usage`, run by the user, shows it.
 8. **Next**: name tickets only, e.g. *"Next: `/optivem:implement-issues <owner/repo>#<N>`"*. Never tell the user to `/clear`, or to run a plan or a plan path.
+9. **Cycle line**: the summary's very last line is `optivem-cycle: <continue|done|no-progress>`: **done** when no workable ticket is left in scope (every ticket closed, skipped, parked or blocked, and none left over by `queueLimit`), else **no-progress** when this cycle closed nothing, else **continue**. `scripts/morning.sh` reads it to start the next cycle or stop.
 
 ## Auto-close
 
@@ -181,7 +183,7 @@ Repo list (`--workspace`): `bash "$S/workspace.sh" --code-workspace`; settings p
 
 ## Unattended
 
-After the up-front answers the run never waits on a question. Decide everything yourself and record each such decision in the hand-back and on its ticket (a `## Decisions` line), so it can be reviewed and reversed. Two cases **park** the ticket instead, and the run continues with the next one:
+After the up-front answers the run never waits on a question. **Mid-run input**: a message from the user during the run is filed as ticket(s) for the next cycle (`/optivem:create-issues --defer-questions`, a default; listed under FYI), not acted on, unless it says stop or "do X now". Decide everything yourself and record each such decision in the hand-back and on its ticket (a `## Decisions` line), so it can be reviewed and reversed. Two cases **park** the ticket instead, and the run continues with the next one:
 
 - **A decision expensive to rework** (an API, schema, architecture or settings-shape fork, data loss, a release, force-push, spending money).
 - **A blocked tool call** (a permission refusal, a refused push, the commit command's exit 6 or 7). Save the ticket's uncommitted work as a patch (`git -C <clone> diff -- <files> > <scratchpad>/<repo>-<N>.patch`), then restore those files (`git -C <clone> checkout HEAD -- <files>`). Later tickets that touch the same files are parked too.
