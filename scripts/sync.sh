@@ -15,6 +15,8 @@
 #   feature-branching   on a branch: merge origin/<branch> and origin/<main> in; push, never force.
 #   With either PR strategy, <main> itself is only pulled: local commits on it are refused (they go in by PR).
 # A conflict is never resolved: the rebase or merge is aborted and the repo left as it was.
+# Runs under a per-clone lock shared with commit.sh (optivem/claude-skills#187). A rebase state left holding
+# only an autostash already in HEAD fails the repo with the exact fix to run; it is never cleaned up here.
 # Never force-pushes <main>, master or main.
 #
 # One line per repo on stdout: <repo>: <what happened>.
@@ -24,7 +26,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '4,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 all=false autostash=false
 while [ $# -gt 0 ]; do
@@ -41,7 +43,42 @@ dir="${1:-.}"
 
 # git in a repo, quiet on success; its output goes to stderr.
 g() { git -C "$d" "$@" >&2; }
-in_rebase() { [ -d "$(git -C "$d" rev-parse --git-path rebase-merge)" ] || [ -d "$(git -C "$d" rev-parse --git-path rebase-apply)" ]; }
+# A path inside the repo's git dir (git prints it relative to the repo, not to the current directory).
+git_path() { local p; p="$(git -C "$d" rev-parse --git-path "$1")" || return; case "$p" in /*|[A-Za-z]:*) echo "$p" ;; *) echo "$d/$p" ;; esac; }
+in_rebase() { [ -d "$(git_path rebase-merge)" ] || [ -d "$(git_path rebase-apply)" ]; }
+# Per-clone lock (optivem/claude-skills#187): commit.sh and sync.sh take it around commit, pull and push, so
+# parallel lanes in one clone never run git's rebase at once. A mkdir lock in the clone's git dir; a lock whose
+# process is gone, or still held after OPTIVEM_LOCK_STALE seconds (default 120) of waiting, is taken over.
+lock_dir=""
+lock() {
+  local gd start pid
+  gd="$(cd "$d" && cd "$(git rev-parse --git-common-dir)" && pwd)" || return 0
+  lock_dir="$gd/optivem.lock"; start="$(date +%s)"
+  until mkdir "$lock_dir" 2>/dev/null; do
+    pid="$(cat "$lock_dir/pid" 2>/dev/null)" || pid=""
+    if { [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; } || [ $(($(date +%s) - start)) -ge "${OPTIVEM_LOCK_STALE:-120}" ]; then
+      echo "optivem: taking over the stale lock $lock_dir" >&2
+      mv "$lock_dir" "$lock_dir.stale.$$" 2>/dev/null && rm -rf "$lock_dir.stale.$$"
+      continue
+    fi
+    sleep 0.2
+  done
+  echo "$$" >"$lock_dir/pid"
+}
+unlock() { [ -z "$lock_dir" ] || rm -rf "$lock_dir"; lock_dir=""; }
+trap unlock EXIT
+# A rebase state left holding only an autostash whose changes are already in HEAD (a pull that collided with
+# another one): reported with the fix, never cleaned up here. Returns 0 and sets why when found.
+stale_autostash() {
+  local rm stash files fv
+  rm="$(git_path rebase-merge)"
+  [ -d "$rm" ] && [ "$(ls -A "$rm")" = autostash ] || return 1
+  stash="$(tr -d '[:space:]' <"$rm/autostash")"
+  git -C "$d" rev-parse -q --verify "$stash^{commit}" >/dev/null || return 1
+  files="$(git -C "$d" diff --name-only "$stash^1" "$stash")"
+  [ -z "$files" ] || { mapfile -t fv <<<"$files"; git -C "$d" diff --quiet "$stash" HEAD -- "${fv[@]}"; } || return 1
+  why="stale rebase state: $rm holds only an autostash whose changes are already in HEAD. Fix: git -C \"$d\" rebase --quit && git -C \"$d\" stash drop"
+}
 in_merge() { git -C "$d" rev-parse -q --verify MERGE_HEAD >/dev/null; }
 has_ref() { git -C "$d" rev-parse -q --verify "$1" >/dev/null; }
 ahead() { git -C "$d" rev-list --count "$1..HEAD"; }
@@ -82,6 +119,7 @@ pull_merge() {
 sync_one() {
   local strategy main up n rc lease remote mine others
   why=""
+  ! stale_autostash || return 1
   branch="$(git -C "$d" symbolic-ref -q --short HEAD)" || { why="skipped: detached HEAD"; return 0; }
   strategy="$(bash "$here/config.sh" "$d" | jq -r '.branchingStrategy // "trunk-based"' | tr -d '\r')" \
     || { why="can't read the plugin settings"; return 1; }
@@ -165,7 +203,7 @@ fi
 conflict=false refused=false failed=false
 for d in "${dirs[@]}"; do
   [ -n "$d" ] || continue
-  sync_one; rc=$?
+  lock; sync_one; rc=$?; unlock
   echo "${d##*/}: ${why:-done}"
   case "$rc" in 0) ;; 6) conflict=true ;; 7) refused=true ;; *) failed=true ;; esac
 done

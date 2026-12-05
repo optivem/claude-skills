@@ -11,6 +11,8 @@
 #   --no-push            commit locally only, no pull or push (sync.sh); for a review before pushing
 #   --yes                accepted for compatibility with commitCommand; this script never asks
 # A repo with nothing to commit is still synced. A message is required when a repo has changes.
+# The commit runs under a per-clone lock (a directory under .git) shared with sync.sh, so parallel runs in one
+# clone take turns (optivem/claude-skills#187).
 # With scaled-trunk-based or feature-branching, committing on <main> is refused: switch to a work branch
 # (issue-<N>-<slug> or feature/<N>-<slug>) first.
 #
@@ -19,7 +21,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 repo="" paths="" all=false untracked=false nopush=false msg=""
 while [ $# -gt 0 ]; do
@@ -50,6 +52,26 @@ else
 fi
 
 g() { git -C "$d" "$@" >&2; }
+# Per-clone lock around the commit, shared with sync.sh (same lock, same rules; see there), so parallel lanes in
+# one clone never commit, pull or push at once (optivem/claude-skills#187).
+lock_dir=""
+lock() {
+  local gd start pid
+  gd="$(cd "$d" && cd "$(git rev-parse --git-common-dir)" && pwd)" || return 0
+  lock_dir="$gd/optivem.lock"; start="$(date +%s)"
+  until mkdir "$lock_dir" 2>/dev/null; do
+    pid="$(cat "$lock_dir/pid" 2>/dev/null)" || pid=""
+    if { [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; } || [ $(($(date +%s) - start)) -ge "${OPTIVEM_LOCK_STALE:-120}" ]; then
+      echo "optivem: taking over the stale lock $lock_dir" >&2
+      mv "$lock_dir" "$lock_dir.stale.$$" 2>/dev/null && rm -rf "$lock_dir.stale.$$"
+      continue
+    fi
+    sleep 0.2
+  done
+  echo "$$" >"$lock_dir/pid"
+}
+unlock() { [ -z "$lock_dir" ] || rm -rf "$lock_dir"; lock_dir=""; }
+trap unlock EXIT
 default_branch() {
   local b
   b="$(git -C "$d" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" && { echo "${b#origin/}"; return; }
@@ -96,7 +118,7 @@ conflict=false refused=false failed=false
 for d in "${dirs[@]}"; do
   [ -n "$d" ] || continue
   committed=false
-  commit_one; rc=$?
+  lock; commit_one; rc=$?; unlock
   if [ "$rc" -eq 0 ] && $nopush; then
     if $committed; then echo "${d##*/}: committed $(git -C "$d" rev-parse --short HEAD); not pushed (--no-push)"
     else echo "${d##*/}: nothing to commit; not synced (--no-push)"; fi

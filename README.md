@@ -39,7 +39,7 @@ Plus one agent, `issue-worker`, that implements one lane of tickets (one commit 
 
 ### Lanes
 
-Tickets that touch the same files form a **lane**: one worker runs them in order (blockers first). Lanes run in parallel, so two tickets that touch a shared file never run at the same time. Each ticket still gets **its own commit**, even inside a lane, for traceability, a revert per ticket and a gate per ticket. Exceptions: changes that can't be separated get one commit naming both refs, and the version bump is its own commit, once per run.
+Tickets that touch the same files form a **lane**: one worker runs them in order (blockers first). Lanes run in parallel, so two tickets that touch a shared file never run at the same time. Each ticket still gets **its own commit**, even inside a lane, for traceability, a revert per ticket and a gate per ticket. Exceptions: changes that can't be separated get one commit naming both refs, and the version bump is its own commit, once per run. With two or more lanes in one clone, workers commit locally (`commit.sh --no-push`) and the run pushes once no worker is running, so no pull stashes another lane's edits mid-work; `commit.sh` and `sync.sh` also take a per-clone lock (`.git/optivem.lock`) around commit, pull and push.
 
 A worker runs in the foreground unless the session has other work on separate files meanwhile, so a turn never ends while a worker's edits are uncommitted: in cloud sessions the environment's Stop hook asks to commit whenever a turn ends with uncommitted changes, and those changes are a worker's unfinished ticket.
 
