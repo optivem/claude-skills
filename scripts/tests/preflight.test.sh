@@ -3,7 +3,7 @@
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
 # Status line: label mode when the board can't be reached (optivem/claude-skills#173).
 # Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181).
-# Toolchain lines: only in a cloud session (optivem/claude-skills#185).
+# Toolchain lines: only in a cloud session (optivem/claude-skills#185); a missing one's hosts probed (optivem/claude-skills#212).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -21,6 +21,12 @@ installed() { printf '{"plugins":{"optivem@claude-skills":[{"version":"%s"}]}}\n
 
 cat > "$tmp/bin/curl" <<'SH'
 #!/usr/bin/env bash
+# Host probes (-sI): exit 56 (proxy refusal) for a host in STUB_BLOCKED, else reachable; logged apart from version fetches.
+case " $* " in *" -sI "*)
+  echo "${*: -1}" >> "$STUB_DIR/probe.log"
+  for b in ${STUB_BLOCKED:-}; do [ "${*: -1}" = "https://$b" ] && exit 56; done
+  exit 0 ;;
+esac
 echo "$*" >> "$STUB_DIR/curl.log"
 [ -n "${STUB_LATEST:-}" ] || exit 7
 echo "{\"version\":\"$STUB_LATEST\"}"
@@ -101,10 +107,17 @@ done; done
 tc() { out="$(PATH="$nobin" bash "$plugin/scripts/preflight.sh" "$repo" 2>&1)"; }
 printf '<Project/>\n' > "$repo/App.csproj"; mkdir -p "$repo/system-test"; printf 'services: {}\n' > "$repo/system-test/docker-compose.yml"
 git -C "$repo" add App.csproj system-test/docker-compose.yml
-STUB_LATEST=2.1.0 tc
+rm -f "$tmp/probe.log"; STUB_LATEST=2.1.0 tc
 check "desktop: no toolchain line" '! grep -q " toolchain:" <<<"$out"'
+check "desktop: no host probes" '[ ! -s "$tmp/probe.log" ]'
 CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
-check "cloud, no dotnet: one warn line with the hosts and a setup-script line" '[ "$(grep -c "^warn toolchain: dotnet is not installed in this cloud session, but a/b needs it .*allow the hosts .*builds.dotnet.microsoft.com.*setup script: curl" <<<"$out")" -eq 1 ]'
+check "cloud, no dotnet, hosts reachable: info line, the run installs it" '[ "$(grep -c "^info toolchain: dotnet is not installed in this cloud session, but a/b needs it .*are reachable, so the run installs it itself before the gate: curl .*dotnet-install.sh.*setup script" <<<"$out")" -eq 1 ]'
+check "cloud, no dotnet, hosts reachable: no toolchain warn" '! grep -q "^warn toolchain" <<<"$out"'
+check "cloud: each dotnet host probed once" '[ "$(grep -c "^https://builds.dotnet.microsoft.com$" "$tmp/probe.log")" -eq 1 ]'
+rm -f "$tmp/probe.log"
+CLAUDE_CODE_REMOTE=true STUB_BLOCKED=builds.dotnet.microsoft.com STUB_LATEST=2.1.0 tc
+check "cloud, no dotnet, a host blocked: one warn naming that host and a setup-script line" '[ "$(grep -c "^warn toolchain: dotnet is not installed in this cloud session, but a/b needs it (.csproj/.sln), and builds.dotnet.microsoft.com can.t be reached .*fix: allow builds.dotnet.microsoft.com in the cloud environment.*setup script: curl" <<<"$out")" -eq 1 ]'
+check "cloud, a host blocked: no info line for dotnet" '! grep -q "^info toolchain: dotnet" <<<"$out"'
 check "cloud, no docker: system tests skipped there" 'grep -q "^info toolchain: docker .*system tests .*skipped in the cloud" <<<"$out"'
 check "cloud: no line for a toolchain the repo does not need" '! grep -qE " toolchain: (java|node)" <<<"$out"'
 printf '#!/usr/bin/env bash\n' > "$nobin/dotnet"; chmod +x "$nobin/dotnet"

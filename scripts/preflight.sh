@@ -14,7 +14,8 @@
 # the commit/sync/close allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
 # a leftover .github/workflows/implement-issues.yml (renamed implement.yml in 2.0.0, optivem/claude-skills#181),
 # in a cloud session (CLAUDE_CODE_REMOTE=true) the toolchains the repos' files ask for (dotnet, java, node, docker; a missing
-# one: `warn toolchain` with the hosts to allow and a setup-script line; docker can't be installed there: `info`),
+# one: its download hosts are probed, all reachable: `info toolchain` with the install line the run runs itself, a blocked
+# host: `warn toolchain` naming it, with a setup-script line; docker can't be installed there: `info`),
 # an installed one older than the repo pins (global.json, .nvmrc/.node-version, engines.node, pom.xml/build.gradle): `warn toolchain`,
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150),
@@ -221,17 +222,51 @@ for d in "${dirs[@]}"; do
   fi
 done
 
-# Toolchains (cloud only): one line per missing tool, naming the repos that need it and the fix for the environment.
+# Download hosts probe (optivem/claude-skills#212): one HTTPS HEAD request through the session's proxy, 3s, cached per host.
+# OPTIVEM_PROBE_CURL overrides the curl command (tests). A blocked host (proxy refusal) or no network: not reachable.
+probed=" "
+probe() { # <host>: exit 0 when reachable
+  case "$probed" in *" $1=ok "*) return 0 ;; *" $1=no "*) return 1 ;; esac
+  if ${OPTIVEM_PROBE_CURL:-curl} -sI --max-time 3 -o /dev/null "https://$1" >/dev/null 2>&1; then probed="$probed$1=ok "; return 0; fi
+  probed="$probed$1=no "; return 1
+}
+blocked_of() { # <host>...: the ones not reachable, comma-separated
+  local h b=""; for h in "$@"; do probe "$h" || b="${b:+$b, }$h"; done; echo "$b"
+}
+tc_hosts() { # <tool>: the hosts its install line downloads from
+  case "$1" in
+    dotnet) echo "dot.net builds.dotnet.microsoft.com api.nuget.org" ;;
+    java) echo "archive.ubuntu.com security.ubuntu.com repo.maven.apache.org" ;;
+    node) echo "nodejs.org registry.npmjs.org" ;;
+  esac
+}
+tc_install() { # <tool>: the line that installs it (in the session, or in the cloud environment's setup script)
+  case "$1" in
+    dotnet) echo "curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel LTS --install-dir /usr/local/dotnet && ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet" ;;
+    java) echo "apt-get update && apt-get install -y openjdk-21-jdk-headless" ;;
+    node) echo "curl -fsSL https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1" ;;
+  esac
+}
+
+# Toolchains (cloud only): one line per missing tool, naming the repos that need it. Its download hosts reachable: the run
+# installs it itself (info); a host blocked: warn naming it, with the environment fix.
 for t in dotnet java node docker; do
   repos="$(printf '%s\n' "${needs[@]+"${needs[@]}"}" | sed -n "s/^$t //p" | paste -sd, - | sed 's/,/, /g')"
   [ -n "$repos" ] || continue
   command -v "$t" >/dev/null 2>&1 && { ok "toolchain: $t (needed by $repos)"; continue; }
   case "$t" in
-    dotnet) warn "toolchain: dotnet is not installed in this cloud session, but $repos needs it (.csproj/.sln), so its gate can't run; fix: allow the hosts dot.net, builds.dotnet.microsoft.com and api.nuget.org in the cloud environment, and add to its setup script: curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel LTS --install-dir /usr/local/dotnet && ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet" ;;
-    java) warn "toolchain: java is not installed in this cloud session, but $repos needs it (pom.xml/build.gradle), so its gate can't run; fix: allow the hosts archive.ubuntu.com, security.ubuntu.com and repo.maven.apache.org in the cloud environment, and add to its setup script: apt-get update && apt-get install -y openjdk-21-jdk-headless" ;;
-    node) warn "toolchain: node is not installed in this cloud session, but $repos needs it (package.json), so its gate can't run; fix: allow the hosts nodejs.org and registry.npmjs.org in the cloud environment, and add to its setup script: curl -fsSL https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1" ;;
-    docker) info "toolchain: docker is not available in this cloud session and can't be installed there, so $repos's system tests (compose files) are skipped in the cloud; run them on your computer" ;;
+    dotnet) why=".csproj/.sln" ;;
+    java) why="pom.xml/build.gradle" ;;
+    node) why="package.json" ;;
+    docker) info "toolchain: docker is not available in this cloud session and can't be installed there, so $repos's system tests (compose files) are skipped in the cloud; run them on your computer"; continue ;;
   esac
+  # shellcheck disable=SC2046
+  blocked="$(blocked_of $(tc_hosts "$t"))"
+  if [ -z "$blocked" ]; then
+    info "toolchain: $t is not installed in this cloud session, but $repos needs it ($why); its download hosts ($(tc_hosts "$t" | sed 's/ /, /g')) are reachable, so the run installs it itself before the gate: $(tc_install "$t"); to have it in every session, add that line to the cloud environment's setup script"
+  else
+    warn "toolchain: $t is not installed in this cloud session, but $repos needs it ($why), and $blocked can't be reached from here (blocked by the environment's network settings), so its gate can't run; fix: allow $blocked in the cloud environment, and add to its setup script: $(tc_install "$t")"
+  fi
 done
 
 # Pinned versions (cloud only, warn-only): the installed tool must satisfy what the repo pins; the first number is the major.
