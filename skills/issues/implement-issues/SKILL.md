@@ -18,7 +18,7 @@ Every question you ask (which tickets, an open decision) shows the option you re
 
 ## Ask one by one
 
-A dialog hides the chat behind it, so each decision is its own `AskUserQuestion` question that stands alone: the question text names the ticket (`owner/repo#N`, or the topic) and the choice; the recommended option comes first with `(Recommended)` and its one-line why in the option's description. Up to 4 questions per dialog, in rounds until every decision is asked. Never one "accept all" question for a list. Defaults are not asked. Other skills follow this rule too.
+A dialog hides the chat behind it, so each decision is its own `AskUserQuestion` question that stands alone: the question text names the ticket (`owner/repo#N`, or the topic) and the choice; the recommended option comes first with `(Recommended)` and its one-line why in the option's description. Up to 4 questions per dialog, in rounds until every decision is asked. Never one "accept all" question for a list. Defaults are not asked. A closed or dismissed dialog, or an answer that doesn't clearly pick an option, is **no answer**: record and do nothing, and treat it as Later (still open). Right after recording a decision, state it in one line (`Recorded on #N: …`) so a wrong one is caught at once (optivem/claude-skills#144). Other skills follow this rule too.
 
 ## Report format
 
