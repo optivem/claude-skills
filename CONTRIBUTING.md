@@ -76,7 +76,7 @@ When you change a setting, update all four together: `config/schema.json`, `conf
 
 Users install from the `main` branch on GitHub, so publishing means pushing a new version there.
 
-1. Bump `version` in `.claude-plugin/plugin.json` ([semver](https://semver.org/)). Bump the major version when a command is removed or renamed or a settings file breaks, the minor version for new commands, flags or settings, and the patch version otherwise. Claude Code caches each plugin by version, so a change pushed without a bump may not reach users.
+1. Bump `version` in `.claude-plugin/plugin.json` ([semver](https://semver.org/)). The plugin is not in production yet, so there are no major bumps until the user says it is: a removed or renamed command or a breaking settings change bumps the minor version, as do new commands, flags or settings; anything else bumps the patch version. Never plan work for a future major version (e.g. `Not before: 3.0.0`). Claude Code caches each plugin by version, so a change pushed without a bump may not reach users.
 2. Update the README if what users see changed (skills, settings, install steps).
 3. Run `claude plugin validate .`. Before a release, run `claude plugin eval . --trust-plugin` (needs an API key; a few cents per run) and check every case scores 1.0; add a case under evals/<name>/ for each new core skill behaviour.
 4. Commit and push to `main` (`/optivem:commit`). Put the version and the issue in the message, e.g. `Rename status role keys; v0.4.0 (optivem/claude-skills#7)`.
