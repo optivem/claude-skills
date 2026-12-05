@@ -13,6 +13,8 @@
 # `status:` line, naming any status label still to create; board -> its reachability, `board.sh find`: exit 3/4/5),
 # the commit/sync/close allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
 # a leftover .github/workflows/implement-issues.yml (renamed implement.yml in 2.0.0, optivem/claude-skills#181),
+# in a cloud session (CLAUDE_CODE_REMOTE=true) the toolchains the repos' files ask for (dotnet, java, node, docker; a missing
+# one: `warn toolchain` with the hosts to allow and a setup-script line; docker can't be installed there: `info`),
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
@@ -109,6 +111,8 @@ has_rules() { # <settings file>: every allow rule present
     '(.permissions.allow // []) as $a | all($r[]; . as $x | $a | index($x))' "$1" >/dev/null 2>&1
 }
 slugs=()
+needs=() # "<tool> <repo name>" per toolchain the repo's files ask for (cloud sessions only, optivem/claude-skills#185)
+cloud=false; [ "${CLAUDE_CODE_REMOTE:-}" = true ] && cloud=true
 user_rules=false; has_rules "$HOME/.claude/settings.json" && user_rules=true
 
 for d in "${dirs[@]}"; do
@@ -166,6 +170,15 @@ for d in "${dirs[@]}"; do
     esac
   fi
 
+  # Toolchains the gate needs, inferred from the repo's tracked files; checked only in a cloud session (a fresh image).
+  if $cloud; then
+    files="$(git -C "$top" ls-files 2>/dev/null | sed 's#.*/##' | sort -u)"
+    grep -qE '\.(csproj|sln)$' <<<"$files" && needs+=("dotnet $name")
+    grep -qxE 'pom\.xml|build\.gradle(\.kts)?' <<<"$files" && needs+=("java $name")
+    grep -qx 'package\.json' <<<"$files" && needs+=("node $name")
+    grep -qxE '(docker-)?compose(\.[^.]+)*\.ya?ml' <<<"$files" && needs+=("docker $name")
+  fi
+
   # A workflow left from before 2.0.0 (renamed implement.yml, optivem/claude-skills#181): with both, two runs can start.
   for old in implement-issues.yml implement-issues.yaml; do
     [ -f "$top/.github/workflows/$old" ] && warn "workflow $name: .github/workflows/$old is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup replaces it with implement.yml (or delete it)"
@@ -176,6 +189,19 @@ for d in "${dirs[@]}"; do
   else
     warn "allow rules $name: commit.sh/sync.sh/close.sh not all allowed; auto mode may refuse commits and closes (README: Allow the commit, sync and close scripts; /optivem:setup adds them)"
   fi
+done
+
+# Toolchains (cloud only): one line per missing tool, naming the repos that need it and the fix for the environment.
+for t in dotnet java node docker; do
+  repos="$(printf '%s\n' "${needs[@]+"${needs[@]}"}" | sed -n "s/^$t //p" | paste -sd, - | sed 's/,/, /g')"
+  [ -n "$repos" ] || continue
+  command -v "$t" >/dev/null 2>&1 && { ok "toolchain: $t (needed by $repos)"; continue; }
+  case "$t" in
+    dotnet) warn "toolchain: dotnet is not installed in this cloud session, but $repos needs it (.csproj/.sln), so its gate can't run; fix: allow the hosts dot.net, builds.dotnet.microsoft.com and api.nuget.org in the cloud environment, and add to its setup script: curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel LTS --install-dir /usr/local/dotnet && ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet" ;;
+    java) warn "toolchain: java is not installed in this cloud session, but $repos needs it (pom.xml/build.gradle), so its gate can't run; fix: allow the hosts archive.ubuntu.com, security.ubuntu.com and repo.maven.apache.org in the cloud environment, and add to its setup script: apt-get update && apt-get install -y openjdk-21-jdk-headless" ;;
+    node) warn "toolchain: node is not installed in this cloud session, but $repos needs it (package.json), so its gate can't run; fix: allow the hosts nodejs.org and registry.npmjs.org in the cloud environment, and add to its setup script: curl -fsSL https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1" ;;
+    docker) info "toolchain: docker is not available in this cloud session and can't be installed there, so $repos's system tests (compose files) are skipped in the cloud; run them on your computer" ;;
+  esac
 done
 
 # Tracking issue: strategyRepo wins; null = the one repo, or the first by repoPriority (else alphabetical); none = off.

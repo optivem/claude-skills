@@ -3,6 +3,7 @@
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
 # Status line: label mode when the board can't be reached (optivem/claude-skills#173).
 # Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181).
+# Toolchain lines: only in a cloud session (optivem/claude-skills#185).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -89,6 +90,27 @@ check "leftover workflow: one warn line naming the fix" '[ "$(grep -c "^warn wor
 out="$(bash "$src/scripts/implement-workflow.sh" "$repo" 2>&1 >/dev/null)"
 check "implement-workflow.sh: leaves implement-issues.yml out of the names" 'grep -qx "workflows: \[\"Build\"\]" <<<"$out"'
 rm -rf "$repo/.github"
+
+# Toolchains (optivem/claude-skills#185): only in a cloud session, inferred from the repo's files; PATH without them.
+nobin="$tmp/nobin"; mkdir -p "$nobin"
+IFS=: read -ra pdirs <<<"$PATH"
+for d in "${pdirs[@]}"; do for f in "$d"/*; do
+  b="${f##*/}"; case "$b" in dotnet|java|node|docker) continue ;; esac
+  [ -x "$f" ] && [ ! -e "$nobin/$b" ] && ln -s "$f" "$nobin/$b"
+done; done
+tc() { out="$(PATH="$nobin" bash "$plugin/scripts/preflight.sh" "$repo" 2>&1)"; }
+printf '<Project/>\n' > "$repo/App.csproj"; mkdir -p "$repo/system-test"; printf 'services: {}\n' > "$repo/system-test/docker-compose.yml"
+git -C "$repo" add App.csproj system-test/docker-compose.yml
+STUB_LATEST=2.1.0 tc
+check "desktop: no toolchain line" '! grep -q " toolchain:" <<<"$out"'
+CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
+check "cloud, no dotnet: one warn line with the hosts and a setup-script line" '[ "$(grep -c "^warn toolchain: dotnet is not installed in this cloud session, but a/b needs it .*allow the hosts .*builds.dotnet.microsoft.com.*setup script: curl" <<<"$out")" -eq 1 ]'
+check "cloud, no docker: system tests skipped there" 'grep -q "^info toolchain: docker .*system tests .*skipped in the cloud" <<<"$out"'
+check "cloud: no line for a toolchain the repo does not need" '! grep -qE " toolchain: (java|node)" <<<"$out"'
+printf '#!/usr/bin/env bash\n' > "$nobin/dotnet"; chmod +x "$nobin/dotnet"
+CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
+check "cloud, dotnet installed: ok line, no warn" 'grep -q "^ok toolchain: dotnet (needed by a/b)" <<<"$out" && ! grep -q "^warn toolchain" <<<"$out"'
+git -C "$repo" rm -q --cached App.csproj system-test/docker-compose.yml; rm -rf "$repo/App.csproj" "$repo/system-test"
 
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
