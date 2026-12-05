@@ -54,6 +54,7 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
 - **Review gate** (`reviewGate`, repo-level when it differs): `code` (the default) for a repo with code; `code+security` when it handles auth, secrets, payments or user input from the network (a web service or API); `none` for a repo of docs or prompts only.
 - **Continuous improvement** (`improvementRepo`, default `optivem/claude-skills`): show the effective value. Don't ask unless the user wants it off (`null`) or pointed at a fork.
 - **Queue size** (`queueLimit`): show the effective value (`null`: no limit, every still-valid issue is queued and solved in one run). Don't ask about it unless the user wants smaller batches.
+- **Morning cycles** (`maxCycles`, default 5): show the effective value (most `implement-issues` cycles one `morning.sh` run starts). Don't ask unless the user wants more or fewer.
 
 ## 4. Confirm
 
