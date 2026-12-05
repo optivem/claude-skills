@@ -22,6 +22,8 @@ if [ "$graphql" -eq 1 ]; then
 {"data":{"node":{"items":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
  {"id":"PVTI_a","fieldValueByName":{"name":"Ready"},"content":{"number":7,"title":"mine","state":"OPEN","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-02-01T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"P1"}]},"assignees":{"nodes":[]}}},
  {"id":"PVTI_b","fieldValueByName":{"name":"Ready"},"content":{"number":3,"title":"other repo","state":"OPEN","createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-02-02T00:00:00Z","repository":{"nameWithOwner":"o/x"},"labels":{"nodes":[{"name":"parked"}]},"assignees":{"nodes":[{"login":"someone"}]}}},
+ {"id":"PVTI_h","fieldValueByName":{"name":"Ready"},"content":{"number":11,"title":"human","state":"OPEN","createdAt":"2026-01-04T00:00:00Z","updatedAt":"2026-02-04T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"human"}]},"assignees":{"nodes":[]}}},
+ {"id":"PVTI_d","fieldValueByName":{"name":"Ready"},"content":{"number":12,"title":"discussion","state":"OPEN","createdAt":"2026-01-05T00:00:00Z","updatedAt":"2026-02-05T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"discussion"}]},"assignees":{"nodes":[]}}},
  {"id":"PVTI_c","fieldValueByName":{"name":"Backlog"},"content":{"number":9,"title":"not ready","state":"OPEN","createdAt":"2026-01-03T00:00:00Z","updatedAt":"2026-02-03T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[]},"assignees":{"nodes":[]}}}]}}}}
 JSON
     ;;
@@ -37,7 +39,9 @@ cat <<'JSON' | jq -r "$filter"
  {"number":1,"title":"plain","labels":[{"name":"status: ready"}],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
  {"number":2,"title":"urgent","labels":[{"name":"status: ready"},{"name":"P0"}],"assignees":[{"login":"someone"}],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
  {"number":3,"title":"a PR","labels":[{"name":"status: ready"}],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
- {"number":4,"title":"parked","labels":[{"name":"status: ready"},{"name":"Parked"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"}
+ {"number":4,"title":"parked","labels":[{"name":"status: ready"},{"name":"Parked"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
+ {"number":5,"title":"human","labels":[{"name":"status: ready"},{"name":"human"}],"assignees":[],"created_at":"2026-04-01T00:00:00Z","updated_at":"2026-11-05T00:00:00Z"},
+ {"number":6,"title":"discussion","labels":[{"name":"status: ready"},{"name":"Discussion"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"}
 ]
 JSON
 SH
@@ -49,10 +53,11 @@ ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); prin
 export OPTIVEM_STATUS_SOURCE=labels
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready --json 2>"$tmp/err")"; rc=$?
 ok "label json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "label json: every line an object, PR dropped" "$(jq -e -s 'length == 3 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
-ok "label json: order P0, P2 oldest, then" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 ' ]; echo $?)"
+ok "label json: every line an object, PR dropped" "$(jq -e -s 'length == 5 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
+ok "label json: order P0, P2 oldest, then" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 5 6 ' ]; echo $?)"
 ok "label json: fields carried" "$(jq -e -s '.[0].priority == "P0" and .[0].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z" and (.[0].labels | index("P0")) and .[0].ref == "o/r#2"' <<<"$out" >/dev/null; echo $?)"
-ok "label json: workable false when assigned or parked" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 ' ]; echo $?)"
+ok "label json: workable false when assigned, parked, human or discussion" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 ' ]; echo $?)"
+ok "label json: human and discussion explicitly workable false" "$([ "$(jq -r 'select(.number == 5 or .number == 6) | .workable' <<<"$out" | tr '\n' ' ')" = 'false false ' ]; echo $?)"
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
 ok "label text output unchanged" "$([ "$(head -1 <<<"$out")" = 'o/r#2 #2 urgent' ]; echo $?)"
 
@@ -60,9 +65,10 @@ ok "label text output unchanged" "$([ "$(head -1 <<<"$out")" = 'o/r#2 #2 urgent'
 export OPTIVEM_STATUS_SOURCE=board
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready --json 2>"$tmp/err")"; rc=$?
 ok "board json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "board json: only the Ready items, in board order" "$([ "$(jq -r .item <<<"$out" | tr '\n' ' ')" = 'PVTI_a PVTI_b ' ]; echo $?)"
+ok "board json: only the Ready items, in board order" "$([ "$(jq -r .item <<<"$out" | tr '\n' ' ')" = 'PVTI_a PVTI_b PVTI_h PVTI_d ' ]; echo $?)"
 ok "board json: fields carried" "$(jq -e -s '.[0].priority == "P1" and .[0].ref == "o/r#7" and .[1].ref == "o/x#3" and .[1].assignees == ["someone"] and .[1].updated_at == "2026-02-02T00:00:00Z"' <<<"$out" >/dev/null; echo $?)"
-ok "board json: workable" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '7 ' ]; echo $?)"
+ok "board json: workable false when assigned, parked, human or discussion" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '7 ' ]; echo $?)"
+ok "board json: human and discussion explicitly workable false" "$([ "$(jq -r 'select(.number == 11 or .number == 12) | .workable' <<<"$out" | tr '\n' ' ')" = 'false false ' ]; echo $?)"
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
 ok "board text output unchanged" "$([ "$(head -1 <<<"$out")" = 'PVTI_a #7 mine' ] && [ "$(sed -n 2p <<<"$out")" = 'PVTI_b o/x#3 other repo' ]; echo $?)"
 bash "$scripts/board.sh" -C "$tmp/clone" move x ready --json >/dev/null 2>&1; ok "--json only for list" "$([ $? -eq 2 ]; echo $?)"
