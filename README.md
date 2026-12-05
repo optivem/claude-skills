@@ -15,7 +15,7 @@ Two main commands carry the workflow: **create issues**, then **implement them**
 
 How `/optivem:implement-issues` runs:
 
-- **Environment** (`scripts/preflight.sh`): settings files, gh login and scopes, repo access, board, the commit/sync allow rules, missing clones; what is missing is listed among the up-front questions.
+- **Environment** (`scripts/preflight.sh`): settings files, gh login and scopes, repo access, board, the commit/sync allow rules, the `parked` label, the tracking issue's repo, missing clones; what is missing is listed among the up-front questions.
 - **One dialog**: a numbered list of every decision grouped by topic, each with its recommendation, then "Accept all recommendations?" with "yes, except …" and "one by one"; each answer is written onto its ticket. Triage and pre-flight run in a read-only Sonnet subagent that returns only the report and its questions, so their evidence reads stay out of the main session.
 - **Unattended** after that: it decides the rest itself, and **parks** a ticket (unassigned, back to Ready, a comment with the question and a recommended answer) for a decision that is expensive to rework or a refused commit, and moves on.
 - **Solve order**: pipeline Bugs, then blocked-by links, then board order (no board: the open list by priority label); `--workspace` adds the dependency board and `repoPriority` across repos.
@@ -132,21 +132,22 @@ To check: run `/permissions` in a session and look for both rules under **Allow*
 
 ### Unattended morning run
 
-`scripts/morning.sh` starts `/optivem:implement-issues --unattended` headless, with stop conditions, and saves its output to `~/.claude/optivem-runs/implement-issues-<time>.log`:
+`scripts/morning.sh` starts `/optivem:implement-issues --unattended` headless, with stop conditions, and saves its output to `~/.claude/optivem-runs/implement-issues-<time>.log`. Install its launcher once, `optivem-morning` in `~/.local/bin` (or the folder you pass after `--install`); the launcher finds the installed plugin with `claude plugin list` on every run, so it keeps working after updates:
 
 ```sh
-bash <plugin dir>/scripts/morning.sh -C ~/code/api                 # one repo
-bash <plugin dir>/scripts/morning.sh -C ~/code/api --workspace     # every repo in the workspace
+bash "$(claude plugin list --json | jq -r '.[] | select(.id == "optivem@claude-skills") | .installPath')/scripts/morning.sh" --install
+optivem-morning -C ~/code/api                 # one repo
+optivem-morning -C ~/code/api --workspace     # every repo in the workspace
 ```
 
-It runs `claude -p "/optivem:implement-issues --unattended ..." --permission-mode auto --max-turns 300 --max-budget-usd 25`, plus `--permission-prompts none` (Claude Code v2.1.259+; on older versions update Claude Code to get it) so a call that would prompt is denied instead of waiting. Change the limits with `--max-turns N` and `--max-budget-usd X`; the budget is a client-side estimate that includes subagents and can overshoot. `--dry-run` prints the command. `<plugin dir>` is a clone of this repo, or the installed copy under `~/.claude/plugins/cache/claude-skills/optivem/<version>/` (its path changes with each version).
+It runs `claude -p "/optivem:implement-issues --unattended ..." --permission-mode auto --max-turns 300 --max-budget-usd 25`, plus `--permission-prompts none` (Claude Code v2.1.259+; on older versions update Claude Code to get it) so a call that would prompt is denied instead of waiting. Change the limits with `--max-turns N` and `--max-budget-usd X`; the budget is a client-side estimate that includes subagents and can overshoot. `--dry-run` prints the command.
 
-With `--unattended` nobody answers questions: it parks each ticket with an open decision (with its recommended answer), parks a ticket whose commit is refused, and works the rest (see `implement-issues` above). It posts the final summary, with its **Needs you** list, on the tracking issue, so you can read it from your phone. Add the allow rules above first, and run `bash <plugin dir>/scripts/preflight.sh` once to see what is missing.
+With `--unattended` nobody answers questions: it parks each ticket with an open decision (with its recommended answer), parks a ticket whose commit is refused, and works the rest (see `implement-issues` above). It posts the final summary, with its **Needs you** list, on the tracking issue, so you can read it from your phone. Add the allow rules above first; the run starts with `scripts/preflight.sh`, which lists what is missing (an interactive `/optivem:implement-issues` shows it among its up-front questions).
 
 To start it every morning, use a local scheduled task, since the session needs your clones and your `gh` login:
 
-- **cron** (Linux, macOS): `crontab -e`, then `0 7 * * 1-5 cd ~/code/api && PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin bash <plugin dir>/scripts/morning.sh`. Cron has a short `PATH`; include the folders of `claude`, `gh`, `git` and `jq`.
-- **Task Scheduler** (Windows): a daily task whose action is `"C:\Program Files\Git\bin\bash.exe"` with arguments `-lc "cd ~/code/api && bash <plugin dir>/scripts/morning.sh"`, set to run only when you are logged on (it needs your Claude and `gh` logins).
+- **cron** (Linux, macOS): `crontab -e`, then `0 7 * * 1-5 cd ~/code/api && PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin optivem-morning`. Cron has a short `PATH`; include the folders of `claude`, `gh`, `git` and `jq`.
+- **Task Scheduler** (Windows): a daily task whose action is `"C:\Program Files\Git\bin\bash.exe"` with arguments `-lc "cd ~/code/api && ~/.local/bin/optivem-morning"`, set to run only when you are logged on (it needs your Claude and `gh` logins).
 
 ## Prerequisites
 

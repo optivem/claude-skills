@@ -9,7 +9,8 @@
 #
 # Checks: settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
 # gh login and token scopes (REST), push access per repo, board reachability (`board.sh find`: exit 3/4/5),
-# the commit/sync allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), and missing clones.
+# the commit/sync allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
+# the `strategyRepo` setting (reachable, issues on: the tracking issue goes there), and missing clones.
 #
 # Exit codes: 0 no `fail` line, 1 at least one `fail` line (invalid settings, gh not logged in, no repo access),
 # 2 bad arguments.
@@ -75,6 +76,7 @@ has_rules() { # <settings file>: both allow rules present
   [ -f "$1" ] && jq -e --argjson r "$(printf '%s\n' "${rules[@]}" | jq -R . | jq -s .)" \
     '(.permissions.allow // []) as $a | all($r[]; . as $x | $a | index($x))' "$1" >/dev/null 2>&1
 }
+checked=""
 user_rules=false; has_rules "$HOME/.claude/settings.json" && user_rules=true
 
 for d in "${dirs[@]}"; do
@@ -89,6 +91,24 @@ for d in "${dirs[@]}"; do
       [ "$push" = true ] && ok "repo $name: push access" || warn "repo $name: no push access; commits will be refused"
     else
       fail "repo $name: gh api repos/$slug failed (no access, or not attached to this session)"
+    fi
+  fi
+
+  if $gh_ok && [ -n "$slug" ]; then
+    if gh api "repos/$slug/labels/parked" >/dev/null 2>&1; then ok "label $name: parked"
+    else warn "label $name: no 'parked' label; parked tickets are only unassigned and commented (create it: gh api repos/$slug/labels -f name=parked)"; fi
+  fi
+
+  strat="$(bash "$here/config.sh" --get strategyRepo "$top" 2>/dev/null || true)"
+  if [ -z "$strat" ]; then
+    ok "tracking $name: strategyRepo is null, so no tracking issue"
+  elif [[ " $checked " != *" $strat "* ]] && $gh_ok; then
+    checked="$checked $strat"
+    if has="$(gh api "repos/$strat" --jq '.has_issues' 2>/dev/null)"; then
+      [ "$has" = true ] && ok "tracking: strategyRepo $strat takes issues" \
+        || warn "tracking: strategyRepo $strat has issues turned off; no tracking issue (turn issues on, or fix strategyRepo)"
+    else
+      warn "tracking: strategyRepo $strat can't be read (no access, or not attached to this session); no tracking issue (fix strategyRepo, or /optivem:setup)"
     fi
   fi
 
