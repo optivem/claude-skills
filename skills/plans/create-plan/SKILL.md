@@ -1,6 +1,6 @@
 ---
 name: create-plan
-description: Turn one big GitHub issue into a working plan file in the issue's repo (outcomes first, steps below), then discuss and refine it in place with the user, committing only on confirmation. Use only when a big issue can't just be split into sub-issues - next steps depend on what earlier steps find, decisions mid-work need a running log, or changes in several repos must land together. Other big issues are split by /optivem:solve-issues; small ones go straight to it.
+description: Turn one big GitHub issue into a working plan file in the issue's repo (outcomes first, steps below), then discuss and refine it in place with the user, committing only on confirmation. Use only when a big issue can't just be split into sub-issues - next steps depend on what earlier steps find, decisions mid-work need a running log, or changes in several repos must land together. Normally called by /optivem:solve-issues, which then runs the plan in the same run; other big issues are split there, and small ones go straight to it.
 argument-hint: "<issue ref> [notes]"
 ---
 
@@ -11,16 +11,18 @@ Turn one **big** GitHub issue into a working plan file, then discuss it with the
 - `/optivem:create-issue` — you have an **idea, a bug or a hand-off**: it becomes an issue, not a plan. Start there.
 - `/optivem:solve-issues` — implement **small** issues directly from the issue, with no plan file; a big issue is split into sub-issues there by default.
 - `/optivem:create-plan` (this one) — a **big issue** is about to be worked on and needs a working plan: its next steps depend on what earlier steps find, mid-work decisions need a running log, or changes in several repos must land together. Creates the file, then iterates with you. Outputs a new `plans/*.md` in the **issue's repo**.
-- `/optivem:execute-plan` — **implement** an existing plan (code changes + commits).
+- `/optivem:execute-plan` — **implement** an existing plan (code changes + commits). Normally called by `/optivem:solve-issues`, which continues an issue's plan.
 - `/optivem:coordinate-plans` — several plans are in flight; work out their dependencies, conflicts and which can run in parallel.
 
-If the user invoked `/optivem:create-plan` but a plan file for this issue already exists, point that out and offer to continue discussing it here, or `/optivem:execute-plan` (its pre-flight settles open questions). If the issue is small, or big but splittable into sub-issues that each ship alone (none of the three cases above), recommend `/optivem:solve-issues` instead of a plan.
+If the user invoked `/optivem:create-plan` but a plan file for this issue already exists, point that out and offer to continue discussing it here, or to work it with `/optivem:solve-issues <owner/repo>#<N>` (which continues the plan and settles its open questions up front). If the issue is small, or big but splittable into sub-issues that each ship alone (none of the three cases above), recommend `/optivem:solve-issues` instead of a plan.
 
 ## Input
 
 `$ARGUMENTS` is an issue ref (`#12`, `api#12`, `my-org/api#12`, or a URL), optionally followed by notes. Read it with `gh api repos/<owner/repo>/issues/<N> --jq '{title,body}'` and `gh api repos/<owner/repo>/issues/<N>/comments --jq '.[].body'`; its Why / Done when become the plan's TL;DR and Outcomes. For a bare `#12` or `api#12`, derive the owner at runtime from `git remote get-url origin`.
 
 If `$ARGUMENTS` is an idea with no issue, don't write a plan for it: run `/optivem:create-issue` first (recommend this), then come back with the issue ref. If no argument is given, ask for the issue in one line.
+
+**Called from `/optivem:solve-issues`** (the prompt says so): ask nothing, and skip the discussion and the commit question. Draft the plan with the decisions solve-issues settled in its up-front batch (its open questions were asked there), commit it at once (`Add plan: <title> (<owner/repo>#<N>)`, the run's approval covers it), and return the plan path and the issue ref to solve-issues, which runs it in the same run.
 
 ## Where the plan is saved
 
@@ -62,7 +64,7 @@ What we get out of this — the goals and deliverables:
 
 ## ▶ Next executable step (resume here)
 
-<The single next concrete, executable unit of work — grounded enough that a fresh agent running `/optivem:execute-plan <this file>` can act without re-deriving it: what to change, which files/commands, the gate to stop at, and what it unblocks. For a simple linear plan this just restates Step 1. For a multi-session or coordination plan it names the specific next move. If only design/planning remains (not a mechanical edit), say so explicitly and point at the plan to draft/refine — so the executor switches to `/optivem:create-plan` instead of hunting for edits.>
+<The single next concrete, executable unit of work — grounded enough that a fresh run continuing this plan (from `/optivem:solve-issues <owner/repo>#<N>`) can act without re-deriving it: what to change, which files/commands, the gate to stop at, and what it unblocks. For a simple linear plan this just restates Step 1. For a multi-session or coordination plan it names the specific next move. If only design/planning remains (not a mechanical edit), say so explicitly and point at the plan to draft/refine — so the next run refines the plan instead of hunting for edits.>
 
 ## Steps
 
@@ -78,7 +80,7 @@ What we get out of this — the goals and deliverables:
 - **`**Issue:**`** is mandatory: the plan is the working document for that issue, and the issue stays the source of truth.
 - **`## TL;DR`** is mandatory and goes first: it tells a reader what the plan is for at a glance, and `/optivem:execute-plan` keys off this exact block.
 - **`## Outcomes`** is the user's headline ask: goals and what you walk away with, stated as results ("dark mode persists across reloads"), not tasks ("add a toggle"). This is what the user reviews first.
-- **`## ▶ Next executable step (resume here)`** is the **resume contract**: it lets the user re-enter the plan any time with just `/clear` + `/optivem:execute-plan <this file>` — no custom prompt. It always names the *single* next concrete unit, fully grounded. `/optivem:execute-plan` keeps it current (replaces it as each unit completes). Mandatory on every plan; for a trivial linear plan it can simply mirror the first open Step.
+- **`## ▶ Next executable step (resume here)`** is the internal **resume marker**: `/optivem:solve-issues <owner/repo>#<N>` reads it to continue the plan, so the user never handles the plan file and needs no custom prompt. It always names the *single* next concrete unit, fully grounded. `/optivem:execute-plan` keeps it current (replaces it as each unit completes). Mandatory on every plan; for a trivial linear plan it can simply mirror the first open Step.
 - **`## Steps`** is the how. Keep steps coarse at creation time; the discussion sharpens them.
 - Drop **`## Open questions`** if there are none.
 
@@ -137,10 +139,10 @@ When the user signals the plan is ready, **do not commit automatically.** Ask:
 
 ## Rules
 
-- **No code changes.** This command produces a plan file only. If the discussion surfaces work, capture it as a Step — don't implement it here. Use `/optivem:execute-plan` afterward.
+- **No code changes.** This command produces a plan file only. If the discussion surfaces work, capture it as a Step — don't implement it here. Hand back the issue ref: *"Next: `/optivem:solve-issues <owner/repo>#<N>`"* (it runs the plan). Never hand the user a plan path or a plan skill to run.
 - **Outcomes first, steps second.** The file must lead with TL;DR + Outcomes. Steps live below. Don't bury the goals under a task list.
 - **TL;DR block is mandatory and exact.** Use the `## TL;DR` / **Why** / **End result** shape verbatim so the rest of the plan tooling can read it.
-- **`## ▶ Next executable step (resume here)` block is mandatory.** Every plan carries it so it can be resumed with bare `/clear` + `/optivem:execute-plan <file>`. Ground it enough to act on without re-derivation; for a trivial linear plan it may just mirror Step 1.
+- **`## ▶ Next executable step (resume here)` block is mandatory.** Every plan carries it so `/optivem:solve-issues <owner/repo>#<N>` can resume it. Ground it enough to act on without re-derivation; for a trivial linear plan it may just mirror Step 1.
 - **Write the skeleton once, then `Edit`.** One `Write` to create the file; every later change is a targeted `Edit`. Never re-`Write` the whole file to make a small change.
 - **Write through settled chunks; don't batch-to-the-end.** Apply each firm decision as an `Edit` when it settles — so an interruption can't lose work — but don't thrash the file on still-fluid discussion.
 - **Don't commit without confirmation.** Phase 3 is an explicit gate. Scope the commit to the current repo only (the one the plan file lives in).

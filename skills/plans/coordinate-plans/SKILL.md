@@ -231,7 +231,7 @@ The wave plan below operates on these units, not on raw plan files. Each unit is
 
 - Plan content correctness (use the plan's own discussion in `/optivem:create-plan`, or `/optivem:execute-plan`'s pre-flight).
 - Architecture/code alignment (out of scope for plan coordination).
-- Actual execution (use `/optivem:execute-plan` against each plan in turn).
+- Actual execution (`/optivem:solve-issues <owner/repo>#<N>` on each plan's issue, in wave order; it continues the plan).
 ```
 
 ### After writing
@@ -251,7 +251,7 @@ Do not re-summarise the meta-plan inline beyond these four lines — the user re
 
 Suggest the natural follow-ups in one short line:
 
-- For each wave-1 batch in the meta-plan, the user can spawn a fresh agent session per batch member (the meta-plan names the files each session should touch).
+- For each wave-1 batch, the issues to run: `/optivem:solve-issues <owner/repo>#<N> …` (it continues each issue's plan; parallel-safe batch members may run in separate sessions). Name issues only, never a plan path.
 
 ## Rules
 

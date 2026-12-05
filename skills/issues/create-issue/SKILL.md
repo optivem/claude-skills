@@ -136,11 +136,11 @@ A repo's **repo board** is its first open linked project, whose Status field has
 2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <target clone dir> dep-add <owner/repo>#<N>`. It sets no Status. Exit code **5**: the dependency board is out of reach from this session; say so once.
 3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
-Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:triage-issues <repo>` to triage it (when the repo has a board), `/optivem:solve-issues <owner/repo>#<N>`, or `/optivem:create-plan <owner/repo>#<N>` if the issue is big and needs a plan. If a board step fails, say so. Never report the issue as on the board when it isn't.
+Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:triage-issues <repo>` to triage it (when the repo has a board), or `/optivem:solve-issues <owner/repo>#<N>` (it splits a big issue, or plans and runs it when needed). If a board step fails, say so. Never report the issue as on the board when it isn't.
 
 ## Rules
 
-- **No code changes, no plan files.** Work that needs a working document gets `/optivem:create-plan` on the issue afterwards.
+- **No code changes, no plan files.** Work that needs a working document gets its plan from `/optivem:solve-issues` on the issue afterwards.
 - **Never create without approval**, except a failure (see [Failures](#failures)). Creating an issue is visible to others; a public repo is visible to everyone.
 - **Every new issue lands in its repo board's intake status** when the repo has a board and hasn't opted out (and on the dependency board, when `dependencyBoard` is set). The order of the queue is the user's call, set via `/optivem:triage-issues` or by dragging, never at creation.
 - **Dependencies are native "blocked by" links**, not just a sentence in the body. A board's "Blocked" view only sees links.
