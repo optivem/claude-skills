@@ -260,6 +260,8 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 | `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering (also the repo order of `/optivem:implement-issues --workspace`) when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order |
 | `improvementRepo` | `"optivem/claude-skills"` | Where plugin gaps a run hit are filed as `from-users` improvement issues (see [Continuous improvement](#continuous-improvement)). `null` turns it off |
 | `queueLimit` | `null`: no limit | Most issues one `/optivem:implement-issues` run takes from the queue or the open list, and most issues its triage puts in the queue. Set a number to work in smaller batches |
+| `atdd` | `false` | `true`: an ATDD repo. `/optivem:implement-issues` works each Feature or Bug ticket acceptance test first: a commit with the new acceptance test, shown failing (red), then the implementation in a second commit (green) that may not change any file under `acceptanceTestPaths`. You review the test, not the code. `/optivem:setup` proposes it when it finds an acceptance suite |
+| `acceptanceTestPaths` | `[]` | Globs of the acceptance test files (e.g. `"tests/acceptance/**"`), detected by `/optivem:setup`. With `atdd: true`, the green commit may not touch them |
 
 `branchingStrategy` decides how `main` gets into your work (pull) and how your work gets into `main` (merge):
 

@@ -142,6 +142,17 @@
       ],
       "pattern": "^[^/]+/[^/]+$",
       "description": "owner/repo where skills file the plugin gaps and improvement ideas a run hits as from-users improvement issues, automatically (one that needs your decision or action is asked first). null = off."
+    },
+    "atdd": {
+      "type": "boolean",
+      "description": "true = ATDD repo: implement-issues works each Feature or Bug ticket acceptance test first (a red commit), then the implementation (a green commit that may not touch acceptanceTestPaths). false = no acceptance-test-first step."
+    },
+    "acceptanceTestPaths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Globs (repo-relative, git pathspec glob syntax) of the acceptance test files, e.g. \"tests/acceptance/**\". With atdd: true, the green commit of a ticket may not change any file they match. [] = none."
     }
   }
 }

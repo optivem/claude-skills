@@ -20,6 +20,7 @@ Your prompt is the brief. It contains:
 - **Commit instruction**: the repo, the exact commit command to run (resolved by the caller from the plugin settings: a custom `commitCommand`, or `bash "<plugin>/scripts/commit.sh"`), or "plain git", and the message to use. Don't load the plugin settings yourself; a missing commit instruction is a blocker.
 - **Branch** (only with a PR branching strategy, `scaled-trunk-based` or `feature-branching`): the work branch to create, e.g. `issue-12-export-retry` or `feature/12-export-retry`.
 - **Local clone**: the path of the repo to work in.
+- **ATDD** (only for a Feature or Bug in an ATDD repo): `ATDD: yes` and the `acceptanceTestPaths` globs.
 
 If something essential is missing or contradicts the code (a settled decision no longer fits, the Done-when cannot be checked), do not guess. Stop and report it as a blocker.
 
@@ -35,8 +36,9 @@ If something essential is missing or contradicts the code (a settled decision no
 
 ## Steps
 
+0. **ATDD red** (only with `ATDD: yes`): write the acceptance test for the Done when under `acceptanceTestPaths`, nothing else; run it and confirm it fails for the reason the issue names while the rest of the gate passes (a pass, or a failure for another reason, is a fix retry). Commit it (step 5) as `Acceptance test: <summary> (<ref>)`; that commit is `<red>`. From here on, never edit a file `acceptanceTestPaths` matches: if the test looks wrong, stop and report a blocker.
 1. **Implement** the change in the local clone. With a **Branch** in the brief, first create it from the default branch the clone is on: `git -C <repo> switch -c <branch>` (or `git -C <repo> switch <branch>` if it exists, e.g. on a fix retry). If the clone is on another branch, that is a blocker.
-2. **Run the gate**: the repo's verification gate and the Done-when check. The work is done only when both pass, never on your own judgment.
+2. **Run the gate**: the repo's verification gate and the Done-when check. With `ATDD: yes`, also `git -C <repo> diff --name-only <red> -- ':(glob)<path>'...` (each `acceptanceTestPaths` glob; after the green commit `<red>..HEAD`) must print nothing. The work is done only when both pass, never on your own judgment.
 3. **Fix and retry** inside the scope of the issue or item: at most **2** fix retries. If the gate still fails, stop. Do not commit; restore only the files you changed (`git -C <repo> checkout HEAD -- <files>`, never a hard reset) unless the brief says to leave them for inspection, and report the blocker with the failing output.
 4. **Plan items only**: after the gate passes, delete the item from the plan file and update its `## ▶ Next executable step (resume here)` block to name the next unit, in the same edit. Include the plan file in the commit.
 5. **Commit** only after the gate passes, staging only the files this issue or item changed (never a sweep of other changes in the working tree):
@@ -62,7 +64,7 @@ Status: done | blocked
 Files changed: <path>, <path>, ...
 Gate: pass | fail: <commands run and the key output lines as evidence>
 Done-when: <how it was checked and the outcome>
-Commit: <SHA> | none
+Commit: <SHA> | none (ATDD: red <SHA>, green <SHA>)
 Branch: <pushed work branch> | none
 Decisions made: <choices you made that the brief didn't settle, or "none">
 Blocker: <what stopped you and what remains, or "none">

@@ -20,5 +20,7 @@
   "commitCommand": null,
   "syncCommand": null,
   "actionsStatusCommand": null,
-  "improvementRepo": "optivem/claude-skills"
+  "improvementRepo": "optivem/claude-skills",
+  "atdd": false,
+  "acceptanceTestPaths": []
 }
