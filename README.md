@@ -55,6 +55,7 @@ Skills are grouped in folders by area under `skills/`; the folder doesn't change
 | `issues/` | `create-issue` | Turn an idea, bug or hand-off into a well-formed GitHub issue; batch mode turns a list or transcript into several issues across repos with one approval |
 | | `triage-issues` | Empty a project board's Backlog: plan, close or merge each issue; `--workspace` does it for every repo in the workspace in one report |
 | | `solve-issues` | Work issues end to end: pre-flight, implement, verify, commit, propose closing. With no arguments it works the whole queue (Ready, then Selected, up to 5) |
+| | `manage` | Run the whole workspace from one session: check pipelines, turn a transcript into tickets, triage and solve every repo's queue (blocked-by links, then board order, then `repoPriority`), with phone notifications and a tracking issue |
 | | `fix-failure` | Root-cause a failure (CI run, log, stack trace), file it, and optionally solve it |
 | `plans/` | `create-plan`, `execute-plan`, `coordinate-plans` | Plan and execute work that is too big for a single issue |
 | `git/` | `commit`, `sync`, `check-actions` | Commit, sync and check CI across one repo or the whole workspace (`commit "message"`, `sync --all`) |
