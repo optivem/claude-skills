@@ -92,6 +92,24 @@ In auto mode Claude Code judges each shell call on its own, and it has refused u
 
 To check: run `/permissions` in a session and look for both rules under **Allow**. Without them, `/optivem:manage` parks a ticket whose commit is refused and carries on with the others.
 
+### Unattended morning run
+
+`scripts/morning.sh` starts `/optivem:manage --unattended` headless, with stop conditions, and saves its output to `~/.claude/optivem-runs/manage-<time>.log`:
+
+```sh
+bash <plugin dir>/scripts/morning.sh -C ~/code/api                 # one repo
+bash <plugin dir>/scripts/morning.sh -C ~/code/api --workspace     # every repo in the workspace
+```
+
+It runs `claude -p "/optivem:manage --unattended ..." --permission-mode auto --max-turns 300 --max-budget-usd 25`, plus `--permission-prompts none` (Claude Code v2.1.259+; on older versions update Claude Code to get it) so a call that would prompt is denied instead of waiting. Change the limits with `--max-turns N` and `--max-budget-usd X`; the budget is a client-side estimate that includes subagents and can overshoot. `--dry-run` prints the command. `<plugin dir>` is a clone of this repo, or the installed copy under `~/.claude/plugins/cache/claude-skills/optivem/<version>/` (its path changes with each version).
+
+With `--unattended` nobody answers questions: manage parks each ticket with an open decision (with its recommended answer), parks a ticket whose commit is refused, and works the rest (see `manage` above). It posts the final summary, with its **Needs you** list, on the tracking issue, so you can read it from your phone. Add the allow rules above first, and run `bash <plugin dir>/scripts/preflight.sh` once to see what is missing.
+
+To start it every morning, use a local scheduled task, since the session needs your clones and your `gh` login:
+
+- **cron** (Linux, macOS): `crontab -e`, then `0 7 * * 1-5 cd ~/code/api && PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin bash <plugin dir>/scripts/morning.sh`. Cron has a short `PATH`; include the folders of `claude`, `gh`, `git` and `jq`.
+- **Task Scheduler** (Windows): a daily task whose action is `"C:\Program Files\Git\bin\bash.exe"` with arguments `-lc "cd ~/code/api && bash <plugin dir>/scripts/morning.sh"`, set to run only when you are logged on (it needs your Claude and `gh` logins).
+
 ## Prerequisites
 
 | Needed by | Prerequisite |

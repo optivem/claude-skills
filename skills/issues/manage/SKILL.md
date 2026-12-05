@@ -1,7 +1,7 @@
 ---
 name: manage
 description: Run a repo (default the current one; --repo <name> for another, --workspace for all repos) from one session - keep its pipeline green, turn a transcript into tickets, triage and solve its queue in priority order, with phone notifications and a tracking issue. Asks everything once up front.
-argument-hint: "[--repo <name> | --workspace] [transcript | path to transcript]"
+argument-hint: "[--repo <name> | --workspace] [--unattended] [transcript | path to transcript]"
 ---
 
 Chain existing skills over one repo, or the whole workspace, in one run. This skill adds no logic of its own: each step is the named skill, called the way it documents. Questions are asked **once, up front**; after the answers the run creates, triages, solves and commits on its own.
@@ -13,6 +13,8 @@ Arguments: `$ARGUMENTS` (empty: none). `$S` is `${CLAUDE_SKILL_DIR}/../../../scr
 - **Default: the current repo** (the clone this session runs in). No `.code-workspace` file needed.
 - **`--repo <name>`**: another repo in the workspace (bare name or `owner/repo`, resolved with `bash "$S/workspace.sh"`, which prints `<owner/repo> <path>`).
 - **`--workspace`**: every repo in `bash "$S/workspace.sh" --code-workspace`.
+
+- **`--unattended`** (from `scripts/morning.sh`; nobody answers): step 5 asks nothing. A `fail` line from step 0 skips that repo; each ticket with an open decision is parked (see **Unattended**) with its recommended answer; other questions take their recommended answer when it is reversible and are left undone otherwise. All of them go under **Needs you**.
 
 The rest of the arguments, minus these flags, is the transcript (a path is read as a file). In single-repo mode `<repo>` below is that repo's `owner/repo`.
 
@@ -30,7 +32,7 @@ Follow the `solve-issues` rules for questions (always show a recommended answer)
 5. **One sitting of questions**: everything from steps 0-4 that is not a default (triage questions such as queue order and priorities, every open decision per ticket; tickets to create, triage closes, sub-issue splits and refined bodies are shown, not asked), **one question per ticket decision** (never merged), recommended option first, in consecutive `AskUserQuestion` rounds of up to 4 until all are answered. Send a notification (see below) that input is needed. Write each answer onto its ticket as soon as it is given (a line under a `## Decisions` section of the body, or the ticked checkbox, with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>`), so a `/clear` or a new session loses nothing. After the last answer the user is away: see **Unattended**.
 6. **Apply**: create the tickets, apply the triage (its defaults and the approved rest), then create the tracking issue.
 7. **Solve** in the order below, with `/optivem:solve-issues` (its inline-or-workers rule, one version bump per repo per run). Tick the tracking checklist as each ticket finishes. No mid-run questions (see **Unattended**).
-8. **Final summary**: per ticket done / blocked / parked / skipped with commit SHAs and gate evidence, as in `solve-issues` Phase 3, every decision made on the user's behalf, and every default taken (tickets created, links, splits, refined bodies, triage closes). Then a **Needs you** section, answerable in one batch: parked decisions (each with its recommended answer), blocked tickets (with any patch file), and one question to close the solved tickets and the tracking issue.
+8. **Final summary**: per ticket done / blocked / parked / skipped with commit SHAs and gate evidence, as in `solve-issues` Phase 3, every decision made on the user's behalf, and every default taken (tickets created, links, splits, refined bodies, triage closes). Then a **Needs you** section, answerable in one batch: parked decisions (each with its recommended answer), blocked tickets (with any patch file), and one question to close the solved tickets and the tracking issue. Post the summary as a comment on the tracking issue too.
 
 ## Solve order
 
