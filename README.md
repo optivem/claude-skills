@@ -69,7 +69,7 @@ The plugin had more commands before v1.0.0. Each old command maps to a new comma
 /plugin install optivem@claude-skills
 ```
 
-Skills then run as `/optivem:<skill>`, e.g. `/optivem:implement-issues`. Run `/optivem:setup` first: it checks prerequisites and creates your settings.
+Skills then run as `/optivem:<skill>`, e.g. `/optivem:implement-issues`. Run `/optivem:setup` first: it checks prerequisites, creates your settings and installs the **self-update hook** (a user-level `SessionStart` hook in `~/.claude/settings.json`, from `scripts/cloud-hook.sh`), so a stale plugin updates itself whenever a session starts, whatever version you installed. To pin the installed version instead, set `"pluginAutoUpdate": false` in `~/.claude/optivem.json` (see [Settings](#settings)): the hook then only warns. For cloud sessions the one extra step is the setup script in [Phone and web sessions](#phone-and-web-sessions), whose last line installs the same hook.
 
 To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then the same install command.
 
