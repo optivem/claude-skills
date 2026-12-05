@@ -95,7 +95,7 @@ Settings (README → Settings) for the target repo once it is picked: `bash "$S/
 
 ## Phase 2: Settle open questions
 
-Show the draft in chat compactly: repo, type, priority, title, labels, blocked by (if any), then the body. Type and priority are yours to set (the user can change them later). List each open question with **your recommendation and one sentence of why**. Settle them with the user before creating: the person who later runs `/optivem:implement-issues` must never have to guess a design decision. Only questions the user explicitly wants to leave open stay in the body.
+Show the draft in chat compactly: repo, type, priority, title, labels, blocked by (if any), then the body. Type and priority are yours to set (the user can change them later). List each open question with **your recommendation and one sentence of why**, then ask them one by one (`implement-issues` **Ask one by one**: each its own question naming the issue and the choice, up to 4 per dialog, no "accept all"). Settle them with the user before creating: the person who later runs `/optivem:implement-issues` must never have to guess a design decision. Only questions the user explicitly wants to leave open stay in the body.
 
 For several issues, show one table (title, repo, type, priority, labels, one-line summary) and the open questions underneath.
 

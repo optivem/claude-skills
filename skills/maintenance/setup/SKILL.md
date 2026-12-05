@@ -60,7 +60,7 @@ Show, in one message:
 - a diff against the existing file, if there is one
 - one line per value saying where it came from (detected, from the old section, or asked)
 
-Ask once for any value you couldn't work out, each with a recommended answer. Then ask: *"Write these files? (yes / change …)"*, adding *"and create the labels P0–P3 in `<owner/repo>`"* when some are missing.
+Ask each value you couldn't work out as its own question with a recommended answer (`implement-issues` **Ask one by one**). Then ask: *"Write these files? (yes / change …)"*, adding *"and create the labels P0–P3 in `<owner/repo>`"* when some are missing.
 
 ## 5. Write and check
 

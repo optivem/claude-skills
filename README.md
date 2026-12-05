@@ -18,7 +18,7 @@ Two main commands carry the workflow: **create issues**, then **implement them**
 How `/optivem:implement-issues` runs:
 
 - **Environment** (`scripts/preflight.sh`): settings files, gh login and scopes, repo access, board, the commit/sync allow rules, the `parked` label, where the tracking issue goes, missing clones, an installed plugin older than `main` (asked first, recommended: update, then restart the run; `--unattended` updates and ends with "restart required"); what is missing is listed among the up-front questions.
-- **One dialog**: a numbered list of every decision grouped by topic, each with its recommendation, then "Accept all recommendations?" with "yes, except …" and "one by one"; each answer is written onto its ticket. Triage and pre-flight run in a read-only Sonnet subagent that returns only the report and its questions, so their evidence reads stay out of the main session.
+- **One sitting of questions**: a numbered list of every decision grouped by topic, each with its recommendation (for reading), then each decision asked one by one, up to 4 per dialog: every question names its ticket and choice, recommended option first; no "accept all". Each answer is written onto its ticket. Triage and pre-flight run in a read-only Sonnet subagent that returns only the report and its questions, so their evidence reads stay out of the main session.
 - **Unattended** after that: it decides the rest itself, and **parks** a ticket (unassigned, back to Ready, a comment with the question and a recommended answer) for a decision that is expensive to rework or a refused commit, and moves on.
 - **Solve order**: pipeline Bugs, then blocked-by links, then board order (no board: the open list by priority label); `--workspace` adds the dependency board and `repoPriority` across repos.
 - **Progress**: a table (ticket, lane, model, estimate, status, elapsed, tokens, commit) reprinted as each ticket finishes and kept in the tracking issue; the final summary (and every other skill's report) opens with a one-line **verdict** (fine or not), then **Needs your attention** (numbered, each with a recommended answer, or "nothing"), then **FYI**: every decision made for you, and the actual tokens each subagent reported, compared with the previous run.
@@ -48,7 +48,7 @@ The plugin had more commands before v1.0.0. Each old command maps to a new comma
 | `/optivem:create-issue` | `/optivem:create-issues` |
 | `/optivem:manage` | `/optivem:implement-issues` (same flags: `--repo`, `--workspace`, `--unattended`); a transcript goes to `/optivem:create-issues` first |
 | `/optivem:solve-issues` | `/optivem:implement-issues` (refs: the same as before; no arguments: also fixes pipelines and triages first, `--no-triage` skips triage) |
-| `/optivem:triage-issues` | `/optivem:implement-issues --triage-only` (triage, one dialog, apply, stop; `--workspace` for every repo) |
+| `/optivem:triage-issues` | `/optivem:implement-issues --triage-only` (triage, its questions, apply, stop; `--workspace` for every repo) |
 | `/optivem:check-actions` | `/optivem:status` (read-only), or `/optivem:implement-issues` (files and fixes untracked failures) |
 | `/optivem:create-plan`, `/optivem:execute-plan` | Internal to `/optivem:implement-issues <ref>` |
 | `/optivem:fix-sonar-warnings` | `/optivem:implement-issues --sonar` |

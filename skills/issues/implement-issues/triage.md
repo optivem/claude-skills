@@ -94,7 +94,7 @@ Keep each bullet to one line. Do not pad.
 
 **Queue proposal** (skip it when intake == queue or without a reachable board). An open issue not on the board counts as intake. Show the current queue in board order, then the still-valid intake issues you recommend adding, marked **recommended** with one sentence of why, keeping the queue within `queueLimit` (with the default `null`, recommend every still-valid issue). Place each one right after the last queue item of equal or higher priority, so the default rank follows priority. Which issues go in, and their order, is the user's call: ask for it. Don't rank silently. Still-valid issues that don't fit stay in intake, or are closed as "not planned" if the user says they are not for now. There is no separate parked state.
 
-**Questions** (returned for the step 4 batch): *"Close as not planned: #…; delete plans: plans/<N>-….md; priorities: #… P1, #… P3 (and create the P0–P3 labels); queue in this order: #…, #…; leave in intake: #…"* (no queue when intake == queue or without a board), plus each drift question.
+**Questions** (returned for the step 4 batch, each asked as its own question there): close #… as not planned; delete plans/<N>-….md; #… to P1 (and create the P0–P3 labels); the queue order #…, #…; leave #… in intake (no queue when intake == queue or without a board); plus each drift question.
 
 ## Apply (step 5)
 
