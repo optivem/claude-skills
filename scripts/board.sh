@@ -26,36 +26,9 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { sed -n '5,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-# A failure that already exited 5 (session block) keeps its code and message.
-die() { local rc=$?; [ "$rc" -ne 5 ] || exit 5; echo "optivem: $*" >&2; exit 1; }
-# jq on Windows ends lines with CRLF; strip the CR so values compare cleanly.
-jqr() { jq -r "$@" | tr -d '\r'; }
-errf="$(mktemp)"; trap 'rm -f "$errf"' EXIT
-blocked='GraphQL is not available|sessions are bound to their configured repositories'
-# gh, but a session that blocks GraphQL or REST paths outside its repos exits 5 with one line.
-ghs() {
-  local out rc=0
-  out="$(gh "$@" 2>"$errf")" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    if grep -qE "$blocked" "$errf" || grep -qE "$blocked" <<<"$out" \
-      || { [ "${1:-} ${2:-}" = "api graphql" ] && grep -q 'HTTP 403' "$errf"; }; then
-      echo "optivem: the board can't be reached from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping board steps" >&2
-      exit 5
-    fi
-    cat "$errf" >&2
-    return "$rc"
-  fi
-  [ -z "$out" ] || tr -d '\r' <<<"$out"
-}
+blocked_msg="the board can't be reached from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping board steps"
+. "$here/lib.sh"
 gql() { ghs api graphql "$@"; }
-# owner/repo of a clone, from its origin remote (gh repo view only when that isn't a GitHub URL).
-repo_of() {
-  local slug
-  slug="$(git -C "$1" remote get-url origin 2>/dev/null | tr -d '\r' \
-    | sed -nE 's#^(https://([^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com(:22)?/)([^/]+/[^/]+)/?$#\4#p')" || slug=""
-  slug="${slug%.git}"
-  if [ -n "$slug" ]; then echo "$slug"; else (cd "$1" && gh repo view --json nameWithOwner -q .nameWithOwner | tr -d '\r'); fi
-}
 
 dir=. slug=
 while [ $# -gt 0 ]; do

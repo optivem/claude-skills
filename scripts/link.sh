@@ -4,17 +4,10 @@
 #        link.sh sub-issue <parent> <child>     <child> becomes a sub-issue of <parent>
 # Issues are owner/repo#N (or #N / N for the current repo).
 set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-die() { echo "optivem: $*" >&2; exit 1; }
-# owner/repo of the current clone, from its origin remote (gh repo view only when that isn't a GitHub URL).
-repo_of() {
-  local slug
-  slug="$(git remote get-url origin 2>/dev/null | tr -d '\r' \
-    | sed -nE 's#^(https://([^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com(:22)?/)([^/]+/[^/]+)/?$#\4#p')" || slug=""
-  slug="${slug%.git}"
-  if [ -n "$slug" ]; then echo "$slug"; else gh repo view --json nameWithOwner -q .nameWithOwner | tr -d '\r'; fi
-}
+. "$here/lib.sh"
 
 # Split an issue ref into "<owner/repo> <N>".
 parse() {
