@@ -25,7 +25,7 @@ For a list or a voice-note transcript, run the phases once for the whole batch:
 1. **Split**: extract the work items and drop chit-chat. One issue per item.
 2. **Route** each item per Phase 1 (target repo = the repo whose code changes; strategy items to `strategyRepo`). Resolve repos with `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh"` (`<owner/repo> <path>` per line).
 3. **Duplicates** per repo (Phase 1 step 2). A hit becomes a "comment on #N instead" row in the same table, not a separate question.
-4. **One table** (title, repo, type, labels, one-line summary; parent or blocked-by where set) and **all open questions** underneath, each with a recommendation. One approval covers the batch.
+4. **One table** (title, repo, type, priority, labels, one-line summary; parent or blocked-by where set) and **all open questions** underneath, each with a recommendation. One approval covers the batch.
 5. **Create in dependency order** (parents and blockers first, otherwise stable), so references and links use real numbers. Parent/sub-issue and blocked-by links between issues of the batch go through `link.sh` (Phase 4). Phase 4 board steps run per issue; look up board ids once per board per run.
 
 **Called from another skill** (`--defer-questions`, or the prompt says it is called from `/optivem:manage`): do steps 1-4 but do not ask. Return the table and open questions to the caller, which asks them in its up-front batch. Create (step 5) only on the caller's go-ahead.
@@ -51,6 +51,7 @@ Load the plugin settings (see the plugin README → Settings) for the target rep
    - **Type**: work it out from the input and show it in the draft: **Bug** (something that worked, or should work, is broken), **Feature** (new behaviour for users), **Task** (other work: chores, docs, refactors, decisions). It becomes the issue's native type in Phase 3; never a `bug` or `enhancement` label.
    - **Title**: imperative or outcome-shaped, specific, under ~80 characters. Prefix `Decide:` for decision-only issues.
    - **Labels**: only labels that exist in the repo (`gh api "repos/<repo>/labels?per_page=100" --jq '.[].name'`). Add `parked` when the user says it's not for now or it waits on a trigger (if the label exists).
+   - **Priority**: propose one label: `P0` (drop everything), `P1`, `P2` (the default) or `P3` (someday), with one sentence of why. It informs the rank the user sets on the board; it doesn't place the issue. If the repo lacks the labels (`bash "${CLAUDE_SKILL_DIR}/../../../scripts/priority.sh" -C <target clone dir> missing`), creating them (`priority.sh -C <target clone dir> create`) joins the approval.
    - **Body** for a Bug:
 
      ```markdown
@@ -93,9 +94,9 @@ Load the plugin settings (see the plugin README → Settings) for the target rep
 
 ## Phase 2: Settle open questions
 
-Show the draft in chat compactly: repo, type, title, labels, blocked by (if any), then the body. The user confirms or changes the type with the rest. List each open question with **your recommendation and one sentence of why**. Settle them with the user before creating: the person who later runs `/optivem:solve-issues` must never have to guess a design decision. Only questions the user explicitly wants to leave open stay in the body.
+Show the draft in chat compactly: repo, type, priority, title, labels, blocked by (if any), then the body. The user confirms or changes the type and priority with the rest. List each open question with **your recommendation and one sentence of why**. Settle them with the user before creating: the person who later runs `/optivem:solve-issues` must never have to guess a design decision. Only questions the user explicitly wants to leave open stay in the body.
 
-For several issues, show one table (title, repo, type, labels, one-line summary) and the open questions underneath.
+For several issues, show one table (title, repo, type, priority, labels, one-line summary) and the open questions underneath.
 
 ## Phase 3: Create (only on approval)
 
@@ -107,7 +108,7 @@ gh api repos/<owner/repo>/issues -f title="<title>" -f 'labels[]=<a>' -F body=@-
 EOF
 ```
 
-(One `-f 'labels[]=<x>'` per label; none for no labels.) Then set its native type: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/issue-type.sh" <owner/repo>#<N> <Bug|Feature|Task>`. Exit code **3** means the owner has no issue types, **5** that this session can't set types (GraphQL blocked): say so once and go on without a type, never a label instead. Any other failure: pass the script's message on.
+(One `-f 'labels[]=<x>'` per label, the priority label included; none for no labels.) Then set its native type: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/issue-type.sh" <owner/repo>#<N> <Bug|Feature|Task>`. Exit code **3** means the owner has no issue types, **5** that this session can't set types (GraphQL blocked): say so once and go on without a type, never a label instead. Any other failure: pass the script's message on.
 
 Create issues one at a time in a stable order, so references between them can use the real numbers. Then run Phase 4 for each one.
 

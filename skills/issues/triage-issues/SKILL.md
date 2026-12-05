@@ -59,6 +59,11 @@ bash "$BOARD" -C <target clone dir> list selected   # or list ready     # the qu
 
 7. **Duplicate detection.** After classifying individually, do one pass looking for overlaps across the full list — especially issues filed months apart that describe the same thing (e.g. #61 and #71 both about the same feature).
 
+8. **Priority** (labels `P0` drop everything, `P1`, `P2`, `P3` someday; none counts as `P2`). The board's rank sets the order; the label is shown and informs it. `PRI="${CLAUDE_SKILL_DIR}/../../../scripts/priority.sh"`.
+   - Propose a priority for every issue you keep (still-valid or unclear), keeping its current label unless it is clearly wrong. If `bash "$PRI" -C <target clone dir> missing` lists labels, creating them (`bash "$PRI" -C <target clone dir> create`) joins the Apply question.
+   - **Drift**: a queue item ranked above one of higher priority (e.g. a `P3` above `P1`s). Ask about each once in the Apply question: *"#97 is ranked first but labelled P3. Raise it to P1? (yes, recommended / keep P3)"*.
+   - **Guards**: warn when more than 2 `P0`s are open. For each `P3` untouched for 90 days (`updated_at`), propose closing it (not planned) or re-prioritising it.
+
 ## Output
 
 A single markdown report with these sections:
@@ -78,13 +83,17 @@ A single markdown report with these sections:
 - #NN → merge into #MM — <what overlaps>
 
 ## Still-valid (keep open)
-- #NN — <title> — <one-line reason>
+- #NN — <title> — P<n> (proposed | kept) — <one-line reason>
 
 ## Unclear (need user input)
 - #NN — <title> — <question>
 
 ## Leftover plans (issue closed, safe to delete)
 - plans/NN-<slug>.md — #NN closed
+
+## Priority
+- Drift: #NN (P3) ranked above #MM (P1) — raise #NN to P1?
+- Guards: N open P0s (more than 2) | #NN P3, untouched since <date> — close or re-prioritise?
 
 ## Queue (proposed order)
 1. #NN — <title> (already queued | from intake)
@@ -93,26 +102,27 @@ A single markdown report with these sections:
 
 Keep each bullet to one line. Do not pad.
 
-**Queue proposal** (skip it when intake == queue). Show the current queue in board order, then the still-valid intake issues you recommend adding, marked **recommended** with one sentence of why, keeping the queue within `queueLimit` (with the default `null`, recommend every still-valid issue). Which issues go in, and their order, is the user's call: ask for it. Don't rank silently. Still-valid issues that don't fit stay in intake, or are closed as "not planned" if the user says they are not for now. There is no separate parked state.
+**Queue proposal** (skip it when intake == queue). Show the current queue in board order, then the still-valid intake issues you recommend adding, marked **recommended** with one sentence of why, keeping the queue within `queueLimit` (with the default `null`, recommend every still-valid issue). Place each one right after the last queue item of equal or higher priority, so the default rank follows priority. Which issues go in, and their order, is the user's call: ask for it. Don't rank silently. Still-valid issues that don't fit stay in intake, or are closed as "not planned" if the user says they are not for now. There is no separate parked state.
 
 ## Apply (only after the user approves)
 
-Ask once, batched: *"Apply? Close: #… (done), #… (not planned); delete plans: plans/<N>-….md (issue closed or closed now); queue in this order: #…, #…; leave in intake: #…"* (only the closes and plan deletions when intake == queue). On yes:
+Ask once, batched: *"Apply? Close: #… (done), #… (not planned); delete plans: plans/<N>-….md (issue closed or closed now); priorities: #… P1, #… P3 (and create the P0–P3 labels); queue in this order: #…, #…; leave in intake: #…"* (no queue when intake == queue), plus each drift question. On yes:
 
 Close = comment first (`gh api repos/<repo>/issues/<N>/comments -f body="<comment>"`), then `gh api -X PATCH repos/<repo>/issues/<N> -f state=closed -f state_reason=<reason>`:
 
 - **Done**: reason `completed`, comment `Done: <evidence>`.
 - **Obsolete, or not for now**: reason `not_planned`, comment `<why>`.
 - **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M (propose the merged text first).
+- **Priority**: create the missing labels if approved (`bash "$PRI" -C <target clone dir> create`), then for each issue whose label changes, `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (it removes the old priority label).
 - **To the queue**: `bash "$BOARD" -C <target clone dir> move <item-id> selected` (or `ready` when `statuses.selected` is not set). If the script fails because the status is missing on the board, stop and pass its message on (it names the setting key to fix); never fall back to another status.
 - **Delete plan**: for each approved plan (a leftover, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths (via the `commitCommand` setting, or `scripts/commit.sh` when it is null) as `Remove plans of closed issues (<repo>#N, …)`.
-- **Order inside the queue**: if the user gave an order, place the items top-down: `bash "$BOARD" -C <target clone dir> position <item-id> [<previous item-id>]` (no previous item = top). If that fails, list the order and ask the user to drag the items.
+- **Order inside the queue**: the approved order (by default, each new item right after the last queue item of equal or higher priority): place the items top-down: `bash "$BOARD" -C <target clone dir> position <item-id> [<previous item-id>]` (no previous item = top). If that fails, list the order and ask the user to drag the items.
 
 Closed issues move to the done status through the board's "Item closed" workflow. Done when the triaged intake is empty, apart from issues the user chose to leave there (with intake == queue: when every closable issue is closed).
 
 ## Rules
 
-- Read-only until the user approves the Apply step. Then run only the approved closes (with their closing comment), plan deletions and Status moves. Never add other comments, edit bodies or relabel.
+- Read-only until the user approves the Apply step. Then run only the approved closes (with their closing comment), plan deletions, priority labels and Status moves. Never add other comments, edit bodies or change other labels.
 - Never use `gh api` to read external repo file contents. Use local clones under the workspace root.
 - Do not create plan files or intermediate docs. Return the report inline.
 
@@ -122,6 +132,6 @@ The authenticated REST limit is 5000 req/hr shared across all parallel agents. R
 
 - **One batched call** (per 100 issues) for all issue bodies — the list call in Process step 1. Never read issues one by one.
 - **Zero `gh` calls** in the per-issue loop. All evidence comes from local files (Glob/Grep/Read on repos under the workspace root).
-- If you genuinely need extra `gh` calls (e.g. checking if a referenced repo is archived), batch related queries and cap the total at ~5 per triage run. State the count in your report footer. The board queries above count toward this cap.
-- The Apply step is the only exception: two calls per approved close (comment and close), plus about two per Status move or reorder (`board.sh` looks up the board each run).
+- If you genuinely need extra `gh` calls (e.g. checking if a referenced repo is archived), batch related queries and cap the total at ~5 per triage run. State the count in your report footer. The board queries above and `priority.sh missing` count toward this cap.
+- The Apply step is the only exception: two calls per approved close (comment and close), up to three per priority change, plus about two per Status move or reorder (`board.sh` looks up the board each run).
 - Never call `gh api` for file contents. If you need a file from a repo that is not cloned locally, stop and ask the user to clone it.

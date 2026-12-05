@@ -34,7 +34,7 @@ Follow the `solve-issues` rules for questions (always show a recommended answer)
 Never reorder by your own judgment; apply these keys in this order. In single-repo mode only keys 1 and 2 (the repo's own queue) apply; the cross-repo keys (dependency board, `repoPriority`) are skipped.
 
 1. **Native blocked-by links**: a blocker is solved before what it blocks. Read them with `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by --jq ".[] | select(.state==\"open\") | .number"`; an issue blocked by an open issue outside this run is skipped with the reason.
-2. **Board position**: within each repo, its ready queue in board order (`bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <clone dir> list ready`, as in `solve-issues`; no board or board unreachable, exit 3, 4 or 5: its open list, oldest first). Across repos, the order on the dependency board (`dependencyBoard` setting) when it is set.
+2. **Board position**: within each repo, its ready queue in board order (`bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <clone dir> list ready`, as in `solve-issues`; no board or board unreachable, exit 3, 4 or 5: its open list by priority label, then oldest: `scripts/priority.sh -C <clone dir> open-list`). Priority labels never reorder a board queue. Across repos, the order on the dependency board (`dependencyBoard` setting) when it is set.
 3. **`repoPriority`** setting (bare repo names, unlisted repos after listed ones, alphabetically) breaks the remaining ties between repos.
 
 Repo list (`--workspace`): `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh" --code-workspace`; settings per repo: `scripts/config.sh`.

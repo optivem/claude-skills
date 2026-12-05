@@ -45,6 +45,7 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
 - **Custom commands** (`commitCommand`, `syncCommand`, `actionsStatusCommand`): check `gh extension list` and the old `CLAUDE.md` section for a tool with commit, sync or actions-status subcommands. Recommend it if found, otherwise plain git (`null`).
 - **Dependency board** (`dependencyBoard`): list the owner's open projects (`gh project list --owner "$OWNER"`). Recommend one only if it is clearly not a repo board (e.g. it holds issues from many repos); otherwise `null`.
 - **Strategy repo** (`strategyRepo`): ask only if the owner has a private repo whose name suggests strategy or planning. Otherwise `null`.
+- **Priority labels** (`P0`–`P3`, not a setting): `bash "${CLAUDE_SKILL_DIR}/../../../scripts/priority.sh" -C "<repo-dir>" missing` lists the ones the repo lacks (REST, so it works in phone and web sessions too). If any are missing, recommend creating them: triage and create-issue set them, and without a board the open list is worked by them.
 - **Queue size** (`queueLimit`): show the effective value (`null`: no limit, every still-valid issue is queued and solved in one run). Don't ask about it unless the user wants smaller batches.
 
 ## 4. Confirm
@@ -54,11 +55,12 @@ Show, in one message:
 - a diff against the existing file, if there is one
 - one line per value saying where it came from (detected, from the old section, or asked)
 
-Ask once for any value you couldn't work out, each with a recommended answer. Then ask: *"Write these files? (yes / change …)"*.
+Ask once for any value you couldn't work out, each with a recommended answer. Then ask: *"Write these files? (yes / change …)"*, adding *"and create the labels P0–P3 in `<owner/repo>`"* when some are missing.
 
 ## 5. Write and check
 
 - **Create the board** first, if chosen: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C "<repo-dir>" create <status name>...` (the chosen names, in board order). It creates the project titled after the repo, sets its Status options, links it to the repo and prints like `find`. Tell the user to switch on the project's "Item closed" → Done workflow by hand (no API) at `<url>/workflows`.
+- **Create the priority labels**, if approved: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/priority.sh" -C "<repo-dir>" create`.
 - Write the approved files. Create `<repo>/.claude/` if needed. Never overwrite a file without the confirmed diff. For a new board, the repo file gets only the statuses that differ from the effective user-level ones.
 - Re-run `config.sh`. It must succeed, and the effective settings must match what was approved.
 - For every status name in the effective `statuses`, check that it exists on the repo board (unless `repoBoard` is `"none"` or there is no board): compare them with the `status=` lines of `board.sh find`. Report any that are missing.

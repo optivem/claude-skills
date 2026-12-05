@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Priority labels P0 (drop everything) to P3 (someday), Jira-style. An issue without one counts as P2.
+# Usage: priority.sh [-C <dir>] missing                  print the priority labels the repo lacks, one per line
+#        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (--dry-run: only print them)
+#        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
+#        priority.sh [-C <dir>] open-list                open, unassigned, non-parked issues by priority, then
+#                                                        oldest: "#<N> <P> <title>" per line
+# The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
+# REST only, so it also works where GraphQL is blocked (phone and web sessions).
+#
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 3 (set) the repo lacks the label: run `create` first (with the
+# user's approval), 5 the repo isn't attached to this session (cloud session): attach it.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+usage() { sed -n '3,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+. "$here/lib.sh"
+
+names="P0 P1 P2 P3"
+color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; esac; }
+desc() {
+  case "$1" in
+    P0) echo "Priority: drop everything" ;; P1) echo "Priority: high" ;;
+    P2) echo "Priority: normal (the default when unlabelled)" ;; P3) echo "Priority: someday" ;;
+  esac
+}
+
+dir=.
+if [ "${1:-}" = -C ]; then [ $# -ge 2 ] || usage; dir="$2"; shift 2; fi
+[ $# -ge 1 ] || usage
+cmd="$1"; shift
+case "$cmd" in -h|--help) usage ;; esac
+
+repo_here() { repo_of "$dir" || die "could not resolve the repo of '$dir' from its origin remote"; }
+
+# The priority labels <repo> lacks (label names are case-insensitive on GitHub).
+missing() {
+  local have n
+  have="$(ghs api --paginate "repos/$1/labels?per_page=100" --jq '.[].name')" || die "could not list the labels of $1"
+  for n in $names; do grep -qixF "$n" <<<"$have" || echo "$n"; done
+}
+
+case "$cmd" in
+  missing)
+    [ $# -eq 0 ] || usage
+    missing "$(repo_here)"
+    ;;
+  create)
+    dry=0
+    case "${1:-}" in --dry-run) dry=1; shift ;; esac
+    [ $# -eq 0 ] || usage
+    repo="$(repo_here)"
+    todo="$(missing "$repo")"
+    [ -n "$todo" ] || { echo "$repo has all priority labels"; exit 0; }
+    for n in $todo; do
+      if [ "$dry" -eq 1 ]; then echo "would create $repo label $n ($(desc "$n"))"; continue; fi
+      ghs api -X POST "repos/$repo/labels" -f name="$n" -f color="$(color "$n")" -f description="$(desc "$n")" \
+        >/dev/null || die "could not create label $n in $repo (no write access?)"
+      echo "created $repo label $n"
+    done
+    ;;
+  set)
+    [ $# -eq 2 ] || usage
+    case "$2" in P0|P1|P2|P3) p="$2" ;; *) echo "optivem: '$2' is not a priority (P0, P1, P2 or P3)" >&2; exit 2 ;; esac
+    case "$1" in
+      */*#*) repo="${1%%#*}"; num="${1#*#}" ;;
+      \#*|[0-9]*) repo="$(repo_here)"; num="${1#\#}" ;;
+      *) num="" ;;
+    esac
+    [[ "$num" =~ ^[0-9]+$ ]] || { echo "optivem: '$1' is not an issue ref (owner/repo#N or #N)" >&2; exit 2; }
+    have="$(ghs api "repos/$repo/issues/$num" --jq '.labels[].name')" || die "could not read issue $repo#$num"
+    if ! grep -qxF "$p" <<<"$have"; then
+      if grep -qx "$p" <<<"$(missing "$repo")"; then
+        echo "optivem: $repo has no $p label; create the priority labels first (priority.sh create, with the user's approval, or /optivem:setup)" >&2
+        exit 3
+      fi
+      ghs api -X POST "repos/$repo/issues/$num/labels" -f "labels[]=$p" >/dev/null || die "could not label $repo#$num $p"
+    fi
+    for l in $(grep -ixE 'P[0-3]' <<<"$have" || true); do
+      [ "$l" = "$p" ] || ghs api -X DELETE "repos/$repo/issues/$num/labels/$l" >/dev/null \
+        || die "could not remove label $l from $repo#$num"
+    done
+    echo "$repo#$num $p"
+    ;;
+  open-list)
+    [ $# -eq 0 ] || usage
+    repo="$(repo_here)"
+    items="$(ghs api -X GET --paginate search/issues -f per_page=100 \
+      -f q="repo:$repo is:issue is:open no:assignee -label:parked sort:created-asc" \
+      --jq '.items[] | {number, title, created_at,
+              p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
+      || die "could not list the open issues of $repo"
+    [ -z "$items" ] || jqr -s 'sort_by([.p, .created_at]) | .[] | "#\(.number) \(.p) \(.title)"' <<<"$items"
+    ;;
+  *) usage ;;
+esac
