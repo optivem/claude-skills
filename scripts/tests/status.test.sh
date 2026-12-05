@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Tests for scripts/status.sh with a stubbed `gh` (on PATH) and board.sh (OPTIVEM_BOARD_SH): the board, label and
+# priority sources, the waiting list and the last implement run. No network. Run: bash scripts/tests/status.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+tab=$'\t'
+
+export HOME="$tmp/home"; mkdir -p "$HOME"   # no user settings
+export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
+export PATH="$tmp/bin:$PATH"
+export OPTIVEM_BOARD_SH="$tmp/bin/board.sh"
+
+# gh stub: answers `gh api [...] <path> [--jq <filter>]` from $STUB_DIR/issues.json and search.json.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+path="" filter=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --jq) filter="$2"; shift 2 ;;
+    -X|-f|-F|-H) shift 2 ;;
+    api|--paginate) shift ;;
+    *) [ -n "$path" ] || path="$1"; shift ;;
+  esac
+done
+case "$path" in
+  repos/*/issues\?*) f="$STUB_DIR/issues.json" ;;
+  search/issues*) f="$STUB_DIR/search.json" ;;
+  *) echo "gh stub: unexpected path $path" >&2; exit 1 ;;
+esac
+[ -f "$f" ] || exit 1
+if [ -n "$filter" ]; then jq -r "$filter" "$f"; else cat "$f"; fi
+SH
+# board.sh stub: `-C <dir> source` prints $STUB_DIR/board-source (default board); `-C <dir> list <role>` prints
+# $STUB_DIR/board-<role>.txt, or exits $STUB_BOARD_RC when that is set.
+cat > "$tmp/bin/board.sh" <<'SH'
+#!/usr/bin/env bash
+[ "${1:-}" = -C ] && shift 2
+case "${1:-}" in
+  source) cat "$STUB_DIR/board-source" 2>/dev/null || echo board ;;
+  list) [ -z "${STUB_BOARD_RC:-}" ] || exit "$STUB_BOARD_RC"; cat "$STUB_DIR/board-$2.txt" 2>/dev/null || true ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/gh" "$tmp/bin/board.sh"
+
+# A clone of o/r with its own settings.
+repo="$tmp/repo"
+mkdir -p "$repo/.claude"
+git -C "$repo" init -q
+git -C "$repo" remote add origin https://github.com/o/r.git
+cat > "$repo/.claude/optivem.json" <<'JSON'
+{"statuses": {"inReview": "In Review"}, "actionsStatusCommand": "echo ok"}
+JSON
+
+# Open issues: #1 P1, #2 P0 assigned, #3 a decision (P2), #4 discussion P3, #5 parked (P2), #6 human P1; #7 is a PR.
+cat > "$STUB_DIR/issues.json" <<'JSON'
+[
+ {"number": 1, "title": "Fix login", "body": "", "labels": [{"name": "P1"}], "assignees": []},
+ {"number": 2, "title": "Add export", "body": null, "labels": [{"name": "P0"}], "assignees": [{"login": "a"}]},
+ {"number": 3, "title": "Decide: storage", "body": "", "labels": [], "assignees": []},
+ {"number": 4, "title": "Talk it over", "body": "", "labels": [{"name": "discussion"}, {"name": "p3"}], "assignees": []},
+ {"number": 5, "title": "Later", "body": "", "labels": [{"name": "parked"}], "assignees": []},
+ {"number": 6, "title": "Needs a person", "body": "", "labels": [{"name": "human"}, {"name": "P1"}], "assignees": []},
+ {"number": 7, "title": "A pull request", "body": "", "labels": [], "assignees": [], "pull_request": {}}
+]
+JSON
+cat > "$STUB_DIR/search.json" <<'JSON'
+{"items": [{"number": 40, "state": "open", "title": "Implement run 2026-12-01", "body": "- [x] a\n- [ ] b\n- [X] c"}]}
+JSON
+printf 'PVTI_1 #1 Fix login\nPVTI_3 #3 Decide: storage\n' > "$STUB_DIR/board-backlog.txt"
+printf 'PVTI_2 #2 Add export\nPVTI_6 #6 Needs a person\n' > "$STUB_DIR/board-ready.txt"
+printf 'PVTI_9 o/other#9 Other repo\n' > "$STUB_DIR/board-inReview.txt"
+
+run() { out="$(bash "$scripts/status.sh" -C "$repo" 2>"$tmp/err")"; rc=$?; }
+ok() {  # $1 description, $2 condition result
+  if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi
+}
+has() { grep -qxF "o/r$tab$1" <<<"$out"; ok "[$case] has: $1" $?; }
+lacks() { ! grep -qF "o/r$tab$1" <<<"$out"; ok "[$case] lacks: $1" $?; }
+waiting() {
+  has "waiting${tab}decision$tab#3${tab}Decide: storage"
+  has "waiting${tab}discussion$tab#4${tab}Talk it over"
+  has "waiting${tab}parked$tab#5${tab}Later"
+  has "waiting${tab}human$tab#6${tab}Needs a person"
+  has "pipeline${tab}custom${tab}echo ok"
+}
+
+case=board
+run; ok "[$case] exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+has "source${tab}board"
+has "status${tab}Backlog${tab}backlog${tab}2"
+has "status${tab}Ready${tab}ready${tab}2"
+has "ready$tab#2${tab}Add export"
+has "ready$tab#6${tab}Needs a person"
+has "status${tab}In Progress${tab}inProgress${tab}0"
+has "status${tab}In Review${tab}inReview${tab}1"
+has "waiting${tab}review${tab}o/other#9${tab}Other repo"
+has "status${tab}(intake)$tab-${tab}2"
+has "last-run$tab#40${tab}open${tab}2/3${tab}Implement run 2026-12-01"
+lacks "priority"
+waiting
+
+case=labels
+echo labels > "$STUB_DIR/board-source"
+run; ok "[$case] exit 0 (got $rc)" "$rc"
+has "source${tab}labels"
+has "status${tab}Ready${tab}ready${tab}2"
+lacks "status${tab}(intake)"
+lacks "priority"
+waiting
+rm -f "$STUB_DIR/board-source"
+
+for code in 3:"opted out (repoBoard: none)" 4:"no open board" 5:"board unreachable from this session"; do
+  case="priority, board.sh exit ${code%%:*}"
+  export STUB_BOARD_RC="${code%%:*}"
+  run; ok "[$case] exit 0 (got $rc)" "$rc"
+  has "source${tab}priority${tab}${code#*:}"
+  has "priority${tab}P0${tab}1"
+  has "priority${tab}P1${tab}2"
+  has "priority${tab}P2${tab}2"
+  has "priority${tab}P3${tab}1"
+  has "priority${tab}assigned${tab}1"
+  has "priority${tab}parked${tab}1"
+  lacks "status$tab"
+  waiting
+done
+unset STUB_BOARD_RC
+
+case="strategyRepo none"
+printf '{"statuses": {"inReview": "In Review"}, "actionsStatusCommand": "echo ok", "strategyRepo": "none"}\n' \
+  > "$repo/.claude/optivem.json"
+run; ok "[$case] exit 0 (got $rc)" "$rc"
+lacks "last-run"
+
+case="issues unreadable"
+mv "$STUB_DIR/issues.json" "$STUB_DIR/issues.off"
+run; ok "[$case] exit 0 (got $rc)" "$rc"
+has "error${tab}could not list the open issues"
+
+echo "status: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

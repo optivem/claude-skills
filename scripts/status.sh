@@ -18,6 +18,7 @@
 # Exit codes: 0 ok (errors per repo are output lines), 1 no repo, 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/status.test.sh
 
 usage() { sed -n '4,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 blocked_msg="the board can't be reached from this session; counting by priority label"
@@ -55,9 +56,9 @@ one() {
   say() { printf '%s\t%s\n' "$repo" "$(IFS=$'\t'; echo "$*")"; }
 
   # Statuses: board or labels via board.sh; exit 3/4/5 counts by priority instead.
-  out="$(bash "$here/board.sh" -C "$path" list backlog 2>/dev/null)"; first_rc=$?
+  out="$(bash "$board_sh" -C "$path" list backlog 2>/dev/null)"; first_rc=$?
   if [ "$first_rc" -eq 0 ]; then
-    src="$(bash "$here/board.sh" -C "$path" source 2>/dev/null)"; [ -n "$src" ] || src=board
+    src="$(bash "$board_sh" -C "$path" source 2>/dev/null)"; [ -n "$src" ] || src=board
     say source "$src"
     for role in "${roles[@]}"; do
       name="$(cfg_get "statuses.$role" "$path")"; [ -n "$name" ] || continue
@@ -67,7 +68,7 @@ one() {
       for x in "${roles[@]}"; do
         [ "$x" != "$role" ] && [ "$(cfg_get "statuses.$x" "$path")" = "$name" ] && r+=",$x"
       done
-      if [ "$role" = backlog ]; then rc=0; else out="$(bash "$here/board.sh" -C "$path" list "$role" 2>/dev/null)"; rc=$?; fi
+      if [ "$role" = backlog ]; then rc=0; else out="$(bash "$board_sh" -C "$path" list "$role" 2>/dev/null)"; rc=$?; fi
       if [ "$rc" -ne 0 ]; then say status "$name" "$r" "error (board.sh exit $rc)"; continue; fi
       say status "$name" "$r" "$(grep -c . <<<"$out")"
       listed+="$(awk '{ print $2 }' <<<"$out")"$'\n'
