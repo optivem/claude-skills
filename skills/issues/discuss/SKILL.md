@@ -35,7 +35,7 @@ Apply these keys in order and give each topic a one-line reason:
 3. **Quick before deep**: a topic with findings and a recommendation already on the ticket before one that needs research.
 4. **Oldest first**.
 
-Show the **agenda**: a numbered list (ref, title, kind, why it is at this place). Then one question: *"Go through them in this order?"*: **Yes** (Recommended) / **Reorder or drop** (free text, e.g. `3 first, drop 5`). That is the only question about the agenda.
+Show the **agenda** (a numbered list: ref, title, kind, why it is at this place) and start on topic 1 at once: never ask the user to approve the order. They may reorder or drop topics in free text at any point (optivem/claude-skills#142).
 
 ## 3. One topic at a time
 
@@ -59,6 +59,7 @@ In the Report format: **Verdict** (*N of M topics decided*), **Needs your attent
 
 ## Rules
 
+- **No question about the agenda**: the order is yours; only topics are asked.
 - **One topic per question.** Never ask about several tickets in one question, and never one "accept all" for the agenda's decisions.
 - **Writes only what an answer settles**: `## Decisions` lines, ticked open questions, the decision comment, closing a discussion ticket the user settled, removing `parked` and the queue move, and follow-up tickets. Nothing else changes.
 - **`gh` calls bounded**: one list call per repo, one dependency call per topic, one comment read per parked topic, plus the writes.

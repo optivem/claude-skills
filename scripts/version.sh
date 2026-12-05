@@ -36,10 +36,28 @@ check() {
   if [ "$installed" = "$latest" ]; then echo "status=up-to-date"; else echo "status=update-available"; fi
 }
 
+# The installed version: this copy's manifest when it is the plugin cache; run from a clone (the plugin's own
+# repo), the version Claude Code actually loaded, from installed_plugins.json, so a stale install isn't hidden
+# behind the clone's newer manifest (optivem/claude-skills#133).
+installed_version() {
+  local v reg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
+  case "$here" in
+    */plugins/cache/*) ;;
+    *) v="$(jq -r '.plugins["optivem@claude-skills"][0].version // empty' "$reg" 2>/dev/null | tr -d '\r')" || v=""
+       [ -n "$v" ] && { echo "$v"; return 0; } ;;
+  esac
+  jqr '.version' "$manifest" 2>/dev/null
+}
+
 # Cheap check: never fails, never slows a session start by more than ~3s, at most one fetch per hour.
+# In a cloud session (CLAUDE_CODE_REMOTE=true) the hook form also updates a stale plugin itself: the environment's
+# setup script runs only when a container is built fresh, so a reused container keeps an old install for good
+# (optivem/claude-skills#124). The session that ran the hook still has the old commands loaded, so the message
+# points Claude at the new copy's skill files; the next session loads the new version.
 quick_check() {
-  local hook="${1:-}" installed slug cache latest="" line
-  installed="$(jqr '.version' "$manifest" 2>/dev/null)" || return 0
+  local hook="${1:-}" installed slug cache latest="" line out path
+  installed="$(installed_version)" || return 0
+  [ -n "$installed" ] || return 0
   slug="$(jqr '.repository' "$manifest" 2>/dev/null | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')" || return 0
   [ -n "$slug" ] || return 0
   cache="${TMPDIR:-/tmp}/optivem-version-$installed"
@@ -52,6 +70,11 @@ quick_check() {
   [ -n "$latest" ] && [ "$latest" != "$installed" ] || return 0
   [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" = "$installed" ] || return 0   # older only
   line="optivem plugin $installed is installed, $latest is on main: update (computer: /optivem:setup --update, then /reload-plugins; cloud session: claude plugin update optivem@claude-skills, then a new session)."
+  if [ "$hook" = "--hook" ] && [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && command -v claude >/dev/null 2>&1; then
+    if out="$(update 2>/dev/null)" && path="$(claude plugin list --json 2>/dev/null | tr -d '\r' | jq -r '.[] | select(.id == "optivem@claude-skills") | .installPath' 2>/dev/null)" && [ -n "$path" ]; then
+      line="optivem plugin updated from $installed to $(printf '%s\n' "$out" | sed -n 's/^installed=//p') in this container; this session still has $installed's /optivem commands loaded. For any /optivem:<name> command (also one reported as missing), read and follow $path/skills/*/<name>/SKILL.md instead, with \$S = $path/scripts; a new session loads the new version."
+    fi
+  fi
   if [ "$hook" = "--hook" ]; then
     jq -cn --arg m "$line" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}'
   else

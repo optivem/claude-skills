@@ -108,7 +108,7 @@ The latest published version is the `version` in [`.claude-plugin/plugin.json`](
 
 `/optivem:setup` shows the installed and the latest version, and offers to update when they differ.
 
-**Out-of-date warning**: a `SessionStart` hook and the first step of every skill run `scripts/version.sh --check` (one 3-second fetch of `plugin.json` on `main`, cached for an hour in your temp folder; silent when current or offline). When the installed version is older it prints one line: the installed and latest versions and how to update (on your computer `/optivem:setup --update`, then `/reload-plugins`; in a cloud session `claude plugin update optivem@claude-skills`, then a new session). A skill repeats that line at the top of its output, so a run in a long-open session warns too.
+**Out-of-date warning**: a `SessionStart` hook and the first step of every skill run `scripts/version.sh --check` (one 3-second fetch of `plugin.json` on `main`, cached for an hour in your temp folder; silent when current or offline). When the installed version is older it prints one line: the installed and latest versions and how to update (on your computer `/optivem:setup --update`, then `/reload-plugins`). **In a cloud session the hook updates the plugin itself**: the environment's setup script runs only when a container is built fresh, so a reused container would otherwise keep an old install. That session still has the old commands loaded, so the hook tells Claude to follow the new copy's skill files; the next session loads the new version (optivem/claude-skills#124). A skill repeats that line at the top of its output, so a run in a long-open session warns too.
 
 ## What's inside
 
