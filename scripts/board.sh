@@ -8,7 +8,8 @@
 #                             (<ref> is #N for the repo's own issues, owner/repo#N for others).
 #                             --json: one JSON object per line (JSON Lines) with the fields of `priority.sh open-list`
 #                             {number, title, priority, labels, assignees, created_at, updated_at, workable} plus
-#                             ref (owner/repo#N) and, on a board, item (the board item id); the text output stays the
+#                             ref (owner/repo#N) and, on a board, item (the board item id); workable: unassigned and
+#                             not labelled parked, human or discussion; the text output stays the
 #                             default for existing callers (optivem/claude-skills#180)
 #   move <item> <status>      set the item's Status. When the board can't be reached (exit 5) and the clone has
 #                             .github/workflows/board-move.yml, dispatches that workflow instead (REST) for an issue
@@ -146,7 +147,7 @@ label_mode() {
         map(select((.l | index([$w | ascii_downcase])) or ($i == 1 and (.l | all(startswith("status: ") | not)))))
         | sort_by([.p, .created_at]) | .[]
         | if $j == 1 then {number, title, priority: .p, labels, assignees, created_at, updated_at, ref: "\($r)#\(.number)",
-            workable: ((.assignees | length) == 0 and ([.labels[] | ascii_downcase] | index("parked") | not))} | tojson
+            workable: ((.assignees | length) == 0 and (any(.labels[]; ascii_downcase | IN("parked", "human", "discussion")) | not))} | tojson
           else "\($r)#\(.number) #\(.number) \(.title)" end' <<<"$items"
       ;;
     move)
@@ -357,7 +358,7 @@ query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after
                priority: ([$l[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
                labels: $l, assignees: $a, created_at: $c.createdAt, updated_at: $c.updatedAt,
                ref: "\($c.repository.nameWithOwner)#\($c.number)", item: .id,
-               workable: (($a | length) == 0 and ([$l[] | ascii_downcase] | index("parked") | not))} | tojson
+               workable: (($a | length) == 0 and (any($l[]; ascii_downcase | IN("parked", "human", "discussion")) | not))} | tojson
           else "\(.id) \(if .content.repository.nameWithOwner == $r then "" else .content.repository.nameWithOwner end)#\(.content.number) \(.content.title)" end' <<<"$page"
       [ "$(jqr '.data.node.items.pageInfo.hasNextPage' <<<"$page")" = true ] || break
       after="$(jqr '.data.node.items.pageInfo.endCursor' <<<"$page")"

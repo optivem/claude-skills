@@ -6,7 +6,8 @@
 #        priority.sh [-C <dir>] open-list                every open issue (no PRs) by priority, then oldest, as
 #                                                        one JSON object per line (JSON Lines): {number, title,
 #                                                        priority, labels, assignees, created_at, updated_at, workable}
-#                                                        (workable: unassigned and not labelled parked)
+#                                                        (workable: unassigned and not labelled parked, human or
+#                                                        discussion: a ticket a worker may take)
 # The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
 # `missing` and `create` also cover `discussion` (discussion, spike, research: closed only with a person's approval),
 # `human` (an action only a person can do), `parked` (not for now, or waiting on a decision) and, when the repo uses label mode (board.sh source prints labels), the `status: <role>` labels (board.sh labels).
@@ -17,7 +18,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; discussion) echo d4c5f9 ;; human) echo 0e8a16 ;; parked) echo ededed ;; *) echo bfdadc ;; esac; }
@@ -106,7 +107,7 @@ case "$cmd" in
               labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at}')" \
       || die "could not list the open issues of $repo"
     [ -z "$items" ] || jq -c -s 'sort_by([.priority, .created_at]) | .[]
-      | .workable = ((.assignees | length) == 0 and ([.labels[] | ascii_downcase] | index("parked") | not))' <<<"$items" | tr -d '\r'
+      | .workable = ((.assignees | length) == 0 and (any(.labels[]; ascii_downcase | IN("parked", "human", "discussion")) | not))' <<<"$items" | tr -d '\r'
     ;;
   *) usage ;;
 esac

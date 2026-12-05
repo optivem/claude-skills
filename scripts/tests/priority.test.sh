@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for `priority.sh open-list` (optivem/claude-skills#148) with `gh` stubbed: one JSON object per line with
 # labels, assignees and updated_at from the list call; PRs dropped; sorted by priority (none = P2), then oldest;
-# workable is false for assigned or parked issues. No network. Run: bash scripts/tests/priority.test.sh
+# workable is false for assigned, parked, human or discussion issues (optivem/claude-skills#214). No network. Run: bash scripts/tests/priority.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -41,7 +41,8 @@ ok "every line is a JSON object" "$(jq -e -s 'length == 5 and all(type == "objec
 ok "order: P0, P1, P2 oldest first, P3; the PR dropped" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 4 1 6 5 ' ]; echo $?)"
 ok "priority none = P2, case-insensitive label" "$(jq -e -s '.[2].priority == "P2" and .[4].priority == "P3"' <<<"$out" >/dev/null; echo $?)"
 ok "labels, assignees and updated_at carried" "$(jq -e -s '.[0].labels == ["P0","human"] and .[1].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z"' <<<"$out" >/dev/null; echo $?)"
-ok "workable: false when assigned or parked" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '2 1 6 ' ]; echo $?)"
+ok "workable: false when assigned or parked" "$(jq -e -s 'map(select(.number == 4 or .number == 5)) | all(.workable == false)' <<<"$out" >/dev/null; echo $?)"
+ok "workable: false for human and discussion issues (#2, #6); only #1 is workable" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 ' ]; echo $?)"
 
 echo "priority: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
