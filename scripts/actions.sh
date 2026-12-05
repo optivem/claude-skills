@@ -42,16 +42,24 @@ targets() {
 }
 
 check() {
-  local repo="$1" dir="$2" branch runs fails q hits
+  local repo="$1" dir="$2" branch ids r runs fails q hits
   branch=""
   [ "$dir" = - ] || branch="$(git -C "$dir" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')" || branch=""
   [ -n "$branch" ] || branch="$(ghs api "repos/$repo" --jq .default_branch)" \
     || { printf '%s\terror\tcould not read the default branch\n' "$repo"; return; }
-  runs="$(ghs api "repos/$repo/actions/runs?branch=$branch&per_page=20" \
-    --jq '.workflow_runs[] | {name, path: (.path // "" | split("/") | last), conclusion, sha: .head_sha[:7], id, url: .html_url}')" \
-    || { printf '%s\terror\tcould not list the workflow runs\n' "$repo"; return; }
+  # Every active workflow's latest run on the default branch: a scheduled or dispatch-only workflow's run is
+  # not among the repo's newest runs in a busy repo (optivem/claude-skills#226), so ask per workflow.
+  ids="$(ghs api "repos/$repo/actions/workflows?per_page=100" --jq '.workflows[] | select(.state == "active") | .id')" \
+    || { printf '%s\terror\tcould not list the workflows\n' "$repo"; return; }
+  runs="" wf=""
+  while read -r wf; do
+    [ -n "$wf" ] || continue
+    r="$(ghs api "repos/$repo/actions/workflows/$wf/runs?branch=$branch&per_page=1" \
+      --jq '.workflow_runs[] | {name, path: (.path // "" | split("/") | last), conclusion, sha: .head_sha[:7], id, url: .html_url}')" \
+      || { printf '%s\terror\tcould not list the runs of workflow %s\n' "$repo" "$wf"; return; }
+    [ -z "$r" ] || runs="${runs:+$runs$'\n'}$r"
+  done <<<"$ids"
   if [ -z "$runs" ]; then printf '%s\tnone\n' "$repo"; return; fi
-  # The API lists newest first: keep the first run of each workflow.
   fails="$(jqr -s 'reduce .[] as $r ({}; if has($r.name) then . else .[$r.name] = $r end) | .[]
       | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")
       | [.name, .sha, (.id | tostring), .url, .path] | @tsv' <<<"$runs")"

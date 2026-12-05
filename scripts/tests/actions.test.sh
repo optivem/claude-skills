@@ -26,7 +26,8 @@ while [ $# -gt 0 ]; do
 done
 case "$path" in
   repos/o/r) f="$STUB_DIR/repo.json" ;;
-  repos/o/r/actions/runs*) f="$STUB_DIR/runs.json" ;;
+  repos/o/r/actions/workflows/*/runs*per_page=1) id="${path#repos/o/r/actions/workflows/}"; f="$STUB_DIR/runs-${id%%/*}.json" ;;
+  repos/o/r/actions/workflows*) f="$STUB_DIR/workflows.json" ;;
   search/issues*) f="$STUB_DIR/search.json" ;;
   *) echo "gh stub: unexpected path $path" >&2; exit 1 ;;
 esac
@@ -34,13 +35,15 @@ if [ -n "$filter" ]; then jq -r "$filter" "$f"; else cat "$f"; fi
 SH
 chmod +x "$tmp/bin/gh"
 echo '{"default_branch":"main"}' >"$STUB_DIR/repo.json"
-# Newest first: two runs of "Acceptance Stage" (the older one is ignored), one of "Cleanup".
-cat >"$STUB_DIR/runs.json" <<'JSON'
-{"workflow_runs":[
- {"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","conclusion":"failure","head_sha":"aaaaaaa1111","id":111,"html_url":"u1"},
- {"name":"Cleanup","path":".github/workflows/cleanup.yml","conclusion":"failure","head_sha":"bbbbbbb2222","id":222,"html_url":"u2"},
- {"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","conclusion":"failure","head_sha":"ccccccc3333","id":100,"html_url":"u3"}]}
+# Active workflows: Acceptance Stage (1), Cleanup (2) and a scheduled meta workflow (3) whose latest run is red but
+# is older than 25 newer runs of the other workflows (outside any "newest 20" window); 4 is disabled and 5 never ran.
+cat >"$STUB_DIR/workflows.json" <<'JSON'
+{"workflows":[{"id":1,"state":"active"},{"id":2,"state":"active"},{"id":3,"state":"active"},{"id":4,"state":"disabled_manually"},{"id":5,"state":"active"}]}
 JSON
+echo '{"workflow_runs":[{"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","conclusion":"failure","head_sha":"aaaaaaa1111","id":111,"html_url":"u1"}]}' >"$STUB_DIR/runs-1.json"
+echo '{"workflow_runs":[{"name":"Cleanup","path":".github/workflows/cleanup.yml","conclusion":"failure","head_sha":"bbbbbbb2222","id":222,"html_url":"u2"}]}' >"$STUB_DIR/runs-2.json"
+echo '{"workflow_runs":[{"name":"Meta Verification","path":".github/workflows/meta.yml","conclusion":"failure","head_sha":"ddddddd4444","id":333,"html_url":"u3"}]}' >"$STUB_DIR/runs-3.json"
+echo '{"workflow_runs":[]}' >"$STUB_DIR/runs-5.json"
 # #7 (about cleanup) mentions the acceptance display name in its body; #3 is titled by the file name.
 cat >"$STUB_DIR/search.json" <<'JSON'
 {"items":[
@@ -55,8 +58,10 @@ check "acceptance failure is tracked by the ticket titled by its file name (titl
   'grep -qF "o/r${tab}fail${tab}Acceptance Stage${tab}aaaaaaa${tab}111${tab}u1${tab}tracked${tab}#3${tab}title" <<<"$out"'
 check "cleanup failure is tracked by the run id (run tier), not by the body mention" \
   'grep -qF "o/r${tab}fail${tab}Cleanup${tab}bbbbbbb${tab}222${tab}u2${tab}tracked${tab}#9${tab}run" <<<"$out"'
-check "one line per failing workflow (the older run of the same workflow is not a second failure)" \
-  '[ "$(grep -c "fail${tab}Acceptance Stage" <<<"$out")" = 1 ]'
+check "one line per failing workflow, disabled and never-run workflows ignored" \
+  '[ "$(grep -c "${tab}fail${tab}" <<<"$out")" = 3 ]'
+check "a red scheduled workflow outside the newest 20 runs is reported" \
+  'grep -qF "o/r${tab}fail${tab}Meta Verification${tab}ddddddd${tab}333${tab}u3${tab}" <<<"$out"'
 
 # Body-only mention: reported with the body tier.
 echo '{"items":[{"number":7,"title":"Fix the cleanup workflow","body":"Also seen after the Acceptance Stage run."}]}' >"$STUB_DIR/search.json"
