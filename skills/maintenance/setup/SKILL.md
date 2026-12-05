@@ -58,7 +58,7 @@ Ask once for any value you couldn't work out, each with a recommended answer. Th
 - Write the approved files. Create `<repo>/.claude/` if needed. Never overwrite a file without the confirmed diff. For a new board, the repo file gets only the statuses that differ from the effective user-level ones.
 - Re-run `config.sh`. It must succeed, and the effective settings must match what was approved.
 - For every status name in the effective `statuses`, check that it exists on the repo board (unless `repoBoard` is `"none"` or there is no board): compare them with the `status=` lines of `board.sh find`. Report any that are missing.
-- **Fill a new board:** add each open issue (`gh api "repos/<owner/repo>/issues?state=open&per_page=100&page=<P>" --jq '.[] | select(.pull_request|not) | .number'`, page by page until one returns fewer than 100) with `board.sh -C "<repo-dir>" move <N> backlog`. If `dependencyBoard` is set, also add each to it as `create-issue` does: `gh project item-add <dependencyBoard> --owner <owner> --url <issue-url>`, no Status.
+- **Fill a new board:** add each open issue (`gh api "repos/<owner/repo>/issues?state=open&per_page=100&page=<P>" --jq '.[] | select(.pull_request|not) | .number'`, page by page until one returns fewer than 100) with `board.sh -C "<repo-dir>" move <N> backlog`. If `dependencyBoard` is set, also add each to it as `create-issue` does: `board.sh -C "<repo-dir>" dep-add <N>` (no Status).
 - A repo-level file is shared with everyone who works on the repo: mention that it should be committed (`/optivem:commit`).
 - If an old `CLAUDE.md` settings section exists, offer to remove it now.
 

@@ -11,6 +11,9 @@
 #   create <status>...        create the repo board: a project titled after the repo, under its owner, with Status
 #                             options set to exactly these names in this order, linked to the repo; prints as find.
 #                             Fails if the repo already has an open linked project
+#   dep-add <item>            add an issue to the dependency board (the `dependencyBoard` setting: a project number
+#                             under the repo's owner), with no Status. Ignores repoBoard; exit 4 when dependencyBoard
+#                             is not set
 #
 # <status> is a role key from `statuses.*` (backlog, selected, ready, inProgress, inReview, inAcceptance, inQa, done),
 # which resolves to its configured name, or a literal Status name (e.g. Ready).
@@ -26,7 +29,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 blocked_msg="the board can't be reached from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping board steps"
 . "$here/lib.sh"
 gql() { ghs api graphql "$@"; }
@@ -44,7 +47,7 @@ done
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
 case "$cmd:$#" in
-  find:0|list:1|move:2|position:1|position:2) ;;
+  find:0|list:1|move:2|position:1|position:2|dep-add:1) ;;
   create:0) usage ;;
   create:*) for s in "$@"; do [ -n "$s" ] || usage; done
             dup="$(printf '%s\n' "$@" | sort | uniq -d | paste -sd, -)"
@@ -57,7 +60,28 @@ if [ -z "$slug" ]; then
   slug="$(repo_of "$dir")" \
     || die "could not resolve the GitHub repo of '$dir' (run it in a clone, or pass -R owner/repo)"
 fi
-if [ "$(jqr '.repoBoard // "auto"' <<<"$cfg")" = none ]; then
+# --- the dependency board (owner-level, independent of the repo board) ---------
+read_dep_board() {
+  local number owner data
+  number="$(jqr '.dependencyBoard // empty' <<<"$cfg")"
+  if [ -z "$number" ]; then
+    echo "optivem: the dependencyBoard setting is not set, so there is no dependency board; skip this step" >&2
+    exit 4
+  fi
+  owner="${slug%%/*}"
+  data="$(gql -f owner="$owner" -F number="$number" -f query='
+query($owner:String!,$number:Int!){repositoryOwner(login:$owner){
+  ... on Organization{projectV2(number:$number){id number title closed}}
+  ... on User{projectV2(number:$number){id number title closed}}}}')" \
+    || die "could not read project #$number of $owner (dependencyBoard; check it exists and 'gh auth status' has the project scope: gh auth refresh -s project)"
+  board="$(jq -c '.data.repositoryOwner.projectV2 // empty' <<<"$data" | tr -d '\r')"
+  [ -n "$board" ] || die "$owner has no project #$number; fix dependencyBoard in ~/.claude/optivem.json or <repo>/.claude/optivem.json (/optivem:setup)"
+  [ "$(jqr '.closed' <<<"$board")" != true ] || die "the dependency board, project #$number of $owner, is closed; reopen it or fix dependencyBoard"
+  board_id="$(jqr '.id' <<<"$board")"
+  board_name="dependency board #$number ($(jqr '.title' <<<"$board"))"
+}
+
+if [ "$(jqr '.repoBoard // "auto"' <<<"$cfg")" = none ] && [ "$cmd" != dep-add ]; then
   echo "optivem: $slug opted out of the board workflow (repoBoard: none); skip every board step" >&2
   exit 3
 fi
@@ -90,6 +114,31 @@ mutation($owner:ID!,$title:String!,$repo:ID!){createProjectV2(input:{ownerId:$ow
     --args "$@" | gql --input - >/dev/null \
     || die "created $url, but could not set its Status options; set them by hand to: $* ($url/settings)"
 }
+
+# Resolve an item id or an issue ref to a board item id, adding the issue to the board if needed.
+resolve_item() {
+  local arg="$1" repo num node
+  case "$arg" in
+    PVTI_*) echo "$arg"; return ;;
+    https://github.com/*/issues/*) repo="$(sed -E 's#^https://github\.com/([^/]+/[^/]+)/issues/.*#\1#' <<<"$arg")"; num="${arg##*/issues/}"; num="${num%%[/?#]*}" ;;
+    */*#*) repo="${arg%%#*}"; num="${arg#*#}" ;;
+    \#*) repo="$slug"; num="${arg#\#}" ;;
+    *) repo="$slug"; num="$arg" ;;
+  esac
+  [[ "$num" =~ ^[0-9]+$ ]] || die "'$arg' is not a board item id (PVTI_...) or an issue (#N, owner/repo#N, issue URL)"
+  node="$(ghs api "repos/$repo/issues/$num" --jq .node_id)" || die "could not read issue $repo#$num"
+  gql -f project="$board_id" -f content="$node" --jq '.data.addProjectV2ItemById.item.id' -f query='
+mutation($project:ID!,$content:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$content}){item{id}}}' \
+    || die "could not add $repo#$num to $board_name"
+}
+
+if [ "$cmd" = dep-add ]; then
+  case "$1" in PVTI_*) die "dep-add takes an issue (#N, owner/repo#N, issue URL), not a board item id" ;; esac
+  read_dep_board
+  item="$(resolve_item "$1")"
+  echo "$item $board_name"
+  exit 0
+fi
 
 read_board
 if [ "$cmd" = create ]; then
@@ -128,22 +177,6 @@ resolve_status() {
   die "'$status_name' is neither a status role ($(jqr '.statuses | keys_unsorted | join(", ")' <<<"$cfg")) nor an option of the Status field on $board_name. Options: $options"
 }
 
-# Resolve an item id or an issue ref to a board item id, adding the issue to the board if needed.
-resolve_item() {
-  local arg="$1" repo num node
-  case "$arg" in
-    PVTI_*) echo "$arg"; return ;;
-    https://github.com/*/issues/*) repo="$(sed -E 's#^https://github\.com/([^/]+/[^/]+)/issues/.*#\1#' <<<"$arg")"; num="${arg##*/issues/}"; num="${num%%[/?#]*}" ;;
-    */*#*) repo="${arg%%#*}"; num="${arg#*#}" ;;
-    \#*) repo="$slug"; num="${arg#\#}" ;;
-    *) repo="$slug"; num="$arg" ;;
-  esac
-  [[ "$num" =~ ^[0-9]+$ ]] || die "'$arg' is not a board item id (PVTI_...) or an issue (#N, owner/repo#N, issue URL)"
-  node="$(ghs api "repos/$repo/issues/$num" --jq .node_id)" || die "could not read issue $repo#$num"
-  gql -f project="$board_id" -f content="$node" --jq '.data.addProjectV2ItemById.item.id' -f query='
-mutation($project:ID!,$content:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$content}){item{id}}}' \
-    || die "could not add $repo#$num to $board_name"
-}
 
 case "$cmd" in
   find|create)
