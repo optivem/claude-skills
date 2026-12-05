@@ -1,7 +1,7 @@
 ---
 name: solve-issues
 description: Do the work for one or more GitHub issues end to end - check each issue is ready, implement it (in the session, or via issue-worker agents for several), verify it the way the repo requires, commit, and then propose closing it. Use it to work issues by ref or filter, or with no arguments to work the queue on the repo's board.
-argument-hint: "[issue refs | --repo <name> --label <label>]"
+argument-hint: "[issue refs | --repo <name> --label <label>] [--defer-questions]"
 ---
 
 Do the work for one or more GitHub issues end to end: check each issue is ready, implement it (in this session for one small issue, via `optivem:issue-worker` agents for several), verify it the way the repo requires, commit, and then propose closing it. Autonomous by default: questions up front, one hand-back at the end. Small issues run straight from the issue; a big one is handed to `/optivem:create-plan` instead.
@@ -17,6 +17,7 @@ Every question you ask (which issues, an open decision, closing) shows the optio
 - Issue refs: `#12` (current repo), `api#12`, `my-org/api#12`, or an issue URL. Several are allowed.
 - A filter: `--repo <name>`, `--label <label>`, or both. Example: `--repo api --label from-plan`.
 - Nothing: work the **queue** on the current repo's board (see below), in board order. Don't pick, skip or reorder issues yourself: the order is the user's call.
+- `--defer-questions` (or the prompt says it is called from `/optivem:manage`): combines with any of the above. See **Called from another skill** below.
 
 ### Repo board
 
@@ -54,6 +55,8 @@ Map each issue's repo to its local clone with `bash "${CLAUDE_SKILL_DIR}/../../.
 8. **Repo rules**: read the target repo's `CLAUDE.md` for its verification gate (build, tests, lint, and any parity or priority rules it states). Those rules apply to the work.
 
 Then ask **once**, batched: which issues are in scope (with your recommendation), every open question with a recommendation, and any derived "Done when". After this the user is assumed to be away.
+
+**Called from another skill** (`--defer-questions`): run Phase 1 but do not ask, and change nothing (no claim, no issue edit, no board move). Return to the caller: the in-scope list with your recommendation, the skipped issues with reasons, every open question with a recommendation, any derived "Done when" and any drafted refined body. The caller asks them in its own up-front batch. Start Phase 2 only on the caller's go-ahead, with its answers; from there the run is as usual.
 
 ## Phase 2: Work
 
