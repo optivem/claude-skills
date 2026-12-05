@@ -1,19 +1,29 @@
 ---
 name: manage
-description: Run the whole workspace from one session - keep every pipeline green, turn a transcript into tickets, triage and solve the queues of every repo in priority order, with phone notifications and a tracking issue. Asks everything once up front.
-argument-hint: "[transcript | path to transcript]"
+description: Run a repo (default the current one; --repo <name> for another, --workspace for all repos) from one session - keep its pipeline green, turn a transcript into tickets, triage and solve its queue in priority order, with phone notifications and a tracking issue. Asks everything once up front.
+argument-hint: "[--repo <name> | --workspace] [transcript | path to transcript]"
 ---
 
-Chain existing skills over the whole workspace in one run. This skill adds no logic of its own: each step is the named skill, called the way it documents. Questions are asked **once, up front**; after the answers the run creates, triages, solves and commits on its own.
+Chain existing skills over one repo, or the whole workspace, in one run. This skill adds no logic of its own: each step is the named skill, called the way it documents. Questions are asked **once, up front**; after the answers the run creates, triages, solves and commits on its own.
+
+Arguments: `$ARGUMENTS` (empty: none).
+
+## Scope
+
+- **Default: the current repo** (the clone this session runs in). No `.code-workspace` file needed.
+- **`--repo <name>`**: another repo in the workspace (bare name or `owner/repo`, resolved with `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh"`, which prints `<owner/repo> <path>`).
+- **`--workspace`**: every repo in `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh" --code-workspace`.
+
+The rest of the arguments, minus these flags, is the transcript (a path is read as a file). In single-repo mode `<repo>` below is that repo's `owner/repo`.
 
 Follow the `solve-issues` rules for questions (always show a recommended answer) and for closing (never close without approval).
 
 ## Phases
 
-1. **Pipelines**: `/optivem:check-actions --defer-questions`. Red pipelines come first ("keep pipelines green"): file each untracked one straight away as a Bug with `/optivem:create-issue --defer-questions` (its Failures section; no approval needed), put those tickets at the head of the solve order, and propose solving them in the up-front batch. `/optivem:solve-issues` root-causes each before fixing it.
-2. **Tickets from the transcript** (only when `$ARGUMENTS` has one; a path is read as a file): `/optivem:create-issue --defer-questions` in batch mode. It returns the proposed tickets and their open questions; it creates nothing yet.
-3. **Triage**: `/optivem:triage-issues --workspace --defer-questions`. It returns the report and its questions; it changes nothing yet.
-4. **Pre-flight**: for the queued issues, `/optivem:solve-issues --defer-questions`. It runs Phase 1 (workable? already done? open decisions? Done when? big?) and returns the in-scope list and its questions; it changes nothing yet.
+1. **Pipelines**: `/optivem:check-actions --repo <repo> --defer-questions` (`--workspace`: without `--repo`). Red pipelines come first ("keep pipelines green"): file each untracked one straight away as a Bug with `/optivem:create-issue --defer-questions` (its Failures section; no approval needed), put those tickets at the head of the solve order, and propose solving them in the up-front batch. `/optivem:solve-issues` root-causes each before fixing it.
+2. **Tickets from the transcript** (only when one was given): `/optivem:create-issue --defer-questions` in batch mode, into `<repo>` (`--workspace`: the repo each ticket belongs to). It returns the proposed tickets and their open questions; it creates nothing yet.
+3. **Triage**: `/optivem:triage-issues <repo> --defer-questions` (`--workspace`: `/optivem:triage-issues --workspace --defer-questions`). It returns the report and its questions; it changes nothing yet.
+4. **Pre-flight**: for the queued issues of the repo (or of every repo), `/optivem:solve-issues --defer-questions`. It runs Phase 1 (workable? already done? open decisions? Done when? big?) and returns the in-scope list and its questions; it changes nothing yet.
 5. **One batch of questions**: everything from steps 1-4 in a single `AskUserQuestion` round: tickets to create, triage approvals, open decisions per ticket, and the tracking issue. Send a notification (see below) that input is needed. After the answers the user is assumed to be away.
 6. **Apply**: create the approved tickets, apply the approved triage, then create the tracking issue.
 7. **Solve** in the order below, with `/optivem:solve-issues` (its inline-or-workers rule, one version bump per repo per run). Tick the tracking checklist as each ticket finishes. Ask again only before closing tickets, or for the same mid-run reasons `solve-issues` lists (expensive to reverse, unexpected).
@@ -21,13 +31,13 @@ Follow the `solve-issues` rules for questions (always show a recommended answer)
 
 ## Solve order
 
-Never reorder by your own judgment; apply these keys in this order:
+Never reorder by your own judgment; apply these keys in this order. In single-repo mode only keys 1 and 2 (the repo's own queue) apply; the cross-repo keys (dependency board, `repoPriority`) are skipped.
 
 1. **Native blocked-by links**: a blocker is solved before what it blocks. Read them with `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by --jq ".[] | select(.state==\"open\") | .number"`; an issue blocked by an open issue outside this run is skipped with the reason.
 2. **Board position**: within each repo, its ready queue in board order (`bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C <clone dir> list ready`, as in `solve-issues`; no board or board unreachable, exit 3, 4 or 5: its open list, oldest first). Across repos, the order on the dependency board (`dependencyBoard` setting) when it is set.
 3. **`repoPriority`** setting (bare repo names, unlisted repos after listed ones, alphabetically) breaks the remaining ties between repos.
 
-Repo list: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh" --code-workspace`; settings per repo: `scripts/config.sh`.
+Repo list (`--workspace`): `bash "${CLAUDE_SKILL_DIR}/../../../scripts/workspace.sh" --code-workspace`; settings per repo: `scripts/config.sh`.
 
 ## Notifications
 

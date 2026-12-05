@@ -1,20 +1,20 @@
 ---
 name: check-actions
-description: Check GitHub Actions status across every repo in the workspace, explain any failures and offer to file an issue for each untracked one. Use before committing more work on top of a red pipeline, or at the start of a session.
-argument-hint: "[--defer-questions]"
+description: Check GitHub Actions status across every repo in the workspace (or one repo with --repo), explain any failures and offer to file an issue for each untracked one. Use before committing more work on top of a red pipeline, or at the start of a session.
+argument-hint: "[--repo <owner/repo|path>] [--defer-questions]"
 ---
 
-Report the latest GitHub Actions status of every repo in the workspace, then offer to file an issue for each failing workflow nobody tracks yet.
+Report the latest GitHub Actions status of every repo in the workspace (with `--repo <owner/repo|path>`: only that repo), then offer to file an issue for each failing workflow nobody tracks yet.
 
 Load the plugin settings once (see the plugin README → Settings): `CFG=$(bash "${CLAUDE_SKILL_DIR}/../../../scripts/config.sh")`, then read single values with `jq -r '.<key> // empty' <<<"$CFG"`.
 
 ## With a configured command
 
-If the `actionsStatusCommand` setting is non-null, run it and report its output. For [File issues](#file-issues), take the failing repos from that output and run the `gh` list below once per failing repo to get the failing runs and their URLs.
+If the `actionsStatusCommand` setting is non-null, run it and report its output (with `--repo`: only that repo's lines). For [File issues](#file-issues), take the failing repos from that output and run the `gh` list below once per failing repo to get the failing runs and their URLs.
 
 ## Default: `gh`
 
-The workspace is the `workspaceRoot` setting, or when it is null the parent folder of the current repo (`"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). For each direct subfolder that contains a `.git` folder and a GitHub remote (default branch: `git -C <path> symbolic-ref --short refs/remotes/origin/HEAD`, minus `origin/`):
+The workspace is the `workspaceRoot` setting, or when it is null the parent folder of the current repo (`"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). With `--repo`, check only that repo (a path, or the folder `workspace.sh` lists for `owner/repo`). Otherwise, for each direct subfolder that contains a `.git` folder and a GitHub remote (default branch: `git -C <path> symbolic-ref --short refs/remotes/origin/HEAD`, minus `origin/`):
 
 ```bash
 gh api "repos/<owner>/<repo>/actions/runs?branch=<default-branch>&per_page=20" \
