@@ -1,6 +1,6 @@
 # status --audit: Claude Code features the workflow isn't using
 
-Read-only, apart from filing the gaps the user accepts. Compares what is set up with what Claude Code offers **today**, read from the live docs at run time, never from a list in this file (it would go stale).
+Read-only, apart from filing the gaps the user accepts and recording the date (step 5). Compares what is set up with what Claude Code offers **today**, read from the live docs at run time, never from a list in this file (it would go stale).
 
 1. **Subagent**: start an `Agent` (`general-purpose`, `model: "sonnet"`), read-only (no issue, label, board, file, setting or git change), so the docs reading stays out of this session. Its prompt names the clone paths in scope and `$S`, and asks it to:
    - **Read what is set up**: the plugin's skills and agents (and each agent's model), hooks and permissions (`hooks/hooks.json`, `~/.claude/settings.json`, `<repo>/.claude/settings.json`), `.github/workflows` (CI, the Claude GitHub Action), `evals/`, scheduled runs (`crontab -l`, an `optivem-morning` launcher), MCP servers (`claude mcp list`), `CLAUDE.md` files, memory, and the usage figures in the last `Implement run` tracking issue's summary.
@@ -8,4 +8,5 @@ Read-only, apart from filing the gaps the user accepts. Compares what is set up 
    - **Return** only: each unused or under-used feature with its value for the development lifecycle, its rough cost (tokens, money or setup) and a recommendation, with its doc link; and one line per feature already used well.
 2. **Dedupe**: for each gap, `bash "$S/improve.sh" search <3-5 key words>`; an open ticket that covers it is linked, not filed again.
 3. **Report** (Report format): Verdict (*well used* or *N gaps found*); **Needs your attention**: each gap (value, cost, recommendation; *file a ticket* recommended when the value beats the cost), asked one by one (`implement-issues` **Ask one by one**); **FYI**: what is used well, the gaps already ticketed.
-4. **File** each accepted gap as an improvement ticket per `implement-issues/improvements.md` (Draft and File; `plus-one` on a match). Nothing else is written.
+4. **File** each accepted gap as an improvement ticket per `implement-issues/improvements.md` (Draft and File; `plus-one` on a match).
+5. **Record the date**, so `implement-issues` offers the audit again only a month later: in the newest `Implement run` tracking issue of the tracking repo (`strategyRepo`; null: the repo; `"none"`: skip), set its `Last audit:` line to today (`Last audit: <YYYY-MM-DD>`; add it as the first line when missing) with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>`, changing nothing else. No tracking issue yet: skip. Nothing else is written.

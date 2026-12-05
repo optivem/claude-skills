@@ -145,7 +145,7 @@ Return (or, run here, keep for step 4): the in-scope list with your recommendati
 
 ## Hand back
 
-In the **Report format**: the Verdict, then **Needs your attention** (items 2 and 6), then **FYI** (items 1, 3 to 5 and 7), then **Next** (item 8), then the **Cycle line** (item 9).
+In the **Report format**: the Verdict, then **Needs your attention** (items 2, 6 and 10), then **FYI** (items 1, 3 to 5 and 7), then **Next** (item 8), then the **Cycle line** (item 9).
 
 1. Per ticket: done / blocked / parked / skipped (every skipped ticket with its sort reason), commit SHAs, gate output (pass/fail with the evidence), and every decision you or the worker made on the user's behalf. Never claim "done" without evidence. For a split big ticket, list the sub-issues created and the state of each.
 2. If a person needs to verify something (UI behaviour, a judgment call), say exactly what to check.
@@ -158,6 +158,7 @@ In the **Report format**: the Verdict, then **Needs your attention** (items 2 an
 7. **Usage**: actual tokens per step and subagent as their `Agent` results report them (the step 2 and 3 subagents, each worker; inline tickets and this session's own work have no figure), and their sum, in plain terms: per ticket, and against the previous run's figures in its tracking issue when there is one (higher or lower, and why if known). This session's total is not visible to the skill: say so and that `/cost` or `/usage`, run by the user, shows it.
 8. **Next**: name tickets only, e.g. *"Next: `/optivem:implement-issues <owner/repo>#<N>`"*. Never tell the user to `/clear` (only `/optivem:discuss`, when it finishes, does), or to run a plan or a plan path.
 9. **Cycle line**: the summary's very last line is `optivem-cycle: <continue|done|no-progress>`: **done** when no workable ticket is left in scope (every ticket closed, skipped, parked or blocked, and none left over by `queueLimit`), else **no-progress** when this cycle closed nothing, else **continue**. `scripts/morning.sh` reads it to start the next cycle or stop.
+10. **Audit offer** (hand-back only, never mid-run; a run with a tracking issue): when the tracking issue's `Last audit:` line (see **Tracking issue**) is `never` or more than a month before today, the last item of **Needs your attention** is *"Run `/optivem:status --audit` (last audit: <date or never>)"*, recommended yes: it finds Claude Code features the workflow doesn't use yet, at most once a month. Otherwise nothing is said.
 
 ## Auto-close
 
@@ -203,7 +204,14 @@ Use the `PushNotification` tool at these milestones: **needs input** (before the
 
 ## Tracking issue
 
-One issue per run, titled `Implement run <YYYY-MM-DD>`: the body is a checklist of the tickets in solve order (`- [ ] owner/repo#N title`), ticked with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>` (changing only the checkboxes and the table) as each ticket finishes; below the checklist it holds the current progress table, rewritten each time it is reprinted, so the run can be followed from a phone. Its creation is a default. **Where**: the `strategyRepo` setting; when it is null, the run's repo (`--workspace`: the first repo by `repoPriority`, else alphabetical; step 0's `tracking` line names it); `"none"`: no tracking issue. If that repo can't take issues (no access, issues turned off), the run has no tracking issue: say so once in the summary.
+One issue per run, titled `Implement run <YYYY-MM-DD>`: the body's first line is `Last audit: <YYYY-MM-DD | never>`, carried over from the previous tracking issues (the newest one that has the line; none: `never`):
+
+```bash
+gh api -X GET search/issues -f q='repo:<tracking repo> is:issue in:title "Implement run"' -f sort=created -f order=desc -f per_page=10 \
+  --jq '[.items[].body // "" | capture("(?m)^Last audit: (?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}|never)") | .d][0] // "never"'
+```
+
+`/optivem:status --audit` updates it to the audit's date in the newest tracking issue. Then the body is a checklist of the tickets in solve order (`- [ ] owner/repo#N title`), ticked with `gh api -X PATCH repos/<owner/repo>/issues/<N> -F body=@<file>` (changing only the checkboxes and the table) as each ticket finishes; below the checklist it holds the current progress table, rewritten each time it is reprinted, so the run can be followed from a phone. Its creation is a default. **Where**: the `strategyRepo` setting; when it is null, the run's repo (`--workspace`: the first repo by `repoPriority`, else alphabetical; step 0's `tracking` line names it); `"none"`: no tracking issue. If that repo can't take issues (no access, issues turned off), the run has no tracking issue: say so once in the summary.
 
 ## Rules
 
