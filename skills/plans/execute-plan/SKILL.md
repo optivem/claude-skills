@@ -34,7 +34,7 @@ Before starting, read the `CLAUDE.md` of every repo the plan touches: its verifi
 
 ## Plan format expectations
 
-The plan file contains numbered items (e.g. `## Step 1:`, `### 1.`, `- [ ] Step 1`, or similar). Parse whatever numbering/format is used. A plan usually names its issue in an `**Issue:**` line.
+The plan file contains numbered items (e.g. `## Step 1:`, `### 1.`, `- [ ] Step 1`, or similar). Parse whatever numbering/format is used. A plan usually names its issue in an `**Issue:**` line; read that issue's latest **Resume notes** comment (left by `/optivem:stop`, via `gh api repos/<owner/repo>/issues/<N>/comments`): if it is newer than the plan's last commit, its next step wins over the `▶ Next executable step` block.
 
 Plan files are processed by removal: each item is deleted from the plan as soon as it is executed (or otherwise resolved), the plan file is deleted when no items remain, and its `plans/` directory is deleted when it becomes empty. The git history is the record of what was done.
 
