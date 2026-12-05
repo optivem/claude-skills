@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# Pull then push without committing, following each repo's `branchingStrategy` setting.
+#
+# Usage: sync.sh [--all] [--autostash] [repo-dir]
+#   (default)    the repo at repo-dir (default: the current directory)
+#   --all        every git repo in the workspace (workspace.sh)
+#   --autostash  integrate even with uncommitted changes, stashing them around the pull (commit.sh uses it);
+#                without it a repo with uncommitted changes to tracked files is skipped
+#
+# Per strategy (the remote is origin, <main> is its default branch):
+#   trunk-based         pull --rebase; push, never force. A branch without an upstream is skipped.
+#   scaled-trunk-based  on a branch: rebase origin/<main> (after taking new commits from origin/<branch>);
+#                       push; when the rebase rewrote pushed commits, --force-with-lease, and only to a branch
+#                       whose remote commits are all yours.
+#   feature-branching   on a branch: merge origin/<branch> and origin/<main> in; push, never force.
+#   With either PR strategy, <main> itself is only pulled: local commits on it are refused (they go in by PR).
+# A conflict is never resolved: the rebase or merge is aborted and the repo left as it was.
+# Never force-pushes <main>, master or main.
+#
+# One line per repo on stdout: <repo>: <what happened>.
+# Exit codes: 0 ok (skipped repos included), 1 a repo failed, 2 bad arguments, 6 a conflict (rebase or merge
+# aborted), 7 a push was refused (local commits on <main> with a PR strategy, or a branch that isn't yours).
+# With several repos: 6 if any conflicted, else 7 if any was refused, else 1 if any failed.
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+usage() { sed -n '4,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+all=false autostash=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --all) all=true; shift ;;
+    --autostash) autostash=true; shift ;;
+    -h|--help) usage ;;
+    -*) usage ;;
+    *) break ;;
+  esac
+done
+[ $# -le 1 ] || usage
+dir="${1:-.}"
+
+# git in a repo, quiet on success; its output goes to stderr.
+g() { git -C "$d" "$@" >&2; }
+in_rebase() { [ -d "$(git -C "$d" rev-parse --git-path rebase-merge)" ] || [ -d "$(git -C "$d" rev-parse --git-path rebase-apply)" ]; }
+in_merge() { git -C "$d" rev-parse -q --verify MERGE_HEAD >/dev/null; }
+has_ref() { git -C "$d" rev-parse -q --verify "$1" >/dev/null; }
+ahead() { git -C "$d" rev-list --count "$1..HEAD"; }
+default_branch() {
+  local b
+  b="$(git -C "$d" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" && { echo "${b#origin/}"; return; }
+  for b in main master; do has_ref "refs/remotes/origin/$b" && { echo "$b"; return; }; done
+  echo main
+}
+my_email() { git -C "$d" var GIT_AUTHOR_IDENT | sed -E 's/.*<([^>]*)>.*/\1/'; }
+
+# Integration steps. Each returns 0, 1 (failed) or 6 (conflict, aborted).
+rebase_onto() {  # rebase HEAD onto $1
+  local stash=(); $autostash && stash=(--autostash)
+  g rebase "${stash[@]}" "$1" && return 0
+  if in_rebase; then g rebase --abort; why="conflict rebasing $branch onto $1; aborted, nothing changed. Resolve it yourself"; return 6; fi
+  why="git rebase $1 failed"; return 1
+}
+merge_in() {  # merge $1 into HEAD
+  local stash=(); $autostash && stash=(--autostash)
+  g merge --no-edit "${stash[@]}" "$1" && return 0
+  if in_merge; then g merge --abort; why="conflict merging $1 into $branch; aborted, nothing changed. Resolve it yourself"; return 6; fi
+  why="git merge $1 failed"; return 1
+}
+pull_rebase() {
+  local stash=(); $autostash && stash=(--autostash)
+  g pull --rebase "${stash[@]}" && return 0
+  if in_rebase; then g rebase --abort; why="conflict pulling $branch (pull --rebase); aborted, nothing changed. Resolve it yourself"; return 6; fi
+  why="git pull --rebase failed"; return 1
+}
+pull_merge() {
+  local stash=(); $autostash && stash=(--autostash)
+  g pull --no-rebase --no-edit "${stash[@]}" && return 0
+  if in_merge; then g merge --abort; why="conflict pulling $branch (merge); aborted, nothing changed. Resolve it yourself"; return 6; fi
+  why="git pull failed"; return 1
+}
+
+sync_one() {
+  local strategy main up n rc lease remote mine others
+  why=""
+  branch="$(git -C "$d" symbolic-ref -q --short HEAD)" || { why="skipped: detached HEAD"; return 0; }
+  strategy="$(bash "$here/config.sh" "$d" | jq -r '.branchingStrategy // "trunk-based"' | tr -d '\r')" \
+    || { why="can't read the plugin settings"; return 1; }
+  case "$strategy" in
+    trunk-based|scaled-trunk-based|feature-branching) ;;
+    *) why="unknown branchingStrategy '$strategy' (trunk-based, scaled-trunk-based or feature-branching); fix it in .claude/optivem.json (/optivem:setup)"; return 1 ;;
+  esac
+  if ! $autostash && [ -n "$(git -C "$d" status --porcelain --untracked-files=no)" ]; then
+    why="skipped: uncommitted changes (commit them first: /optivem:commit)"; return 0
+  fi
+  up="$(git -C "$d" rev-parse -q --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)" || up=""
+  main="$(default_branch)"
+
+  # trunk-based (any branch), or <main> under a PR strategy: pull, then push only under trunk-based.
+  if [ "$strategy" = trunk-based ] || [ "$branch" = "$main" ]; then
+    [ -n "$up" ] || { why="skipped: $branch has no upstream"; return 0; }
+    if [ "$strategy" = feature-branching ]; then pull_merge || return; else pull_rebase || return; fi
+    n="$(ahead "$up")"
+    [ "$n" -gt 0 ] || { why="up to date ($strategy, $branch)"; return 0; }
+    if [ "$strategy" != trunk-based ]; then
+      why="refused: $n local commit(s) on $main; with $strategy work goes into $main through a PR. Move them to a branch (git switch -c issue-<N>-<slug>)"
+      return 7
+    fi
+    g push || { why="git push failed"; return 1; }
+    why="pushed $n commit(s) to $up ($strategy)"; return 0
+  fi
+
+  case "$branch" in main|master) why="refused: $branch is a trunk name, not a work branch"; return 7 ;; esac
+  g fetch --quiet origin || { why="git fetch origin failed"; return 1; }
+  remote="refs/remotes/origin/$branch"
+
+  if [ "$strategy" = scaled-trunk-based ]; then
+    # Take commits pushed to the branch from elsewhere (e.g. another computer) before rebasing on main.
+    if has_ref "$remote" && ! git -C "$d" merge-base --is-ancestor "$remote" HEAD; then
+      rebase_onto "origin/$branch" || return
+    fi
+    rebase_onto "origin/$main" || return
+    if has_ref "$remote"; then
+      [ "$(git -C "$d" rev-parse HEAD)" != "$(git -C "$d" rev-parse "$remote")" ] || { why="up to date ($strategy, $branch)"; return 0; }
+      if git -C "$d" merge-base --is-ancestor "$remote" HEAD; then
+        g push -u origin "$branch" || { why="git push failed"; return 1; }
+        why="pushed $branch, rebased on origin/$main ($strategy)"; return 0
+      fi
+      mine="$(my_email)"
+      others="$(git -C "$d" log --format=%ae "origin/$main..$remote" | grep -vxF "$mine" | sort -u | paste -sd, -)"
+      if [ -n "$others" ]; then
+        why="refused: origin/$branch has commits by $others; force-pushing it would rewrite someone else's branch"
+        return 7
+      fi
+      lease="$(git -C "$d" rev-parse "$remote")"
+      g push --force-with-lease="refs/heads/$branch:$lease" -u origin "$branch" || { why="git push --force-with-lease failed (the branch changed on origin?)"; return 1; }
+    else
+      g push -u origin "$branch" || { why="git push failed"; return 1; }
+    fi
+    why="pushed $branch, rebased on origin/$main ($strategy)"; return 0
+  fi
+
+  # feature-branching
+  if has_ref "$remote" && ! git -C "$d" merge-base --is-ancestor "$remote" HEAD; then
+    merge_in "origin/$branch" || return
+  fi
+  merge_in "origin/$main" || return
+  if has_ref "$remote" && [ "$(ahead "$remote")" -eq 0 ]; then why="up to date ($strategy, $branch)"; return 0; fi
+  g push -u origin "$branch" || { why="git push failed"; return 1; }
+  why="pushed $branch, merged origin/$main in ($strategy)"
+}
+
+if $all; then
+  list="$(bash "$here/workspace.sh" "$dir")" || exit 1
+  mapfile -t dirs < <(cut -d' ' -f2- <<<"$list")
+else
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: '$dir' is not in a git repo" >&2; exit 1; }
+  dirs=("$top")
+fi
+
+conflict=false refused=false failed=false
+for d in "${dirs[@]}"; do
+  [ -n "$d" ] || continue
+  sync_one; rc=$?
+  echo "${d##*/}: ${why:-done}"
+  case "$rc" in 0) ;; 6) conflict=true ;; 7) refused=true ;; *) failed=true ;; esac
+done
+if $conflict; then exit 6; elif $refused; then exit 7; elif $failed; then exit 1; fi
+exit 0

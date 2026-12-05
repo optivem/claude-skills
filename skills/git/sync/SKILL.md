@@ -17,13 +17,15 @@ If the `syncCommand` setting is non-null, run it once and report its output. The
 
 ## Default: plain git
 
-The repos: without `--all`, the current repo. With `--all`, the direct subfolders of the workspace that contain a `.git` folder. The workspace is the `workspaceRoot` setting, or when it is null the parent folder of the current repo (`"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`).
+Run [`scripts/sync.sh`](../../../scripts/sync.sh) (its header documents it):
 
-For each repo:
+```bash
+bash "${CLAUDE_SKILL_DIR}/../../../scripts/sync.sh" $ARGUMENTS
+```
 
-1. Skip it (and say why) if it has uncommitted changes (suggest `/optivem:commit` first), is in a detached HEAD state, or its branch has no upstream.
-2. `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> pull --rebase` (rebases only your unpushed commits, keeping trunk history linear). On a conflict, run `git -C <repo> rebase --abort`, record it, and move on to the next repo. Never resolve conflicts on your own.
-3. `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> push` if the branch is ahead of its upstream. Never force-push.
+Per repo it skips uncommitted work (suggest `/optivem:commit` first), a detached HEAD, or a trunk-based branch with no upstream, then pulls and pushes per the repo's `branchingStrategy` setting (README → Settings): `pull --rebase` and push on `trunk-based`; rebase on `origin/main` and push with lease (own branch only) on `scaled-trunk-based`; merge `origin/main` in and push on `feature-branching`. It never resolves a conflict and never force-pushes `main`.
+
+Explain its non-zero exits: **6** a conflict (aborted, nothing changed; the user resolves it), **7** refused (local commits on `main` under a PR strategy, or a force-push to a branch with others' commits), **1** a failure (pass its message on).
 
 ## Report
 

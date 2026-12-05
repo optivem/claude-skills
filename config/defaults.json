@@ -16,6 +16,7 @@
   "repoPriority": null,
   "queueLimit": null,
   "strategyRepo": null,
+  "branchingStrategy": "trunk-based",
   "commitCommand": null,
   "syncCommand": null,
   "actionsStatusCommand": null

@@ -106,6 +106,14 @@
       "pattern": "^[^/]+/[^/]+$",
       "description": "Private owner/repo for strategy, product, roadmap and client issues. null = no special routing."
     },
+    "branchingStrategy": {
+      "enum": [
+        "trunk-based",
+        "scaled-trunk-based",
+        "feature-branching"
+      ],
+      "description": "How work reaches main. trunk-based = commit on main: pull --rebase, push, never force. scaled-trunk-based = short-lived issue-<N>-<slug> branches rebased on origin/main, pushed with --force-with-lease (own branch only), merged by PR with squash or rebase (never a merge commit). feature-branching = feature/<N>-<slug> branches that merge origin/main in, pushed without force, merged by PR (merge commit allowed)."
+    },
     "commitCommand": {
       "type": [
         "string",

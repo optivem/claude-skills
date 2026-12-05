@@ -28,18 +28,17 @@ If the `commitCommand` setting is non-null, run it and report its output:
 
 ## Default: plain git
 
-The workspace is the `workspaceRoot` setting, or when it is null the parent folder of the current repo (`"$(cd "$(git rev-parse --show-toplevel)/.." && pwd)"`). The repos are its direct subfolders that contain a `.git` folder. With `--repo <name>`, the only repo is `<workspace>/<name>`. With no `--repo` and only one repo in play, use the current repo.
+Run [`scripts/commit.sh`](../../../scripts/commit.sh) (the same arguments as `commitCommand`; its header documents them):
 
-For each repo that has changes:
+```bash
+bash "${CLAUDE_SKILL_DIR}/../../../scripts/commit.sh" [--all] $ARGUMENTS
+```
 
-1. Stage: with `--paths`, `git -C <repo> add -- <paths>`; otherwise `git -C <repo> add -u` (tracked files only), plus `git -C <repo> add -A` if `--include-untracked` was given.
-2. Commit: `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> commit -m "<message>"`.
-3. Integrate: `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> pull --rebase` (rebases only your unpushed commits; on any conflict stop, run `git -C <repo> rebase --abort`, and report it. Never resolve conflicts on your own).
-4. Push: `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> push`. Never force-push.
-
-For each repo that is already clean and has an upstream, run only steps 3 and 4, so clean repos are brought up to date too. Skip repos in a detached HEAD state or without an upstream.
+Pass `--all` for a whole-workspace sweep (after the per-repo question above). It stages (`--paths`, or tracked files, plus untracked with `--include-untracked`), commits, then pulls and pushes each repo per its `branchingStrategy` setting (README → Settings); clean repos are only synced. It never resolves a conflict, never force-pushes `main`, and force-pushes (with lease) only your own branch under `scaled-trunk-based`.
 
 Never sweep up changes made by others: if a repo has changes you did not make in this session, list them and ask before committing that repo, unless `--paths` limits the commit to your files.
+
+Explain its non-zero exits: **6** a conflict (the rebase or merge was aborted, the commit stays local; the user resolves it), **7** refused (a PR strategy and the repo is on `main`: suggest a work branch `issue-<N>-<slug>` or `feature/<N>-<slug>`; or a force-push to a branch with others' commits), **1** a failure (pass its message on).
 
 ## Report
 

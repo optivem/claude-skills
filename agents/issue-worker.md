@@ -15,7 +15,8 @@ Your prompt is the brief. It contains:
 - **Done when**: the testable check that proves the work is finished.
 - **Verification gate**: the target repo's build/test/lint commands, taken from its `CLAUDE.md`.
 - **Allowed files**: a hint of which files the work should touch.
-- **Commit instruction**: the repo, the exact commit command to run (resolved by the caller from the plugin settings), or "plain git", and the message to use. Don't load the plugin settings yourself; a missing commit instruction is a blocker.
+- **Commit instruction**: the repo, the exact commit command to run (resolved by the caller from the plugin settings: a custom `commitCommand`, or `bash "<plugin>/scripts/commit.sh"`), or "plain git", and the message to use. Don't load the plugin settings yourself; a missing commit instruction is a blocker.
+- **Branch** (only with a PR branching strategy, `scaled-trunk-based` or `feature-branching`): the work branch to create, e.g. `issue-12-export-retry` or `feature/12-export-retry`.
 - **Local clone**: the path of the repo to work in.
 
 If something essential is missing or contradicts the code (a settled decision no longer fits, the Done-when cannot be checked), do not guess. Stop and report it as a blocker.
@@ -32,13 +33,14 @@ If something essential is missing or contradicts the code (a settled decision no
 
 ## Steps
 
-1. **Implement** the change in the local clone.
+1. **Implement** the change in the local clone. With a **Branch** in the brief, first create it from the default branch the clone is on: `git -C <repo> switch -c <branch>` (or `git -C <repo> switch <branch>` if it exists, e.g. on a fix retry). If the clone is on another branch, that is a blocker.
 2. **Run the gate**: the repo's verification gate and the Done-when check. The work is done only when both pass, never on your own judgment.
 3. **Fix and retry** inside the scope of the issue or item: at most **2** fix retries. If the gate still fails, stop. Do not commit; restore only the files you changed (`git -C <repo> checkout HEAD -- <files>`, never a hard reset) unless the brief says to leave them for inspection, and report the blocker with the failing output.
 4. **Plan items only**: after the gate passes, delete the item from the plan file and update its `## ▶ Next executable step (resume here)` block to name the next unit, in the same edit. Include the plan file in the commit.
 5. **Commit** only after the gate passes, staging only the files this issue or item changed (never a sweep of other changes in the working tree):
-   - With a commit command in the brief: `<command> --repo <repo> --yes --paths "<files>" "<message>"`
+   - With a commit command in the brief: `<command> --repo <repo> --yes --paths "<files>" "<message>"`. `commit.sh` pulls and pushes per the repo's branching strategy; exit **6** is a conflict (aborted, the commit stays local) and **7** a refused commit or push: stop and report it with its output.
    - With "plain git": `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report it; never resolve it yourself and never force-push.
+   - With a **Branch**, the commit is pushed to that branch. Don't open a PR or switch back: the orchestrator does both.
    - The message references the issue as `<owner>/<repo>#N` so GitHub links the commit to it, e.g. `Add retry to export job (my-org/api#12)`.
    - **Never use `Fixes` / `Closes` / `Resolves` keywords**: closing waits for the user.
 
@@ -46,7 +48,7 @@ If something essential is missing or contradicts the code (a settled decision no
 
 - Close, reopen, comment on, label, assign or edit an issue, or move it on a board. The orchestrator does all of that.
 - Bump the version or release notes, even if the issue's Done when lists it: the orchestrator bumps once per run.
-- Push work that failed the gate, force-push, release, delete data, or take any action visible to third parties beyond the commit itself.
+- Push work that failed the gate, force-push yourself (only `commit.sh` pushes with lease to your own branch), open or merge a PR, release, delete data, or take any action visible to third parties beyond the commit itself.
 - Make a decision that is important and expensive to reverse (API/schema/architecture fork, data loss). Stop and report it instead.
 
 ## Result
@@ -59,6 +61,7 @@ Files changed: <path>, <path>, ...
 Gate: pass | fail: <commands run and the key output lines as evidence>
 Done-when: <how it was checked and the outcome>
 Commit: <SHA> | none
+Branch: <pushed work branch> | none
 Decisions made: <choices you made that the brief didn't settle, or "none">
 Blocker: <what stopped you and what remains, or "none">
 Proposed new issues: <title, repo, one line each, or "none">

@@ -165,13 +165,24 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 | `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that the `*-all` skills and cross-repo work cover |
 | `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
 | `statuses` | `{ "backlog": "Backlog", "selected": null, "ready": "Ready", "inProgress": "In Progress", "inReview": null, "inAcceptance": null, "inQa": null, "done": "Done" }` | Status names on the repo board, by role (see above). A name missing from the board is an error, never skipped silently |
-| `commitCommand` | `null`: plain `git` (stage the given paths, `git commit`, `git pull --rebase`, `git push`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
-| `syncCommand` | `null`: `git pull --rebase` then `git push` in each repo | Custom command used to sync the workspace |
+| `branchingStrategy` | `"trunk-based"` | How work reaches `main`; see the table below |
+| `commitCommand` | `null`: [`scripts/commit.sh`](scripts/commit.sh) (stage the given paths, commit, then pull and push per `branchingStrategy`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
+| `syncCommand` | `null`: [`scripts/sync.sh`](scripts/sync.sh) (pull, then push, per `branchingStrategy`) | Custom command used to sync the workspace |
 | `actionsStatusCommand` | `null`: `gh run list` per repo in the workspace | Custom command used to report CI status across the workspace |
 | `strategyRepo` | `null`: no special routing | Private `owner/repo` that receives strategy, product, roadmap and client issues, never a public repo |
 | `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |
 | `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering (also the repo order of `/optivem:triage-issues --workspace`) when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order |
 | `queueLimit` | `null`: no limit | Most issues one `/optivem:solve-issues` run takes from the queue or the open list, and most issues `/optivem:triage-issues` puts in the queue. Set a number to work in smaller batches |
+
+`branchingStrategy` decides how `main` gets into your work (pull) and how your work gets into `main` (merge):
+
+| Value | Work on | Pull / integrate | Push | Into `main` |
+|---|---|---|---|---|
+| `"trunk-based"` (default) | `main` | `pull --rebase`; on conflict `rebase --abort` | `push`, never force | directly |
+| `"scaled-trunk-based"` | short-lived `issue-<N>-<slug>` (hours) | `rebase origin/main` | `--force-with-lease`, own branch only | PR, squash or rebase merge (never a merge commit) |
+| `"feature-branching"` | `feature/<N>-<slug>` (can live for days) | merge `origin/main` in; on conflict `merge --abort` | `push`, never force | PR, merge commit allowed |
+
+For all three: `main` is never force-pushed, conflicts are never resolved automatically, and a PR is never merged without your approval. With a PR strategy, `/optivem:solve-issues` works each issue on its own branch, opens a PR and moves the issue to `inReview` (if set); once you approve, it merges the PR and moves the issue to `inAcceptance` (if set). `/optivem:setup` recommends `"scaled-trunk-based"` when `main` is protected to require PRs, otherwise `"trunk-based"`.
 
 The owner (organisation or user) is always derived at runtime from the clone's `origin` remote (`gh repo view` as a fallback).
 
