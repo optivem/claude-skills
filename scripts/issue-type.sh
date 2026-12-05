@@ -31,18 +31,20 @@ parse() {
 case "$1" in -h|--help) usage ;; esac
 ref="$(parse "$1")"; read -r repo num <<<"$ref"
 
+# Reading goes through REST, which also works where GraphQL is blocked (e.g. cloud sessions).
+if [ $# -eq 1 ]; then
+  gh api "repos/$repo/issues/$num" --jq '.type.name // ""' | tr -d '\r' \
+    || die "could not read $repo#$num (does it exist, and is gh authenticated with repo scope?)"
+  exit 0
+fi
+
 data="$(gql -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$num" -f query='
 query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
-  issue(number:$number){id issueType{name}}
+  issue(number:$number){id}
   owner{__typename ... on Organization{issueTypes(first:50){nodes{id name isEnabled}}}}}}')" \
   || die "could not read $repo#$num (does it exist, and is gh authenticated with repo scope?)"
 issue_id="$(jq -r '.data.repository.issue.id // empty' <<<"$data")"
 [ -n "$issue_id" ] || die "issue $repo#$num not found"
-
-if [ $# -eq 1 ]; then
-  jq -r '.data.repository.issue.issueType.name // ""' <<<"$data"
-  exit 0
-fi
 
 want="$2"
 types="$(jq -r '.data.repository.owner.issueTypes.nodes // [] | .[] | select(.isEnabled) | "\(.id)\t\(.name)"' <<<"$data")"
