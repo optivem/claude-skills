@@ -33,7 +33,7 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
 
 - **Repo board** (`repoBoard`, `statuses`): find the repo's board and its Status options with `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C "<repo-dir>" find` (prints `number=`, `title=`, `owner=` and one `status=<name>` line per option). Exit code 3 means the repo already has `repoBoard: "none"`.
 
-  - **No open linked project** (exit code 4): keep `repoBoard: "auto"`. The board steps will be skipped, so nothing needs setting.
+  - **No open linked project** (exit code 4): `triage-issues` and `solve-issues` need a board. Offer three choices: **create a board** (recommended), **no triage** (`repoBoard: "none"`), or **skip for now** (keep `"auto"`). To create one, propose its statuses in board order, and let the user keep or drop each optional one: Backlog, Selected (optional), Ready, In Progress, In Review (optional), In Acceptance (optional), In QA (optional), Done. Recommend the set (and names) the sibling repos' boards use: run `board.sh -C <path> find` for the repos `workspace.sh` lists. Map the chosen names to roles as below; the board is created in step 5.
   - **Statuses fit the roles:** map them by name. backlog: Inbox, Todo, Backlog, New. selected (optional): Selected, Next, Up next, Committed. ready: Ready, Refined, Todo, Next (when there is no separate selected column). inProgress: Now, In Progress, Doing. inReview (optional): In Review, Code Review, Review. inAcceptance (optional): In Acceptance, Acceptance. inQa (optional): In QA, QA, Testing. done: Done, Closed. Leave out any role whose name equals the default. Set each optional role the board has a status for.
   - **Statuses describe something else** (e.g. In Review / Waiting on author, a review or support queue), or the board is driven by automation: recommend `repoBoard: "none"` for this repo, so the skills never move its items.
 - **One column for backlog and ready** (e.g. GitHub's basic Todo board): say that `triage-issues` can then only close and merge, and recommend adding a separate Ready column.
@@ -54,9 +54,11 @@ Ask once for any value you couldn't work out, each with a recommended answer. Th
 
 ## 5. Write and check
 
-- Write the approved files. Create `<repo>/.claude/` if needed. Never overwrite a file without the confirmed diff.
+- **Create the board** first, if chosen: `bash "${CLAUDE_SKILL_DIR}/../../../scripts/board.sh" -C "<repo-dir>" create <status name>...` (the chosen names, in board order). It creates the project titled after the repo, sets its Status options, links it to the repo and prints like `find`. Tell the user to switch on the project's "Item closed" → Done workflow by hand (no API) at `<url>/workflows`.
+- Write the approved files. Create `<repo>/.claude/` if needed. Never overwrite a file without the confirmed diff. For a new board, the repo file gets only the statuses that differ from the effective user-level ones.
 - Re-run `config.sh`. It must succeed, and the effective settings must match what was approved.
 - For every status name in the effective `statuses`, check that it exists on the repo board (unless `repoBoard` is `"none"` or there is no board): compare them with the `status=` lines of `board.sh find`. Report any that are missing.
+- **Fill a new board:** add each open issue (`gh issue list -R <owner/repo> --state open --limit 1000 --json number`) with `board.sh -C "<repo-dir>" move <N> backlog`. If `dependencyBoard` is set, also add each to it as `create-issue` does: `gh project item-add <dependencyBoard> --owner <owner> --url <issue-url>`, no Status.
 - A repo-level file is shared with everyone who works on the repo: mention that it should be committed (`/optivem:commit`).
 - If an old `CLAUDE.md` settings section exists, offer to remove it now.
 

@@ -8,6 +8,9 @@
 #                             (<ref> is #N for the repo's own issues, owner/repo#N for others)
 #   move <item> <status>      set the item's Status
 #   position <item> [after]   put the item right after another item; no [after] = top of the board
+#   create <status>...        create the repo board: a project titled after the repo, under its owner, with Status
+#                             options set to exactly these names in this order, linked to the repo; prints as find.
+#                             Fails if the repo already has an open linked project
 #
 # <status> is a role key from `statuses.*` (backlog, selected, ready, inProgress, inReview, inAcceptance, inQa, done),
 # which resolves to its configured name, or a literal Status name (e.g. Ready).
@@ -17,10 +20,11 @@
 # -R overrides the GitHub repo.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 the repo opted out (repoBoard: none), 4 the repo has no open board.
+# create can't switch on the project's "Item closed -> Done" workflow (no API): do it at <url>/workflows.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 # jq on Windows ends lines with CRLF; strip the CR so values compare cleanly.
 jqr() { jq -r "$@" | tr -d '\r'; }
@@ -40,6 +44,10 @@ done
 cmd="$1"; shift
 case "$cmd:$#" in
   find:0|list:1|move:2|position:1|position:2) ;;
+  create:0) usage ;;
+  create:*) for s in "$@"; do [ -n "$s" ] || usage; done
+            dup="$(printf '%s\n' "$@" | sort | uniq -d | paste -sd, -)"
+            [ -z "$dup" ] || die "status names must be unique; repeated: $dup" ;;
   *) usage ;;
 esac
 
@@ -54,14 +62,43 @@ if [ "$(jqr '.repoBoard // "auto"' <<<"$cfg")" = none ]; then
 fi
 
 # --- the board -------------------------------------------------------------
-boards="$(gql -f owner="${slug%%/*}" -f name="${slug#*/}" -f query='
+read_board() {
+  boards="$(gql -f owner="${slug%%/*}" -f name="${slug#*/}" -f query='
 query($owner:String!,$name:String!){repository(owner:$owner,name:$name){projectsV2(first:20){nodes{
   id number title url closed owner{... on Organization{login} ... on User{login}}
   field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}}}}')" \
-  || die "could not read the projects of $slug (check 'gh auth status' has the project scope: gh auth refresh -s project)"
-board="$(jq -c '[.data.repository.projectsV2.nodes[] | select(.closed | not)][0] // empty' <<<"$boards" | tr -d '\r')"
+    || die "could not read the projects of $slug (check 'gh auth status' has the project scope: gh auth refresh -s project)"
+  board="$(jq -c '[.data.repository.projectsV2.nodes[] | select(.closed | not)][0] // empty' <<<"$boards" | tr -d '\r')"
+}
+
+# Create the repo board with the given Status options, linked to the repo.
+create_board() {
+  local owner_id repo_id project url field
+  owner_id="$(gh api "users/${slug%%/*}" --jq .node_id | tr -d '\r')" || die "could not read the owner of $slug"
+  repo_id="$(gh api "repos/$slug" --jq .node_id | tr -d '\r')" || die "could not read $slug"
+  project="$(gql -f owner="$owner_id" -f title="${slug#*/}" -f repo="$repo_id" -f query='
+mutation($owner:ID!,$title:String!,$repo:ID!){createProjectV2(input:{ownerId:$owner,title:$title,repositoryId:$repo}){projectV2{
+  url field(name:"Status"){... on ProjectV2SingleSelectField{id}}}}}')" \
+    || die "could not create a project for $slug (check 'gh auth status' has the project scope: gh auth refresh -s project, and that you may create projects under ${slug%%/*})"
+  url="$(jqr '.data.createProjectV2.projectV2.url' <<<"$project")"
+  field="$(jqr '.data.createProjectV2.projectV2.field.id // empty' <<<"$project")"
+  [ -n "$field" ] || die "created $url, but it has no Status field; add a single-select Status field with: $* ($url/settings)"
+  jq -n --arg f "$field" '{query: "mutation($f:ID!,$o:[ProjectV2SingleSelectFieldOptionInput!]){updateProjectV2Field(input:{fieldId:$f,singleSelectOptions:$o}){projectV2Field{... on ProjectV2SingleSelectField{id}}}}",
+    variables: {f: $f, o: ($ARGS.positional | map({name: ., description: "",
+      color: ({"Backlog":"GRAY","Selected":"PURPLE","Ready":"BLUE","In Progress":"YELLOW","In Review":"ORANGE","In Acceptance":"PINK","In QA":"RED","Done":"GREEN"}[.] // "GRAY")}))}}' \
+    --args "$@" | gh api graphql --input - >/dev/null \
+    || die "created $url, but could not set its Status options; set them by hand to: $* ($url/settings)"
+}
+
+read_board
+if [ "$cmd" = create ]; then
+  [ -z "$board" ] || die "$slug already has an open linked project, $(jqr '"board #\(.number) (\(.title)) \(.url)"' <<<"$board"); use it (board.sh find), or close or unlink it first"
+  create_board "$@"
+  read_board
+  [ -n "$board" ] || die "created the project, but it is not linked to $slug; link it with: gh project link <number> --owner ${slug%%/*} --repo $slug"
+fi
 if [ -z "$board" ]; then
-  echo "optivem: $slug has no open linked project, so there is no repo board; skip every board step" >&2
+  echo "optivem: $slug has no open linked project, so there is no repo board; skip every board step (board.sh create makes one)" >&2
   exit 4
 fi
 board_id="$(jqr '.id' <<<"$board")"
@@ -108,7 +145,7 @@ mutation($project:ID!,$content:ID!){addProjectV2ItemById(input:{projectId:$proje
 }
 
 case "$cmd" in
-  find)
+  find|create)
     jqr '"number=\(.number)", "id=\(.id)", "owner=\(.owner.login)", "title=\(.title)", "url=\(.url)", (.field.options[] | "status=\(.name)")' <<<"$board"
     ;;
   list)
