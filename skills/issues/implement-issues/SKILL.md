@@ -40,7 +40,7 @@ Reversible actions are done without asking and listed in the final summary (the 
 
 ## Plugin gaps
 
-Note each plugin gap as it happens (a fallback, a script error, a refused command, an unclear step, a manual step, a user correction or extra instruction, avoidable token waste) and carry on. File each as an improvement ticket straight away, without asking, per [improvements.md](improvements.md) (off with `improvementRepo: null`). A user correction is never only saved to memory: it becomes a ticket, and in the plugin's own repo a skill change. Other skills follow this rule too.
+Note each plugin gap as it happens (a fallback, a script error, a refused command, an unclear step, a manual step, a user correction or extra instruction, avoidable token waste) and carry on. File each as an improvement ticket straight away, without asking, per [improvements.md](improvements.md) (off with `improvementRepo: null`). Never save to (or read) Claude Code memory, not even on top of a ticket (the user works on several computers; a hook denies it): a user correction or preference becomes a ticket, and in the plugin's own repo a skill change in the same run (a rule for one repo: its `CLAUDE.md`). Other skills follow this rule too.
 
 ## Input
 

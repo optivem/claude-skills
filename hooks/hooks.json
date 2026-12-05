@@ -1,5 +1,5 @@
 {
-  "description": "optivem guards: update the plugin at session start when it is out of date (pluginAutoUpdate false: only warn); block raw git commit/push/pull, worktree-isolated agents, and gh api reads of /contents/ paths; record auto-mode denials for unattended runs",
+  "description": "optivem guards: update the plugin at session start when it is out of date (pluginAutoUpdate false: only warn); block raw git commit/push/pull, worktree-isolated agents, Claude Code memory reads and writes (rules live in the plugin or the repo), and gh api reads of /contents/ paths; record auto-mode denials for unattended runs",
   "hooks": {
     "SessionStart": [
       {
@@ -19,6 +19,12 @@
         "matcher": "Agent",
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/guard-agent.sh\"" }
+        ]
+      },
+      {
+        "matcher": ".*memory_(write|append|str_replace|delete|list|read)",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/guard-memory.sh\"" }
         ]
       }
     ],

@@ -14,9 +14,9 @@ Note each gap with one line and carry on as usual. A gap is:
 
 A run with none of these files nothing.
 
-## Lessons go in the plugin, never only in memory
+## Lessons go in the plugin or the repo, never in memory
 
-A correction or new instruction from the user is never only saved to Claude's memory: memory stays on one computer and surface, while the user works on several and the plugin is installed on all of them. File it as an improvement ticket (below); when the session works in the plugin's own repo (`improvementRepo`), also change the skill in the same run. A memory note may be added on top, never instead.
+Never save to Claude Code memory (no `memory_write`, `memory_append`, `memory_str_replace`), not even on top of a ticket, and don't read it: memory stays on one computer and surface, while the user works on several and the plugin is installed on all of them (optivem/claude-skills#152). The plugin's `PreToolUse` hook (`scripts/guard-memory.sh`) denies memory writes and reads. A correction, preference or new instruction from the user becomes an improvement ticket (below); when the session works in the plugin's own repo (`improvementRepo`), also change the skill in the same run, and a rule for one repo goes into that repo's `CLAUDE.md`.
 
 ## File automatically
 
