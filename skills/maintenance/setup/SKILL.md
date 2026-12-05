@@ -95,4 +95,4 @@ For a `"<change>"` argument. Prerequisites and detection (steps 1 and 3) are ski
 
 Plugin gaps setup hits are filed as improvement tickets without asking (`implement-issues` rules).
 
-The files written, the effective settings, the prerequisites still missing, and the next step (e.g. `/optivem:implement-issues` once the board is set up).
+In the Report format (`implement-issues`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*: the prerequisites still missing), then **FYI** (the files written, the effective settings), and the next step (e.g. `/optivem:implement-issues` once the board is set up).

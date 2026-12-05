@@ -136,7 +136,7 @@ A repo's **repo board** is its first open linked project, whose Status field has
 2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `bash "$S/board.sh" -C <target clone dir> dep-add <owner/repo>#<N>`. It sets no Status. Exit **5**: the dependency board is out of reach from this session; say so once.
 3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
-Report each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:implement-issues` to triage the repo and work its queue (when the repo has a board), or `/optivem:implement-issues <owner/repo>#<N>` for this issue (it splits a big issue, or plans and runs it when needed). If a board step fails, say so. Never report the issue as on the board when it isn't.
+Report in the Report format (`implement-issues`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*), then **FYI**: each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:implement-issues` to triage the repo and work its queue (when the repo has a board), or `/optivem:implement-issues <owner/repo>#<N>` for this issue (it splits a big issue, or plans and runs it when needed). If a board step fails, say so. Never report the issue as on the board when it isn't.
 
 ## Rules
 

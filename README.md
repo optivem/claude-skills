@@ -11,7 +11,7 @@ Two main commands carry the workflow: **create issues**, then **implement them**
 | Command | What it does |
 |---|---|
 | `/optivem:create-issues` | Get work onto the board. An idea, a bug, a failure (CI run, log, stack trace), a hand-off, a list, or a transcript (or a path to one) becomes one or more well-formed GitHub issues, each in the repo that will do the work: native type Bug, Feature or Task, a proposed priority, blocked-by and sub-issue links, the repo board's intake. A failure is filed straight away; the rest is created without asking once its open questions are settled (batch mode: one table and one set of questions for the whole input) |
-| `/optivem:implement-issues` | Get work off the board. With no arguments, on the current repo: checks the environment, fixes **red pipelines first** (untracked failures are filed as Bugs), triages every open issue, pre-flights the queue, asks **every question once**, then runs **unattended**: each ticket is implemented, verified and committed in the solve order (lanes in parallel), with a tracking issue and phone notifications, and ends with a summary, a **Needs you** list and one question to close the solved tickets. With refs (`#12`, `api#12`, `my-org/api#12`) it skips pipelines and triage. A big ticket is split into sub-issues, or gets an internal plan that is created, run and deleted for you. Flags: `--repo <name>` (with `--label <label>`), `--workspace`, `--no-triage`, `--sonar [--min-severity <level>]` (fix the repo's SonarCloud findings), `--unattended` |
+| `/optivem:implement-issues` | Get work off the board. With no arguments, on the current repo: checks the environment, fixes **red pipelines first** (untracked failures are filed as Bugs), triages every open issue, pre-flights the queue, asks **every question once**, then runs **unattended**: each ticket is implemented, verified and committed in the solve order (lanes in parallel), with a tracking issue and phone notifications, and ends with a summary, a **Needs your attention** list and one question to close the solved tickets. With refs (`#12`, `api#12`, `my-org/api#12`) it skips pipelines and triage. A big ticket is split into sub-issues, or gets an internal plan that is created, run and deleted for you. Flags: `--repo <name>` (with `--label <label>`), `--workspace`, `--no-triage`, `--sonar [--min-severity <level>]` (fix the repo's SonarCloud findings), `--unattended` |
 
 How `/optivem:implement-issues` runs:
 
@@ -19,13 +19,13 @@ How `/optivem:implement-issues` runs:
 - **One dialog**: a numbered list of every decision grouped by topic, each with its recommendation, then "Accept all recommendations?" with "yes, except …" and "one by one"; each answer is written onto its ticket. Triage and pre-flight run in a read-only Sonnet subagent that returns only the report and its questions, so their evidence reads stay out of the main session.
 - **Unattended** after that: it decides the rest itself, and **parks** a ticket (unassigned, back to Ready, a comment with the question and a recommended answer) for a decision that is expensive to rework or a refused commit, and moves on.
 - **Solve order**: pipeline Bugs, then blocked-by links, then board order (no board: the open list by priority label); `--workspace` adds the dependency board and `repoPriority` across repos.
-- **Progress**: a table (ticket, lane, model, estimate, status, elapsed, tokens, commit) reprinted as each ticket finishes and kept in the tracking issue; the final summary lists every decision made for you and the actual tokens each subagent reported.
+- **Progress**: a table (ticket, lane, model, estimate, status, elapsed, tokens, commit) reprinted as each ticket finishes and kept in the tracking issue; the final summary (and every other skill's report) opens with a one-line **verdict** (fine or not), then **Needs your attention** (numbered, each with a recommended answer, or "nothing"), then **FYI**: every decision made for you, and the actual tokens each subagent reported, compared with the previous run.
 
 ### Utilities
 
 | Command | What it does |
 |---|---|
-| `/optivem:status` | Read-only: open tickets per board status (no board: by priority label), red pipelines with their errors (tracked or not), and what waits on you (decisions, discussion tickets, parked tickets, the last run's **Needs you**). `--repo <name>` or `--workspace` |
+| `/optivem:status` | Read-only: open tickets per board status (no board: by priority label), red pipelines with their errors (tracked or not), and what waits on you (decisions, discussion tickets, parked tickets, the last run's **Needs your attention**). `--repo <name>` or `--workspace` |
 | `/optivem:commit` | Commit, pull and push the current repo or every dirty repo in the workspace (`commit "message"`; `--repo` and `--paths` for a surgical commit). `--sync [--all]` pulls and pushes without committing. `--stop` winds a session down: stops background tasks, commits and pushes everything, leaves a **Resume notes** comment and the right board status on every touched issue, updates active plans, and ends with the resume command and "Safe to /clear" or why not (only when you type it) |
 | `/optivem:setup` | Check prerequisites and create your settings files, working out values from your boards and workspace and confirming each with you. `/optivem:setup "<change>"` (e.g. `"turn off In Review, except shop"`) changes settings across the workspace: your file for the rule, repo files for the exceptions, one diff to confirm, one commit per repo. `--update` updates the plugin. Only runs when you type it |
 
@@ -118,7 +118,7 @@ The plugin ships `PreToolUse` hooks (`hooks/hooks.json`) that enforce three rule
 
 Other git commands (`status`, `log`, `diff`, `fetch`, `add`, `rebase --continue`, ...) and `gh optivem commit` are not affected. To allow raw git, start the command line with `OPTIVEM_ALLOW_RAW_GIT=1` (PowerShell: `$env:OPTIVEM_ALLOW_RAW_GIT=1;`); the single leading prefix allows every git command on that line. The plugin's own plain-git fallbacks use it; otherwise Claude uses it only when you explicitly ask for a single git operation.
 
-A `PermissionDenied` hook (`scripts/record-denial.sh`) records each call that auto mode's classifier denies (not your own denials or deny rules) as one line in `<repo>/.git/optivem-denied.log` (outside a repo: `~/.claude/optivem-denied.log`): time, tool, the command or path, and the reason. It does not ask for a retry, so the denial stands; an unattended `/optivem:implement-issues` run reads the log after each ticket, parks that ticket with the denial in its comment and **Needs you**, and carries on. Claude Code documents this event for hooks in general; plugin hooks use the same schema, but plugin support for it is not stated explicitly.
+A `PermissionDenied` hook (`scripts/record-denial.sh`) records each call that auto mode's classifier denies (not your own denials or deny rules) as one line in `<repo>/.git/optivem-denied.log` (outside a repo: `~/.claude/optivem-denied.log`): time, tool, the command or path, and the reason. It does not ask for a retry, so the denial stands; an unattended `/optivem:implement-issues` run reads the log after each ticket, parks that ticket with the denial in its comment and **Needs your attention**, and carries on. Claude Code documents this event for hooks in general; plugin hooks use the same schema, but plugin support for it is not stated explicitly.
 
 ### Allow the commit and sync scripts
 
@@ -142,7 +142,7 @@ optivem-morning -C ~/code/api --workspace     # every repo in the workspace
 
 It runs `claude -p "/optivem:implement-issues --unattended ..." --permission-mode auto --max-turns 300 --max-budget-usd 25`, plus `--permission-prompts none` (Claude Code v2.1.259+; on older versions update Claude Code to get it) so a call that would prompt is denied instead of waiting. Change the limits with `--max-turns N` and `--max-budget-usd X`; the budget is a client-side estimate that includes subagents and can overshoot. `--dry-run` prints the command.
 
-With `--unattended` nobody answers questions: it parks each ticket with an open decision (with its recommended answer), parks a ticket whose commit is refused, and works the rest (see `implement-issues` above). It posts the final summary, with its **Needs you** list, on the tracking issue, so you can read it from your phone. Add the allow rules above first; the run starts with `scripts/preflight.sh`, which lists what is missing (an interactive `/optivem:implement-issues` shows it among its up-front questions).
+With `--unattended` nobody answers questions: it parks each ticket with an open decision (with its recommended answer), parks a ticket whose commit is refused, and works the rest (see `implement-issues` above). It posts the final summary, with its **Needs your attention** list, on the tracking issue, so you can read it from your phone. Add the allow rules above first; the run starts with `scripts/preflight.sh`, which lists what is missing (an interactive `/optivem:implement-issues` shows it among its up-front questions).
 
 To start it every morning, use a local scheduled task, since the session needs your clones and your `gh` login:
 
@@ -285,12 +285,12 @@ Decided in optivem/claude-skills#64 (2026-12-05). A default is done without aski
 | Blocked-by and sub-issue links | Default | Reversible (remove the link) |
 | Triage closes with an evidence comment (done, duplicate, obsolete) | Default | Reversible (reopen); the comment carries the evidence |
 | Sub-issue splits and refined issue bodies | Default | Reversible (edit history, close the sub-issue) |
-| Closing a solved ticket | Asked, as one batched question in the final summary's **Needs you** section | You confirm the work is what you wanted |
+| Closing a solved ticket | Asked, as one batched question in the final summary's **Needs your attention** section | You confirm the work is what you wanted |
 | Closing a **discussion** ticket (label `discussion`, or a `Decide:` title) | Asked, always, also unattended and when triage finds it done or obsolete | Its outcome is a finding or a decision, not a change a gate can verify |
 
 Open design decisions are still asked up front. Other approvals (priority labels, queue order, plan deletions) are unchanged.
 
-**Discussion tickets.** The `discussion` label marks discussion, spike, research and exploratory tickets. `/optivem:setup` creates it with the priority labels; `/optivem:create-issues` adds it when the ticket asks a question rather than a change. `/optivem:implement-issues` works such a ticket by posting its findings and a recommendation as a comment and lists it under **Needs you**; it stays open until you approve closing it. A `Decide:` ticket is treated the same way, with or without the label.
+**Discussion tickets.** The `discussion` label marks discussion, spike, research and exploratory tickets. `/optivem:setup` creates it with the priority labels; `/optivem:create-issues` adds it when the ticket asks a question rather than a change. `/optivem:implement-issues` works such a ticket by posting its findings and a recommendation as a comment and lists it under **Needs your attention**; it stays open until you approve closing it. A `Decide:` ticket is treated the same way, with or without the label.
 
 ### Continuous improvement
 

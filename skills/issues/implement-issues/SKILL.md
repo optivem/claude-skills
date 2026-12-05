@@ -14,11 +14,21 @@ Get work off the board, end to end, in one run: keep the pipelines green, triage
 
 Every question you ask (which tickets, an open decision, closing) shows the option you recommend and one sentence of why. With `AskUserQuestion`, put the recommended option first and append `(Recommended)`. "Go with your recommendation" means approval. Other skills follow this rule too.
 
+## Report format
+
+Every final summary, hand-back and tracking-issue comment opens with three parts, in this order:
+
+1. **Verdict**: one line: *all fine*, *fine, N items for you*, or *failed: <why>*.
+2. **Needs your attention**: numbered, each item with its recommended answer and one line of why, so "1 yes, 2 as recommended" answers it; or the word *nothing*.
+3. **FYI**: the details (per-ticket table, defaults taken, tickets closed, improvement tickets filed, usage).
+
+Numbers are explained in plain terms: good or bad, compared with what (e.g. "~40k tokens per ticket, half the previous run's ~80k"; "3 of 5 done, 2 parked on decisions"), never a bare figure. Other skills follow this rule too.
+
 ## Defaults, not questions
 
 Reversible actions are done without asking and listed in the final summary (the README's Approvals table, optivem/claude-skills#64): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found, Bugs for untracked pipeline failures, the tracking issue), blocked-by and sub-issue links, sub-issue splits, refined bodies, and triage closes with an evidence comment. **Closing a solved ticket stays a question**, one batched question at the end. Other skills follow this rule too.
 
-**Discussion tickets** (label `discussion`, or a `Decide:` title, with or without the label): their outcome is a finding or a decision, not a gated change. Work one by researching it (read-only) and posting the findings and a recommendation as a comment (a default), then list it under **Needs you** with that recommendation. It is never closed, as done, obsolete or duplicate either, without the user's explicit yes, even under these defaults or unattended. Other skills follow this rule too.
+**Discussion tickets** (label `discussion`, or a `Decide:` title, with or without the label): their outcome is a finding or a decision, not a gated change. Work one by researching it (read-only) and posting the findings and a recommendation as a comment (a default), then list it under **Needs your attention** with that recommendation. It is never closed, as done, obsolete or duplicate either, without the user's explicit yes, even under these defaults or unattended. Other skills follow this rule too.
 
 ## Plugin gaps
 
@@ -34,7 +44,7 @@ Note each plugin gap as it happens (a fallback, a script error, a refused comman
 - **Issue refs**: `#12` (current repo), `api#12`, `my-org/api#12`, or an issue URL; several allowed. Skips steps 0 to 2: only those tickets, from pre-flight on.
 - **`--no-triage`**: skip step 2.
 - **`--sonar [--min-severity <level>]`**: fix the repo's open SonarCloud findings instead of the queue: read [sonar.md](sonar.md) and follow it in place of steps 1 to 6.
-- **`--unattended`** (from `scripts/morning.sh`; nobody answers): step 4 asks nothing. A `fail` line from step 0 skips that repo; each ticket with an open decision is parked (see **Unattended**) with its recommended answer; other questions take their recommended answer when it is reversible and are left undone otherwise. All of them go under **Needs you**.
+- **`--unattended`** (from `scripts/morning.sh`; nobody answers): step 4 asks nothing. A `fail` line from step 0 skips that repo; each ticket with an open decision is parked (see **Unattended**) with its recommended answer; other questions take their recommended answer when it is reversible and are left undone otherwise. All of them go under **Needs your attention**.
 
 In single-repo mode `<repo>` below is that repo's `owner/repo`. A transcript or an idea is not input here: `/optivem:create-issues` turns it into tickets first.
 
@@ -120,6 +130,8 @@ Return (or, run here, keep for step 4): the in-scope list with your recommendati
 
 ## Hand back
 
+In the **Report format**: the Verdict, then **Needs your attention** (items 2 and 6), then **FYI** (items 1, 3 to 5 and 7), then **Next** (item 8).
+
 1. Per ticket: done / blocked / parked / skipped (every skipped ticket with its sort reason), commit SHAs, gate output (pass/fail with the evidence), and every decision you or the worker made on the user's behalf. Never claim "done" without evidence. For a split big ticket, list the sub-issues created and the state of each.
 2. If a person needs to verify something (UI behaviour, a judgment call), say exactly what to check.
 3. **Waiting states** (review, merge, acceptance, QA): only when set; see rare-paths.md.
@@ -127,8 +139,8 @@ Return (or, run here, keep for step 4): the in-scope list with your recommendati
    - **Waiting on another issue or a release**: add a native "blocked by" link rather than leaving the wait in prose: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. If no issue tracks the release or blocker yet, create one with `/optivem:create-issues --defer-questions`.
    - **Remaining work belongs to another repo**: file it as an issue in that repo (via `/optivem:create-issues --defer-questions`, as a follow-up blocked by this ticket). Then propose closing this ticket once its own repo's part is done, with a comment linking the follow-up. A leftover checkbox here is invisible to other repos (and to the dependency board, if set). Example: a `my-org/cli` issue that shipped its part but still has "migrate the api repo's config" unticked → a `my-org/api` issue blocked by it, and the `my-org/cli` issue closes.
 5. **Defaults taken**: tickets created (pipeline Bugs, sub-issues, follow-ups, new work found: ref, title, one line), links, splits, refined bodies, triage closes.
-6. **Needs you**, answerable in one batch: parked decisions (each with its recommended answer), discussion tickets with their findings comment and recommendation, blocked tickets (with any patch file), and **one** question to close the solved tickets (done and not left in a waiting state) and the tracking issue: *"Close <owner/repo>#N, #M? (yes / not yet)"*. Name a leftover `plans/<N>-*.md` in the same question (*"…and delete plans/<N>-<slug>.md?"*). Propose closing a split big ticket only once all its sub-issues are done. On yes, comment, then close: `gh api repos/<owner/repo>/issues/<N>/comments -f body="Done in <sha(s)>."` (a `from-users` ticket also names the plugin version with the fix: `Fixed in v<version>.`), then `gh api -X PATCH repos/<owner/repo>/issues/<N> -f state=closed -f state_reason=completed`; delete the approved plan file (and `plans/` if then empty) and commit that as `Remove plan for <owner/repo>#N`. If the board has an "Item closed" workflow it moves the item to the done status; if it still shows it active, set it to `statuses.done` yourself (no board: skip). Under FYI: the improvement tickets filed from this run and its subagents and workers (Plugin gaps).
-7. **Usage**: actual tokens per step and subagent as their `Agent` results report them (the step 2 and 3 subagents, each worker; inline tickets and this session's own work have no figure), and their sum. This session's total is not visible to the skill: say so and that `/cost` or `/usage`, run by the user, shows it.
+6. **Needs your attention**, answerable in one batch: parked decisions (each with its recommended answer), discussion tickets with their findings comment and recommendation, blocked tickets (with any patch file), and **one** question to close the solved tickets (done and not left in a waiting state) and the tracking issue: *"Close <owner/repo>#N, #M? (yes / not yet)"*. Name a leftover `plans/<N>-*.md` in the same question (*"…and delete plans/<N>-<slug>.md?"*). Propose closing a split big ticket only once all its sub-issues are done. On yes, comment, then close: `gh api repos/<owner/repo>/issues/<N>/comments -f body="Done in <sha(s)>."` (a `from-users` ticket also names the plugin version with the fix: `Fixed in v<version>.`), then `gh api -X PATCH repos/<owner/repo>/issues/<N> -f state=closed -f state_reason=completed`; delete the approved plan file (and `plans/` if then empty) and commit that as `Remove plan for <owner/repo>#N`. If the board has an "Item closed" workflow it moves the item to the done status; if it still shows it active, set it to `statuses.done` yourself (no board: skip). Under FYI: the improvement tickets filed from this run and its subagents and workers (Plugin gaps).
+7. **Usage**: actual tokens per step and subagent as their `Agent` results report them (the step 2 and 3 subagents, each worker; inline tickets and this session's own work have no figure), and their sum, in plain terms: per ticket, and against the previous run's figures in its tracking issue when there is one (higher or lower, and why if known). This session's total is not visible to the skill: say so and that `/cost` or `/usage`, run by the user, shows it.
 8. **Next**: name tickets only, e.g. *"Next: `/optivem:implement-issues <owner/repo>#<N>`"*. Never tell the user to `/clear`, or to run a plan or a plan path.
 
 ## Solve order
@@ -148,9 +160,9 @@ After the up-front answers the run never waits on a question. Decide everything 
 - **A decision expensive to rework** (an API, schema, architecture or settings-shape fork, data loss, a release, force-push, spending money).
 - **A blocked tool call** (a permission refusal, a refused push, the commit command's exit 6 or 7). Save the ticket's uncommitted work as a patch (`git -C <clone> diff -- <files> > <scratchpad>/<repo>-<N>.patch`), then restore those files (`git -C <clone> checkout HEAD -- <files>`). Later tickets that touch the same files are parked too.
 
-**Denial log**: the plugin's `PermissionDenied` hook appends each call auto mode denied to a log (path: `bash "$S/record-denial.sh" --log <clone dir>`; one JSON line: time, tool_name, summary, reason). After each worker or inline ticket, read it; any line means that ticket hit a blocked tool call: park it as above, quote the summary and reason in its comment, its progress-table status and **Needs you**, then empty the log (`: > <log>`).
+**Denial log**: the plugin's `PermissionDenied` hook appends each call auto mode denied to a log (path: `bash "$S/record-denial.sh" --log <clone dir>`; one JSON line: time, tool_name, summary, reason). After each worker or inline ticket, read it; any line means that ticket hit a blocked tool call: park it as above, quote the summary and reason in its comment, its progress-table status and **Needs your attention**, then empty the log (`: > <log>`).
 
-To park: unassign yourself, set its board Status back to ready (no board: it stays open), add the `parked` label only if the repo has it (`gh api repos/<owner/repo>/labels/parked`), and comment the question (or the refusal and the patch file) with a recommended answer. List it under **Needs you**.
+To park: unassign yourself, set its board Status back to ready (no board: it stays open), add the `parked` label only if the repo has it (`gh api repos/<owner/repo>/labels/parked`), and comment the question (or the refusal and the patch file) with a recommended answer. List it under **Needs your attention**.
 
 ## Notifications
 

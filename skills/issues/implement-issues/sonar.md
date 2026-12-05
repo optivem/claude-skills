@@ -31,7 +31,7 @@ A repo may publish to **several** project keys (e.g. a monorepo with frontend + 
      ✓ <org>_<key-2>   (from SonarCloud API search)
    Total: 2 project keys, organization: <org>
    ```
-4. **Zero keys**: this is a question for the step 4 batch ("No `sonar.projectKey` found. Does it publish to SonarCloud? Provide a key, or skip."; unattended: skip, under **Needs you**). Never guess.
+4. **Zero keys**: this is a question for the step 4 batch ("No `sonar.projectKey` found. Does it publish to SonarCloud? Provide a key, or skip."; unattended: skip, under **Needs your attention**). Never guess.
 
 ## 2. Fetch the open findings
 
@@ -99,6 +99,8 @@ If anything was deferred, merge every `.tmp/sonar/deferred*.md` into one ticket 
 
 ## 7. Hand back
 
+In the Report format (SKILL.md): Verdict, Needs your attention, then FYI:
+
 ```
 SonarCloud fix run — <repo> (<owner/repo>#<T>)
   Fixed:    N findings across M files
@@ -107,7 +109,7 @@ SonarCloud fix run — <repo> (<owner/repo>#<T>)
   Deferred: D findings → <owner/repo>#<D>
 ```
 
-The run's ticket joins the hand-back's close question (Needs you); the deferred ticket is listed under the defaults, with *"Next: `/optivem:implement-issues <owner/repo>#<D>`"*.
+The run's ticket joins the hand-back's close question (Needs your attention); the deferred ticket is listed under the defaults, with *"Next: `/optivem:implement-issues <owner/repo>#<D>`"*.
 
 ## Rules
 

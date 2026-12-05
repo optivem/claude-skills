@@ -47,4 +47,4 @@ Explain its non-zero exits: **6** a conflict (the rebase or merge was aborted, t
 
 ## Report
 
-Which repos were committed and pushed, which were already clean, and any that were skipped or failed (with the reason).
+In the Report format (`implement-issues`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*), then **FYI**. FYI: which repos were committed and pushed, which were already clean, and any that were skipped or failed (with the reason).

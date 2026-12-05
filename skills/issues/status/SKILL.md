@@ -1,6 +1,6 @@
 ---
 name: status
-description: Show where the work stands, read-only - open tickets per board status (or by priority), red pipelines and their errors, and what waits on the user (decisions, discussions, parked tickets, the last run's Needs you). --repo or --workspace.
+description: Show where the work stands, read-only - open tickets per board status (or by priority), red pipelines and their errors, and what waits on the user (decisions, discussions, parked tickets, the last run's Needs your attention). --repo or --workspace.
 argument-hint: "[--repo <owner/repo|path> | --workspace]"
 ---
 
@@ -34,11 +34,11 @@ From the same issue list (no extra calls per issue):
 - **Parked**: label `parked`, with the first line of the latest park reason when the list shows it.
 - **Manual actions**: label `human`, when the repo has it.
 - **Review and QA**: the issues in `inReview` and `inQa` (with a board).
-- **Last run**: with `strategyRepo` set, the latest `Implement run <date>` tracking issue (`gh api -X GET search/issues -f q='repo:<strategyRepo> is:issue in:title "Implement run"' -f sort=created -f per_page=1 --jq '.items[] | "#\(.number) \(.state) \(.title)"'`): its state, checklist progress, and its **Needs you** items from the summary comment.
+- **Last run**: with `strategyRepo` set, the latest `Implement run <date>` tracking issue (`gh api -X GET search/issues -f q='repo:<strategyRepo> is:issue in:title "Implement run"' -f sort=created -f per_page=1 --jq '.items[] | "#\(.number) \(.state) \(.title)"'`): its state, checklist progress, and its **Needs your attention** items from the summary comment.
 
 ## Output
 
-One short table per repo: status (or priority) → count; then the pipelines (one line per failure: workflow, commit, error, tracked/untracked); then **Waiting on you** as a list of refs with one line each. End with the next step: *"Next: `/optivem:implement-issues`"* when there is a red pipeline or ready work, with the scope flag used.
+In the Report format (`implement-issues`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*), then **FYI**. Verdict: *all green, nothing waits on you*, or how many pipelines are red and items wait; Needs your attention: **Waiting on you** below; FYI: one short table per repo: status (or priority) → count; then the pipelines (one line per failure: workflow, commit, error, tracked/untracked); then **Waiting on you** as a list of refs with one line each. End with the next step: *"Next: `/optivem:implement-issues`"* when there is a red pipeline or ready work, with the scope flag used.
 
 ## Rules
 

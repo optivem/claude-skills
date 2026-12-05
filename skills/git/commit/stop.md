@@ -47,8 +47,9 @@ Then its board status: **partly done** stays `inProgress`; **nothing started** g
 
 ## 6. Summary
 
-End with:
+In the Report format (`implement-issues`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*), then **FYI**:
 
-1. Per issue: status, commits, the next step.
-2. The resume command: `/optivem:implement-issues <owner/repo>#<N> [...]`, issues only (an issue with a plan resumes through it).
-3. The verdict, last: **"Safe to /clear"**, or **"Not safe to /clear: <reason>"** (uncommitted or unpushed work, a failed comment, a task that would not stop).
+1. **Verdict**: **"Safe to /clear"**, or **"Not safe to /clear: <reason>"** (uncommitted or unpushed work, a failed comment, a task that would not stop).
+2. **Needs your attention**: what the user must do before clearing (uncommitted files, a conflict), or *nothing*.
+3. **FYI**: per issue: status, commits, the next step.
+4. The resume command: `/optivem:implement-issues <owner/repo>#<N> [...]`, issues only (an issue with a plan resumes through it).
