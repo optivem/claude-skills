@@ -141,7 +141,7 @@
         "null"
       ],
       "pattern": "^[^/]+/[^/]+$",
-      "description": "owner/repo where a skill offers, once at the end of a run that hit a plugin gap, to file it as a from-users improvement issue (nothing is filed without your yes). null = off."
+      "description": "owner/repo where skills file the plugin gaps and improvement ideas a run hits as from-users improvement issues, automatically (one that needs your decision or action is asked first). null = off."
     }
   }
 }
