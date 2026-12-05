@@ -73,6 +73,8 @@ rm -f "$tmp"/optivem-version-* "$tmp/claude.log"
 out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$mkt/scripts/version.sh" --check --hook)"
 check "user-level hook, current: prints the version" 'printf "%s" "$out" | jq -e ".systemMessage == \"optivem plugin 2.0.0: the latest version (main is 2.0.0).\"" >/dev/null'
 check "user-level hook, current: no update run" '[ ! -s "$tmp/claude.log" ]'
+out="$(unset CLAUDE_CODE_REMOTE; PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$mkt/scripts/version.sh" --check --hook)"
+check "computer, user-level hook, current: silent (optivem/claude-skills#177)" '[ -z "$out" ]'
 printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$cache/.claude-plugin/plugin.json"
 out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" CLAUDE_CODE_REMOTE=true bash "$cache/scripts/version.sh" --check --hook)"
 check "plugin's own hook, current: silent" '[ -z "$out" ]'
