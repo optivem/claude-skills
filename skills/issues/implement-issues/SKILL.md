@@ -1,10 +1,10 @@
 ---
 name: implement-issues
-description: Get work off the board - red pipelines first, triage, pre-flight, every question once, then implement, verify and commit each ticket (lanes in parallel) unattended, and propose closing. Takes refs, a filter, --workspace, --sonar or nothing.
+description: Get work off the board - red pipelines first, triage, pre-flight, every question once, then implement, verify and commit each ticket (lanes in parallel) unattended, and close what is done. Takes refs, a filter, --workspace, --sonar or nothing.
 argument-hint: "[issue refs | --repo <name> [--label <label>] | --workspace] [--no-triage] [--sonar [--min-severity <level>]] [--unattended]"
 ---
 
-Get work off the board, end to end, in one run: keep the pipelines green, triage, check each ticket is ready, ask every question **once, up front**, then implement, verify and commit each ticket on its own (in this session for one small ticket, via `optivem:issue-worker` agents in **lanes** otherwise), with a tracking issue and phone notifications, and propose closing at the end. After the up-front answers the run is unattended. A big ticket is split into sub-issues worked in the same run, or gets an internal plan only when one is really needed (size gate). The user works in issues and never runs or tracks a plan file.
+Get work off the board, end to end, in one run: keep the pipelines green, triage, check each ticket is ready, ask every question **once, up front**, then implement, verify and commit each ticket on its own (in this session for one small ticket, via `optivem:issue-worker` agents in **lanes** otherwise), with a tracking issue and phone notifications, and close each finished ticket automatically. After the up-front answers the run is unattended. A big ticket is split into sub-issues worked in the same run, or gets an internal plan only when one is really needed (size gate). The user works in issues and never runs or tracks a plan file.
 
 `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh" <clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`.
 
@@ -12,7 +12,7 @@ Get work off the board, end to end, in one run: keep the pipelines green, triage
 
 ## Always surface a recommended answer
 
-Every question you ask (which tickets, an open decision, closing) shows the option you recommend and one sentence of why. With `AskUserQuestion`, put the recommended option first and append `(Recommended)`. "Go with your recommendation" means approval. Other skills follow this rule too.
+Every question you ask (which tickets, an open decision) shows the option you recommend and one sentence of why. With `AskUserQuestion`, put the recommended option first and append `(Recommended)`. "Go with your recommendation" means approval. Other skills follow this rule too.
 
 ## Report format
 
@@ -26,7 +26,7 @@ Numbers are explained in plain terms: good or bad, compared with what (e.g. "~40
 
 ## Defaults, not questions
 
-Reversible actions are done without asking and listed in the final summary (the README's Approvals table, optivem/claude-skills#64): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found, Bugs for untracked pipeline failures, the tracking issue), blocked-by and sub-issue links, sub-issue splits, refined bodies, and triage closes with an evidence comment. **Closing a solved ticket stays a question**, one batched question at the end. Other skills follow this rule too.
+Reversible actions are done without asking and listed in the final summary (the README's Approvals table, optivem/claude-skills#64): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found, Bugs for untracked pipeline failures, the tracking issue), blocked-by and sub-issue links, sub-issue splits, refined bodies, triage closes with an evidence comment, and **closing finished tickets** (see **Auto-close**). Other skills follow this rule too.
 
 **Discussion tickets** (label `discussion`, or a `Decide:` title, with or without the label): their outcome is a finding or a decision, not a gated change. Work one by researching it (read-only) and posting the findings and a recommendation as a comment (a default), then list it under **Needs your attention** with that recommendation. It is never closed, as done, obsolete or duplicate either, without the user's explicit yes, even under these defaults or unattended. Other skills follow this rule too.
 
@@ -95,7 +95,7 @@ Nothing is created, moved or closed before the step 4 answers, except read-only 
    - It is blocked by an open issue, or needs another machine or a person's hands (e.g. "on the laptop").
    - **Blocked on an outside input**: assets that need a licence, data or credentials the user must supply. Name what's missing.
    - **Not code**: research, a benchmark, a decision. Suggest the next step (e.g. a decision for the user, a spike, or splitting out the code part as an issue). A discussion ticket (see Defaults) is not skipped: it is worked by a findings comment.
-3. **Check it isn't already done**: grep the code and `git log --oneline -i --grep "<keyword>"` in the clone. If it's done, list it for closing with the evidence (commit SHA, `file:line`) instead of redoing it.
+3. **Check it isn't already done**: grep the code and `git log --oneline -i --grep "<keyword>"` in the clone. If it's done, close it per **Auto-close** with the evidence (commit SHA, `file:line`) instead of redoing it.
 4. **Done when**: if the body has no testable "Done when", derive one and include it in the up-front questions.
 5. **Open questions**: collect every unresolved decision (an `Open questions` section, `Decide:` titles, TBD markers, steps that depend on a choice). Never let a worker guess a design fork.
 6. **Size gate**: a ticket is **big** when it needs several sessions, changes several repos, or must record decisions as it goes. Everything else is small and runs here. For a big ticket, in this order:
@@ -137,11 +137,26 @@ In the **Report format**: the Verdict, then **Needs your attention** (items 2 an
 3. **Waiting states** (review, merge, acceptance, QA): only when set; see rare-paths.md.
 4. **Blocked or partly done**: unassign yourself (`gh api -X DELETE repos/<owner/repo>/issues/<N>/assignees -f 'assignees[]=<login>'`), set its board Status back to **ready** (never leave it active; no board: skip), and comment what was done and what remains, so the next session on any computer can resume from the issue. Work still waiting (CI green, closing, telling another repo, a plan's remaining items) goes on the issue as that comment or as unticked checkboxes, never only as a plan step: `/optivem:implement-issues <owner/repo>#<N>` picks it up next time.
    - **Waiting on another issue or a release**: add a native "blocked by" link rather than leaving the wait in prose: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. If no issue tracks the release or blocker yet, create one with `/optivem:create-issues --defer-questions`.
-   - **Remaining work belongs to another repo**: file it as an issue in that repo (via `/optivem:create-issues --defer-questions`, as a follow-up blocked by this ticket). Then propose closing this ticket once its own repo's part is done, with a comment linking the follow-up. A leftover checkbox here is invisible to other repos (and to the dependency board, if set). Example: a `my-org/cli` issue that shipped its part but still has "migrate the api repo's config" unticked → a `my-org/api` issue blocked by it, and the `my-org/cli` issue closes.
-5. **Defaults taken**: tickets created (pipeline Bugs, sub-issues, follow-ups, new work found: ref, title, one line), links, splits, refined bodies, triage closes.
-6. **Needs your attention**, answerable in one batch: parked decisions (each with its recommended answer), discussion tickets with their findings comment and recommendation, blocked tickets (with any patch file), and **one** question to close the solved tickets (done and not left in a waiting state) and the tracking issue: *"Close <owner/repo>#N, #M? (yes / not yet)"*. Name a leftover `plans/<N>-*.md` in the same question (*"…and delete plans/<N>-<slug>.md?"*). Propose closing a split big ticket only once all its sub-issues are done. On yes, comment, then close: `gh api repos/<owner/repo>/issues/<N>/comments -f body="Done in <sha(s)>."` (a `from-users` ticket also names the plugin version with the fix: `Fixed in v<version>.`), then `gh api -X PATCH repos/<owner/repo>/issues/<N> -f state=closed -f state_reason=completed`; delete the approved plan file (and `plans/` if then empty) and commit that as `Remove plan for <owner/repo>#N`. If the board has an "Item closed" workflow it moves the item to the done status; if it still shows it active, set it to `statuses.done` yourself (no board: skip). Under FYI: the improvement tickets filed from this run and its subagents and workers (Plugin gaps).
+   - **Remaining work belongs to another repo**: file it as an issue in that repo (via `/optivem:create-issues --defer-questions`, as a follow-up blocked by this ticket). Then this ticket closes (Auto-close) once its own repo's part is done, with the comment linking the follow-up. A leftover checkbox here is invisible to other repos (and to the dependency board, if set). Example: a `my-org/cli` issue that shipped its part but still has "migrate the api repo's config" unticked → a `my-org/api` issue blocked by it, and the `my-org/cli` issue closes.
+5. **Defaults taken**: tickets created (pipeline Bugs, sub-issues, follow-ups, new work found: ref, title, one line), links, splits, refined bodies, triage closes, and each ticket closed by **Auto-close** (ref, SHAs).
+6. **Needs your attention**, answerable in one batch: parked decisions (each with its recommended answer), discussion tickets with their findings comment and recommendation, blocked tickets (with any patch file), and every finished ticket **Auto-close** left open, with the reason (the unverified Done-when item and what would verify it; the action only the user can do). Under FYI: the improvement tickets filed from this run and its subagents and workers (Plugin gaps).
 7. **Usage**: actual tokens per step and subagent as their `Agent` results report them (the step 2 and 3 subagents, each worker; inline tickets and this session's own work have no figure), and their sum, in plain terms: per ticket, and against the previous run's figures in its tracking issue when there is one (higher or lower, and why if known). This session's total is not visible to the skill: say so and that `/cost` or `/usage`, run by the user, shows it.
 8. **Next**: name tickets only, e.g. *"Next: `/optivem:implement-issues <owner/repo>#<N>`"*. Never tell the user to `/clear`, or to run a plan or a plan path.
+
+## Auto-close
+
+A ticket is **finished** when every commit is pushed, its gate passed and every Done-when item is verified (a version bump line is met by the run's bump commit). Close each finished ticket without asking, once the run's version bump (if any) is pushed: comment, then close:
+
+```bash
+gh api repos/<owner/repo>/issues/<N>/comments -f body="Done in <sha(s)>, released in v<version>."   # no versioning: "Done in <sha(s)>."
+gh api -X PATCH repos/<owner/repo>/issues/<N> -f state=closed -f state_reason=completed
+```
+
+Delete its finished plan file, if any (and `plans/` if then empty), committed as `Remove plan for <owner/repo>#N`. If the board has an "Item closed" workflow it moves the item to the done status; if it still shows it active, set it to `statuses.done` yourself (no board: skip). List each close under FYI.
+
+**Not closed**, listed under **Needs your attention** instead: a ticket with a Done-when item not verified (a live check that couldn't run, a person's check: state the gap); a `human` ticket (an action only the user can do: it closes when the user confirms with proof); a discussion or `Decide:` ticket; a split parent with open sub-issues; a ticket left in a waiting status (inReview, inAcceptance, inQa: rare-paths.md).
+
+The **tracking issue** closes the same way (comment `Run finished: <N> closed, <M> under Needs your attention.`) once every ticket in it is closed or listed under Needs your attention.
 
 ## Solve order
 

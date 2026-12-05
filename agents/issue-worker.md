@@ -44,7 +44,7 @@ If something essential is missing or contradicts the code (a settled decision no
    - With "plain git": `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report it; never resolve it yourself and never force-push.
    - With a **Branch**, the commit is pushed to that branch. Don't open a PR or switch back: the orchestrator does both.
    - The message references the issue as `<owner>/<repo>#N` so GitHub links the commit to it, e.g. `Add retry to export job (my-org/api#12)`.
-   - **Never use `Fixes` / `Closes` / `Resolves` keywords**: closing waits for the user.
+   - **Never use `Fixes` / `Closes` / `Resolves` keywords**: the orchestrator closes the issue once the gate passed.
 
 ## Never
 

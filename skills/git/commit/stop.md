@@ -43,7 +43,7 @@ For each issue, post one comment (`gh api repos/<owner/repo>/issues/<N>/comments
 Resume with `/optivem:implement-issues <owner/repo>#<N>`.
 ```
 
-Then its board status: **partly done** stays `inProgress`; **nothing started** goes back to `ready` and is unassigned (`gh api -X DELETE repos/<owner/repo>/issues/<N>/assignees -f 'assignees[]=<login>'`); **done** keeps its status and is listed for closing (never close it here). If a comment can't be posted, put the notes in the summary instead and give the "Not safe to /clear" verdict.
+Then its board status: **partly done** stays `inProgress`; **nothing started** goes back to `ready` and is unassigned (`gh api -X DELETE repos/<owner/repo>/issues/<N>/assignees -f 'assignees[]=<login>'`); **done** (pushed, gate passed, every Done-when item verified) is closed per `implement-issues` → Auto-close; one with an unverified item stays open, under Needs your attention with the gap. If a comment can't be posted, put the notes in the summary instead and give the "Not safe to /clear" verdict.
 
 ## 6. Summary
 

@@ -11,7 +11,7 @@ Two main commands carry the workflow: **create issues**, then **implement them**
 | Command | What it does |
 |---|---|
 | `/optivem:create-issues` | Get work onto the board. An idea, a bug, a failure (CI run, log, stack trace), a hand-off, a list, or a transcript (or a path to one) becomes one or more well-formed GitHub issues, each in the repo that will do the work: native type Bug, Feature or Task, a proposed priority, blocked-by and sub-issue links, the repo board's intake. A failure is filed straight away; the rest is created without asking once its open questions are settled (batch mode: one table and one set of questions for the whole input) |
-| `/optivem:implement-issues` | Get work off the board. With no arguments, on the current repo: checks the environment, fixes **red pipelines first** (untracked failures are filed as Bugs), triages every open issue, pre-flights the queue, asks **every question once**, then runs **unattended**: each ticket is implemented, verified and committed in the solve order (lanes in parallel), with a tracking issue and phone notifications, and ends with a summary, a **Needs your attention** list and one question to close the solved tickets. With refs (`#12`, `api#12`, `my-org/api#12`) it skips pipelines and triage. A big ticket is split into sub-issues, or gets an internal plan that is created, run and deleted for you. Flags: `--repo <name>` (with `--label <label>`), `--workspace`, `--no-triage`, `--sonar [--min-severity <level>]` (fix the repo's SonarCloud findings), `--unattended` |
+| `/optivem:implement-issues` | Get work off the board. With no arguments, on the current repo: checks the environment, fixes **red pipelines first** (untracked failures are filed as Bugs), triages every open issue, pre-flights the queue, asks **every question once**, then runs **unattended**: each ticket is implemented, verified and committed in the solve order (lanes in parallel), with a tracking issue and phone notifications, closes each finished ticket automatically ("Done in <sha>, released in <version>"), and ends with a summary and a **Needs your attention** list. With refs (`#12`, `api#12`, `my-org/api#12`) it skips pipelines and triage. A big ticket is split into sub-issues, or gets an internal plan that is created, run and deleted for you. Flags: `--repo <name>` (with `--label <label>`), `--workspace`, `--no-triage`, `--sonar [--min-severity <level>]` (fix the repo's SonarCloud findings), `--unattended` |
 
 How `/optivem:implement-issues` runs:
 
@@ -174,7 +174,7 @@ A repo's board is its first open linked GitHub project. Its `Status` field plays
 | `inQa` (optional) | none | Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by a pipeline workflow; a person sets Done |
 | `done` | Done | Closed work |
 
-The optional roles are off until you set them, e.g. `"selected": "Selected"`, `"inReview": "In Review"`, `"inAcceptance": "In Acceptance"`, `"inQa": "In QA"`. With none of `inReview`, `inAcceptance` or `inQa` set, `/optivem:implement-issues` proposes closing an issue as soon as its work is verified. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), triage only closes, merges or marks issues done; add a separate Ready column to let it move issues forward. A repo with no linked board, or with `repoBoard: "none"`, skips every board step. Triage always classifies every open issue; with no board (`"auto"`) it only skips the queue proposal and moves; `/optivem:implement-issues` with no arguments asks once: set up a board with `/optivem:setup` (recommended), solve from the open list, or set `repoBoard: "none"`; `/optivem:create-issues` creates the issue off-board. The **open list** is open, unassigned, non-`parked` issues, by priority label, then oldest first (after blocked-by links), up to `queueLimit` per run (no limit by default); with `repoBoard: "none"`, `implement-issues` uses it without asking.
+The optional roles are off until you set them, e.g. `"selected": "Selected"`, `"inReview": "In Review"`, `"inAcceptance": "In Acceptance"`, `"inQa": "In QA"`. With none of `inReview`, `inAcceptance` or `inQa` set, `/optivem:implement-issues` closes an issue as soon as its work is verified. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), triage only closes, merges or marks issues done; add a separate Ready column to let it move issues forward. A repo with no linked board, or with `repoBoard: "none"`, skips every board step. Triage always classifies every open issue; with no board (`"auto"`) it only skips the queue proposal and moves; `/optivem:implement-issues` with no arguments asks once: set up a board with `/optivem:setup` (recommended), solve from the open list, or set `repoBoard: "none"`; `/optivem:create-issues` creates the issue off-board. The **open list** is open, unassigned, non-`parked` issues, by priority label, then oldest first (after blocked-by links), up to `queueLimit` per run (no limit by default); with `repoBoard: "none"`, `implement-issues` uses it without asking.
 
 ### Acceptance results
 
@@ -277,7 +277,7 @@ The owner (organisation or user) is always derived at runtime from the clone's `
 
 ### Approvals: defaults and questions
 
-Decided in optivem/claude-skills#64 (2026-12-05). A default is done without asking and listed in the skill's final summary, so you can review and reverse it.
+Decided in optivem/claude-skills#64 and #94 (2026-12-05). A default is done without asking and listed in the skill's final summary, so you can review and reverse it.
 
 | Action | Decision | Why |
 |---|---|---|
@@ -285,10 +285,12 @@ Decided in optivem/claude-skills#64 (2026-12-05). A default is done without aski
 | Blocked-by and sub-issue links | Default | Reversible (remove the link) |
 | Triage closes with an evidence comment (done, duplicate, obsolete) | Default | Reversible (reopen); the comment carries the evidence |
 | Sub-issue splits and refined issue bodies | Default | Reversible (edit history, close the sub-issue) |
-| Closing a solved ticket | Asked, as one batched question in the final summary's **Needs your attention** section | You confirm the work is what you wanted |
+| Closing a finished ticket (commits pushed, gate passed, every Done-when item verified), with a `Done in <sha>, released in <version>` comment; the tracking issue once every ticket is closed or listed for you | Default | Reversible (reopen); the gate and the comment carry the evidence |
+| Closing a ticket with an unverified Done-when item (e.g. a live check that couldn't run), a split parent with open sub-issues, or one in a waiting status | Not done: listed under **Needs your attention** with the gap | It isn't finished yet |
+| Closing a `human` ticket (an action only you can do) | Asked: it closes when you confirm with proof | Only you know it's done |
 | Closing a **discussion** ticket (label `discussion`, or a `Decide:` title) | Asked, always, also unattended and when triage finds it done or obsolete | Its outcome is a finding or a decision, not a change a gate can verify |
 
-Open design decisions are still asked up front. Other approvals (priority labels, queue order, plan deletions) are unchanged.
+Open design decisions are still asked up front. Other approvals (priority labels, queue order, deleting leftover plans of closed issues) are unchanged; the internal plan of a finished ticket is deleted when it closes.
 
 **Discussion tickets.** The `discussion` label marks discussion, spike, research and exploratory tickets. `/optivem:setup` creates it with the priority labels; `/optivem:create-issues` adds it when the ticket asks a question rather than a change. `/optivem:implement-issues` works such a ticket by posting its findings and a recommendation as a comment and lists it under **Needs your attention**; it stays open until you approve closing it. A `Decide:` ticket is treated the same way, with or without the label.
 

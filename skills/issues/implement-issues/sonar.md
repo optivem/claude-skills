@@ -109,7 +109,7 @@ SonarCloud fix run — <repo> (<owner/repo>#<T>)
   Deferred: D findings → <owner/repo>#<D>
 ```
 
-The run's ticket joins the hand-back's close question (Needs your attention); the deferred ticket is listed under the defaults, with *"Next: `/optivem:implement-issues <owner/repo>#<D>`"*.
+The run's ticket closes per **Auto-close** (SKILL.md); the deferred ticket is listed under the defaults, with *"Next: `/optivem:implement-issues <owner/repo>#<D>`"*.
 
 ## Rules
 
