@@ -100,11 +100,11 @@ Keep each bullet to one line. Do not pad.
 
 **Queue** (a default, optivem/claude-skills#110; skip it when intake == queue or without a reachable board). An open issue not on the board counts as intake. Keep the current queue in its board order: items the user ranked are never moved. Add the still-valid intake issues, up to `queueLimit` (with the default `null`, every still-valid issue), each right after the last queue item of equal or higher priority, so the new items' rank follows priority. Still-valid issues over `queueLimit` stay in intake. There is no separate parked state.
 
-**Questions** (returned for the step 4 batch, each asked as its own question there), only what is the user's judgment: close #… as not planned (a `P3` untouched for 90 days, an issue you think is not worth doing: each with a recommendation), closing a discussion ticket, and each **unclear** issue's question. Priorities, drift labels, the queue, leftover plan deletions and label creation are defaults, listed in the report, not asked (optivem/claude-skills#110).
+**Questions** (returned for the step 4 batch, each asked as its own question there), only what is the user's judgment: close #… as not planned (a `P3` untouched for 90 days, an issue you think is not worth doing: each with a recommendation), and each **unclear** issue's question. Priorities, drift labels, the queue, leftover plan deletions and label creation are defaults, listed in the report, not asked (optivem/claude-skills#110).
 
 ## Apply (step 5)
 
-**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, merging a duplicate's missing detail into the issue it duplicates, the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), the queue additions and their positions, and deleting leftover plans (implement-issues lists them under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed by default: one found done, obsolete or a duplicate is proposed for closing in the questions instead.
+**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, merging a duplicate's missing detail into the issue it duplicates, the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), the queue additions and their positions, and deleting leftover plans (implement-issues lists them under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for `/optivem:discuss`.
 
 Apply the defaults and the approved rest:
 
