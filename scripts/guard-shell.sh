@@ -10,7 +10,9 @@
 # `-Command` / `-c` payload, a heredoc fed to a shell, a `$(...)` or backtick substitution inside double
 # quotes). The gh api rule ignores comments and heredoc bodies the same way (a body fed to python3, node
 # or `cat > file` is data; one fed to a shell is code) but keeps quoted strings, so a quoted /contents/
-# path still counts. Tests: scripts/tests/guard-shell.test.sh.
+# path still counts. Unquoted heredoc bodies run their $(...) / backtick substitutions as code, and a
+# `pwsh -EncodedCommand` payload is decoded and checked (blocked if it cannot be decoded).
+# Tests: scripts/tests/guard-shell.test.sh.
 set -euo pipefail
 set -f  # no globbing while splitting words
 export LC_ALL=C  # byte-wise string indexing (fast on long heredocs)
@@ -45,6 +47,34 @@ is_code_arg() {
   return 1
 }
 
+# Prints the command substitutions ($(...) and backticks, not backslash-escaped) found in $1, one
+# per line: the code an unquoted heredoc body runs.
+subs_of() {
+  local rest="$1" pre inner r depth nl=$'\n'
+  while [ -n "$rest" ]; do
+    pre="${rest%%[\\\`\$]*}"; rest="${rest:${#pre}}"
+    [ -n "$rest" ] || break
+    case "${rest:0:1}" in
+      \\) rest="${rest:2}" ;;
+      '`') rest="${rest:1}"; inner="${rest%%\`*}"; rest="${rest:${#inner}+1}"; printf '%s\n' "$inner" ;;
+      '$')
+        if [ "${rest:1:1}" = '(' ]; then
+          r="${rest:2}"; depth=1; inner=""
+          while [ -n "$r" ] && [ "$depth" -gt 0 ]; do
+            pre="${r%%[()]*}"; inner+="$pre"; r="${r:${#pre}}"
+            [ -n "$r" ] || break
+            if [ "${r:0:1}" = '(' ]; then depth=$((depth + 1)); else depth=$((depth - 1)); fi
+            [ "$depth" -gt 0 ] && inner+="${r:0:1}"
+            r="${r:1}"
+          done
+          rest="$r"; printf '%s\n' "$inner"
+        else
+          rest="${rest:1}"
+        fi ;;
+    esac
+  done
+}
+
 # Prints the command text with comments, heredoc bodies and quoted-string contents removed (see header).
 # With keep_quotes=1 (the gh api rule), quoted strings that are not code are kept as they are.
 keep_quotes=0
@@ -53,9 +83,9 @@ keep_quotes=0
 # subshell per string, only per payload that runs as code.
 sanitize() {
   local rest="$1" nl=$'\n'
-  local out="" c pre body kbody sub inner r depth word dash line feed lstart=0 h tl
+  local out="" c pre body kbody hq sub inner r depth word dash line feed lstart=0 h tl
   local plain=$'[\\\\\'"<#\n]' dq='[\\"$`]'
-  local -a hd_words=() hd_dash=()
+  local -a hd_words=() hd_dash=() hd_q=()
   while [ -n "$rest" ]; do
     pre="${rest%%$plain*}"; out+="$pre"; rest="${rest:${#pre}}"
     [ -n "$rest" ] || break
@@ -119,17 +149,17 @@ sanitize() {
           r="${rest:2}"; dash=0
           [ "${r:0:1}" = '-' ] && { dash=1; r="${r:1}"; }
           r="${r#"${r%%[![:blank:]]*}"}"
-          word=""
+          word=""; hq=0
           while [ -n "$r" ]; do
             c="${r:0:1}"
             case "$c" in
-              "'"|'"') r="${r:1}"; pre="${r%%"$c"*}"; word+="$pre"; r="${r:${#pre}+1}" ;;
-              \\) word+="${r:1:1}"; r="${r:2}" ;;
+              "'"|'"') hq=1; r="${r:1}"; pre="${r%%"$c"*}"; word+="$pre"; r="${r:${#pre}+1}" ;;
+              \\) hq=1; word+="${r:1:1}"; r="${r:2}" ;;
               [[:space:]]|';'|'&'|'|'|'('|')'|'<'|'>') break ;;
               *) word+="$c"; r="${r:1}" ;;
             esac
           done
-          if [ -n "$word" ]; then hd_words+=("$word"); hd_dash+=("$dash"); fi
+          if [ -n "$word" ]; then hd_words+=("$word"); hd_dash+=("$dash"); hd_q+=("$hq"); fi
           out+=' << '; rest="$r"
         elif [ "${rest:0:3}" = '<<<' ]; then
           out+='<<<'; rest="${rest:3}"  # a here-string, not a heredoc marker
@@ -165,9 +195,15 @@ sanitize() {
               [ "$line" = "${hd_words[$h]}" ] && break
               body+="$line$nl"
             done
-            [ "$feed" -eq 1 ] && out+="$(sanitize "$body")$nl"
+            if [ "$feed" -eq 1 ]; then
+              out+="$(sanitize "$body")$nl"
+            elif [ "${hd_q[$h]}" = 0 ]; then
+              # An unquoted heredoc expands $(...) and backticks in its body: those run as code.
+              sub="$(subs_of "$body")"
+              [ -n "$sub" ] && out+="$nl$(sanitize "$sub")$nl"
+            fi
           done
-          lstart=${#out}; hd_words=(); hd_dash=()
+          lstart=${#out}; hd_words=(); hd_dash=(); hd_q=()
         fi ;;
     esac
   done
@@ -233,6 +269,22 @@ check() {
     esac
   done < <(printf '%s\n' "$2" | sed -E 's/[;&|(){}`]/\n/g')
 }
+
+# `pwsh -EncodedCommand <base64>`: the payload is UTF-16LE text; decode it (ASCII is enough: drop the
+# NULs) and check it as code too. A payload that can't be decoded is blocked.
+decoded=""
+enc_re='(^|[[:space:];&|(])([^[:space:]]*[/\\])?(pwsh|powershell)(\.exe)?[[:space:]]([^[:space:]]+[[:space:]]+)*-(e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)[[:space:]]+["'"'"']?([^[:space:]"'"'"';&|)]+)'
+shopt -s nocasematch
+tail_cmd="$cmd"
+while [[ "$tail_cmd" =~ $enc_re ]]; do
+  b64="${BASH_REMATCH[7]}"
+  plain="$(printf '%s' "$b64" | base64 -d 2>/dev/null | tr -d '\0')" || plain=""
+  [ -n "$plain" ] || block "\`pwsh -EncodedCommand\` payload can't be decoded, so it can't be checked. Pass the command as plain -Command text."
+  decoded+="$plain"$'\n'
+  tail_cmd="${tail_cmd#*"${BASH_REMATCH[0]}"}"
+done
+shopt -u nocasematch
+[ -z "$decoded" ] || cmd+=$'\n'"$decoded"
 
 # If sanitizing fails, fall back to the raw text (fail closed).
 if text="$(keep_quotes=1; sanitize "$cmd")"; then check gh "$text"; else check gh "$cmd"; fi

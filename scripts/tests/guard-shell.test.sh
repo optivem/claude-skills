@@ -102,5 +102,31 @@ expect block "cat > /tmp/x.md <<'EOF'${nl}python3 - <<'PY'${nl}x${nl}PY${nl}EOF$
 expect block "gh issue create --body \"\$(gh api repos/o/r/contents/x)\""
 expect block "cat <<< foo${nl}git push"
 
+# Command substitutions in an unquoted heredoc body run as code; a quoted marker makes the body data (optivem/claude-skills#155).
+expect block "cat > f <<EOF${nl}x \$(git push)${nl}EOF"
+expect block "cat > f <<EOF${nl}x \`git commit -m y\`${nl}EOF"
+expect block "cat > f <<-EOF${nl}	\$(git pull)${nl}	EOF"
+expect block "cat > f <<EOF${nl}\$(echo \$(gh api repos/o/r/contents/x))${nl}EOF"
+expect allow "cat > f <<'EOF'${nl}\$(git push)${nl}EOF"
+expect allow "cat > f <<\"EOF\"${nl}\$(git push)${nl}EOF"
+expect allow "cat > f <<\\EOF${nl}\$(git push)${nl}EOF"
+expect allow "cat > f <<EOF${nl}price \\\$(git push) and \$(date)${nl}EOF"
+
+# pwsh -EncodedCommand: the base64 UTF-16LE payload is decoded and checked; an undecodable one is blocked.
+expect block 'pwsh -EncodedCommand ZwBpAHQAIABwAHUAcwBoAA=='
+expect block 'powershell.exe -NoProfile -enc ZwBpAHQAIABwAHUAcwBoAA=='
+expect block 'pwsh -e ZwBoACAAYQBwAGkAIAByAGUAcABvAHMALwBvAC8AcgAvAGMAbwBuAHQAZQBuAHQAcwAvAHgA'
+expect allow 'pwsh -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABoAGkA'
+expect block 'pwsh -EncodedCommand !!!'
+expect block 'pwsh -EncodedCommand A'
+
+# gh api /contents/ inside a -c / eval payload.
+expect block "bash -c 'gh api repos/o/r/contents/x'"
+expect block 'sh -c "gh api repos/o/r/contents/x"'
+expect block "eval 'gh api repos/o/r/contents/x'"
+expect block 'bash -lc "cd x && gh api repos/o/r/contents/x"'
+expect block "pwsh -Command \"gh api repos/o/r/contents/x\""
+expect allow "bash -c 'gh api repos/o/r/issues/1'"
+
 echo "guard-shell: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
