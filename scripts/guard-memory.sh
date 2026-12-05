@@ -7,10 +7,10 @@ set -euo pipefail
 tool="$(jq -r '.tool_name // empty' | tr -d '\r')"
 case "$tool" in
   *memory_write|*memory_append|*memory_str_replace|*memory_delete)
-    echo "optivem: saving to Claude Code memory is off (memory stays on one computer; the user works on several). Put the rule where every computer gets it: file an improvement ticket (implement-issues/improvements.md, improve.sh file), and in the plugin's own repo change the skill; a rule for one repo goes into that repo's CLAUDE.md." >&2
+    echo "optivem: saving to Claude Code memory is off (memory stays on one computer; the user works on several). Put the rule where every computer gets it: file an improvement ticket (implement/improvements.md, improve.sh file), and in the plugin's own repo change the skill; a rule for one repo goes into that repo's CLAUDE.md." >&2
     exit 2 ;;
   *memory_list|*memory_read)
-    echo "optivem: reading Claude Code memory is off (memory stays on one computer; the user works on several). Every rule lives in the plugin's skills or the repo (CLAUDE.md, its docs): read those instead. A rule that is missing there becomes an improvement ticket (implement-issues/improvements.md)." >&2
+    echo "optivem: reading Claude Code memory is off (memory stays on one computer; the user works on several). Every rule lives in the plugin's skills or the repo (CLAUDE.md, its docs): read those instead. A rule that is missing there becomes an improvement ticket (implement/improvements.md)." >&2
     exit 2 ;;
 esac
 exit 0

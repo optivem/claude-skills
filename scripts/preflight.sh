@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Environment pre-flight for an unattended run (implement-issues): finds what would stop the run after the user has left.
+# Environment pre-flight for an unattended run (/optivem:implement): finds what would stop the run after the user has left.
 # Read-only. Prints one line per finding: `ok <check>: ...`, `info <check>: ...` (handled by the run, or not fixable
 # from this session: report it once, ask nothing), `warn <check>: ...` (the run continues without it, and the user can
 # fix it now: ask) or `fail <check>: ...` (the run can't work).
@@ -62,13 +62,13 @@ for d in "${dirs[@]}"; do
   t="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$plugin_slug" ] && [ "$(slug_of "$t")" = "$plugin_slug" ] && own=true
 done
 
-# Plugin version first: an older installed copy runs outdated skills without any sign of it (implement-issues asks it first).
+# Plugin version first: an older installed copy runs outdated skills without any sign of it (/optivem:implement asks it first).
 v="$(bash "$here/version.sh" --check --status 2>/dev/null || true)"
 inst="$(sed -n 's/^installed=//p' <<<"$v")" latest="$(sed -n 's/^latest=//p' <<<"$v")"
 case "$(sed -n 's/^status=//p' <<<"$v")" in
   up-to-date) ok "plugin: $inst installed, $latest on main" ;;
   update-available)
-    msg="plugin: installed $inst is older than $latest on main, so this run would follow outdated skills; implement-issues updates it (version.sh update) and continues on the new copy's skill files (by hand: /optivem:setup --update, then /reload-plugins)"
+    msg="plugin: installed $inst is older than $latest on main, so this run would follow outdated skills; /optivem:implement updates it (version.sh update) and continues on the new copy's skill files (by hand: /optivem:setup --update, then /reload-plugins)"
     $own && msg="$msg; this is the plugin's own repo: for this run, follow the clone's skills/ and agents/ files, not the installed copy"
     warn "$msg" ;;
   *) info "plugin: could not compare the installed version${inst:+ ($inst)} with main (offline, or no version found)" ;;

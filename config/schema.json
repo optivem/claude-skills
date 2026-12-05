@@ -44,11 +44,11 @@
             "string",
             "null"
           ],
-          "description": "Optional. Issues chosen to do soon but not yet refined, in board order. triage (implement-issues) moves chosen issues here; implement-issues refines the top one and moves it to ready when ready is empty. null = no selected step: chosen issues go straight to ready."
+          "description": "Optional. Issues chosen to do soon but not yet refined, in board order. triage (/optivem:implement) moves chosen issues here; /optivem:implement refines the top one and moves it to ready when ready is empty. null = no selected step: chosen issues go straight to ready."
         },
         "ready": {
           "type": "string",
-          "description": "Refined issues that can be started, in board order; implement-issues takes the top one."
+          "description": "Refined issues that can be started, in board order; /optivem:implement takes the top one."
         },
         "inProgress": {
           "type": "string",
@@ -63,21 +63,21 @@
             "string",
             "null"
           ],
-          "description": "Optional. Code review: where implement-issues moves an issue when its work is done and a person reviews the code, before acceptance. null = no review step."
+          "description": "Optional. Code review: where /optivem:implement moves an issue when its work is done and a person reviews the code, before acceptance. null = no review step."
         },
         "inAcceptance": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Optional. Where implement-issues moves an issue once its commits are pushed, while the pipeline runs the acceptance tests; implement-issues stops there and the pipeline or a person moves it on. null = no acceptance step."
+          "description": "Optional. Where implement moves an issue once its commits are pushed, while the pipeline runs the acceptance tests; /optivem:implement stops there and the pipeline or a person moves it on. null = no acceptance step."
         },
         "inQa": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Optional. Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by pipeline automation, not by implement-issues; a person sets done. null = no QA step."
+          "description": "Optional. Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by pipeline automation, not by /optivem:implement; a person sets done. null = no QA step."
         }
       }
     },
@@ -104,7 +104,7 @@
         "null"
       ],
       "minimum": 1,
-      "description": "Most issues a run works or triage puts in the queue. null = no limit: triage proposes every still-valid issue, /optivem:implement-issues takes the whole queue (or the whole open list)."
+      "description": "Most issues a run works or triage puts in the queue. null = no limit: triage proposes every still-valid issue, /optivem:implement takes the whole queue (or the whole open list)."
     },
     "pluginAutoUpdate": {
       "type": "boolean",
@@ -115,7 +115,7 @@
       "type": "integer",
       "minimum": 1,
       "default": 5,
-      "description": "Most /optivem:implement-issues cycles scripts/morning.sh runs, each in a fresh claude -p session, before it stops (it stops earlier when a cycle ends with optivem-cycle: done or no-progress). morning.sh --once runs one."
+      "description": "Most /optivem:implement cycles scripts/morning.sh runs, each in a fresh claude -p session, before it stops (it stops earlier when a cycle ends with optivem-cycle: done or no-progress). morning.sh --once runs one."
     },
     "strategyRepo": {
       "type": [
@@ -123,7 +123,7 @@
         "null"
       ],
       "pattern": "^([^/]+/[^/]+|none)$",
-      "description": "Private owner/repo for strategy, product, roadmap and client issues, and for the implement-issues tracking issue. null = no strategy routing; the tracking issue goes to the run's repo (with several, the first by repoPriority, else alphabetical). none = no strategy routing and no tracking issue."
+      "description": "Private owner/repo for strategy, product, roadmap and client issues, and for the /optivem:implement tracking issue. null = no strategy routing; the tracking issue goes to the run's repo (with several, the first by repoPriority, else alphabetical). none = no strategy routing and no tracking issue."
     },
     "branchingStrategy": {
       "enum": [
@@ -164,7 +164,7 @@
     },
     "atdd": {
       "type": "boolean",
-      "description": "true = ATDD repo: implement-issues works each Feature or Bug ticket acceptance test first (a red commit), then the implementation (a green commit that may not touch acceptanceTestPaths). false = no acceptance-test-first step."
+      "description": "true = ATDD repo: /optivem:implement works each Feature or Bug ticket acceptance test first (a red commit), then the implementation (a green commit that may not touch acceptanceTestPaths). false = no acceptance-test-first step."
     },
     "acceptanceTestPaths": {
       "type": "array",
@@ -179,7 +179,7 @@
         "code",
         "code+security"
       ],
-      "description": "Review of each ticket's diff by implement-issues after its gate passes, before its commit, in a read-only subagent. code = code review; code+security = also a security review; none = no review. An important finding is fixed (a retry) or parks the ticket."
+      "description": "Review of each ticket's diff by /optivem:implement after its gate passes, before its commit, in a read-only subagent. code = code review; code+security = also a security review; none = no review. An important finding is fixed (a retry) or parks the ticket."
     }
   }
 }

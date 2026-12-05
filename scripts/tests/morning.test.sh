@@ -16,7 +16,7 @@ cat > "$tmp/bin/claude" <<'SH'
 #!/usr/bin/env bash
 case "${1:-} ${2:-}" in
   "--help "*) echo "  --permission-prompts <target>" ;;
-  "-p /optivem:implement-issues"*) echo "summary"; [ -z "${STUB_TRACKING:-}" ] || echo "optivem-tracking: $STUB_TRACKING"; echo "optivem-cycle: $STUB_OUTCOME" ;;
+  "-p /optivem:implement"*) echo "summary"; [ -z "${STUB_TRACKING:-}" ] || echo "optivem-tracking: $STUB_TRACKING"; echo "optivem-cycle: $STUB_OUTCOME" ;;
   "-p "*) printf '%s\n' "$2" >> "$STUB_DIR/push" ;;
 esac
 SH

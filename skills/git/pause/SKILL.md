@@ -4,7 +4,7 @@ description: Pause work safely - stop background tasks, commit and push everythi
 disable-model-invocation: true
 ---
 
-Wind the session down so the user can `/clear`, close the session or switch computers without losing anything: everything committed and pushed, every touched issue on the right board status with a **Resume notes** comment, every active plan current, and the command to resume. Run only when the user typed `/optivem:pause` (never on your own). Running it is the user's consent for the comments and board moves below; everything else follows the `implement-issues` rules.
+Wind the session down so the user can `/clear`, close the session or switch computers without losing anything: everything committed and pushed, every touched issue on the right board status with a **Resume notes** comment, every active plan current, and the command to resume. Run only when the user typed `/optivem:pause` (never on your own). Running it is the user's consent for the comments and board moves below; everything else follows the `implement` rules.
 
 `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Formerly `/optivem:commit --stop` (renamed in optivem/claude-skills#151). Settings per repo (README → Settings): `bash "$S/config.sh" --get <key> <clone dir>`. Board steps go through `bash "$S/board.sh" -C <clone dir> move <owner/repo#N> <role>`; exit **3**, **4** or **5** means skip board steps for that repo (say so once). Issue reads and writes use REST (`gh api repos/...`).
 
@@ -44,16 +44,16 @@ For each issue, post one comment (`gh api repos/<owner/repo>/issues/<N>/comments
 - Left: <what remains>
 - Next step: <the single next concrete action: files, commands, the gate>
 - Uncommitted: <files> on <branch> in <repo> on <hostname>   (only if any)
-Resume with `/optivem:implement-issues <owner/repo>#<N>`.
+Resume with `/optivem:implement <owner/repo>#<N>`.
 ```
 
-Then its board status: **partly done** stays `inProgress`; **nothing started** goes back to `ready` and is unassigned (`gh api -X DELETE repos/<owner/repo>/issues/<N>/assignees -f 'assignees[]=<login>'`); **done** (pushed, gate passed, every Done-when item verified) is closed per `implement-issues` → Auto-close; one with an unverified item stays open, under Needs your attention with the gap. If a comment can't be posted, put the notes in the summary instead and give the "Not safe to /clear" verdict.
+Then its board status: **partly done** stays `inProgress`; **nothing started** goes back to `ready` and is unassigned (`gh api -X DELETE repos/<owner/repo>/issues/<N>/assignees -f 'assignees[]=<login>'`); **done** (pushed, gate passed, every Done-when item verified) is closed per `implement` → Auto-close; one with an unverified item stays open, under Needs your attention with the gap. If a comment can't be posted, put the notes in the summary instead and give the "Not safe to /clear" verdict.
 
 ## 6. Summary
 
-In the Report format (`implement-issues`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*), then **FYI**:
+In the Report format (`implement`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*), then **FYI**:
 
 1. **Verdict**: **"Safe to /clear"**, or **"Not safe to /clear: <reason>"** (uncommitted or unpushed work, a failed comment, a task that would not stop).
 2. **Needs your attention**: what the user must do before clearing (uncommitted files, a conflict), or *nothing*.
 3. **FYI**: per issue: status, commits, the next step.
-4. The resume command: `/optivem:implement-issues <owner/repo>#<N> [...]`, issues only (an issue with a plan resumes through it).
+4. The resume command: `/optivem:implement <owner/repo>#<N> [...]`, issues only (an issue with a plan resumes through it).

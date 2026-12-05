@@ -1,4 +1,4 @@
-# implement-issues: SonarCloud findings (`--sonar`)
+# implement: SonarCloud findings (`--sonar`)
 
 Fix the open SonarCloud findings (warnings, code smells, bugs, vulnerabilities) of the SonarCloud project(s) connected to a repo: the current repo, or `--repo <name>` (a folder name resolved under the workspace root, or an absolute path). The findings are filed as one ticket, then implemented; findings that need a decision become one more ticket. This replaces steps 1 to 6 of SKILL.md; its defaults, plugin gaps, **Unattended** and hand-back rules still apply.
 
@@ -55,7 +55,7 @@ Open SonarCloud findings: N total (after --min-severity <LEVEL> floor: M to fix)
 
 (Omit the floor clause without a floor.) Zero to fix: report "No SonarCloud findings to fix for <repo>." and stop.
 
-Otherwise **file the run's ticket** (a default, no question) with `/optivem:create-issues --defer-questions`: a Task titled `SonarCloud: fix <M> findings in <repo>`, Why (the findings and their source), Done when (the repo's gate passes and the fixed findings are gone after the next analysis), Steps (one checkbox per project key, with its rule breakdown). Label `sonar` if the repo has it. Claim it, then **proceed without asking**, in this order: BLOCKER bugs and vulnerabilities, CRITICAL bugs and vulnerabilities, then MAJOR → MINOR → INFO; within a severity, group by file.
+Otherwise **file the run's ticket** (a default, no question) with `/optivem:create --defer-questions`: a Task titled `SonarCloud: fix <M> findings in <repo>`, Why (the findings and their source), Done when (the repo's gate passes and the fixed findings are gone after the next analysis), Steps (one checkbox per project key, with its rule breakdown). Label `sonar` if the repo has it. Claim it, then **proceed without asking**, in this order: BLOCKER bugs and vulnerabilities, CRITICAL bugs and vulnerabilities, then MAJOR → MINOR → INFO; within a severity, group by file.
 
 ## 4. Fix
 
@@ -95,7 +95,7 @@ Tick the ticket's Steps checkboxes.
 
 ## 6. Deferred findings become one ticket
 
-If anything was deferred, merge every `.tmp/sonar/deferred*.md` into one ticket (a default, no question): first check for an open one from an earlier run (`gh api -X GET search/issues -f q='repo:<owner>/<repo> is:issue is:open "SonarCloud" "deferred findings" in:title' --jq '.items[] | "#\(.number) \(.title)"'`) and add the new findings to it as a comment instead. Otherwise `/optivem:create-issues --defer-questions`: title `SonarCloud: <D> deferred findings from the <YYYYMMDD-HHMM UTC> fix run`, Why (these need a decision or an API change, so they were not auto-fixed), Done when (each is fixed or marked won't-fix with a reason), Steps (one checkbox per finding, grouped per project key: rule, file:line, message, what was tried, the decision needed with a recommendation), label `sonar` if the repo has it. Delete the notes once it exists.
+If anything was deferred, merge every `.tmp/sonar/deferred*.md` into one ticket (a default, no question): first check for an open one from an earlier run (`gh api -X GET search/issues -f q='repo:<owner>/<repo> is:issue is:open "SonarCloud" "deferred findings" in:title' --jq '.items[] | "#\(.number) \(.title)"'`) and add the new findings to it as a comment instead. Otherwise `/optivem:create --defer-questions`: title `SonarCloud: <D> deferred findings from the <YYYYMMDD-HHMM UTC> fix run`, Why (these need a decision or an API change, so they were not auto-fixed), Done when (each is fixed or marked won't-fix with a reason), Steps (one checkbox per finding, grouped per project key: rule, file:line, message, what was tried, the decision needed with a recommendation), label `sonar` if the repo has it. Delete the notes once it exists.
 
 ## 7. Hand back
 
@@ -109,7 +109,7 @@ SonarCloud fix run — <repo> (<owner/repo>#<T>)
   Deferred: D findings → <owner/repo>#<D>
 ```
 
-The run's ticket closes per **Auto-close** (SKILL.md); the deferred ticket is listed under the defaults, with *"Next: `/optivem:implement-issues <owner/repo>#<D>`"*.
+The run's ticket closes per **Auto-close** (SKILL.md); the deferred ticket is listed under the defaults, with *"Next: `/optivem:implement <owner/repo>#<D>`"*.
 
 ## Rules
 

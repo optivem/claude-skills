@@ -1,6 +1,6 @@
-# Optivem: run /optivem:implement-issues --unattended on GitHub Actions, without your computer: every weekday
+# Optivem: run /optivem:implement --unattended on GitHub Actions, without your computer: every weekday
 # morning, and when one of the repo's pipelines fails on the default branch (the run files the failure as a Bug
-# and works it first). Install: copy to .github/workflows/implement-issues.yml (/optivem:setup does it) and list
+# and works it first). Install: copy to .github/workflows/implement.yml (/optivem:setup does it) and list
 # your pipeline workflows under workflow_run.workflows.
 #
 # Needs the repo secret ANTHROPIC_API_KEY (each run is billed to it; the budget cap below bounds one run).
@@ -27,7 +27,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: optivem-implement-issues
+  group: optivem-implement
   cancel-in-progress: false
 
 jobs:
@@ -55,7 +55,7 @@ jobs:
           github_token: ${{ secrets.OPTIVEM_PROJECT_TOKEN || github.token }}
           plugin_marketplaces: https://github.com/optivem/claude-skills.git
           plugins: optivem@claude-skills
-          prompt: /optivem:implement-issues --unattended
+          prompt: /optivem:implement --unattended
           claude_args: >-
             --max-turns 200
             --max-budget-usd 10

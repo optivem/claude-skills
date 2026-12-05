@@ -1,4 +1,4 @@
-# implement-issues: rare paths
+# implement: rare paths
 
 Read only when a setting is non-default (see SKILL.md). `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`.
 

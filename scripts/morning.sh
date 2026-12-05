@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Run unattended /optivem:implement-issues cycles (e.g. from a morning cron job or Windows Task Scheduler), each in a
+# Run unattended /optivem:implement cycles (e.g. from a morning cron job or Windows Task Scheduler), each in a
 # fresh `claude -p` session with stop conditions, and save each cycle's output to a log file.
 #
 # Usage: morning.sh [-C <clone-dir>] [--once] [--max-turns N] [--max-budget-usd X] [--log-dir D] [--tracking <owner/repo#N>]
-#                   [--dry-run] [implement-issues args...]
+#                   [--dry-run] [implement args...]
 #        morning.sh --install [bin-dir]   copy this script to <bin-dir>/optivem-morning (default ~/.local/bin): a
 #                                         launcher with a stable path for cron or Task Scheduler
 #   -C <clone-dir>       the repo to run in (default: the current directory)
@@ -13,14 +13,14 @@
 #   --max-budget-usd X   per cycle: stop once the estimated spend passes X dollars (default 25; a client-side
 #                        estimate that can overshoot; subagent spend counts)
 #   --log-dir D          where the logs go (default ~/.claude/optivem-runs); one file per cycle,
-#                        implement-issues-<time>-c<cycle>.log
+#                        implement-<time>-c<cycle>.log
 #   --tracking <ref>     the run's tracking issue, for the stop notice below (default: the last cycle's
 #                        `optivem-tracking: owner/repo#N` line, else the newest open `Implement run` issue
 #                        in the strategyRepo setting's repo, else the clone's repo)
 #   --dry-run            print the looped claude command and the cycle cap instead of running it
-#   implement-issues args  passed on, e.g. --workspace or --repo api; --unattended is always added
+#   implement args  passed on, e.g. --workspace or --repo api; --unattended is always added
 #
-# Runs: claude -p "/optivem:implement-issues --unattended <args>" --permission-mode auto [--permission-prompts none]
+# Runs: claude -p "/optivem:implement --unattended <args>" --permission-mode auto [--permission-prompts none]
 #       --max-turns N --max-budget-usd X
 # Between cycles, in the plugin's own repo (optivem/claude-skills), the installed plugin is updated to main's version
 # (version.sh update) only when `claude plugin validate .` passes there, so the next cycle runs the new skills.
@@ -74,7 +74,7 @@ done
 command -v claude >/dev/null 2>&1 || { echo "optivem: claude is not on PATH (a scheduled task may have a shorter PATH; use its full path)" >&2; exit 1; }
 cd "$dir" || { echo "optivem: cannot cd to $dir" >&2; exit 1; }
 
-prompt="/optivem:implement-issues --unattended${args[*]:+ ${args[*]}}"
+prompt="/optivem:implement --unattended${args[*]:+ ${args[*]}}"
 cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget")
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
 
@@ -124,7 +124,7 @@ notify() (
     left="$(grep -E '^[[:space:]]*- \[ \]' <<<"$body" | sed -E 's/^[[:space:]]*- \[ \] */- /' | head -n 30)"
     if gh api -X POST "repos/$repo/issues/$num/comments" -f body="$(printf '%s\n\n%s\n\n%s\n' "Morning run stopped: $why." \
          "Left in this run ($(grep -c . <<<"$left") unticked):${left:+$'\n'$left}" \
-         "Run morning.sh again (or /optivem:implement-issues) to go on. Log: $log")" >/dev/null 2>>"$log"; then
+         "Run morning.sh again (or /optivem:implement) to go on. Log: $log")" >/dev/null 2>>"$log"; then
       echo "optivem: stop notice posted on $repo#$num"; msg+=" See $repo#$num."
     else
       echo "optivem: could not comment on $repo#$num (see $log)"
@@ -143,7 +143,7 @@ mkdir -p "$logdir"
 rc=0 n=0 outcome=""
 while [ "$n" -lt "$cycles" ]; do
   n=$((n + 1))
-  log="$logdir/implement-issues-$(date +%Y-%m-%d-%H%M%S)-c$n.log"
+  log="$logdir/implement-$(date +%Y-%m-%d-%H%M%S)-c$n.log"
   { echo "# $(date -Iseconds) in $(pwd), cycle $n of up to $cycles"; printf '# %q ' "${cmd[@]}"; echo; } >"$log"
   rc=0
   "${cmd[@]}" </dev/null >>"$log" 2>&1 || rc=$?

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Render templates/workflows/implement-issues.yml for a repo: workflow_run.workflows gets the names of the repo's
+# Render templates/workflows/implement.yml for a repo: workflow_run.workflows gets the names of the repo's
 # own pipeline workflows (each .github/workflows/*.yml|yaml's top-level `name:`, else its path, as GitHub names
-# it), leaving out the optivem workflows (implement-issues, acceptance-result, board-move). Then lints the result:
+# it), leaving out the optivem workflows (implement, acceptance-result, board-move). Then lints the result:
 # actionlint when installed, else a YAML parse (python3 with PyYAML), else says it was not linted.
 #
 # Usage: implement-workflow.sh [--write] [repo-dir]
 #   (default)  print the rendered file on stdout (for setup's confirmed diff)
-#   --write    write it to <repo>/.github/workflows/implement-issues.yml (refused when that file exists)
+#   --write    write it to <repo>/.github/workflows/implement.yml (refused when that file exists)
 #   repo-dir   the clone (default: the current directory's repo)
 # stderr: `workflows: <names as JSON>` (or a warn line when the repo has none: the "CI" placeholder stays), and
 # `lint: <tool> ok` / `lint: <tool> failed` with its output / `lint: skipped (...)`.
@@ -14,7 +14,7 @@
 # Exit codes: 0 ok, 1 error or lint failed (nothing written), 2 bad arguments, 3 the file already exists (--write).
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-tpl="$here/../templates/workflows/implement-issues.yml"
+tpl="$here/../templates/workflows/implement.yml"
 
 usage() { sed -n '7,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
@@ -31,14 +31,14 @@ top="$(git -C "${dir:-.}" rev-parse --show-toplevel 2>/dev/null)" \
   || { echo "optivem: '${dir:-.}' is not a git clone" >&2; exit 1; }
 [ -f "$tpl" ] || { echo "optivem: template not found: $tpl" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "optivem: jq is not installed" >&2; exit 1; }
-dest="$top/.github/workflows/implement-issues.yml"
+dest="$top/.github/workflows/implement.yml"
 if $write && [ -e "$dest" ]; then echo "optivem: $dest already exists; not overwritten" >&2; exit 3; fi
 
 # The repo's pipeline workflow names.
 names=()
 shopt -s nullglob
 for f in "$top"/.github/workflows/*.yml "$top"/.github/workflows/*.yaml; do
-  case "${f##*/}" in implement-issues.yml|implement-issues.yaml|acceptance-result.yml|acceptance-result.yaml|board-move.yml|board-move.yaml) continue ;; esac
+  case "${f##*/}" in implement.yml|implement.yaml|acceptance-result.yml|acceptance-result.yaml|board-move.yml|board-move.yaml) continue ;; esac
   n="$(tr -d '\r' <"$f" | sed -nE 's/^name:[[:space:]]*//p' | head -1 | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
   case "$n" in \"*\") n="${n#\"}"; n="${n%\"}" ;; \'*\') n="${n#\'}"; n="${n%\'}" ;; esac
   [ -n "$n" ] || n=".github/workflows/${f##*/}"
@@ -53,7 +53,7 @@ else
 fi
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-out="$tmp/implement-issues.yml"
+out="$tmp/implement.yml"
 L="$list" awk '
   !done && /^    workflows:/ { print "    workflows: " ENVIRON["L"] " # the names of your pipeline workflows"; done=1; next }
   { print }
@@ -63,7 +63,7 @@ L="$list" awk '
 # Lint.
 if command -v actionlint >/dev/null 2>&1; then
   if res="$(actionlint "$out" 2>&1)"; then echo "lint: actionlint ok" >&2
-  else echo "lint: actionlint failed" >&2; sed "s#$out#implement-issues.yml#g" <<<"$res" >&2; exit 1; fi
+  else echo "lint: actionlint failed" >&2; sed "s#$out#implement.yml#g" <<<"$res" >&2; exit 1; fi
 elif command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' 2>/dev/null; then
   if res="$(python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); assert isinstance(d, dict) and "jobs" in d' "$out" 2>&1)"; then
     echo "lint: yaml ok (actionlint not installed: https://github.com/rhysd/actionlint)" >&2

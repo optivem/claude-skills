@@ -1,4 +1,4 @@
-# implement-issues: pipelines (step 1)
+# implement: pipelines (step 1)
 
 Keep the pipelines green: red pipelines are worked before the queue. The read-only view of the same check is `/optivem:status`. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; settings: `bash "$S/config.sh" --get <key>`.
 
@@ -16,7 +16,7 @@ Check each `tracked` hit (same workflow; same run id or error) and list each fai
 
 ## File the untracked ones (a default, no question)
 
-File each untracked failure straight away as a Bug with `/optivem:create-issues --defer-questions <run URL>` (its Failures section: run link, failing job and step, error tail; it lands in the repo board's intake). List them in the step 4 printout under the defaults and in the hand-back.
+File each untracked failure straight away as a Bug with `/optivem:create --defer-questions <run URL>` (its Failures section: run link, failing job and step, error tail; it lands in the repo board's intake). List them in the step 4 printout under the defaults and in the hand-back.
 
 ## Into the run
 
