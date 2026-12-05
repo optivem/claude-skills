@@ -155,7 +155,7 @@ label_mode() {
       read -r repo num <<<"$(issue_of "$1")"
       have="$(ghs api "repos/$repo/issues/$num" --jq '.labels[].name')" || die "could not read issue $repo#$num"
       ghs api "repos/$repo/labels/$(uri "$label")" >/dev/null 2>&1 \
-        || die "$repo has no '$label' label; create the status labels first (priority.sh create, with the user's approval, or /optivem:setup)"
+        || die "$repo has no '$label' label; create the status labels first (priority.sh create, a default)"
       if ! grep -qixF "$label" <<<"$have"; then
         if [ -n "${BOARD_DRY_RUN:-}" ]; then echo "dry run: gh api -X POST repos/$repo/issues/$num/labels -f labels[]=$label"
         else ghs api -X POST "repos/$repo/issues/$num/labels" -f "labels[]=$label" >/dev/null || die "could not label $repo#$num '$label'"; fi

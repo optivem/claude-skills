@@ -5,7 +5,7 @@ argument-hint: "[repo-dir] [--user-only | --repo-only] | \"<change>\" | --update
 disable-model-invocation: true
 ---
 
-Set up the plugin's settings for this user and, optionally, for one repo. Work out every value you can, recommend one answer per question, and write nothing until the user confirms. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`.
+Set up the plugin's settings for this user and, optionally, for one repo. Setup is optional (optivem/claude-skills#189): every setting has a default and the runs create what they need, so it runs at most once per computer (or cloud environment) and once per repo, never per session; never end with "run setup, then a new session". Work out every value you can, recommend one answer per question, and write nothing until the user confirms. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`.
 
 **Version first**: follow [version-first.md](../version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
