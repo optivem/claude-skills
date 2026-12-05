@@ -10,7 +10,7 @@
 #
 # Checks (the plugin line first): settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
 # gh login and token scopes (REST), push access per repo, board reachability (`board.sh find`: exit 3/4/5),
-# the commit/sync allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
+# the commit/sync/close allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
 # installed plugin (`claude plugin list`, else this copy) is older than the version on main (`version.sh`).
@@ -102,8 +102,8 @@ else
   fail "gh: gh api user failed; run gh auth login"
 fi
 
-rules=('Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)')
-has_rules() { # <settings file>: both allow rules present
+rules=('Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/close.sh*)')
+has_rules() { # <settings file>: every allow rule present
   [ -f "$1" ] && jq -e --argjson r "$(printf '%s\n' "${rules[@]}" | jq -R . | jq -s .)" \
     '(.permissions.allow // []) as $a | all($r[]; . as $x | $a | index($x))' "$1" >/dev/null 2>&1
 }
@@ -141,9 +141,9 @@ for d in "${dirs[@]}"; do
   esac
 
   if $user_rules || has_rules "$top/.claude/settings.json" || has_rules "$top/.claude/settings.local.json"; then
-    ok "allow rules $name: commit.sh and sync.sh"
+    ok "allow rules $name: commit.sh, sync.sh and close.sh"
   else
-    warn "allow rules $name: commit.sh/sync.sh not allowed; auto mode may refuse commits (README: Allow the commit and sync scripts; /optivem:setup adds them)"
+    warn "allow rules $name: commit.sh/sync.sh/close.sh not all allowed; auto mode may refuse commits and closes (README: Allow the commit, sync and close scripts; /optivem:setup adds them)"
   fi
 done
 

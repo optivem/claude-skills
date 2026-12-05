@@ -108,7 +108,7 @@ Keep each bullet to one line. Do not pad.
 
 Apply the defaults and the approved rest:
 
-Close = comment first (`gh api repos/<repo>/issues/<N>/comments -f body="<comment>"`), then `gh api -X PATCH repos/<repo>/issues/<N> -f state=closed -f state_reason=<reason>`:
+Close = write the comment to a file, then `bash "$S/close.sh" <repo>#<N> <comment-file> --reason <reason>` (comments, then closes; one call an allow rule covers). A denied close leaves the issue open: list it under **Needs your attention** with the ready-to-run command (absolute script path, the comment text beside it):
 
 - **Done**: reason `completed`, comment `Done: <evidence>`.
 - **Obsolete, or not for now**: reason `not_planned`, comment `<why>`.

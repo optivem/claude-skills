@@ -17,7 +17,7 @@ Two main commands carry the workflow: **create issues**, then **implement them**
 
 How `/optivem:implement-issues` runs:
 
-- **Environment** (`scripts/preflight.sh`): settings files, gh login and scopes, repo access, board, the commit/sync allow rules, the `parked` label, where the tracking issue goes, missing clones, an installed plugin older than `main` (asked first, recommended: update, then restart the run; `--unattended` updates and ends with "restart required"); what you can fix now (`warn`, `fail`) is listed among the up-front questions, and what the run handles or this session can't fix (`info`, e.g. a board unreachable from a cloud session) only under FYI.
+- **Environment** (`scripts/preflight.sh`): settings files, gh login and scopes, repo access, board, the commit/sync/close allow rules, the `parked` label, where the tracking issue goes, missing clones, an installed plugin older than `main` (asked first, recommended: update, then restart the run; `--unattended` updates and ends with "restart required"); what you can fix now (`warn`, `fail`) is listed among the up-front questions, and what the run handles or this session can't fix (`info`, e.g. a board unreachable from a cloud session) only under FYI.
 - **One sitting of questions**: a numbered list of every decision grouped by topic, each with its recommendation (for reading), then each decision asked one by one, up to 4 per dialog: every question names its ticket and choice, recommended option first; no "accept all". Each answer is written onto its ticket. Triage and pre-flight run in a read-only Sonnet subagent that returns only the report and its questions, so their evidence reads stay out of the main session.
 - **Unattended** after that: it decides the rest itself, and **parks** a ticket (unassigned, back to Ready, a comment with the question and a recommended answer) for a decision that is expensive to rework or a refused commit, and moves on.
 - **One cycle per run**: a message you send during the run is filed as ticket(s) for the next cycle, not acted on, unless it says stop or "do X now". The summary's last line is `optivem-cycle: continue`, `done` (no workable ticket left) or `no-progress` (the cycle closed nothing), which `scripts/morning.sh` reads to start the next cycle or stop.
@@ -130,15 +130,15 @@ Other git commands (`status`, `log`, `diff`, `fetch`, `add`, `rebase --continue`
 
 A `PermissionDenied` hook (`scripts/record-denial.sh`) records each call that auto mode's classifier denies (not your own denials or deny rules) as one line in `<repo>/.git/optivem-denied.log` (outside a repo: `~/.claude/optivem-denied.log`): time, tool, the command or path, and the reason. It does not ask for a retry, so the denial stands; an unattended `/optivem:implement-issues` run reads the log after each ticket, parks that ticket with the denial in its comment and **Needs your attention**, and carries on. Claude Code documents this event for hooks in general; plugin hooks use the same schema, but plugin support for it is not stated explicitly.
 
-### Allow the commit and sync scripts
+### Allow the commit, sync and close scripts
 
-In auto mode Claude Code judges each shell call on its own, and it has refused unattended commits (even through `scripts/commit.sh`) while letting the same command through elsewhere. An explicit allow rule is resolved before that check, so commits stop being refused. `/optivem:setup` offers to add these to the repo's `.claude/settings.json` (committed, so cloud sessions read it; your `~/.claude/settings.json` is the alternative):
+In auto mode Claude Code judges each shell call on its own, and it has refused unattended commits (even through `scripts/commit.sh`) and closing a finished or approved ticket while letting the same command through elsewhere. An explicit allow rule is resolved before that check, so commits and closes stop being refused (closes go through `scripts/close.sh`, which comments, then closes). `/optivem:setup` offers to add these to the repo's `.claude/settings.json` (committed, so cloud sessions read it; your `~/.claude/settings.json` is the alternative):
 
 ```json
-{ "permissions": { "allow": ["Bash(bash */scripts/commit.sh*)", "Bash(bash */scripts/sync.sh*)"] } }
+{ "permissions": { "allow": ["Bash(bash */scripts/commit.sh*)", "Bash(bash */scripts/sync.sh*)", "Bash(bash */scripts/close.sh*)"] } }
 ```
 
-To check: run `/permissions` in a session and look for both rules under **Allow**. Without them, `/optivem:implement-issues` parks a ticket whose commit is refused and carries on with the others.
+To check: run `/permissions` in a session and look for the three rules under **Allow**. Without them, `/optivem:implement-issues` parks a ticket whose commit is refused, leaves a ticket whose close is refused open under **Needs your attention** with the ready-to-run `close.sh` command, and carries on with the others.
 
 ### Unattended morning run
 

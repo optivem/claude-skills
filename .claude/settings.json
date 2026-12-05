@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(bash */scripts/commit.sh*)",
-      "Bash(bash */scripts/sync.sh*)"
+      "Bash(bash */scripts/sync.sh*)",
+      "Bash(bash */scripts/close.sh*)"
     ]
   }
 }
