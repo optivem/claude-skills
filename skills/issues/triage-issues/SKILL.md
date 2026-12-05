@@ -1,23 +1,23 @@
 ---
 name: triage-issues
-description: Triage the intake status of a repo's board. Classifies each issue as done, obsolete, duplicate/merge or still-valid against the current repo state, closes the done, obsolete and duplicate ones with evidence, and queues the rest as the user orders.
-argument-hint: "[<owner>/<repo>] [issue numbers | date range] [--all] [--workspace] [--defer-questions]"
+description: Triage every open issue of a repo, board or not. Classifies each as done, obsolete, duplicate/merge or still-valid against the current repo state, closes the done, obsolete and duplicate ones with evidence, and queues the rest from intake as the user orders.
+argument-hint: "[<owner>/<repo>] [issue numbers | date range] [--workspace] [--defer-questions]"
 ---
 
-Triage the **backlog** status of a repo's board: classify each issue as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then close the done, obsolete and duplicate ones with an evidence comment (a default, `solve-issues` rule) and move the rest to the **ready** status as the user approves. Read-only until the report's one question is answered.
+Triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then close the done, obsolete and duplicate ones with an evidence comment (a default, `solve-issues` rule). With a reachable board, also propose the queue from the still-valid intake issues and move them as the user approves. Read-only until the report's one question is answered.
 
 `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings (README → Settings): `CFG=$(bash "$S/config.sh" <target clone dir>)`, read with `jq -r '.<key> // empty' <<<"$CFG"`. Questions show a recommended answer, defaults are not asked, and plugin gaps get one question at the end (`solve-issues` rules).
 
 ## Input
 
-`$ARGUMENTS` is the repo (e.g. `my-org/api`) and optionally a subset of issue numbers or a date range. If no repo is given, use the current repo. `--all` triages every open issue instead of only intake (classification only, no board moves, no board needed).
+`$ARGUMENTS` is the repo (e.g. `my-org/api`) and optionally a subset of issue numbers or a date range. If no repo is given, use the current repo. `--all` is accepted and does nothing (every open issue is always triaged); say so once.
 
 ## Workspace mode (`--workspace`)
 
-Triage the intake of every repo in the workspace in one run: one report, one approval. Not combinable with `--all` or a repo argument (say so and stop). Without `--workspace`, nothing changes.
+Triage every repo in the workspace in one run: one report, one approval. Not combinable with a repo argument (say so and stop). Without `--workspace`, nothing changes.
 
 1. List the repos: `bash "$S/workspace.sh" --code-workspace` (the repos in the workspace's `.code-workspace`; `<owner/repo> <path>` per line). Order them by the `repoPriority` setting of the current repo (bare repo names; listed first in that order, then the rest alphabetically).
-2. For each repo, run `board.sh -C <path> list backlog`. Exit 3, 4 or 5: skip the repo with one line in the report (`repoBoard: none` / no open board / board unreachable from this session). An empty intake gets no section.
+2. For each repo, read its board as below; exit 3, 4 or 5 only drops that repo's queue proposal, with one line in the report. A repo with no open issues gets no section.
 3. Run the Process below per repo, then print one report grouped by repo (`### <owner/repo>`, same sections per repo). Ask the single Apply question once for all repos, then apply per repo in the same order.
 
 With `--defer-questions` (or when called from `/optivem:manage`), return the report and questions to the caller instead of asking; apply only on the caller's go-ahead.
@@ -28,19 +28,21 @@ The Status names come from `statuses.*` by role: **backlog** (where new issues l
 
 The board is the repo's first open linked project. All board steps go through `bash "$S/board.sh" -C <target clone dir> <command>` (written `bash "$BOARD"` below; the script's header documents the commands).
 
-- Exit **3** (opted out): never read or move board items; say so once and stop (unless `--all` was given), suggesting `--all`. Exit **4** (no open board): switch to `--all` in the same run, without asking, and say once that a board (`/optivem:setup`) would let triage fill a queue. Exit **5** (boards unreachable from this session): switch to `--all` the same way and say so once.
+The board is used only for the queue proposal and the moves. Exit **3** (opted out), **4** (no open board) or **5** (boards unreachable from this session): skip both and say so once (for 4: a board, `/optivem:setup`, would let triage fill a queue); classification, closes and priorities run as usual.
 - **intake == queue** (e.g. GitHub's basic board, with both set to `Todo`): there is no separate queue to fill. Triage only closes, merges and marks done; it moves nothing to another status. It may still reorder items within that one status if the user asks.
 
-Read the triage set and the current queue, in board order (each line is `<item-id> <ref> <title>`, open issues only):
+Read the intake and the current queue, in board order (each line is `<item-id> <ref> <title>`, open issues only):
 
 ```bash
-bash "$BOARD" -C <target clone dir> list backlog                      # the triage set
+bash "$BOARD" -C <target clone dir> list backlog                      # the queue candidates
 bash "$BOARD" -C <target clone dir> list selected   # or list ready     # the queue's current order
 ```
 
+Issues already in the queue (or in a later status) are classified too, but never moved; one found done, obsolete or a duplicate is closed like any other.
+
 ## Process
 
-1. **List issues** — `gh api "repos/<repo>/issues?state=open&per_page=100&page=1" --jq '.[] | select(.pull_request|not) | {number,title,body,labels:[.labels[].name],created_at,updated_at}'` (then `page=2`, … while a page returns 100), then keep only the triage set. If there are more than ~60 issues, note the total.
+1. **List issues** — `gh api "repos/<repo>/issues?state=open&per_page=100&page=1" --jq '.[] | select(.pull_request|not) | {number,title,body,labels:[.labels[].name],created_at,updated_at}'` (then `page=2`, … while a page returns 100): the triage set is every open issue (or the given subset). If there are more than ~60 issues, note the total.
 
 2. **For each issue**, read the title and body. Extract the claim being made (what the issue wants done). Be careful: titles are often shorthand — the body usually has the real scope.
 
@@ -107,13 +109,13 @@ A single markdown report with these sections:
 
 Keep each bullet to one line. Do not pad.
 
-**Queue proposal** (skip it when intake == queue). Show the current queue in board order, then the still-valid intake issues you recommend adding, marked **recommended** with one sentence of why, keeping the queue within `queueLimit` (with the default `null`, recommend every still-valid issue). Place each one right after the last queue item of equal or higher priority, so the default rank follows priority. Which issues go in, and their order, is the user's call: ask for it. Don't rank silently. Still-valid issues that don't fit stay in intake, or are closed as "not planned" if the user says they are not for now. There is no separate parked state.
+**Queue proposal** (skip it when intake == queue or without a reachable board). An open issue not on the board counts as intake. Show the current queue in board order, then the still-valid intake issues you recommend adding, marked **recommended** with one sentence of why, keeping the queue within `queueLimit` (with the default `null`, recommend every still-valid issue). Place each one right after the last queue item of equal or higher priority, so the default rank follows priority. Which issues go in, and their order, is the user's call: ask for it. Don't rank silently. Still-valid issues that don't fit stay in intake, or are closed as "not planned" if the user says they are not for now. There is no separate parked state.
 
 ## Apply
 
 **Defaults** (not asked, listed in the report as closed): the done, obsolete and duplicate closes, and merging a duplicate's missing detail into the issue it duplicates. A `discussion` ticket is never closed by default: ask about it instead.
 
-Ask once, batched, about the rest: *"Apply? Close as not planned: #…; delete plans: plans/<N>-….md (issue closed or closed now); priorities: #… P1, #… P3 (and create the P0–P3 labels); queue in this order: #…, #…; leave in intake: #…"* (no queue when intake == queue), plus each drift question. Then apply the defaults and the approved rest (with no question, the defaults straight away):
+Ask once, batched, about the rest: *"Apply? Close as not planned: #…; delete plans: plans/<N>-….md (issue closed or closed now); priorities: #… P1, #… P3 (and create the P0–P3 labels); queue in this order: #…, #…; leave in intake: #…"* (no queue when intake == queue or without a board), plus each drift question. Then apply the defaults and the approved rest (with no question, the defaults straight away):
 
 Close = comment first (`gh api repos/<repo>/issues/<N>/comments -f body="<comment>"`), then `gh api -X PATCH repos/<repo>/issues/<N> -f state=closed -f state_reason=<reason>`:
 
@@ -125,7 +127,7 @@ Close = comment first (`gh api repos/<repo>/issues/<N>/comments -f body="<commen
 - **Delete plan**: for each approved plan (a leftover, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths (via the `commitCommand` setting, or `scripts/commit.sh` when it is null) as `Remove plans of closed issues (<repo>#N, …)`.
 - **Order inside the queue**: the approved order (by default, each new item right after the last queue item of equal or higher priority): place the items top-down: `bash "$BOARD" -C <target clone dir> position <item-id> [<previous item-id>]` (no previous item = top). If that fails, list the order and ask the user to drag the items.
 
-Closed issues move to the done status through the board's "Item closed" workflow. Done when the triaged intake is empty, apart from issues the user chose to leave there (with intake == queue: when every closable issue is closed).
+Closed issues move to the done status through the board's "Item closed" workflow. Done when every open issue is classified and the intake is empty, apart from issues the user chose to leave there (without a board, or with intake == queue: when every closable issue is closed).
 
 ## Rules
 
