@@ -75,7 +75,14 @@ commit_one() {
     return 7
   fi
   if [ ${#pathv[@]} -gt 0 ]; then
-    g add -A -- "${pathv[@]}" && g commit -q -m "$msg" -- "${pathv[@]}" || { why="failed: git add/commit"; return 1; }
+    # Stage only paths git can still match (on disk or in the index): a path already removed with `git rm`
+    # is staged and would make `git add` fail with "pathspec did not match" (optivem/claude-skills#82).
+    local addv=() p
+    for p in "${pathv[@]}"; do
+      if [ -e "$d/$p" ] || [ -n "$(git -C "$d" ls-files -- "$p")" ]; then addv+=("$p"); fi
+    done
+    { [ ${#addv[@]} -eq 0 ] || g add -A -- "${addv[@]}"; } && g commit -q -m "$msg" -- "${pathv[@]}" \
+      || { why="failed: git add/commit"; return 1; }
   else
     if $untracked; then g add -A; else g add -u; fi || { why="failed: git add"; return 1; }
     g commit -q -m "$msg" || { why="failed: git commit"; return 1; }
