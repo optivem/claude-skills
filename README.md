@@ -35,6 +35,8 @@ Plus one agent, `issue-worker`, that implements one lane of tickets (one commit 
 
 Tickets that touch the same files form a **lane**: one worker runs them in order (blockers first). Lanes run in parallel, so two tickets that touch a shared file never run at the same time. Each ticket still gets **its own commit**, even inside a lane, for traceability, a revert per ticket and a gate per ticket. Exceptions: changes that can't be separated get one commit naming both refs, and the version bump is its own commit, once per run.
 
+A worker runs in the foreground unless the session has other work on separate files meanwhile, so a turn never ends while a worker's edits are uncommitted: in cloud sessions the environment's Stop hook asks to commit whenever a turn ends with uncommitted changes, and those changes are a worker's unfinished ticket.
+
 ### Renamed / merged
 
 The plugin had more commands before v1.0.0. Each old command maps to a new command and flag:
