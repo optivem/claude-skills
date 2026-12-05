@@ -113,7 +113,7 @@ Keep each bullet to one line. Do not pad.
 
 ## Apply
 
-**Defaults** (not asked, listed in the report as closed): the done, obsolete and duplicate closes, and merging a duplicate's missing detail into the issue it duplicates. A `discussion` ticket is never closed by default: ask about it instead.
+**Defaults** (not asked, listed in the report as closed): the done, obsolete and duplicate closes, and merging a duplicate's missing detail into the issue it duplicates. A discussion ticket (label `discussion` or a `Decide:` title; `solve-issues` rule) is never closed by default: one found done, obsolete or a duplicate is proposed for closing in the Apply question instead.
 
 Ask once, batched, about the rest: *"Apply? Close as not planned: #…; delete plans: plans/<N>-….md (issue closed or closed now); priorities: #… P1, #… P3 (and create the P0–P3 labels); queue in this order: #…, #…; leave in intake: #…"* (no queue when intake == queue or without a board), plus each drift question. Then apply the defaults and the approved rest (with no question, the defaults straight away):
 

@@ -16,7 +16,9 @@ Every question you ask (which issues, an open decision, closing) shows the optio
 
 ## Defaults, not questions
 
-Reversible actions are done without asking and listed in the hand-back (the README's Approvals table, optivem/claude-skills#64): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found), blocked-by and sub-issue links, sub-issue splits, refined bodies, and triage closes with an evidence comment. **Closing a solved ticket stays a question**, one batched question at the end. Never close a `discussion` ticket by default. Other skills follow this rule too.
+Reversible actions are done without asking and listed in the hand-back (the README's Approvals table, optivem/claude-skills#64): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found), blocked-by and sub-issue links, sub-issue splits, refined bodies, and triage closes with an evidence comment. **Closing a solved ticket stays a question**, one batched question at the end. Other skills follow this rule too.
+
+**Discussion tickets** (label `discussion`, or a `Decide:` title, with or without the label): their outcome is a finding or a decision, not a gated change. Work one by researching it (read-only) and posting the findings and a recommendation as a comment (a default), then list it under **Needs you** with that recommendation. It is never closed, as done, obsolete or duplicate either, without the user's explicit yes, even under these defaults or unattended. Other skills follow this rule too.
 
 ## Plugin gaps
 
@@ -62,7 +64,7 @@ Map each issue's repo to its local clone with `bash "$S/workspace.sh"` (one `<ow
    - It is labelled `parked` and the user didn't name it explicitly.
    - It is blocked by an open issue, or needs another machine or a person's hands (e.g. "on the laptop").
    - **Blocked on an outside input**: assets that need a licence, data or credentials the user must supply. Name what's missing.
-   - **Not code**: research, a benchmark, a decision. Suggest the next step (e.g. a decision for the user, a spike, or splitting out the code part as an issue).
+   - **Not code**: research, a benchmark, a decision. Suggest the next step (e.g. a decision for the user, a spike, or splitting out the code part as an issue). A discussion ticket (see Defaults) is not skipped: it is worked by a findings comment.
 3. **Check it isn't already done**: grep the code and `git log --oneline -i --grep "<keyword>"` in the clone. If it's done, list it for closing with the evidence (commit SHA, `file:line`) instead of redoing it.
 4. **Done when**: if the body has no testable "Done when", derive one and include it in the up-front questions.
 5. **Open questions**: collect every unresolved decision (an `Open questions` section, `Decide:` titles, TBD markers, steps that depend on a choice). Never let a worker guess a design fork.

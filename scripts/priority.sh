@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Priority labels P0 (drop everything) to P3 (someday), Jira-style. An issue without one counts as P2.
-# Usage: priority.sh [-C <dir>] missing                  print the priority labels the repo lacks, one per line
+# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, discussion)
 #        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (--dry-run: only print them)
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list                open, unassigned, non-parked issues by priority, then
 #                                                        oldest: "#<N> <P> <title>" per line
 # The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
+# `missing` and `create` also cover `discussion` (discussion, spike, research: closed only with a person's approval).
 # REST only, so it also works where GraphQL is blocked (phone and web sessions).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 (set) the repo lacks the label: run `create` first (with the
@@ -16,12 +17,13 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '3,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
-names="P0 P1 P2 P3"
-color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; esac; }
+names="P0 P1 P2 P3 discussion"
+color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; discussion) echo d4c5f9 ;; esac; }
 desc() {
   case "$1" in
     P0) echo "Priority: drop everything" ;; P1) echo "Priority: high" ;;
     P2) echo "Priority: normal (the default when unlabelled)" ;; P3) echo "Priority: someday" ;;
+    discussion) echo "Discussion, spike or research: closed only with a person's approval" ;;
   esac
 }
 
@@ -51,7 +53,7 @@ case "$cmd" in
     [ $# -eq 0 ] || usage
     repo="$(repo_here)"
     todo="$(missing "$repo")"
-    [ -n "$todo" ] || { echo "$repo has all priority labels"; exit 0; }
+    [ -n "$todo" ] || { echo "$repo has all priority and discussion labels"; exit 0; }
     for n in $todo; do
       if [ "$dry" -eq 1 ]; then echo "would create $repo label $n ($(desc "$n"))"; continue; fi
       ghs api -X POST "repos/$repo/labels" -f name="$n" -f color="$(color "$n")" -f description="$(desc "$n")" \

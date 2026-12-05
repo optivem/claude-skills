@@ -249,8 +249,11 @@ Decided in optivem/claude-skills#64 (2026-12-05). A default is done without aski
 | Triage closes with an evidence comment (done, duplicate, obsolete) | Default | Reversible (reopen); the comment carries the evidence |
 | Sub-issue splits and refined issue bodies | Default | Reversible (edit history, close the sub-issue) |
 | Closing a solved ticket | Asked, as one batched question in the final summary (`manage`: its **Needs you** section) | You confirm the work is what you wanted |
+| Closing a **discussion** ticket (label `discussion`, or a `Decide:` title) | Asked, always, also unattended and when triage finds it done or obsolete | Its outcome is a finding or a decision, not a change a gate can verify |
 
-Open design decisions are still asked up front, and a `discussion` ticket is never closed by default. Other approvals (priority labels, queue order, plan deletions) are unchanged.
+Open design decisions are still asked up front. Other approvals (priority labels, queue order, plan deletions) are unchanged.
+
+**Discussion tickets.** The `discussion` label marks discussion, spike, research and exploratory tickets. `/optivem:setup` creates it with the priority labels; `/optivem:create-issue` adds it when the ticket asks a question rather than a change. `/optivem:solve-issues` works such a ticket by posting its findings and a recommendation as a comment and lists it under **Needs you**; it stays open until you approve closing it. A `Decide:` ticket is treated the same way, with or without the label.
 
 ### Continuous improvement
 
