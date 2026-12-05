@@ -12,6 +12,7 @@
 # gh login and token scopes (REST), push access per repo, where statuses live (`board.sh source`: labels -> one
 # `status:` line, naming any status label still to create; board -> its reachability, `board.sh find`: exit 3/4/5),
 # the commit/sync/close allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
+# a leftover .github/workflows/implement-issues.yml (renamed implement.yml in 2.0.0, optivem/claude-skills#181),
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
@@ -164,6 +165,11 @@ for d in "${dirs[@]}"; do
       *) warn "board $name: board.sh find failed (exit $rc); run it to see why" ;;
     esac
   fi
+
+  # A workflow left from before 2.0.0 (renamed implement.yml, optivem/claude-skills#181): with both, two runs can start.
+  for old in implement-issues.yml implement-issues.yaml; do
+    [ -f "$top/.github/workflows/$old" ] && warn "workflow $name: .github/workflows/$old is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup replaces it with implement.yml (or delete it)"
+  done
 
   if $user_rules || has_rules "$top/.claude/settings.json" || has_rules "$top/.claude/settings.local.json"; then
     ok "allow rules $name: commit.sh, sync.sh and close.sh"

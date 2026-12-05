@@ -52,7 +52,7 @@ The two main commands got shorter names; the old names are gone (no aliases):
 | `/optivem:create-issues` | `/optivem:create` |
 | `/optivem:implement-issues` | `/optivem:implement` |
 
-The workflow template is now `templates/workflows/implement.yml`, written to `.github/workflows/implement.yml`: if your repo has `.github/workflows/implement-issues.yml`, delete it and run `/optivem:setup` to add the new one.
+The workflow template is now `templates/workflows/implement.yml`, written to `.github/workflows/implement.yml`: a leftover `.github/workflows/implement-issues.yml` gets a `warn workflow` line from `/optivem:implement`'s environment check, and `/optivem:setup` replaces it with `implement.yml` (a default, listed in its confirm message), so the two never both run.
 
 ### Renamed / merged
 

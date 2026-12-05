@@ -2,6 +2,7 @@
 # Tests for scripts/preflight.sh with `gh`, `claude` and `curl` stubbed on PATH (no network). Run: bash scripts/tests/preflight.test.sh
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
 # Status line: label mode when the board can't be reached (optivem/claude-skills#173).
+# Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -76,6 +77,18 @@ check "label mode: one info status line naming the label to create" '[ "$(grep -
 STUB_ALL_LABELS=1 STUB_LATEST=2.1.0 run
 check "label mode, labels present: ok status line" 'grep -qx "ok status: labels (status: <role>) in a/b" <<<"$out"'
 check "label mode: no board line" '! grep -q "^[a-z]* board " <<<"$out"'
+
+# A workflow left from before 2.0.0 (optivem/claude-skills#181): preflight warns; implement-workflow.sh leaves its name out.
+STUB_LATEST=2.1.0 run
+check "no leftover workflow: no workflow line" '! grep -q "^warn workflow " <<<"$out"'
+mkdir -p "$repo/.github/workflows"
+printf 'name: Implement issues\non: workflow_dispatch\n' > "$repo/.github/workflows/implement-issues.yml"
+printf 'name: Build\non: push\n' > "$repo/.github/workflows/ci.yml"
+STUB_LATEST=2.1.0 run
+check "leftover workflow: one warn line naming the fix" '[ "$(grep -c "^warn workflow a/b: .github/workflows/implement-issues.yml is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup replaces it" <<<"$out")" -eq 1 ]'
+out="$(bash "$src/scripts/implement-workflow.sh" "$repo" 2>&1 >/dev/null)"
+check "implement-workflow.sh: leaves implement-issues.yml out of the names" 'grep -qx "workflows: \[\"Build\"\]" <<<"$out"'
+rm -rf "$repo/.github"
 
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
