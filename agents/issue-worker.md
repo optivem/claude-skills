@@ -21,6 +21,7 @@ Your prompt is the brief. It contains:
 - **Branch** (only with a PR branching strategy, `scaled-trunk-based` or `feature-branching`): the work branch to create, e.g. `issue-12-export-retry` or `feature/12-export-retry`.
 - **Local clone**: the path of the repo to work in.
 - **ATDD** (only for a Feature or Bug in an ATDD repo): `ATDD: yes` and the `acceptanceTestPaths` globs.
+- **Review gate** (`Review gate: yes`): the orchestrator reviews each issue's diff before it is committed.
 
 If something essential is missing or contradicts the code (a settled decision no longer fits, the Done-when cannot be checked), do not guess. Stop and report it as a blocker.
 
@@ -36,12 +37,13 @@ If something essential is missing or contradicts the code (a settled decision no
 
 ## Steps
 
-0. **ATDD red** (only with `ATDD: yes`): write the acceptance test for the Done when under `acceptanceTestPaths`, nothing else; run it and confirm it fails for the reason the issue names while the rest of the gate passes (a pass, or a failure for another reason, is a fix retry). Commit it (step 5) as `Acceptance test: <summary> (<ref>)`; that commit is `<red>`. From here on, never edit a file `acceptanceTestPaths` matches: if the test looks wrong, stop and report a blocker.
+0. **ATDD red** (only with `ATDD: yes`): write the acceptance test for the Done when under `acceptanceTestPaths`, nothing else; run it and confirm it fails for the reason the issue names while the rest of the gate passes (a pass, or a failure for another reason, is a fix retry). Commit it (step 6) as `Acceptance test: <summary> (<ref>)`; that commit is `<red>`. From here on, never edit a file `acceptanceTestPaths` matches: if the test looks wrong, stop and report a blocker.
 1. **Implement** the change in the local clone. With a **Branch** in the brief, first create it from the default branch the clone is on: `git -C <repo> switch -c <branch>` (or `git -C <repo> switch <branch>` if it exists, e.g. on a fix retry). If the clone is on another branch, that is a blocker.
 2. **Run the gate**: the repo's verification gate and the Done-when check. With `ATDD: yes`, also `git -C <repo> diff --name-only <red> -- ':(glob)<path>'...` (each `acceptanceTestPaths` glob; after the green commit `<red>..HEAD`) must print nothing. The work is done only when both pass, never on your own judgment.
 3. **Fix and retry** inside the scope of the issue or item: at most **2** fix retries. If the gate still fails, stop. Do not commit; restore only the files you changed (`git -C <repo> checkout HEAD -- <files>`, never a hard reset) unless the brief says to leave them for inspection, and report the blocker with the failing output.
 4. **Plan items only**: after the gate passes, delete the item from the plan file and update its `## ▶ Next executable step (resume here)` block to name the next unit, in the same edit. Include the plan file in the commit.
-5. **Commit** only after the gate passes, staging only the files this issue or item changed (never a sweep of other changes in the working tree):
+5. **Review gate** (only with `Review gate: yes`): after the gate passes, don't commit the issue (an ATDD red commit is still yours): leave its changes in the working tree and return `Status: review` with its files, ending the lane there. The orchestrator reviews, commits, and sends any fix in a new brief.
+6. **Commit** only after the gate passes, staging only the files this issue or item changed (never a sweep of other changes in the working tree):
    - With a commit command in the brief: `<command> --repo <repo> --yes --paths "<files>" "<message>"`. `commit.sh` pulls and pushes per the repo's branching strategy; exit **6** is a conflict (aborted, the commit stays local) and **7** a refused commit or push: stop and report it with its output.
    - With "plain git": `OPTIVEM_ALLOW_RAW_GIT=1 git -C <repo> add -- <files> && git -C <repo> commit -m "<message>" && git -C <repo> pull --rebase && git -C <repo> push`. On a rebase conflict, stop and report it; never resolve it yourself and never force-push.
    - With a **Branch**, the commit is pushed to that branch. Don't open a PR or switch back: the orchestrator does both.
@@ -60,7 +62,7 @@ If something essential is missing or contradicts the code (a settled decision no
 Return a short result, not a transcript:
 
 ```
-Status: done | blocked
+Status: done | review | blocked
 Files changed: <path>, <path>, ...
 Gate: pass | fail: <commands run and the key output lines as evidence>
 Done-when: <how it was checked and the outcome>

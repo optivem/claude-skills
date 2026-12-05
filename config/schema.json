@@ -153,6 +153,14 @@
         "type": "string"
       },
       "description": "Globs (repo-relative, git pathspec glob syntax) of the acceptance test files, e.g. \"tests/acceptance/**\". With atdd: true, the green commit of a ticket may not change any file they match. [] = none."
+    },
+    "reviewGate": {
+      "enum": [
+        "none",
+        "code",
+        "code+security"
+      ],
+      "description": "Review of each ticket's diff by implement-issues after its gate passes, before its commit, in a read-only subagent. code = code review; code+security = also a security review; none = no review. An important finding is fixed (a retry) or parks the ticket."
     }
   }
 }

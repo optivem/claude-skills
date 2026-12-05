@@ -22,5 +22,6 @@
   "actionsStatusCommand": null,
   "improvementRepo": "optivem/claude-skills",
   "atdd": false,
-  "acceptanceTestPaths": []
+  "acceptanceTestPaths": [],
+  "reviewGate": "code"
 }
