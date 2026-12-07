@@ -75,7 +75,12 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
   *graphql*) echo "GraphQL is not available in this session" >&2; exit 1 ;;
-  *repos/a/b/labels*) printf '%s\n' "status: backlog" "status: ready" "status: in-progress" ${STUB_ALL_LABELS:+"status: done"} ;;
+  *repos/a/b/branches*) printf '%s
+' main ${STUB_STRAY:-} ;;
+  *repos/a/b/compare/main...merged-x*) echo 0 ;;
+  *repos/a/b/compare/main...work/y*) echo 3 ;;
+  *repos/a/b/compare/*) exit 1 ;;
+  *repos/a/b/labels*) printf  *repos/a/b/labels*) printf '%s\n' "status: backlog" "status: ready" "status: in-progress" ${STUB_ALL_LABELS:+"status: done"} ;;
   *) exit 1 ;;
 esac
 SH
@@ -86,6 +91,20 @@ check "label mode: one info status line naming the label to create" '[ "$(grep -
 STUB_ALL_LABELS=1 STUB_LATEST=2.1.0 run
 check "label mode, labels present: ok status line" 'grep -qx "ok status: labels (status: <role>) in a/b" <<<"$out"'
 check "label mode: no board line" '! grep -q "^[a-z]* board " <<<"$out"'
+
+# Stray remote branches (optivem/claude-skills#278): trunk-based repo, each non-default branch gets one warn line.
+STUB_LATEST=2.1.0 run
+check "only main on the remote: no stray-branch line" '! grep -q "stray-branch" <<<"$out"'
+STUB_STRAY="merged-x work/y odd-z" STUB_LATEST=2.1.0 run
+check "stray: three warn lines" '[ "$(grep -c "^warn stray-branch " <<<"$out")" -eq 3 ]'
+check "stray 0 ahead: delete command as the fix" 'grep -qx "warn stray-branch a/b: origin has branch merged-x, 0 commits ahead of main (nothing unique); fix: gh api -X DELETE repos/a/b/git/refs/heads/merged-x" <<<"$out"'
+check "stray with unique commits: never deleted, no delete command" 'grep -q "origin has branch work/y, 3 commit(s) ahead of main (unique work); never deleted automatically" <<<"$out" && ! grep -q "DELETE.*work/y" <<<"$out"'
+check "stray, compare fails: says so" 'grep -q "origin has branch odd-z; could not compare it with main" <<<"$out"'
+mkdir -p "$repo/.claude"; printf '{"branchingStrategy":"scaled-trunk-based"}
+' > "$repo/.claude/optivem.json"
+STUB_STRAY="merged-x" STUB_LATEST=2.1.0 run
+check "PR strategy: no stray-branch line" '! grep -q "stray-branch" <<<"$out"'
+rm -f "$repo/.claude/optivem.json"
 
 # A workflow left from before 2.0.0 (optivem/claude-skills#181): preflight warns; implement-workflow.sh leaves its name out.
 STUB_LATEST=2.1.0 run

@@ -30,6 +30,8 @@
 # blob hosts; blocked: `warn registry`),
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150),
+# branch: one `warn branch` line with the fix, optivem/claude-skills#150), and each other branch on the remote in a
+# trunk-based repo (one `warn stray-branch` line: 0 commits ahead = delete command as the fix, else unique work, optivem/claude-skills#278),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
 # installed plugin is older than the version on main (`version.sh --check --status`: the same cached answer as the
@@ -379,6 +381,22 @@ for d in "${dirs[@]}"; do
     br="$(git -C "$top" branch --show-current 2>/dev/null || true)"
     if [ -n "$br" ] && [ "$br" != "$main" ]; then
       warn "branch $name: checked out on $br, but branchingStrategy is trunk-based (commits go to $main); fix: git -C $top switch $main (tracks origin/$main), or stay on $br for this run"
+    fi
+    # Stray remote branches (optivem/claude-skills#278): trunk-based work lives on the default branch only. A branch with
+    # no commits of its own is safe to delete (the fix names the command); one with unique commits is never deleted automatically.
+    if [ -n "$slug" ] && stray="$(gh api --paginate "repos/$slug/branches?per_page=100" --jq '.[].name' 2>/dev/null | tr -d '')"; then
+      while IFS= read -r sb; do
+        [ -n "$sb" ] && [ "$sb" != "$main" ] || continue
+        if ahead="$(gh api "repos/$slug/compare/$main...$sb" --jq .ahead_by 2>/dev/null | tr -d '')" && [[ "$ahead" =~ ^[0-9]+$ ]]; then
+          if [ "$ahead" -eq 0 ]; then
+            warn "stray-branch $name: origin has branch $sb, 0 commits ahead of $main (nothing unique); fix: gh api -X DELETE repos/$slug/git/refs/heads/$sb"
+          else
+            warn "stray-branch $name: origin has branch $sb, $ahead commit(s) ahead of $main (unique work); never deleted automatically; fix: review it, merge what is wanted into $main, then delete it"
+          fi
+        else
+          warn "stray-branch $name: origin has branch $sb; could not compare it with $main (gh api repos/$slug/compare/$main...$sb failed)"
+        fi
+      done <<<"$stray"
     fi
   fi
 
