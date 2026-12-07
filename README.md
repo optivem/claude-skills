@@ -4,6 +4,62 @@ Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, t
 
 **Goal:** get from idea to implementation with the least hassle and the least micromanaging of AI. You give Claude the goal and the big picture; it organises the work itself (tickets, order, splits, plans, fixes, commits) and comes back only for what truly needs you.
 
+## Install
+
+```
+/plugin marketplace add optivem/claude-skills
+/plugin install optivem@claude-skills
+```
+
+Skills then run as `/optivem:<skill>`, e.g. `/optivem:implement`, straight away: **setup is optional**. Every setting has a default, a run creates the labels it needs, and a run with no `~/.claude/optivem.json` works in full. Run `/optivem:setup` at most **once per computer** (or, for cloud sessions, once per cloud environment through its setup script) and **once per repo** (its settings are committed), never per session: it checks prerequisites, creates your settings and installs the **self-update hook** (a user-level `SessionStart` hook in `~/.claude/settings.json`, from `scripts/self-update-hook.sh`), so a stale plugin updates itself whenever a session starts, whatever version you installed. To pin the installed version instead, set `"pluginAutoUpdate": false` in `~/.claude/optivem.json` (see [Settings](#settings)): the hook then only warns. For cloud sessions the one extra step is the setup script in [Phone and web sessions](#phone-and-web-sessions), whose last line installs the same hook.
+
+To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then the same install command.
+
+### Update
+
+**On your computer** a stale plugin updates itself when a session starts (see **Out-of-date warning** below; `pluginAutoUpdate: false` pins it). To update by hand, run:
+
+```
+/optivem:setup --update
+/reload-plugins
+```
+
+`/optivem:setup --update` shows the installed and the latest version, updates the plugin when they differ, and confirms the new version. `/reload-plugins` then loads it (a skill can't reload itself). If the new version added settings, it suggests running `/optivem:setup` again. You type `/optivem:setup` yourself: Claude never runs it on its own, so its description costs no context.
+
+Without the skill, run `/plugin`, open **Installed**, and update `optivem` there. In a terminal:
+
+```
+claude plugin update optivem@claude-skills
+claude plugin list
+```
+
+`claude plugin update` refreshes the marketplace and installs the newer version; `claude plugin list` shows the result. `claude plugin marketplace update claude-skills` on its own only refreshes the marketplace's catalog and leaves the installed version as it was. Start a new session (or `/reload-plugins` in an open one) to load the update.
+
+Don't type `/plugin update optivem@claude-skills` in a session. The `/plugin` slash command has no `update` argument, so it opens the plugin browser on **Discover**. The cursor starts on the top result there, and pressing Enter installs that plugin (for example Superpowers).
+
+**In cloud sessions (the Claude app on a phone, or Claude Code on the web)** there is nothing to run: put the setup script from [Phone and web sessions](#phone-and-web-sessions) in your cloud environment once, and every new session starts on the latest version.
+
+### Check the installed version
+
+```
+/optivem:version
+```
+
+Prints the version this session runs, the version on `main`, and whether an update is waiting (read-only).
+
+Without the skill: in a session, run `/plugin` and open **Installed**. In a terminal, run `claude plugin list`, which prints:
+
+```
+❯ optivem@claude-skills
+  Version: 0.10.0
+```
+
+The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
+
+`/optivem:setup` shows the installed and the latest version, and offers to update when they differ.
+
+**Out-of-date warning**: a `SessionStart` hook and the first step of every skill run `scripts/version.sh --check` (one 3-second fetch of `plugin.json` on `main`, cached for 5 minutes in your temp folder, so a release made during a session is still seen; silent when current or offline). When the installed version is older, **the hook updates the plugin itself**, on your computer as in a cloud session (optivem/claude-skills#167), and prints one line: `optivem plugin updated from <old> to <new> on this computer (the latest on main is <latest>)`, then tells Claude to follow the new copy's skill files for the rest of the session. Only when the update fails does it say how to update by hand (`/optivem:setup --update`, then `/reload-plugins`; in a cloud session `claude plugin update optivem@claude-skills`, then a new session, never setup). To pin the installed version, set `"pluginAutoUpdate": false` in `~/.claude/optivem.json` (see [Settings](#settings)): the hook then only warns. In a cloud session the environment's setup script runs once and new sessions start from its cached result, so the install would otherwise stay old; the user-level hook from `scripts/self-update-hook.sh` (see [Phone and web sessions](#phone-and-web-sessions)) does the same from any installed version, and a lock keeps the two hooks from updating twice (optivem/claude-skills#158). That session still has the old commands loaded, so the hook tells Claude to follow the new copy's skill files; the next session loads the new version (optivem/claude-skills#124). A skill repeats that line at the top of its output, so a run in a long-open session warns too.
+
 ## Commands
 
 Two main commands carry the workflow: **create issues**, then **implement them**. Four utilities cover the rest.
@@ -72,56 +128,6 @@ The plugin had more commands before v1.0.0. Each old command maps to a new comma
 | `/optivem:update` | `/optivem:setup --update` (the old name answers with a deprecated stub naming it) |
 | `/optivem:audit-tokens` | Removed from the plugin: maintainer tooling in this repo's `.claude/skills/audit-tokens/` |
 | `/optivem:coordinate-plans`, `/optivem:check-consistency` | Removed (optivem/claude-skills#60) |
-
-## Install
-
-```
-/plugin marketplace add optivem/claude-skills
-/plugin install optivem@claude-skills
-```
-
-Skills then run as `/optivem:<skill>`, e.g. `/optivem:implement`, straight away: **setup is optional**. Every setting has a default, a run creates the labels it needs, and a run with no `~/.claude/optivem.json` works in full. Run `/optivem:setup` at most **once per computer** (or, for cloud sessions, once per cloud environment through its setup script) and **once per repo** (its settings are committed), never per session: it checks prerequisites, creates your settings and installs the **self-update hook** (a user-level `SessionStart` hook in `~/.claude/settings.json`, from `scripts/self-update-hook.sh`), so a stale plugin updates itself whenever a session starts, whatever version you installed. To pin the installed version instead, set `"pluginAutoUpdate": false` in `~/.claude/optivem.json` (see [Settings](#settings)): the hook then only warns. For cloud sessions the one extra step is the setup script in [Phone and web sessions](#phone-and-web-sessions), whose last line installs the same hook.
-
-To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then the same install command.
-
-### Update
-
-**On your computer** a stale plugin updates itself when a session starts (see **Out-of-date warning** below; `pluginAutoUpdate: false` pins it). To update by hand, run:
-
-```
-/optivem:setup --update
-/reload-plugins
-```
-
-`/optivem:setup --update` shows the installed and the latest version, updates the plugin when they differ, and confirms the new version. `/reload-plugins` then loads it (a skill can't reload itself). If the new version added settings, it suggests running `/optivem:setup` again. You type `/optivem:setup` yourself: Claude never runs it on its own, so its description costs no context.
-
-Without the skill, run `/plugin`, open **Installed**, and update `optivem` there. In a terminal:
-
-```
-claude plugin update optivem@claude-skills
-claude plugin list
-```
-
-`claude plugin update` refreshes the marketplace and installs the newer version; `claude plugin list` shows the result. `claude plugin marketplace update claude-skills` on its own only refreshes the marketplace's catalog and leaves the installed version as it was. Start a new session (or `/reload-plugins` in an open one) to load the update.
-
-Don't type `/plugin update optivem@claude-skills` in a session. The `/plugin` slash command has no `update` argument, so it opens the plugin browser on **Discover**. The cursor starts on the top result there, and pressing Enter installs that plugin (for example Superpowers).
-
-**In cloud sessions (the Claude app on a phone, or Claude Code on the web)** there is nothing to run: put the setup script from [Phone and web sessions](#phone-and-web-sessions) in your cloud environment once, and every new session starts on the latest version.
-
-### Check the installed version
-
-In a session, run `/plugin` and open **Installed**. In a terminal, run `claude plugin list`, which prints:
-
-```
-❯ optivem@claude-skills
-  Version: 0.10.0
-```
-
-The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
-
-`/optivem:setup` shows the installed and the latest version, and offers to update when they differ.
-
-**Out-of-date warning**: a `SessionStart` hook and the first step of every skill run `scripts/version.sh --check` (one 3-second fetch of `plugin.json` on `main`, cached for 5 minutes in your temp folder, so a release made during a session is still seen; silent when current or offline). When the installed version is older, **the hook updates the plugin itself**, on your computer as in a cloud session (optivem/claude-skills#167), and prints one line: `optivem plugin updated from <old> to <new> on this computer (the latest on main is <latest>)`, then tells Claude to follow the new copy's skill files for the rest of the session. Only when the update fails does it say how to update by hand (`/optivem:setup --update`, then `/reload-plugins`; in a cloud session `claude plugin update optivem@claude-skills`, then a new session, never setup). To pin the installed version, set `"pluginAutoUpdate": false` in `~/.claude/optivem.json` (see [Settings](#settings)): the hook then only warns. In a cloud session the environment's setup script runs once and new sessions start from its cached result, so the install would otherwise stay old; the user-level hook from `scripts/self-update-hook.sh` (see [Phone and web sessions](#phone-and-web-sessions)) does the same from any installed version, and a lock keeps the two hooks from updating twice (optivem/claude-skills#158). That session still has the old commands loaded, so the hook tells Claude to follow the new copy's skill files; the next session loads the new version (optivem/claude-skills#124). A skill repeats that line at the top of its output, so a run in a long-open session warns too.
 
 ## What's inside
 
