@@ -111,7 +111,7 @@ stateDiagram-v2
     direction LR
     [*] --> Backlog: /optivem:create
     Backlog --> Backlog: /optivem:triage (priority, labels)
-    Backlog --> Done: /optivem:triage closes done, obsolete, duplicate
+    Backlog --> Done: /optivem:triage closes done, obsolete, duplicate (each only after your yes)
     Backlog --> Ready: /optivem:refine (questions answered, Done when, split)
     Ready --> InProgress: /optivem:implement claims it
     InProgress --> Ready: parked (a decision, a refused commit, not refined)

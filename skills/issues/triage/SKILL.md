@@ -1,10 +1,10 @@
 ---
 name: triage
-description: Sort the backlog - close done, obsolete and duplicate issues with evidence, set P0-P3, label discussion and human tickets. Run now and then, or --unattended; /optivem:refine then readies the top ones. Takes --repo, --workspace or nothing.
+description: Sort the backlog - propose closing done, obsolete, duplicate issues (you approve each), set P0-P3, label discussion and human tickets. Run now and then or --unattended; /optivem:refine then readies the top ones. Takes --repo, --workspace or nothing.
 argument-hint: "[--repo <name> | --workspace] [--unattended]"
 ---
 
-Sort the backlog: triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then close the done, obsolete and duplicate ones with an evidence comment and set priorities (all defaults). Its own command: a full pass costs about 1k tokens per open issue, so it runs now and then (weekly, or unattended), not before every `/optivem:refine`. Triage never moves a ticket to the ready queue: only `/optivem:refine` does, taking the top-priority backlog tickets this sets.
+Sort the backlog: triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then ask before closing each done, obsolete or duplicate one (with the evidence and a recommended answer) and set priorities (a default). Triage never closes a ticket without the user's approval. Its own command: a full pass costs about 1k tokens per open issue, so it runs now and then (weekly, or unattended), not before every `/optivem:refine`. Triage never moves a ticket to the ready queue: only `/optivem:refine` does, taking the top-priority backlog tickets this sets.
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Settings: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys). Questions follow `/optivem:refine`'s rules (`${CLAUDE_SKILL_DIR}/../refine/SKILL.md`: **Always surface a recommended answer**, **Ask one by one**); the report, defaults and plugin gaps follow the [shared rules](../shared-rules.md) (**Report format**, **Stage prefix and Next line**, **Defaults, not questions**, **Discussion tickets**, **Human tickets**, **Plugin gaps**).
 
@@ -13,9 +13,9 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 ## Run
 
 1. **Classify** (Process and Output below) in a read-only subagent: an `Agent` with `subagent_type: "general-purpose"` and `model: "sonnet"`, whose prompt names this file's absolute path (sections Workspace mode, Repo board, Process, Output), the absolute path of `$S`, the repos and clone paths, the tracking repo (`bash "$S/config.sh" --get strategyRepo <clone>`; null: the repo being triaged; `"none"`: no triage set, every open issue), forbids any write to the repo or GitHub (no issue, label, board, file or git change; scratch files outside the clone are fine), tells it to **fetch once, parse locally** (save each raw list response to a scratch file, and on a parsing error of its own re-parse that saved file, never call GitHub again for data it already holds) and asks it to return only the report and its questions, plus any plugin-gap drafts. Its evidence reads stay out of this session.
-2. **Ask**: print the report, then ask its **Questions** one by one, each opening with *"Question N of M (x%)"* (no time left: one-shot classification), and the apply step printing *"Issue N of M (x%)"* per issue it changes. **`--unattended`** (nobody answers): ask nothing; apply only the defaults, and list the questions under **Needs your attention** with their recommended answers.
-3. **Apply** (below): the defaults and the approved rest.
-4. **Hand back** in the Report format: the Verdict; **Needs your attention** (unanswered questions, denied closes with their ready-to-run command, the discussion warning); **FYI** (the report's counts, each close, priority change and label, the subagent's reported tokens in plain terms). **Next up for refine** (after Apply, so the new priorities count): the refs and titles of the tickets a plain `/optivem:refine` would take, computed exactly as refine's **Steps** step 2 does (the same `board.sh list backlog --json` or `priority.sh open-list` call, `workable: true` only, sorted by priority label with `P0` first and none counting as `P2`, then oldest, cut to `refineLimit` from `config.sh --get refineLimit <clone>`, all when null); a list longer than 10 shows the first 10 and *"and N more"*; empty: say so. Workspace mode: per repo, repos in `repoPriority` order. **Next**, from what the report found: workable backlog tickets: *"Next: `/optivem:refine` (or `--top <N>`) readies the top-priority ones"*; the ready queue already holds tickets: also *"`/optivem:implement` works the N ready ones"*; neither: say the board is clear.
+2. **Ask**: print the report, then ask its **Questions** one by one, each opening with *"Question N of M (x%)"* (no time left: one-shot classification), and the apply step printing *"Issue N of M (x%)"* per issue it changes. **`--unattended`** (nobody answers): ask nothing and close nothing; apply only the defaults, and list the questions under **Needs your attention** with their recommended answers, each proposed close with its evidence and its ready-to-run close command (absolute script path, the comment text beside it).
+3. **Apply** (below): the defaults and the approved rest. A close happens only on a clear yes.
+4. **Hand back** in the Report format: the Verdict; **Needs your attention** (unanswered questions, proposed closes not asked in `--unattended` or denied, each with its ready-to-run command, the discussion warning); **FYI** (the report's counts, each approved close, priority change and label, the subagent's reported tokens in plain terms). **Next up for refine** (after Apply, so the new priorities count): the refs and titles of the tickets a plain `/optivem:refine` would take, computed exactly as refine's **Steps** step 2 does (the same `board.sh list backlog --json` or `priority.sh open-list` call, `workable: true` only, sorted by priority label with `P0` first and none counting as `P2`, then oldest, cut to `refineLimit` from `config.sh --get refineLimit <clone>`, all when null); a list longer than 10 shows the first 10 and *"and N more"*; empty: say so. Workspace mode: per repo, repos in `repoPriority` order. **Next**, from what the report found: workable backlog tickets: *"Next: `/optivem:refine` (or `--top <N>`) readies the top-priority ones"*; the ready queue already holds tickets: also *"`/optivem:implement` works the N ready ones"*; neither: say the board is clear.
 
 ## Workspace mode (`--workspace`)
 
@@ -37,7 +37,7 @@ Read the ready queue, in board order (each line is `<item-id> <ref> <title>`, op
 bash "$BOARD" -C <target clone dir> list ready     # the queue's current order
 ```
 
-Issues in the queue (or in a later status) are classified too, but never moved; one found done, obsolete or a duplicate is closed like any other.
+Issues in the queue (or in a later status) are classified too, but never moved; one found done, obsolete or a duplicate is proposed for closing like any other.
 
 ## Process
 
@@ -47,7 +47,7 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
 3. **Compare against current repo state.** Evidence comes from local clones under the workspace root (`bash "$S/workspace.sh"`). Start with the target repo's own clone, then scan the other repos that are relevant to the issue: repos the issue text names or links (`owner/repo#N`, repo names, paths), and repos the target repo depends on (e.g. workflow `uses:`, package manifests, submodules). Use Glob/Grep/Read on the local copies. Do **not** use `gh api` to read files from external repos.
 4. **Classify each issue** into exactly one bucket:
    - **done**: the change described has been made and every Done-when item is met. Cite the file path + evidence. A parent whose only open sub-issues are `human` live-check tickets counts as done (see Auto-close in the implement skill).
-   - **code done, live check left**: the code shipped (cite the evidence), but a Done-when item is still a live check only a person can do (a check by eye, a run in their account, a real device). Not done. The live check is split into its own `human` ticket (a default, Apply) so the code ticket can close.
+   - **code done, live check left**: the code shipped (cite the evidence), but a Done-when item is still a live check only a person can do (a check by eye, a run in their account, a real device). Not done. The live check is split into its own `human` ticket (a default, Apply); closing the code ticket is asked.
    - **obsolete**: the premise no longer applies (feature removed, approach abandoned, superseded by a different decision). Explain why.
    - **duplicate/merge**: overlaps with another issue. Name the other issue number and what to merge into what.
    - **still-valid**: work remains. One-line reason.
@@ -77,16 +77,16 @@ A single markdown report with these sections:
 - Total open: N
 - Done: N   Code done, live check left: N   Obsolete: N   Duplicate: N   Still-valid: N   Unclear: N
 
-## Done (closed by default)
+## Done (close: ask, with the evidence)
 - #NN — <title> — <evidence: file:line or brief explanation>
 
-## Code done, live check left (split by default: the live check becomes a `human` sub-issue, the code ticket closes)
+## Code done, live check left (split by default: the live check becomes a `human` sub-issue; closing the code ticket is asked)
 - #NN — <title> — <code evidence> — live check: <the person's check>
 
-## Obsolete (closed by default)
+## Obsolete (close: ask, with the reason)
 - #NN — <title> — <why no longer relevant>
 
-## Duplicate / Merge (closed by default)
+## Duplicate / Merge (close: ask, with the overlap)
 - #NN → merge into #MM — <what overlaps>
 
 ## Still-valid (keep open)
@@ -123,20 +123,20 @@ A single markdown report with these sections:
 
 Keep each bullet to one line. Do not pad.
 
-**Questions** (asked one by one in Run step 2), each about a ticket with the answer **Defer permanently (close as not planned)** among its options (a ticket worth keeping on record but never worked is closed, not kept open under a label; reopening it brings it back), only what is the user's judgment: each `parked` issue found in the ready queue (move back to backlog, recommended, or remove `parked`), close #… as not planned (a `P3` untouched for 90 days, an issue you think is not worth doing: each with a recommendation), and each **unclear** issue's question. Priorities, drift labels, leftover plan deletions and label creation are defaults, listed in the report, not asked. Likewise a reversible choice about something only the plugin's own skills or scripts consume (e.g. an internal script's output format) is a default under FYI, not a question; each question is written effect-first in plain user terms (see **Ask one by one** in refine's SKILL.md).
+**Questions** (asked one by one in Run step 2, ordered by confidence, never one "accept all" for several tickets), each about a ticket with the answer **Defer permanently (close as not planned)** among its options (a ticket worth keeping on record but never worked is closed, not kept open under a label; reopening it brings it back), only what is the user's judgment: each proposed close (done, obsolete, duplicate, and the code ticket of a live-check split: the evidence, a recommended answer, *Keep open* as the alternative; only a clear yes closes), each `parked` issue found in the ready queue (move back to backlog, recommended, or remove `parked`), close #… as not planned (a `P3` untouched for 90 days, an issue you think is not worth doing: each with a recommendation), and each **unclear** issue's question. Priorities, drift labels, leftover plan deletions and label creation are defaults, listed in the report, not asked. Likewise a reversible choice about something only the plugin's own skills or scripts consume (e.g. an internal script's output format) is a default under FYI, not a question; each question is written effect-first in plain user terms (see **Ask one by one** in refine's SKILL.md).
 
 ## Apply
 
-**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, the live-check splits, merging a duplicate's missing detail into the issue it duplicates, the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), re-pointing or removing stale blockers, and deleting leftover plans (listed under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for `/optivem:discuss`.
+**Defaults** (not asked, listed in the report): the live-check splits (creating the `human` child, not closing the code ticket), the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), re-pointing or removing stale blockers, and deleting leftover plans (listed under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for `/optivem:discuss`. **Closes are never defaults**: triage closes a ticket only after the user's yes to its question.
 
-Apply the defaults and the approved rest:
+Apply the defaults and the approved rest (a close only with its yes; none in `--unattended`):
 
-Close = write the comment to a file, then `bash "$S/close.sh" <repo>#<N> <comment-file> --reason <reason>` (comments, then closes; one call an allow rule covers). A denied close leaves the issue open: list it under **Needs your attention** with the ready-to-run command (absolute script path, the comment text beside it):
+Close = write the comment to a file, then `bash "$S/close.sh" <repo>#<N> <comment-file> --reason <reason>` (comments, then closes; one call an allow rule covers). A denied close leaves the issue open: list it under **Needs your attention** with the ready-to-run command (absolute script path, the comment text beside it). Each close below is for an approved ticket only:
 
 - **Done**: reason `completed`, comment `Done: <evidence>`.
 - **Obsolete, not for now, or Defer permanently** (the user's answer): reason `not_planned`, comment `<why>` (one line; for a deferral: `Deferred permanently: <why>`).
-- **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M.
-- **Code done, live check left**: create the live check as its own ticket, `gh api repos/<repo>/issues -f title="Check live: <what>" -F body=@<file> -f 'labels[]=human'` (body: the check's steps and its Done when, `Split from <repo>#<N>`), link it, `bash "$S/link.sh" sub-issue <repo>#<N> <repo>#<child>`, then close the code ticket as **Done** with the comment `Code done: <evidence>. The live check continues in <repo>#<child>.` The child stays open and linked until the user confirms it (`/optivem:walk`).
+- **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M (done only once the close is approved).
+- **Code done, live check left**: create the live check as its own ticket, `gh api repos/<repo>/issues -f title="Check live: <what>" -F body=@<file> -f 'labels[]=human'` (body: the check's steps and its Done when, `Split from <repo>#<N>`), link it, `bash "$S/link.sh" sub-issue <repo>#<N> <repo>#<child>`, then, once the user approved it, close the code ticket as **Done** with the comment `Code done: <evidence>. The live check continues in <repo>#<child>.` The child stays open and linked until the user confirms it (`/optivem:walk`).
 - **Stale blocker** (the one exception to "triage never edits issue text"): with a replacement #R, add the new link first (`bash "$S/link.sh" blocked-by <repo>#<N> <repo-of-R>#<R>`), then remove the old (`bash "$S/link.sh" unblock <repo>#<N> <blocker-ref>`); rewrite only the line of the body naming the old blocker (`waits on #OLD` becomes `waits on #R`; `gh api -X PATCH repos/<repo>/issues/<N> -F body=@<file>`, the rest of the body unchanged) and comment `Blocker <old> was closed (<evidence>); now waits on <new>`. Without a replacement (closed as completed): `unblock` only, with the same comment. List each under FYI with the evidence. Keep the text and the link in agreement: if either call fails, report it under Needs your attention.
 - **Discussion** and **human**: `gh api -X POST repos/<repo>/issues/<N>/labels -f 'labels[]=<discussion|human>'` for each issue in the report's Labelled discussion and Labelled human sections.
 - **Priority**: create the missing labels (`bash "$PRI" -C <target clone dir> create`), then for each issue whose label changes, `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (it removes the old priority label).
@@ -146,7 +146,8 @@ Closed issues move to the done status through the board's "Item closed" workflow
 
 ## Rules
 
-- Read-only until Apply. Then run only the default and approved closes (with their closing comment), duplicate merges, live-check splits (the `human` child and its sub-issue link), stale-blocker re-points, plan deletions, label creation and `discussion`, `human` and priority labels. Triage moves no Status. Never add other comments, edit other bodies (except the one blocker line of a stale blocker) or change other labels.
+- Never close a ticket without the user's approval; `--unattended` closes nothing.
+- Read-only until Apply. Then run only the approved closes (with their closing comment), duplicate merges, live-check splits (the `human` child and its sub-issue link), stale-blocker re-points, plan deletions, label creation and `discussion`, `human` and priority labels. Triage moves no Status. Never add other comments, edit other bodies (except the one blocker line of a stale blocker) or change other labels.
 - Never use `gh api` to read external repo file contents. Use local clones under the workspace root.
 - Do not create plan files or intermediate docs. Return the report inline.
 

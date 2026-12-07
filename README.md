@@ -44,7 +44,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | Command | What it does |
 |---|---|
 | `/optivem:create` | Turn an idea, bug, failure, hand-off, list or transcript into well-formed GitHub issues in the right repos; `--repo`, `--type`, `--priority` |
-| `/optivem:triage` | Sort the backlog: close what is done, obsolete or duplicate with evidence, give the rest a priority; `--repo`, `--workspace` |
+| `/optivem:triage` | Sort the backlog: propose closing what is done, obsolete or duplicate with evidence (you approve each), give the rest a priority; `--repo`, `--workspace` |
 | `/optivem:refine` | With you present: a testable Done when, every open question asked once, big tickets split, ready tickets moved to the ready queue; changes no code |
 | `/optivem:implement` | Work the ready queue unattended, asking nothing: red pipelines first, then each ticket implemented, verified, committed and closed; parks what needs a decision; `--repo`, `--workspace`, `--top <N>`, refs |
 | `/optivem:status` | Read-only: tickets per board status, red pipelines and what waits on you; `--audit` compares your setup with what Claude Code offers |

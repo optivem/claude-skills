@@ -21,7 +21,7 @@ So the user always knows which stage asked or reported, `/optivem:triage`, `/opt
 
 ## Defaults, not questions
 
-Reversible actions are done without asking and listed in the final summary (CONTRIBUTING.md's Approvals table): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found, Bugs for untracked pipeline failures, the tracking issue), creating missing plugin labels (`P0`–`P3`, `discussion`, `spike`, `parked`: `bash "$S/priority.sh" -C <clone dir> create`), priority labels and closes with an evidence comment (`/optivem:triage`), sub-issue splits and refined bodies (`/optivem:refine`), blocked-by and sub-issue links, and **closing finished tickets** (see **Auto-close** in [implement/SKILL.md](implement/SKILL.md)).
+Reversible actions are done without asking and listed in the final summary (CONTRIBUTING.md's Approvals table): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found, Bugs for untracked pipeline failures, the tracking issue), creating missing plugin labels (`P0`–`P3`, `discussion`, `spike`, `parked`: `bash "$S/priority.sh" -C <clone dir> create`), priority labels (`/optivem:triage`; its closes are asked, never defaults), sub-issue splits and refined bodies (`/optivem:refine`), blocked-by and sub-issue links, and **closing finished tickets** (see **Auto-close** in [implement/SKILL.md](implement/SKILL.md)).
 
 **Never delete an issue**: a deleted issue loses its history, comments and links, and a hook blocks `gh issue delete` and the GraphQL `deleteIssue` mutation. Retire a ticket by closing it (not planned, duplicate or completed) with an evidence comment (`close.sh`).
 

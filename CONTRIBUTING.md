@@ -110,7 +110,7 @@ Decided in optivem/claude-skills#64 and #94 (2026-12-05). A default is done with
 |---|---|---|
 | Creating issues: new tickets, sub-issues, follow-ups, a tracker for a blocker, Bugs for untracked pipeline failures, the `implement` tracking issue | Default | Reversible (close it); asking keeps you in the loop for no gain |
 | Blocked-by and sub-issue links | Default | Reversible (remove the link) |
-| Triage closes with an evidence comment (done, duplicate, obsolete) | Default | Reversible (reopen); the comment carries the evidence |
+| Triage closes a ticket (done, duplicate, obsolete) | Ask, one question per ticket with the evidence; never a default, none in `--unattended` (optivem/claude-skills#377) | A wrong close silently removes real work from the backlog |
 | Triage priorities (drift: the label follows your rank), refined tickets placed in the ready queue by priority, deleting plans of closed issues, creating missing plugin labels | Default (optivem/claude-skills#110, #111) | Reversible (relabel, drag, git revert); your existing rank is never moved |
 | Closing as not planned (an issue not worth doing) | Asked | A product judgment |
 | Sub-issue splits and refined issue bodies | Default | Reversible (edit history, close the sub-issue) |
