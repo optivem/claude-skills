@@ -9,6 +9,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
+export OPTIVEM_BODY_SETTLE=0
 
 # gh stub: `gh api repos/o/r/issues/5 --jq ...` prints the stored body; `gh api -X PATCH ... -F body=@file` stores it,
 # except the first $STUB_DROP PATCHes, which are accepted and lost (another session's write won).
@@ -24,6 +25,8 @@ while [ $# -gt 0 ]; do
 done
 if $patch; then
   n="$(cat "$STUB_DIR/patches" 2>/dev/null || echo 0)"; echo $((n + 1)) > "$STUB_DIR/patches"
+  if [ -n "${STUB_RACE:-}" ] && [ "$n" -eq 0 ]; then printf '%s
+' "$STUB_RACE" >> "$STUB_DIR/body"; exit 0; fi   # another session's write landed after ours and dropped it
   [ "$n" -lt "${STUB_DROP:-0}" ] || cp "$file" "$STUB_DIR/body"
   exit 0
 fi
@@ -32,7 +35,7 @@ SH
 chmod +x "$tmp/bin/gh"
 
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
-body() { printf '%b' "$1" > "$STUB_DIR/body"; rm -f "$STUB_DIR/patches"; unset STUB_DROP; }
+body() { printf '%b' "$1" > "$STUB_DIR/body"; rm -f "$STUB_DIR/patches"; unset STUB_DROP STUB_RACE; }
 run() { out="$(bash "$scripts/issue-body.sh" "$@" 2>"$tmp/err")"; rc=$?; }
 has() { grep -qxF -- "$1" "$STUB_DIR/body"; ok "body has: $1" $?; }
 lacks() { ! grep -qxF -- "$1" "$STUB_DIR/body"; ok "body lacks: $1" $?; }
@@ -60,6 +63,7 @@ case=already-ticked; body '## Open questions\n- [x] Pick A or B? - Recommended: 
 run o/r#5 --decision "- Pick A or B?: A (mine)" --tick "Pick A or B?"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "names the ticked line" "$(grep -qx 'already decided elsewhere: - \[x\] Pick A or B? - Recommended: A' <<<"$out"; echo $?)"
+ok "prints their answer" "$(grep -qx 'their answer: - Pick A or B?: B (other session)' <<<"$out"; echo $?)"
 lacks "- Pick A or B?: A (mine)"; has "- Pick A or B?: B (other session)"
 
 case=no-match; body "$B"
@@ -75,13 +79,22 @@ run o/r#5 --decision "- n: y (d)"
 ok "exit 0 after one dropped write (got $rc: $(cat "$tmp/err"))" "$rc"; has "- n: y (d)"
 ok "two PATCHes" "$([ "$(cat "$STUB_DIR/patches")" -eq 2 ]; echo $?)"
 
+case=late-overwrite; body '## Decisions
+- first: yes
+'
+export STUB_RACE='- other: late'
+run o/r#5 --decision "- mine: ok"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"; has "- mine: ok"
+ok "two PATCHes (the late write was re-applied over)" "$([ "$(cat "$STUB_DIR/patches")" -eq 2 ]; echo $?)"
+unset STUB_RACE
+
 case=fails-loudly; body "$B"; export STUB_DROP=5
 run o/r#5 --decision "- n: y (d)"
 ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says not in its body" "$(grep -q 'not in its body' "$tmp/err"; echo $?)"
 unset STUB_DROP
 
 case=bad-args
-run o/r#5; ok "no change given: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+run o/r#5; ok "usage names the flags" "$(grep -q -- "--decision" "$tmp/err"; echo $?)"; ok "no change given: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 run notaref --decision x; ok "bad ref: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
 
 echo "issue-body: $pass passed, $fail failed"

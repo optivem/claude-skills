@@ -63,7 +63,7 @@ Plus one agent, `implementer`, that implements one lane of tickets on behalf of 
 ## Running sessions in parallel
 
 - **`/optivem:implement`, one repo per session**: safe. Each session has its own clone, claims and working tree.
-- **`/optivem:discuss` in several sessions with disjoint topics** (different refs, or different `--repo`): safe. A session re-reads each ticket before it asks, and a write that finds its question already answered keeps the other answer ("already decided elsewhere").
+- **`/optivem:discuss` in several sessions with disjoint topics** (different refs, or different `--repo`): safe. A session re-reads each ticket before it asks, and a write re-reads the body before and after, so a lost line is detected and re-written (two writes in the same instant can still race), and one that finds its question already answered keeps the other answer ("already decided elsewhere").
 - **`/optivem:discuss` alongside `/optivem:implement`**: safe.
 - **`/optivem:implement` in two sessions on the same repo**: not supported yet (the same login claims, one shared working tree, run-wide steps done twice). Run it once and let its lanes work in parallel.
 - **Several repos at once**: one session is enough, `/optivem:implement --repo a --repo b` (or `--workspace`).

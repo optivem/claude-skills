@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Edit an issue body safely when two sessions may write at once (optivem/claude-skills#319): re-read the body, apply the
-# one-line change, PATCH, read it back and check the change is there, and retry once. discuss, refine, implement and
-# create use it wherever they write a `## Decisions` line or tick an `## Open questions` checkbox, never a hand-made
-# read-modify-write PATCH (it drops the other session's line).
+# Edit an issue body with less risk when two sessions may write at once (optivem/claude-skills#319): re-read the body,
+# apply the one-line change, PATCH, wait briefly (OPTIVEM_BODY_SETTLE seconds, default 2), re-read and check the change
+# is still there; if a racing write overwrote it, re-apply it (one retry). GitHub has no compare-and-swap on bodies, so
+# two writes in the very instant between one's read and its PATCH can still race; a lost line is detected and
+# re-written, not prevented. discuss, refine, implement and create use it wherever they write a `## Decisions` line or
+# tick an `## Open questions` checkbox, never a hand-made read-modify-write PATCH. The body is normalised to LF line endings.
 #
 # Usage: issue-body.sh <owner/repo#N> [--decision "<line>"] [--tick "<question text>"]...
 #   --decision "<line>"  append the line (a `- ...` bullet) at the end of the `## Decisions` section (added at the end of
@@ -15,7 +17,7 @@
 # Exit codes: 0 ok (written, or already decided elsewhere), 1 error, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '8,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--decision "<line>"] [--tick "<question text>"]...' >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
 ref="" decision="" ticks=()
@@ -40,7 +42,7 @@ read_body() { gh api "repos/$repo/issues/$num" --jq '.body // ""' | tr -d '\r' >
 # Build $tmp/new from $tmp/body; $skipped names what another session already did.
 apply() {
   cp "$tmp/body" "$tmp/new"
-  skipped=""
+  skipped="" theirs=""
   local t m
   for t in ${ticks[@]+"${ticks[@]}"}; do
     m="$(awk -v t="$t" 'index($0, t) && $0 ~ /^[[:space:]]*- \[ \]/' "$tmp/new" | wc -l | tr -d ' ')"
@@ -48,7 +50,9 @@ apply() {
       local done_line
       done_line="$(grep -E '^[[:space:]]*- \[[xX]\]' "$tmp/new" | grep -F -m1 -- "$t" || true)"
       [ -n "$done_line" ] || die "tick match count 0 for '$t' in $ref: no open question contains it; check the text"
-      skipped="$done_line"; continue
+      skipped="$done_line"
+      theirs="$(grep -vE '^[[:space:]]*- \[[ xX]\]' "$tmp/new" | grep -E '^[[:space:]]*- ' | grep -F -m1 -- "$t" || true)"
+      continue
     fi
     [ "$m" -eq 1 ] || die "tick match count $m for '$t' in $ref: use more of the question's text"
     awk -v t="$t" '!d && index($0, t) && $0 ~ /^[[:space:]]*- \[ \]/ { sub(/- \[ \]/, "- [x]"); d = 1 } { print }' "$tmp/new" > "$tmp/new2"
@@ -90,12 +94,13 @@ for attempt in 1 2; do
   read_body
   apply
   if cmp -s "$tmp/body" "$tmp/new"; then
-    [ -z "$skipped" ] || echo "already decided elsewhere: $skipped"
+    [ -z "$skipped" ] || { echo "already decided elsewhere: $skipped"; [ -z "$theirs" ] || echo "their answer: $theirs"; }
     exit 0
   fi
   gh api -X PATCH "repos/$repo/issues/$num" -F "body=@$tmp/new" >/dev/null || die "could not write the body of $ref; check gh auth"
+  sleep "${OPTIVEM_BODY_SETTLE:-2}"   # let a racing write that landed after ours show up in the re-read
   if verify; then
-    [ -z "$skipped" ] || echo "already decided elsewhere: $skipped"
+    [ -z "$skipped" ] || { echo "already decided elsewhere: $skipped"; [ -z "$theirs" ] || echo "their answer: $theirs"; }
     echo "recorded: $ref"
     exit 0
   fi
