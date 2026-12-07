@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install (or check) a user-level SessionStart hook that keeps the optivem plugin current, in cloud sessions
-# (optivem/claude-skills#158) and on computers (#169; renamed from cloud-hook.sh, #174). A cloud environment's setup script runs once and its result is cached: new sessions
+# (optivem/claude-skills#158) and on computers (#169, #174). A cloud environment's setup script runs once and its result is cached: new sessions
 # start from that disk snapshot, so the install it made is never updated. The plugin's own SessionStart hook can't
 # fix that from an install that predates it, so this hook lives in ~/.claude/settings.json (part of the snapshot)
 # and runs whatever version is installed: it refreshes the marketplace clone, then runs that clone's

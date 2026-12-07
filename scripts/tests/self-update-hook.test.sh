@@ -151,9 +151,5 @@ printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/
 lockrun >/dev/null
 check "stale lock (older than 120 s) is taken over" 'grep -q marketplace "$tmp/claude.log"'
 
-# The old name still works for one release (optivem/claude-skills#174): a shim forwarding to self-update-hook.sh.
-check "old cloud-hook.sh: --print forwards" '[ "$(bash "$scripts/cloud-hook.sh" --print)" = "$(bash "$scripts/self-update-hook.sh" --print)" ]'
-bash "$scripts/cloud-hook.sh" --nope >/dev/null 2>&1; check "old cloud-hook.sh: exit code forwards" '[ $? -eq 2 ]'
-
 echo "self-update-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
