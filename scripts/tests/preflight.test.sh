@@ -270,5 +270,16 @@ STUB_LATEST=2.1.0 run
 check "unreadable settings: a warn, not a silent ok" 'grep -q "^warn deny rules: can.t read" <<<"$out" && ! grep -q "^ok deny rules" <<<"$out"'
 rm -f "$HOME/.claude/settings.json"
 
+# Unpushed commits (optivem/claude-skills#351): a clone ahead of its upstream gets one warn line, the oldest commit named.
+up="$tmp/up"; git init -q -b main "$up"; git -C "$up" remote add origin https://github.com/a/b.git
+git -C "$up" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "base"
+git -C "$up" update-ref refs/remotes/origin/main HEAD; git -C "$up" config branch.main.remote origin; git -C "$up" config branch.main.merge refs/heads/main
+out="$(bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
+check "in sync with the upstream: no unpushed line" '! grep -q "^warn unpushed" <<<"$out"'
+git -C "$up" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "first held back"
+git -C "$up" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "second held back"
+out="$(bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
+check "ahead of the upstream: one warn line with the count and the oldest commit" '[ "$(grep -c "^warn unpushed " <<<"$out")" -eq 1 ] && grep -q "^warn unpushed a/b: 2 commit(s) ahead of origin/main, oldest: [0-9a-f]* first held back;" <<<"$out"'
+
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

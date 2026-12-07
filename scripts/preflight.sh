@@ -31,6 +31,8 @@
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150), and each other branch on the remote in a
 # trunk-based repo (one `warn stray-branch` line: 0 commits ahead = delete command as the fix, else unique work, optivem/claude-skills#278),
+# commits the clone holds that are ahead of its upstream (one `warn unpushed` line naming the count and the oldest
+# commit: the run's first push would send them too, optivem/claude-skills#351),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
 # installed plugin is older than the version on main (`version.sh --check --status`: the same cached answer as the
@@ -370,6 +372,16 @@ for d in "${dirs[@]}"; do
   fi
 
   [ -z "$slug" ] || slugs+=("$slug")
+
+  # Commits the clone holds that were never pushed: the run's first push (commit.sh) sends them too (optivem/claude-skills#351).
+  # No upstream: nothing to compare with, no line.
+  if up="$(git -C "$top" rev-parse -q --abbrev-ref '@{u}' 2>/dev/null)" && [ -n "$up" ]; then
+    n="$(git -C "$top" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)"
+    if [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ]; then
+      oldest="$(git -C "$top" log --reverse --format='%h %s' '@{u}..HEAD' 2>/dev/null | head -n 1)"
+      warn "unpushed $name: $n commit(s) ahead of $up, oldest: $oldest; the run's first push sends them too (they may have been held back on purpose, e.g. a review gate); fix: git -C $top log $up..HEAD to review them, or push them yourself first"
+    fi
+  fi
 
   # trunk-based commits go to the default branch; a session branch (a cloud harness makes one) would strand them.
   strategy="$(bash "$here/config.sh" --get branchingStrategy "$top" 2>/dev/null | tr -d '\r' || true)"
