@@ -97,6 +97,7 @@ How `/optivem:implement` runs:
 | `/optivem:pause` | Pause work safely, after a read-only safety check (`scripts/pause-check.sh`; see below): stops background tasks, commits and pushes everything, leaves a **Resume notes** comment and the right board status on every touched issue, updates active plans, and ends with the resume command and "Safe to /clear" or why not. Formerly `/optivem:commit --stop`. Only runs when you type it |
 | `/optivem:setup` | Check, create or change your settings (safe to re-run). Checks prerequisites and creates your settings files, working out values from your boards and workspace and confirming each with you. `/optivem:setup "<change>"` (e.g. `"turn off In Review, except shop"`) changes settings across the workspace: your file for the rule, repo files for the exceptions, one diff to confirm, one commit per repo. `--update` updates the plugin. Only runs when you type it |
 | `/optivem:version` | Print the plugin version this session runs, the version on `main`, and whether an update is waiting (read-only). |
+| `/optivem:audit-tokens` | Review a repo's `CLAUDE.md`, `.claude/` and `~/.claude/` (and this plugin's own skills when run in its repo) for token waste: follows `@path` includes, accepts a load-frequency weight ("atdd-test runs ~10× per ticket"), proposes behaviour-preserving edits and files what it doesn't apply. Only you start it. |
 
 Plus one agent, `issue-worker`, that implements one lane of tickets (one commit each) on behalf of `/optivem:implement` when a run has several tickets or a broad change; a single small ticket is done in the session itself, which costs fewer tokens.
 
@@ -135,7 +136,6 @@ The plugin had more commands before v1.0.0. Each old command maps to a new comma
 | `/optivem:sync` | `/optivem:commit --sync` |
 | `/optivem:stop`, `/optivem:commit --stop` | `/optivem:pause` |
 | `/optivem:update` | `/optivem:setup --update` |
-| `/optivem:audit-tokens` | Removed from the plugin: maintainer tooling in this repo's `.claude/skills/audit-tokens/` |
 | `/optivem:coordinate-plans`, `/optivem:check-consistency` | Removed (optivem/claude-skills#60) |
 
 ## What's inside
