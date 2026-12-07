@@ -5,7 +5,8 @@
 # Prints one line, exit 0:
 #   taken <reason>   the ticket's own ref (`<owner/repo>#N` or `#N`, not `#N0`) appears in the clone's uncommitted
 #                    diff (with the changed files' age in minutes), or a `plans/<N>-*.md` has a `Picked up by agent` marker
-#   fyi <reason>     the clone is dirty but no diff names the ticket: not a claim, the run goes on
+#   fyi <reason>     the clone has tracked changes but no diff names the ticket: not a claim, the run goes on (an untracked
+#                    file that does not name the ticket, e.g. a crash dump, is no change worth an FYI: `free`, #359)
 #   free             nothing local
 # Exit codes: 0 ok, 2 bad arguments, 1 not a git clone.
 set -euo pipefail
@@ -48,4 +49,6 @@ while IFS= read -r f; do
   hit="${hit:+$hit, }$f ($(( (now - mt) / 60 )) min ago)"
 done <<<"$files"
 if [ -n "$hit" ]; then echo "taken the uncommitted diff names $ref: $hit"; exit 0; fi
+# Only untracked files left (none names the ticket): not another session's work worth an FYI per ticket (optivem/claude-skills#359).
+if ! git -C "$top" status --porcelain 2>/dev/null | grep -qv '^??'; then echo free; exit 0; fi
 echo "fyi the clone has uncommitted changes that do not name $ref (another session's work?)"

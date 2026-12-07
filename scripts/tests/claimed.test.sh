@@ -36,7 +36,14 @@ printf '# Plan\n> Picked up by agent — host at 2026-12-07T10:00:00Z\n' >"$tmp/
 out="$(run o/r#9)"
 check "a plan's Picked-up marker is taken" '[[ "$out" == taken*plans/9-thing.md* ]]'
 out="$(run o/r#8)"
-check "a plan for another ticket is not a claim (only an untracked dir: fyi)" '[[ "$out" == fyi* ]]'
+check "a plan for another ticket is not a claim (only an untracked dir: free, no FYI)" '[ "$out" = free ]'
+echo "crash dump" >"$tmp/r/bash.exe.stackdump"
+out="$(run o/r#8)"
+check "an untracked file that does not name the ticket: free, no FYI (optivem/claude-skills#359)" '[ "$out" = free ]'
+echo "other work" >>"$tmp/r/a.txt"
+out="$(run o/r#8)"
+check "a tracked change next to the untracked file: still an FYI" '[[ "$out" == fyi* ]]'
+g checkout -q -- a.txt
 
 echo "claimed.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
