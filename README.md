@@ -258,7 +258,7 @@ stateDiagram-v2
     class InReview,InAcceptance,InQa optional
 ```
 
-Labels sit beside the status, not in the flow: `discussion` (settled in `/optivem:discuss`), `human` (closed in `/optivem:walk`), `parked` (waits on a decision) and `P0`–`P3`.
+Labels sit beside the status, not in the flow: `discussion` (settled in `/optivem:discuss`), `human` (closed in `/optivem:walk`), `parked` (waits on a decision; never worked or moved to ready automatically) and `P0`–`P3`. To defer a ticket for good, close it as not planned (`/optivem:triage` offers *Defer permanently* when it asks about a ticket); reopen it to bring it back.
 
 The optional roles are off until you set them, e.g. `"inReview": "In Review"`, `"inAcceptance": "In Acceptance"`, `"inQa": "In QA"`. With none of `inReview`, `inAcceptance` or `inQa` set, `/optivem:implement` closes an issue as soon as its work is verified. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), refine has no separate queue to move tickets to; add a separate Backlog column. A repo with no linked board, or with `repoBoard: "none"`, uses [status labels](#status-labels) when it has them, and otherwise skips every board step. With no board and no status labels, `/optivem:implement` with no arguments solves from the open list without asking (an unrefined ticket there is skipped, not parked), and mentions under FYI that `/optivem:setup` adds a board (optivem/claude-skills#113); `/optivem:create` creates the issue off-board. The **open list** is open, unassigned, non-`parked` issues, by priority label, then oldest first (after blocked-by links), up to `queueLimit` per run (no limit by default); with `repoBoard: "none"`, `implement` uses it without asking.
 
