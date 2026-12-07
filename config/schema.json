@@ -153,7 +153,7 @@
         "string",
         "null"
       ],
-      "description": "Custom command reporting CI status across the workspace. null = scripts/actions.sh (REST): per repo the latest run of each workflow on the default branch, and the open issues tracking each failure."
+      "description": "Custom command reporting CI status across the workspace (implement runs it with a 60 s limit, as `<command> --repo <repo>` in single-repo mode, falling back to scripts/actions.sh on a timeout or failure). null = scripts/actions.sh (REST): per repo the latest run of each workflow on the default branch, and the open issues tracking each failure."
     },
     "improvementRepo": {
       "type": [
