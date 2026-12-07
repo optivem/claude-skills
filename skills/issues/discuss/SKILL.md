@@ -41,7 +41,7 @@ Show the **agenda** (a numbered list: ref, title, kind, why it is at this place)
 
 For each topic, in agenda order:
 
-1. **Prepare** before showing it, read-only: the body, its comments, and the code or docs it concerns (local clone; never `gh api` for file contents). A discussion ticket without a findings comment gets your research now.
+1. **Prepare** before showing it, read-only: the body, its comments (`bash "$S/comments.sh" <owner/repo>#<N>`, the repo's own people only; never a raw `gh api .../comments`), and the code or docs it concerns (local clone; never `gh api` for file contents). A discussion ticket without a findings comment gets your research now.
 2. **Brief** in chat, short enough to read on a phone: the question in one line; what is known (findings, constraints, what depends on it); the options (two to four), each with its main trade-off; **your recommendation** and why, in one or two sentences.
 3. **Ask** (`AskUserQuestion`, one question starting with *"Question N of M:"*, N the topic's agenda number and M the agenda's length, then naming `<owner/repo>#N` and the choice; several open questions on one ticket count one number each, M growing to match, and asking again after a clarification keeps the number; optivem/claude-skills#210): your recommendation first, marked `(Recommended)`; the other options; **Later** (keep it open, move on). Free text is always possible: the user may push back or ask for more; answer, then ask again. Only open questions on the same ticket may share a dialog (up to 4).
 4. **Record** the answer at once (defaults, no further question):

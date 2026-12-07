@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# The download-and-run deny list (optivem/claude-skills#279): permission rules that refuse shell commands which download
+# and execute code (an obfuscated `iex (irm ...)` one-liner, `curl ... | bash`), the kind of command a bait comment on an
+# issue tells a reader to paste. The list lives in one place, config/deny-rules.json; /optivem:setup writes it into the
+# user settings and preflight.sh reports when it is missing.
+#
+# Usage: deny-rules.sh --list       print every rule, one per line
+#        deny-rules.sh --missing    print the rules ~/.claude/settings.json (permissions.deny) lacks, one per line; nothing: all there
+#        deny-rules.sh --write      merge the missing rules into permissions.deny of ~/.claude/settings.json (creates the
+#                                   file; de-duplicated; every other key and the user's own entries are kept; idempotent)
+# Exit codes: 0 ok, 1 settings.json is not valid JSON (left as it is) or jq is missing, 2 bad arguments.
+# The settings file is ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json. Needs jq. Tests: scripts/tests/deny-rules.test.sh.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+rules_file="$here/../config/deny-rules.json"
+settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+
+command -v jq >/dev/null || { echo "optivem: jq is needed to read the deny list" >&2; exit 1; }
+[ -f "$rules_file" ] || { echo "optivem: $rules_file is missing; reinstall the plugin" >&2; exit 1; }
+
+list() { jq -r '.[]' "$rules_file" | tr -d '\r'; }
+missing() {
+  local have=""
+  if [ -s "$settings" ]; then
+    have="$(jq -r '(.permissions.deny // [])[]' "$settings" | tr -d '\r')" \
+      || { echo "optivem: $settings is not valid JSON; left as it is" >&2; return 1; }
+  fi
+  while IFS= read -r r; do grep -qxF -- "$r" <<<"$have" || echo "$r"; done < <(list)
+}
+
+case "${1:-}" in
+  --list) list ;;
+  --missing) missing ;;
+  --write)
+    mkdir -p "$(dirname "$settings")"
+    [ -s "$settings" ] || echo '{}' > "$settings"
+    jq -e . "$settings" >/dev/null 2>&1 || { echo "optivem: $settings is not valid JSON; left as it is" >&2; exit 1; }
+    tmp="$settings.optivem.tmp"
+    jq --slurpfile r "$rules_file" '.permissions.deny = (reduce $r[0][] as $x ((.permissions.deny // []); if index($x) != null then . else . + [$x] end))' "$settings" > "$tmp" \
+      && mv "$tmp" "$settings"
+    echo "optivem: download-and-run deny rules are in $settings"
+    ;;
+  *) echo "Usage: deny-rules.sh --list | --missing | --write" >&2; exit 2 ;;
+esac

@@ -1,0 +1,22 @@
+[
+  "PowerShell(*Invoke-Expression*)",
+  "PowerShell(*iex *)",
+  "PowerShell(*iex(*)",
+  "PowerShell(*| iex*)",
+  "PowerShell(*|iex*)",
+  "PowerShell(*DownloadString*)",
+  "PowerShell(*-EncodedCommand*)",
+  "Bash(*Invoke-Expression*)",
+  "Bash(*iex (*)",
+  "Bash(*iex(*)",
+  "Bash(*| iex*)",
+  "Bash(*DownloadString*)",
+  "Bash(*curl *| bash*)",
+  "Bash(*curl *| sh*)",
+  "Bash(*curl *|bash*)",
+  "Bash(*curl *|sh*)",
+  "Bash(*wget *| bash*)",
+  "Bash(*wget *| sh*)",
+  "Bash(*wget *|bash*)",
+  "Bash(*wget *|sh*)"
+]

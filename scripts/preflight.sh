@@ -33,7 +33,9 @@
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
 # installed plugin is older than the version on main (`version.sh --check --status`: the same cached answer as the
-# skills' Version first step, so the two never disagree and a run makes no second fetch, optivem/claude-skills#133).
+# skills' Version first step, so the two never disagree and a run makes no second fetch, optivem/claude-skills#133),
+# and once per computer the download-and-run deny list (config/deny-rules.json, read by deny-rules.sh; missing rules: `info`
+# with the fix /optivem:setup, optivem/claude-skills#279).
 #
 # Exit codes: 0 no `fail` line, 1 at least one `fail` line (invalid settings, gh not logged in, no repo access),
 # 2 bad arguments.
@@ -418,6 +420,18 @@ for d in "${dirs[@]}"; do
     info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then parks that ticket, or leaves it open with the close command); fix: /optivem:setup adds them to ~/.claude/settings.json once per computer (README: Allow the commit, sync and close scripts)"
   fi
 done
+
+# The download-and-run deny list (optivem/claude-skills#279): once per computer, so one line however many repos; info only,
+# since /optivem:setup writes it into ~/.claude/settings.json.
+if deny_missing="$(bash "$here/deny-rules.sh" --missing 2>&1)"; then
+  if [ -z "$deny_missing" ]; then
+    ok "deny rules: download-and-run commands are denied"
+  else
+    info "deny rules: $(printf '%s\n' "$deny_missing" | wc -l | tr -d ' ') of the download-and-run deny rules are missing from ~/.claude/settings.json (a pasted \`curl ... | bash\` or PowerShell download-and-run one-liner from an issue or comment would not be refused); fix: /optivem:setup adds them once per computer (README: Security)"
+  fi
+else
+  warn "deny rules: can't read ~/.claude/settings.json ($(printf '%s' "$deny_missing" | head -n 1)); fix it, then /optivem:setup adds the download-and-run deny rules"
+fi
 
 # Toolchains (cloud only): one line per missing tool, naming the repos that need it. Its download hosts reachable: the run
 # installs it itself (info); a host blocked: warn naming it, with the environment fix.

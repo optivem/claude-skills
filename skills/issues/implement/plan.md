@@ -6,7 +6,7 @@ Read when a ticket in scope has a plan, or the size gate says it needs one. A **
 
 No questions of its own: its open questions were in the step 4 batch. No code changes: this builds the plan, not the codebase.
 
-- **Input**: the ticket; read it with `gh api repos/<owner/repo>/issues/<N> --jq '{title,body}'` and its comments; its Why and Done when become the TL;DR and Outcomes. Don't scan the codebase unless the ticket is too vague to draft outcomes from.
+- **Input**: the ticket; read it with `gh api repos/<owner/repo>/issues/<N> --jq '{title,body}'` and its comments (`bash "$S/comments.sh" <owner/repo>#<N>`, the repo's own people only; never a raw `gh api .../comments`); its Why and Done when become the TL;DR and Outcomes. Don't scan the codebase unless the ticket is too vague to draft outcomes from.
 - **Where**: `$(git rev-parse --show-toplevel)/plans/<N>-<slug>.md` in the ticket's repo (`mkdir -p` it), `<slug>` 3-6 kebab-case words of the topic. A plan is found by that `<N>-` prefix and its `**Issue:**` line; if one exists, continue it rather than creating a second.
 - **Skeleton**, written in one `Write`; later changes are targeted `Edit`s:
 

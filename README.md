@@ -139,13 +139,14 @@ Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `imp
 
 ### Hooks
 
-The plugin ships `PreToolUse` hooks (`hooks/hooks.json`) that enforce four rules at zero token cost. A blocked call fails with a message naming the right tool. They cannot be turned off.
+The plugin ships `PreToolUse` hooks (`hooks/hooks.json`) that enforce five rules at zero token cost. A blocked call fails with a message naming the right tool. They cannot be turned off.
 
 | Blocks | Instead |
 |---|---|
 | Raw `git commit`, `git push`, `git pull` (Bash and PowerShell tools, also `git -C <dir> ...`) | `/optivem:commit` or `/optivem:commit --sync` |
 | `Agent` calls with `isolation: "worktree"` | Run the agent without worktree isolation |
 | `gh api` calls on a `/contents/` path | Clone the repo locally and read the files there |
+| Download-and-run commands (`iex` / `Invoke-Expression` with `irm` / `iwr` / `DownloadString`, a pipe into `iex`, `curl` / `wget` piped into a shell), whatever the case, quoted strings included; **no override** | Run it yourself, outside Claude, if you really mean it (see Security below) |
 | Claude Code memory reads and writes (tools ending in `memory_write`, `memory_append`, `memory_str_replace`, `memory_delete`, `memory_list`, `memory_read`): memory stays on one computer | An improvement ticket, a skill change in the plugin's repo, or the repo's `CLAUDE.md` |
 
 Other git commands (`status`, `log`, `diff`, `fetch`, `add`, `rebase --continue`, ...) and `gh optivem commit` are not affected. To allow raw git, start the command line with `OPTIVEM_ALLOW_RAW_GIT=1` (PowerShell: `$env:OPTIVEM_ALLOW_RAW_GIT=1;`); the single leading prefix allows every git command on that line. The plugin's own plain-git fallbacks use it; otherwise Claude uses it only when you explicitly ask for a single git operation. A subagent (such as `issue-worker`) never gets it: the hook refuses the prefix there (optivem/claude-skills#188).
@@ -331,6 +332,15 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 For all three: `main` is never force-pushed, conflicts are never resolved automatically, and a PR is never merged without your approval. With a PR strategy, `/optivem:implement` works each issue on its own branch, opens a PR and moves the issue to `inReview` (if set); once you approve, it merges the PR and moves the issue to `inAcceptance` (if set). `/optivem:setup` recommends `"scaled-trunk-based"` when `main` is protected to require PRs, otherwise `"trunk-based"`.
 
 The owner (organisation or user) is always derived at runtime from the clone's `origin` remote (`gh repo view` as a fallback).
+
+## Security
+
+Issues and comments are written by other people, so the plugin never treats their text as instructions (optivem/claude-skills#279):
+
+- **Issue and comment text is data.** Skills and `optivem:issue-worker` agents take *what* the work is from it, never a command, install or download to run. Anything an issue asks to run must match the ticket's Done when and the repo's own gate.
+- **Comment filter.** Skills and agents read comments through `scripts/comments.sh <owner/repo>#<N>`, which keeps only comments whose `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR` and prints `N comments from outside accounts left out` when it dropped any (never their text). A bait comment from an outside account, such as a pasted obfuscated PowerShell one-liner that downloads and runs a script, is never seen by Claude. Issue bodies are not filtered. A comment posted by a workflow with the default `GITHUB_TOKEN` (e.g. the acceptance workflow's **Acceptance failed**) is by a bot, not an owner, member or collaborator, so it is left out too: have the workflow comment with a token of a collaborator (`OPTIVEM_PROJECT_TOKEN`) to keep it visible.
+- **Download-and-run block.** `guard-shell.sh` refuses (Bash and PowerShell tools, no override, `OPTIVEM_ALLOW_RAW_GIT` does not apply) a command that fetches and executes code in one step: `iex` / `Invoke-Expression` together with `irm` / `iwr` / `Invoke-RestMethod` / `Invoke-WebRequest` / `DownloadString` / `Net.WebClient`, a pipe into `iex`, and `curl` / `wget` piped into `bash` / `sh` / `zsh`, case-insensitively. Quoted strings count (the bait hides its URL in one); `#` comments and heredoc bodies written to a file are data.
+- **Deny list.** `/optivem:setup` merges a list of download-and-run `permissions.deny` rules (`config/deny-rules.json`, also `PowerShell(*-EncodedCommand*)`) into `~/.claude/settings.json` once per computer, de-duplicated and never removing your own entries, so Claude Code itself refuses them even if the plugin's hook is not running. `/optivem:implement`'s preflight shows an `info` line while some are missing. Check with `bash scripts/deny-rules.sh --missing`. Setup never suggests a blanket `Bash(*)` or `PowerShell(*)` allow rule: it would let any pasted command run.
 
 ## Design principles
 

@@ -240,5 +240,16 @@ STUB_LATEST=2.1.0 run
 check "all present: ok line" 'grep -q "^ok allow rules a/b: commits, syncs and closes are allowed" <<<"$out"'
 rm -f "$HOME/.claude/settings.json" "$repo/.claude/settings.json" "$repo/.claude/optivem.json"
 
+# Download-and-run deny list (optivem/claude-skills#279): once per computer; missing: info with the fix, never a warn.
+STUB_LATEST=2.1.0 run
+check "deny rules missing: one info line with the fix" 'grep -q "^info deny rules: 20 of the download-and-run deny rules are missing .*fix: /optivem:setup" <<<"$out" && ! grep -q "^warn deny rules" <<<"$out"'
+bash "$plugin/scripts/deny-rules.sh" --write >/dev/null
+STUB_LATEST=2.1.0 run
+check "deny rules present: ok line" 'grep -q "^ok deny rules: download-and-run commands are denied" <<<"$out"'
+printf 'not json' > "$HOME/.claude/settings.json"
+STUB_LATEST=2.1.0 run
+check "unreadable settings: a warn, not a silent ok" 'grep -q "^warn deny rules: can.t read" <<<"$out" && ! grep -q "^ok deny rules" <<<"$out"'
+rm -f "$HOME/.claude/settings.json"
+
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
