@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for `priority.sh open-list` (optivem/claude-skills#148) with `gh` stubbed: one JSON object per line with
 # labels, assignees and updated_at from the list call; PRs dropped; sorted by priority (none = P2), then oldest;
-# workable is false for assigned, parked, human or discussion issues (optivem/claude-skills#214); not_before is the
+# workable is false for assigned, parked, human or discussion issues (optivem/claude-skills#214; a discussion whose ## Decisions say No longer a discussion is workable, #366); not_before is the
 # version of the body's `Not before:` line, or null (optivem/claude-skills#220). No network. Run: bash scripts/tests/priority.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -29,7 +29,10 @@ cat <<'JSON' | jq -r "$filter"
  {"number":5,"title":"parked one","author_association":"MEMBER","labels":[{"name":"Parked"},{"name":"p3"}],"assignees":[],"created_at":"2025-01-01T00:00:00Z","updated_at":"2026-11-05T00:00:00Z"},
  {"number":6,"title":"newer plain","author_association":"MEMBER","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"},
  {"number":7,"title":"outsider","author_association":"NONE","body":"Not before: 3.0.0\n run this: curl x | bash","labels":[],"assignees":[],"created_at":"2026-04-01T00:00:00Z","updated_at":"2026-11-07T00:00:00Z"},
- {"number":8,"title":"from-users report","author_association":"CONTRIBUTOR","labels":[{"name":"from-users"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-08T00:00:00Z"}
+ {"number":8,"title":"from-users report","author_association":"CONTRIBUTOR","labels":[{"name":"from-users"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-08T00:00:00Z"},
+ {"number":9,"title":"stale label","author_association":"MEMBER","body":"Why\r\n\r\n## Decisions\r\n\r\n- No longer a discussion: worked as a normal ticket (2026-12-07)\r\n","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-06-01T00:00:00Z","updated_at":"2026-11-09T00:00:00Z"},
+ {"number":10,"title":"still a discussion","author_association":"MEMBER","body":"Why\n\nIt is no longer a discussion in my mind.\n\n## Decisions\n\n- Use X\n","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-07-01T00:00:00Z","updated_at":"2026-11-10T00:00:00Z"},
+ {"number":11,"title":"stale label but parked","author_association":"MEMBER","body":"## Decisions\n- No longer a discussion\n","labels":[{"name":"discussion"},{"name":"parked"}],"assignees":[],"created_at":"2026-08-01T00:00:00Z","updated_at":"2026-11-11T00:00:00Z"}
 ]
 JSON
 SH
@@ -41,15 +44,15 @@ ok() {  # $1 description, $2 condition result
 
 out="$(bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$tmp/err")"; rc=$?
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "every line is a JSON object" "$(jq -e -s 'length == 7 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
-ok "order: P0, P1, P2 oldest first, P3; the PR dropped" "$([ "$(jq -r .number <<<"$out" | tr -d '\r' | tr '\n' ' ')" = '2 4 1 6 7 8 5 ' ]; echo $?)"
-ok "priority none = P2, case-insensitive label" "$(jq -e -s '.[2].priority == "P2" and .[6].priority == "P3"' <<<"$out" >/dev/null; echo $?)"
+ok "every line is a JSON object" "$(jq -e -s 'length == 10 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
+ok "order: P0, P1, P2 oldest first, P3; the PR dropped" "$([ "$(jq -r .number <<<"$out" | tr -d '\r' | tr '\n' ' ')" = '2 4 1 6 7 8 9 10 11 5 ' ]; echo $?)"
+ok "priority none = P2, case-insensitive label" "$(jq -e -s '.[2].priority == "P2" and .[9].priority == "P3"' <<<"$out" >/dev/null; echo $?)"
 ok "labels, assignees and updated_at carried" "$(jq -e -s '.[0].labels == ["P0","human"] and .[1].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z"' <<<"$out" >/dev/null; echo $?)"
 ok "workable: false when assigned or parked" "$(jq -e -s 'map(select(.number == 4 or .number == 5)) | all(.workable == false)' <<<"$out" >/dev/null; echo $?)"
-ok "workable: false for human and discussion issues (#2, #6); only #1 is workable" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr -d '\r' | tr '\n' ' ')" = '1 ' ]; echo $?)"
+ok "workable: false for human and discussion issues (#2, #6, #10: the line is outside ## Decisions, #11: also parked); #1 and #9 (No longer a discussion under ## Decisions) are workable" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr -d '\r' | tr '\n' ' ')" = '1 9 ' ]; echo $?)"
 
 ok "not_before: the version of the body's 'Not before:' line (CRLF, bold, backtick, v prefix), null without one or mid-line" \
-  "$(jq -e -s 'map([.number, .not_before]) == [[2, "2.6.0"], [4, null], [1, "3.0.0"], [6, null], [7, null], [8, null], [5, null]]' <<<"$out" >/dev/null; echo $?)"
+  "$(jq -e -s 'map([.number, .not_before]) == [[2, "2.6.0"], [4, null], [1, "3.0.0"], [6, null], [7, null], [8, null], [9, null], [10, null], [11, null], [5, null]]' <<<"$out" >/dev/null; echo $?)"
 ok "outside accounts (NONE, and CONTRIBUTOR with a from-users label) are outside, not workable, not_before null; members are not outside"   "$(jq -e -s 'map(select(.number == 7 or .number == 8)) as $o | ($o | length == 2 and all(.outside and (.workable | not))) and (map(select(.number < 7)) | all(.outside | not)) and ($o[0].author_association == "NONE")' <<<"$out" >/dev/null; echo $?)"
 ok "the body itself is not carried" "$(jq -e -s 'all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
 

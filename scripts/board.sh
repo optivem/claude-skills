@@ -10,7 +10,7 @@
 #                             {number, title, priority, labels, assignees, created_at, updated_at, workable, not_before,
 #                             author_association, outside} plus
 #                             ref (owner/repo#N) and, on a board, item (the board item id); workable: unassigned and
-#                             not labelled parked, human or discussion, and not opened by an outside account
+#                             not labelled parked, human or discussion (a discussion whose ## Decisions say "No longer a discussion" is workable), and not opened by an outside account
 #                             (author not OWNER, MEMBER or COLLABORATOR: untrusted, optivem/claude-skills#290); the text output stays the
 #                             default for existing callers (optivem/claude-skills#180)
 #   list intake [--json]      what triage may add to the queue (optivem/claude-skills#306): the Backlog items, items on the
@@ -153,11 +153,11 @@ label_mode() {
                 assignees: [.assignees[].login], l: [.labels[].name | ascii_downcase],
                 p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
         || die "could not list the open issues of $slug labelled '$label'"
-      [ -z "$items" ] || jqr -s --arg r "$slug" --arg w "$label" --argjson i "$intake" --argjson j "$json" "$nb_jq$outside_jq"'
+      [ -z "$items" ] || jqr -s --arg r "$slug" --arg w "$label" --argjson i "$intake" --argjson j "$json" "$nb_jq$outside_jq$nld_jq"'
         map(select((.l | index([$w | ascii_downcase])) or ($i == 1 and (.l | all(startswith("status: ") | not)))))
         | sort_by([.p, .created_at]) | .[]
         | if $j == 1 then (.author_association | outside) as $o | {number, title, priority: .p, labels, assignees, created_at, updated_at, ref: "\($r)#\(.number)",
-            workable: (($o | not) and (.assignees | length) == 0 and (any(.labels[]; ascii_downcase | IN("parked", "human", "discussion")) | not)),
+            workable: (($o | not) and (.assignees | length) == 0 and (held(.labels; .body) | not)),
             not_before: (if $o then null else .body | not_before end), author_association: (.author_association // null), outside: $o} | tojson
           else "\($r)#\(.number) #\(.number) \(.title)" end' <<<"$items"
       ;;
@@ -371,14 +371,14 @@ query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after
       labels(first:50){nodes{name}} assignees(first:20){nodes{login}}}}}}}}}')" \
         || die "could not read the items of $board_name"
       [ "$intake" -eq 0 ] || jqr --arg r "$slug" '.data.node.items.nodes[] | select(.content.repository.nameWithOwner == $r) | .content.number' <<<"$page" >>"$onboard"
-      jqr --arg s "$status_name" --arg r "$slug" --argjson j "$json" --argjson i "$intake" "$nb_jq$outside_jq"'.data.node.items.nodes[]
+      jqr --arg s "$status_name" --arg r "$slug" --argjson j "$json" --argjson i "$intake" "$nb_jq$outside_jq$nld_jq"'.data.node.items.nodes[]
         | select((.fieldValueByName.name == $s or ($i == 1 and .fieldValueByName == null)) and .content.state == "OPEN")
         | if $j == 1 then .content as $c | [$c.labels.nodes[].name] as $l | [$c.assignees.nodes[].login] as $a
             | ($c.authorAssociation | outside) as $o | {number: $c.number, title: $c.title,
                priority: ([$l[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
                labels: $l, assignees: $a, created_at: $c.createdAt, updated_at: $c.updatedAt,
                ref: "\($c.repository.nameWithOwner)#\($c.number)", item: .id,
-               workable: (($o | not) and ($a | length) == 0 and (any($l[]; ascii_downcase | IN("parked", "human", "discussion")) | not)),
+               workable: (($o | not) and ($a | length) == 0 and (held($l; $c.body) | not)),
                not_before: (if $o then null else $c.body | not_before end), author_association: ($c.authorAssociation // null), outside: $o} | tojson
           else "\(.id) \(if .content.repository.nameWithOwner == $r then "" else .content.repository.nameWithOwner end)#\(.content.number) \(.content.title)" end' <<<"$page"
       [ "$(jqr '.data.node.items.pageInfo.hasNextPage' <<<"$page")" = true ] || break
@@ -387,7 +387,7 @@ query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after
     if [ "$intake" -eq 1 ]; then
       items="$(ghs api -X GET --paginate "repos/$slug/issues" -f state=open -f per_page=100         --jq '.[] | select(.pull_request | not) | {number, title, body, created_at, updated_at, labels: [.labels[].name], author_association,
                 assignees: [.assignees[].login]}')" || die "could not list the open issues of $slug"
-      [ -z "$items" ] || jqr -s --arg r "$slug" --argjson j "$json" --rawfile on "$onboard" "$nb_jq$outside_jq"'
+      [ -z "$items" ] || jqr -s --arg r "$slug" --argjson j "$json" --rawfile on "$onboard" "$nb_jq$outside_jq$nld_jq"'
         ($on | split("
 ") | map(select(. != "") | tonumber)) as $on
         | map(select(.number as $n | $on | index($n) | not)) | .[] | . as $c | .labels as $l | .assignees as $a
@@ -395,7 +395,7 @@ query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after
              priority: ([$l[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
              labels: $l, assignees: $a, created_at: $c.created_at, updated_at: $c.updated_at,
              ref: "\($r)#\($c.number)", item: null,
-             workable: (($o | not) and ($a | length) == 0 and (any($l[]; ascii_downcase | IN("parked", "human", "discussion")) | not)),
+             workable: (($o | not) and ($a | length) == 0 and (held($l; $c.body) | not)),
              not_before: (if $o then null else $c.body | not_before end), author_association: ($c.author_association // null), outside: $o} | tojson
           else "- #\($c.number) \($c.title)" end' <<<"$items"
     fi

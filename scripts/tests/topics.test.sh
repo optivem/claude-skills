@@ -53,7 +53,10 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number":12,"title":"crlf","body":"## Open questions\r\n- [ ] q\r\n","labels":[],"assignees":[],"created_at":"2026-01-12T00:00:00Z","updated_at":"2026-01-12T00:00:00Z"},
  {"number":13,"title":"a pr","body":"## Open questions\n- [ ] q","labels":[],"assignees":[],"pull_request":{"url":"x"},"created_at":"2026-01-13T00:00:00Z","updated_at":"2026-01-13T00:00:00Z"},
  {"number":14,"title":"discussion with questions","body":"## Open questions\n  * [ ] indented star item","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-14T00:00:00Z","updated_at":"2026-01-14T00:00:00Z"},
- {"number":15,"title":"spike with a question","body":"## Open questions\n- [ ] q","labels":[{"name":"spike"}],"assignees":[],"created_at":"2026-01-15T00:00:00Z","updated_at":"2026-01-15T00:00:00Z"}
+ {"number":15,"title":"spike with a question","body":"## Open questions\n- [ ] q","labels":[{"name":"spike"}],"assignees":[],"created_at":"2026-01-15T00:00:00Z","updated_at":"2026-01-15T00:00:00Z"},
+ {"number":16,"title":"stale label","body":"## Decisions\n- No longer a discussion: worked as a normal ticket","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-16T00:00:00Z","updated_at":"2026-01-16T00:00:00Z"},
+ {"number":17,"title":"Decide: stale title, one question","body":"## Decisions\r\n- No longer a discussion\r\n\r\n## Open questions\r\n- [ ] q","labels":[],"assignees":[],"created_at":"2026-01-17T00:00:00Z","updated_at":"2026-01-17T00:00:00Z"},
+ {"number":18,"title":"phrase outside Decisions","body":"It is no longer a discussion.\n\n## Why\nx","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-18T00:00:00Z","updated_at":"2026-01-18T00:00:00Z"}
 ]
 JSON
 cat > "$STUB_DIR/comments-6.json" <<'JSON'
@@ -72,6 +75,9 @@ check "ticked only: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#1	"'
 check "unticked: a questions topic counting 2 (the Done-when item is not counted)" 'has 2 questions && printf "%s\n" "$out" | grep -q "^o/r#2	questions	two open	2	"'
 check "no Open questions section: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#3	"'
 check "discussion label" 'has 4 discussion'
+check "No longer a discussion under ## Decisions: a stale discussion label is not a topic (#16)" '! printf "%s\n" "$out" | grep -q "^o/r#16	"'
+check "No longer a discussion, stale Decide: title: only its open question is a topic (#17)" 'has 17 questions && ! printf "%s\n" "$out" | grep -q "^o/r#17	discussion"'
+check "the phrase outside ## Decisions does not end a discussion (#18)" 'has 18 discussion'
 check "Decide: title" 'has 5 discussion'
 check "parked, latest own comment asks a question" 'has 6 parked'
 check "parked, outside account's question does not count" '! printf "%s\n" "$out" | grep -q "^o/r#7	"'

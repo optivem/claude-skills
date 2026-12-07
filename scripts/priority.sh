@@ -7,7 +7,7 @@
 #                                                        one JSON object per line (JSON Lines): {number, title,
 #                                                        priority, labels, assignees, created_at, updated_at, workable,
 #                                                        not_before, author_association, outside} (workable: unassigned,
-#                                                        not labelled parked, human or discussion, and not opened by an
+#                                                        not labelled parked, human or discussion (a discussion whose ## Decisions say No longer a discussion is workable), and not opened by an
 #                                                        outside account: a ticket a worker may take; not_before:
 #                                                        the version of the body's `Not before:` line, or null; outside:
 #                                                        the author is not OWNER, MEMBER or COLLABORATOR: untrusted, show
@@ -111,9 +111,9 @@ case "$cmd" in
               priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
               labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, body, author_association}')" \
       || die "could not list the open issues of $repo"
-    [ -z "$items" ] || jq -c -s "$nb_jq$outside_jq"'sort_by([.priority, .created_at]) | .[]
+    [ -z "$items" ] || jq -c -s "$nb_jq$outside_jq$nld_jq"'sort_by([.priority, .created_at]) | .[]
       | .outside = (.author_association | outside)
-      | .workable = ((.outside | not) and (.assignees | length) == 0 and (any(.labels[]; ascii_downcase | IN("parked", "human", "discussion")) | not))
+      | .workable = ((.outside | not) and (.assignees | length) == 0 and (held(.labels; .body) | not))
       | .not_before = (if .outside then null else .body | not_before end) | del(.body)' <<<"$items" | tr -d '\r'
     ;;
   *) usage ;;

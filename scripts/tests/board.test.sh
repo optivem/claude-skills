@@ -46,7 +46,8 @@ cat <<'JSON' | jq -r "$filter"
  {"number":3,"title":"a PR","author_association":"MEMBER","labels":[{"name":"status: ready"}],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
  {"number":4,"title":"parked","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"Parked"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
  {"number":5,"title":"human","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"human"}],"assignees":[],"created_at":"2026-04-01T00:00:00Z","updated_at":"2026-11-05T00:00:00Z"},
- {"number":6,"title":"discussion","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"Discussion"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"}
+ {"number":6,"title":"discussion","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"Discussion"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"},
+ {"number":7,"title":"stale label","author_association":"MEMBER","body":"## Decisions\n- No longer a discussion","labels":[{"name":"status: ready"},{"name":"discussion"}],"assignees":[],"created_at":"2026-06-01T00:00:00Z","updated_at":"2026-11-07T00:00:00Z"}
 ]
 JSON
 SH
@@ -58,12 +59,12 @@ ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); prin
 export OPTIVEM_STATUS_SOURCE=labels
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready --json 2>"$tmp/err")"; rc=$?
 ok "label json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "label json: every line an object, PR dropped" "$(jq -e -s 'length == 5 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
-ok "label json: order P0, P2 oldest, then" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 5 6 ' ]; echo $?)"
+ok "label json: every line an object, PR dropped" "$(jq -e -s 'length == 6 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
+ok "label json: order P0, P2 oldest, then" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 5 6 7 ' ]; echo $?)"
 ok "label json: fields carried" "$(jq -e -s '.[0].priority == "P0" and .[0].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z" and (.[0].labels | index("P0")) and .[0].ref == "o/r#2"' <<<"$out" >/dev/null; echo $?)"
-ok "label json: workable false when assigned, parked, human or discussion" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 ' ]; echo $?)"
+ok "label json: workable false when assigned, parked, human or discussion; true for a discussion label whose ## Decisions say No longer a discussion (#7)" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 7 ' ]; echo $?)"
 ok "label json: human and discussion explicitly workable false" "$([ "$(jq -r 'select(.number == 5 or .number == 6) | .workable' <<<"$out" | tr '\n' ' ')" = 'false false ' ]; echo $?)"
-ok "label json: not_before from the body, else null; no body carried" "$(jq -e -s 'map([.number, .not_before]) == [[2, null], [1, "3.0.0"], [4, null], [5, null], [6, null]] and all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
+ok "label json: not_before from the body, else null; no body carried" "$(jq -e -s 'map([.number, .not_before]) == [[2, null], [1, "3.0.0"], [4, null], [5, null], [6, null], [7, null]] and all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
 ok "label text output unchanged" "$([ "$(head -1 <<<"$out")" = 'o/r#2 #2 urgent' ]; echo $?)"
 

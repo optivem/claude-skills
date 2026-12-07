@@ -8,6 +8,7 @@
 # Kinds: `discussion` (label `discussion`, or a `Decide:` / `Discussion:` title), `parked` (label `parked` whose latest
 # comment by the repo's own people, read with comments.sh, contains a `?`), `questions` (an unticked `- [ ]` item under
 # a `## Open questions` heading, up to the next heading; the 4th column counts them, 0 for the other kinds).
+# A ticket whose `## Decisions` say *No longer a discussion* is not a `discussion` topic (optivem/claude-skills#366).
 # Skipped: tickets labelled `spike` (/optivem:implement works those unattended) or `human` (/optivem:walk does those) and tickets assigned to someone else (an unassigned
 # ticket, or one assigned to the gh login, counts). No topics: no output, exit 0.
 # Exit codes: 0 ok, 1 error (a gh call failed: the message says which), 2 bad arguments, 5 not reachable from this
@@ -37,7 +38,7 @@ issues="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
 [ -n "$issues" ] || exit 0
 
 # Unticked items under `## Open questions` (the heading ends the section at the next heading of level 1-2).
-topics="$(jq -r --arg me "$me" '
+topics="$(jq -r --arg me "$me" "$nld_jq"'
   def lines: (.body | gsub("\r"; "") | split("\n"));
   def open_questions:
     reduce lines[] as $l ({in: false, n: 0};
@@ -48,7 +49,7 @@ topics="$(jq -r --arg me "$me" '
   select((.labels | index("human") | not) and (.labels | index("spike") | not)
      and ((.assignees | length) == 0 or (.assignees | index($me) != null)))
   | open_questions as $q
-  | [ (if (.labels | index("discussion")) or (.title | test("^(Decide|Discussion):")) then "discussion" else empty end),
+  | [ (if ((.labels | index("discussion")) or (.title | test("^(Decide|Discussion):"))) and (.body | no_longer_discussion | not) then "discussion" else empty end),
       (if (.labels | index("parked")) then "parked" else empty end),
       (if $q > 0 then "questions" else empty end) ] as $k
   | select($k | length > 0)

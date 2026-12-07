@@ -57,3 +57,12 @@ nb_jq='def not_before: [(. // "") | gsub("\r"; "") | split("\n")[]
 # jq: `outside` is true for an author association that is not OWNER, MEMBER or COLLABORATOR (null counts as outside),
 # an issue opened by an outside account: untrusted, never workable (optivem/claude-skills#290). Prepend "$outside_jq".
 outside_jq='def outside: ((. // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not); '
+# jq: `no_longer_discussion` is true for an issue body whose `## Decisions` section has a line saying *No longer a
+# discussion*: a `discussion`-labelled ticket with a stale label, worked as a normal ticket (optivem/claude-skills#366, #336).
+# `held($labels; $body)` is true when a label keeps the ticket from a worker: `parked`, `human`, or `discussion` (unless the
+# body says it is no longer one). Prepend "$nld_jq".
+nld_jq='def no_longer_discussion: reduce ((. // "") | gsub("\r"; "") | split("\n")[]) as $l ({in: false, hit: false};
+    if ($l | test("^#{1,2}[ \t]+Decisions[ \t]*$"; "i")) then .in = true
+    elif ($l | test("^#{1,2}[ \t]")) then .in = false
+    elif .in and ($l | test("no longer a discussion"; "i")) then .hit = true else . end) | .hit;
+  def held($l; $b): any($l[]; ascii_downcase | IN("parked", "human")) or (any($l[]; ascii_downcase == "discussion") and ($b | no_longer_discussion | not)); '
