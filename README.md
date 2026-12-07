@@ -58,7 +58,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:update` | Update the plugin to the latest version on `main` |
 | `/optivem:audit-tokens` | Review a repo's `CLAUDE.md`, `.claude/` and `~/.claude/` for token waste and propose behaviour-preserving edits |
 
-Plus one agent, `issue-worker`, that implements one lane of tickets on behalf of `/optivem:implement`.
+Plus one agent, `implementer`, that implements one lane of tickets on behalf of `/optivem:implement`.
 
 ## Prerequisites
 

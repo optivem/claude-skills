@@ -16,7 +16,7 @@ On any block, print **"Not safe to wrap up: <reasons>"**, each reason with what 
 
 ## 1. Find the work in flight## 1. Find the work in flight
 
-- **Background tasks** this session started: background shells, agents (e.g. `issue-worker`), workflows and monitors.
+- **Background tasks** this session started: background shells, agents (e.g. `implementer`), workflows and monitors.
 - **Issues** worked this session: claimed, edited, committed against or named in a running worker's brief.
 - **Active plans**: `plans/*.md` this session executed or edited (the 🤖 pickup marker).
 - **Dirty repos**: every repo from `bash "$S/workspace.sh"` with `git -C <path> status --porcelain` output or commits ahead of its upstream.

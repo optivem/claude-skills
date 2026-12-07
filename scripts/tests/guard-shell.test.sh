@@ -8,7 +8,7 @@ pass=0; fail=0
 
 expect() {  # $1 allow|block, $2 command, $3 the subagent's agent_id (none: the main session)
   local got rc
-  jq -n --arg c "$2" --arg a "${3:-}" '{tool_name:"Bash",tool_input:{command:$c}} + (if $a == "" then {} else {agent_id:$a,agent_type:"optivem:issue-worker"} end)' \
+  jq -n --arg c "$2" --arg a "${3:-}" '{tool_name:"Bash",tool_input:{command:$c}} + (if $a == "" then {} else {agent_id:$a,agent_type:"optivem:implementer"} end)' \
     | bash "$hook" 2>/dev/null
   rc=$?
   case "$rc" in 0) got=allow ;; 2) got=block ;; *) got="exit $rc" ;; esac
