@@ -43,7 +43,7 @@ If something essential is missing or contradicts the code (a settled decision no
 
 0. **ATDD red** (only with `ATDD: yes`): write the acceptance test for the Done when under `acceptanceTestPaths`, nothing else; run it and confirm it fails for the reason the issue names while the rest of the gate passes (a pass, or a failure for another reason, is a fix retry). Commit it (step 6) as `Acceptance test: <summary> (<ref>)`; that commit is `<red>`. From here on, never edit a file `acceptanceTestPaths` matches: if the test looks wrong, stop and report a blocker.
 1. **Implement** the change in the local clone. With a **Branch** in the brief, first create it from the default branch the clone is on: `git -C <repo> switch -c <branch>` (or `git -C <repo> switch <branch>` if it exists, e.g. on a fix retry). If the clone is on another branch, that is a blocker.
-2. **Run the gate**: the repo's verification gate and the Done-when check. With `ATDD: yes`, also `git -C <repo> diff --name-only <red> -- ':(glob)<path>'...` (each `acceptanceTestPaths` glob; after the green commit `<red>..HEAD`) must print nothing. The work is done only when both pass, never on your own judgment.
+2. **Run the gate**: the repo's verification gate and the Done-when check. A suite that times out or cannot run here is reported as not run, never as passed. With `ATDD: yes`, also `git -C <repo> diff --name-only <red> -- ':(glob)<path>'...` (each `acceptanceTestPaths` glob; after the green commit `<red>..HEAD`) must print nothing. The work is done only when both pass, never on your own judgment.
 3. **Fix and retry** inside the scope of the issue or item: at most **2** fix retries. If the gate still fails, stop. Do not commit; restore only the files you changed (`git -C <repo> checkout HEAD -- <files>`, never a hard reset) unless the brief says to leave them for inspection, and report the blocker with the failing output.
 4. **Plan items only**: after the gate passes, delete the item from the plan file and update its `## ▶ Next executable step (resume here)` block to name the next unit, in the same edit. Include the plan file in the commit.
 5. **Review gate** (only with `Review gate: yes`): commit each issue (and an ATDD red commit) with the brief's command; its `--no-push` keeps the commit local, so don't push or pull. Then go on with the next issue of the lane: don't stop for the review. The orchestrator reviews and pushes the commits, and sends any fix in a new brief.
@@ -70,7 +70,7 @@ Return a short result, not a transcript:
 ```
 Status: done | blocked
 Files changed: <path>, <path>, ...
-Gate: pass | fail: <commands run and the key output lines as evidence>
+Gate: pass | fail: <commands run and the key output lines as evidence>; name every suite you could not run or finish (timeout, hang, not runnable here) as `not run: <suite>`, never as passed (CI is then its only check)
 Done-when: <how it was checked and the outcome>
 Commit: <SHA> | none (ATDD: red <SHA>, green <SHA>); with Review gate: yes, add "(local, not pushed)"
 Branch: <pushed work branch> | none
