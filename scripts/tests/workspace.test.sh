@@ -25,6 +25,9 @@ ok "beta left out" "$(! grep -q beta <<<"$out"; echo $?)"
 case=path; run --repo "$(cd "$ws/beta" && { pwd -W 2>/dev/null || pwd; })"
 ok "a path picks the repo" "$(grep -q '^o/beta ' <<<"$out"; echo $?)"
 
+case=path-trailing-slash; run --repo "$(cd "$ws/beta" && { pwd -W 2>/dev/null || pwd; })/"
+ok "a path with a trailing slash picks the repo" "$(grep -q '^o/beta ' <<<"$out"; echo $?)"
+
 case=unknown; run --repo beta --repo nope
 ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
 ok "names the unknown repo" "$(grep -q "no repo 'nope'" "$tmp/err"; echo $?)"

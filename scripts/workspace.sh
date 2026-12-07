@@ -46,7 +46,7 @@ if $root_only; then echo "$root"; exit 0; fi
 seen=()
 check_want() {
   local w
-  for w in "${want[@]}"; do
+  for w in ${want[@]+"${want[@]}"}; do
     case " ${seen[*]:-} " in *" ${w%/} "*) ;; *) die "no repo '$w' in $root; list the names with workspace.sh" ;; esac
   done
 }
@@ -55,9 +55,9 @@ emit() {
   url="$(git -C "$d" remote get-url origin 2>/dev/null || true)"
   name="$(sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p' <<<"${url%.git}")"
   if [ "${#want[@]}" -gt 0 ]; then
-    for w in "${want[@]}"; do
+    for w in ${want[@]+"${want[@]}"}; do
       w="${w%/}"
-      if [ "$w" = "$name" ] || [ "$w" = "${name#*/}" ] || [ "$w" = "${d##*/}" ] || [ "$w" = "$d" ]; then hit=true; seen+=("$w"); fi
+      if [ "$w" = "$name" ] || [ "$w" = "${name#*/}" ] || [ "$w" = "${d##*/}" ] || [ "$w" = "${d%/}" ]; then hit=true; seen+=("$w"); fi
     done
     $hit || return 0
   fi
