@@ -7,19 +7,22 @@
 #   --code-workspace  list only the git repos named in the workspace root's *.code-workspace `folders[].path`
 #              (relative paths resolve against the root; with no such file, all git subfolders, with a note on stderr)
 #   --missing  print only the folders named in that file that are not git clones, one path per line
+#   --repo <x>  (repeatable) list only the named repos, in the order of the listing: <x> is <owner/repo>, a bare repo name or a path;
+#              one that matches no repo fails with exit 1 (a several-repo run: `--repo a --repo b`)
 # repo-dir picks the repo whose settings are used (default: the current directory).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { echo "Usage: workspace.sh [--root] [--code-workspace | --missing] [repo-dir]" >&2; exit 2; }
+usage() { echo "Usage: workspace.sh [--root] [--code-workspace | --missing] [--repo <x>]... [repo-dir]" >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
-root_only=false cw=false missing=false
+root_only=false cw=false missing=false want=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) root_only=true; shift ;;
     --code-workspace) cw=true; shift ;;
     --missing) cw=true; missing=true; shift ;;
+    --repo) [ -n "${2:-}" ] || usage; want+=("$2"); shift 2 ;;
     *) break ;;
   esac
 done
@@ -40,10 +43,24 @@ fi
 root="$(cd "$root" && { pwd -W 2>/dev/null || pwd; })"
 
 if $root_only; then echo "$root"; exit 0; fi
+seen=()
+check_want() {
+  local w
+  for w in "${want[@]}"; do
+    case " ${seen[*]:-} " in *" ${w%/} "*) ;; *) die "no repo '$w' in $root; list the names with workspace.sh" ;; esac
+  done
+}
 emit() {
-  local d="$1" url name
+  local d="$1" url name w hit=false
   url="$(git -C "$d" remote get-url origin 2>/dev/null || true)"
   name="$(sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p' <<<"${url%.git}")"
+  if [ "${#want[@]}" -gt 0 ]; then
+    for w in "${want[@]}"; do
+      w="${w%/}"
+      if [ "$w" = "$name" ] || [ "$w" = "${name#*/}" ] || [ "$w" = "${d##*/}" ] || [ "$w" = "$d" ]; then hit=true; seen+=("$w"); fi
+    done
+    $hit || return 0
+  fi
   echo "${name:--} $d"
 }
 
@@ -65,9 +82,9 @@ if $cw; then
         || { if $missing; then echo "$p"; fi; continue; }
       $missing || emit "$d"
     done <<<"$paths"
-    exit 0
+    check_want; exit 0
   fi
-  $missing && exit 0
+  $missing && { check_want; exit 0; }
   echo "optivem: no .code-workspace file in $root; listing all git subfolders" >&2
 fi
 
@@ -76,3 +93,4 @@ for d in "$root"/*/; do
   [ -e "$d/.git" ] || continue
   emit "$d"
 done
+check_want

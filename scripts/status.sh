@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The counting behind /optivem:status (read-only, REST apart from board.sh on a board): per repo the open tickets
 # per status, the pipelines and what waits on the user. The skill only formats and explains the output.
-# Usage: status.sh [-C <dir>] [--workspace]
+# Usage: status.sh [-C <dir>] [--workspace | --repo <x>...]
 #   (default)    the repo of the clone (-C, default: the current directory)
+#   --repo <x>   (repeatable) only the named repos (<owner/repo>, a folder name or a path, as workspace.sh --repo), same order as --workspace
 #   --workspace  every repo `workspace.sh --code-workspace` lists, in `repoPriority` order (then alphabetically)
 # Output, tab-separated, one fact per line, each starting with <owner/repo>:
 #   source  board | labels | priority <why: board.sh exit 3 opted out, 4 no board, 5 unreachable>
@@ -20,15 +21,16 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/status.test.sh
 
-usage() { sed -n '4,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 blocked_msg="the board can't be reached from this session; counting by priority label"
 . "$here/lib.sh"
 
-dir=. ws=false
+dir=. ws=false repos=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --workspace) ws=true; shift ;;
+    --repo) [ -n "${2:-}" ] || usage; repos+=(--repo "$2"); shift 2 ;;
     *) usage ;;
   esac
 done
@@ -37,9 +39,11 @@ cfg_get() { bash "$here/config.sh" --get "$1" "$2" 2>/dev/null | tr -d '\r'; }
 # "<owner/repo> <path>" per repo, in repoPriority order.
 targets() {
   local prio list
+  if [ "${#repos[@]}" -gt 0 ]; then ws=true; fi
   if ! $ws; then echo "$(repo_of "$dir" || exit 1) $dir"; return; fi
   prio="$(cfg_get repoPriority "$dir")"; [ -n "$prio" ] || prio='[]'
-  list="$(bash "$here/workspace.sh" --code-workspace "$dir")" || exit 1
+  if [ "${#repos[@]}" -gt 0 ]; then list="$(bash "$here/workspace.sh" "${repos[@]}" "$dir")" || exit 1
+  else list="$(bash "$here/workspace.sh" --code-workspace "$dir")" || exit 1; fi
   awk '{ r = $1; p = $0; sub(/^[^ ]+ /, "", p); n = r; sub(/^.*\//, "", n); print n "\t" r "\t" p }' <<<"$list" \
     | jqr -R -s --argjson p "$prio" 'split("\n") | map(select(length > 0) | split("\t"))
         | sort_by([(($p | index([.[0]])) // 1e9), .[0]]) | .[] | "\(.[1]) \(.[2])"'

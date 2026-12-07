@@ -134,6 +134,17 @@ printf '{"statuses": {"inReview": "In Review"}, "actionsStatusCommand": "echo ok
 run; ok "[$case] exit 0 (got $rc)" "$rc"
 lacks "last-run"
 
+case="repeated --repo"
+repo2="$tmp/repo2"; mkdir -p "$repo2"; git -C "$repo2" init -q; git -C "$repo2" remote add origin https://github.com/o/r2.git
+repo3="$tmp/repo3"; mkdir -p "$repo3"; git -C "$repo3" init -q; git -C "$repo3" remote add origin https://github.com/o/r3.git
+out="$(bash "$scripts/status.sh" -C "$repo" --repo r --repo o/r2 2>"$tmp/err")"; rc=$?
+ok "[$case] exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+grep -q "^o/r2${tab}source" <<<"$out"; ok "[$case] second repo is counted" $?
+! grep -q "^o/r3${tab}" <<<"$out"; ok "[$case] a repo not named is left out" $?
+bash "$scripts/status.sh" -C "$repo" --repo r --repo nope >/dev/null 2>"$tmp/err"; rc=$?
+ok "[$case] an unknown repo fails (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+grep -q "no repo 'nope'" "$tmp/err"; ok "[$case] the error names it" $?
+
 case="issues unreadable"
 mv "$STUB_DIR/issues.json" "$STUB_DIR/issues.off"
 run; ok "[$case] exit 0 (got $rc)" "$rc"

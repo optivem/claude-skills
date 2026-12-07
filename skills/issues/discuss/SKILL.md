@@ -1,7 +1,7 @@
 ---
 name: discuss
 description: Discuss what waits on the user's judgment, one topic at a time, in an order Claude sets - discussion and Decide tickets, parked decisions and open questions on tickets - and record each answer on its ticket. --repo/--workspace.
-argument-hint: "[--repo <owner/repo|path> | --workspace] [refs...]"
+argument-hint: "[--repo <owner/repo|path>... | --workspace] [refs...]"
 disable-model-invocation: true
 ---
 
@@ -15,7 +15,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 
 ## Scope
 
-- **Default**: the current repo. **`--repo <owner/repo|path>`**: that repo (`bash "$S/workspace.sh"`). **`--workspace`**: every repo in `bash "$S/workspace.sh" --code-workspace`.
+- **Default**: the current repo. **`--repo <owner/repo|path>`** (repeatable): that repo, or just those repos (`bash "$S/workspace.sh" --repo <x> [--repo <y>]`; an unknown name fails). **`--workspace`**: every repo in `bash "$S/workspace.sh" --code-workspace`.
 - **Refs** (`#12`, `api#12`, `owner/repo#12`): only those topics, in the order given.
 
 ## 1. Collect the topics
