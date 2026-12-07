@@ -80,7 +80,7 @@ case "$*" in
   *repos/a/b/compare/main...merged-x*) echo 0 ;;
   *repos/a/b/compare/main...work/y*) echo 3 ;;
   *repos/a/b/compare/*) exit 1 ;;
-  *repos/a/b/labels*) printf  *repos/a/b/labels*) printf '%s\n' "status: backlog" "status: ready" "status: in-progress" ${STUB_ALL_LABELS:+"status: done"} ;;
+  *repos/a/b/labels*) printf '%s\n' "status: backlog" "status: ready" "status: in-progress" ${STUB_ALL_LABELS:+"status: done"} ;;
   *) exit 1 ;;
 esac
 SH

@@ -29,7 +29,6 @@
 # the image registries the repos' compose files pull from (cloud, with docker: each host probed, for Docker Hub also its auth and
 # blob hosts; blocked: `warn registry`),
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
-# branch: one `warn branch` line with the fix, optivem/claude-skills#150),
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150), and each other branch on the remote in a
 # trunk-based repo (one `warn stray-branch` line: 0 commits ahead = delete command as the fix, else unique work, optivem/claude-skills#278),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
@@ -384,10 +383,10 @@ for d in "${dirs[@]}"; do
     fi
     # Stray remote branches (optivem/claude-skills#278): trunk-based work lives on the default branch only. A branch with
     # no commits of its own is safe to delete (the fix names the command); one with unique commits is never deleted automatically.
-    if [ -n "$slug" ] && stray="$(gh api --paginate "repos/$slug/branches?per_page=100" --jq '.[].name' 2>/dev/null | tr -d '')"; then
+    if [ -n "$slug" ] && stray="$(gh api --paginate "repos/$slug/branches?per_page=100" --jq '.[].name' 2>/dev/null | tr -d '\r')"; then
       while IFS= read -r sb; do
         [ -n "$sb" ] && [ "$sb" != "$main" ] || continue
-        if ahead="$(gh api "repos/$slug/compare/$main...$sb" --jq .ahead_by 2>/dev/null | tr -d '')" && [[ "$ahead" =~ ^[0-9]+$ ]]; then
+        if ahead="$(gh api "repos/$slug/compare/$main...$sb" --jq .ahead_by 2>/dev/null | tr -d '\r')" && [[ "$ahead" =~ ^[0-9]+$ ]]; then
           if [ "$ahead" -eq 0 ]; then
             warn "stray-branch $name: origin has branch $sb, 0 commits ahead of $main (nothing unique); fix: gh api -X DELETE repos/$slug/git/refs/heads/$sb"
           else
