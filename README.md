@@ -13,11 +13,13 @@ Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, t
 
 Skills then run as `/optivem:<skill>`, e.g. `/optivem:implement`, straight away: **setup is optional**. Every setting has a default, a run creates the labels it needs, and a run with no `~/.claude/optivem.json` works in full. Run `/optivem:setup` at most **once per computer** (or, for cloud sessions, once per cloud environment through its setup script) and **once per repo** (its settings are committed), never per session: it checks prerequisites, creates your settings and installs the **self-update hook** (a user-level `SessionStart` hook in `~/.claude/settings.json`, from `scripts/self-update-hook.sh`), so a stale plugin updates itself whenever a session starts, whatever version you installed. To pin the installed version instead, set `"pluginAutoUpdate": false` in `~/.claude/optivem.json` (see [Settings](#settings)): the hook then only warns. For cloud sessions the one extra step is the setup script in [Phone and web sessions](#phone-and-web-sessions), whose last line installs the same hook.
 
+**Already installed before 2.0.0?** It won't update itself: see [Update](#update).
+
 To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then the same install command.
 
 ### Update
 
-**On your computer** a stale plugin updates itself when a session starts (see **Out-of-date warning** below; `pluginAutoUpdate: false` pins it). That needs **2.0.0 or later** and the user-level hook that `/optivem:setup` installs: an older install has neither, so it never updates itself. Update it once by hand (`claude plugin update optivem@claude-skills` in a terminal, or `! claude plugin update optivem@claude-skills` in a session), start a new session, and run `/optivem:setup` once; from then on it updates itself. To update by hand, run:
+**On your computer** a stale plugin updates itself when a session starts (see **Out-of-date warning** below; `pluginAutoUpdate: false` pins it). That needs **2.0.0 or later**: an older install has no self-update hook, so it never updates itself. Update it once by hand (`claude plugin update optivem@claude-skills` in a terminal, or `! claude plugin update optivem@claude-skills` in a session) and start a new session; from then on it updates itself (`/optivem:setup` adds a user-level hook as a backup). To update by hand, run:
 
 ```
 /optivem:setup --update
