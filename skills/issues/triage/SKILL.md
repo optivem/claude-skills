@@ -66,6 +66,7 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
     - No replacement and `state_reason` is `completed`: the wait is over; remove the link (a default).
     - No replacement and any other reason (`not_planned`, or none): ask under Questions, with a recommendation (remove the link, or keep it and say why).
     A blocker you cannot read (no access, outside account's issue) is reported, never guessed.
+12. **Parked in the ready queue** (optivem/claude-skills#331): an open issue that carries `parked` and sits in `statuses.ready` (board mode: `board.sh list ready --json`; label mode: `status: ready`) is asked about, one question per issue under Questions, never moved or unlabelled by default, because `/optivem:implement` takes ready tickets unattended. A `parked` issue in the backlog is normal and not asked.
 
 ## Output
 
@@ -97,6 +98,9 @@ A single markdown report with these sections:
 ## Labelled human (default)
 - #NN — <title> — <the action only a person can do>
 
+## Parked in the ready queue (ask)
+- #NN — <title> — labelled `parked` but in `statuses.ready`: ask, recommended: move it back to backlog (`parked` is an explicit choice and the board position is more often stale); or remove `parked`. One sentence of why
+
 ## Stale blockers (re-pointed or unlinked by default)
 - #NN waits on #OLD (closed: <evidence>) → #NEW | link removed (completed) | ask: <question>
 
@@ -119,7 +123,7 @@ A single markdown report with these sections:
 
 Keep each bullet to one line. Do not pad.
 
-**Questions** (asked one by one in Run step 2), only what is the user's judgment: close #… as not planned (a `P3` untouched for 90 days, an issue you think is not worth doing: each with a recommendation), and each **unclear** issue's question. Priorities, drift labels, leftover plan deletions and label creation are defaults, listed in the report, not asked (optivem/claude-skills#110). Likewise a reversible choice about something only the plugin's own skills or scripts consume (e.g. an internal script's output format) is a default under FYI, not a question (optivem/claude-skills#171); each question is written effect-first in plain user terms (see **Ask one by one** in refine's SKILL.md).
+**Questions** (asked one by one in Run step 2), only what is the user's judgment: each `parked` issue found in the ready queue (move back to backlog, recommended, or remove `parked`), close #… as not planned (a `P3` untouched for 90 days, an issue you think is not worth doing: each with a recommendation), and each **unclear** issue's question. Priorities, drift labels, leftover plan deletions and label creation are defaults, listed in the report, not asked (optivem/claude-skills#110). Likewise a reversible choice about something only the plugin's own skills or scripts consume (e.g. an internal script's output format) is a default under FYI, not a question (optivem/claude-skills#171); each question is written effect-first in plain user terms (see **Ask one by one** in refine's SKILL.md).
 
 ## Apply
 
