@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# The topic scan behind /optivem:discuss step 1 (optivem/claude-skills#257): the open tickets of a repo that wait on the
+# user's judgment, in one call, so the skill never hand-writes a jq regex. Read-only, REST only.
+# Usage: topics.sh [<owner/repo>] [-C <dir>]
+#   <owner/repo>   the repo (default: the origin remote of -C, default the current directory, via lib.sh repo_of)
+# Output, tab-separated, one line per topic (one per ticket, whatever number of kinds it matches), oldest first:
+#   <owner/repo>#<N>  <kind[,kind]>  <title>  <unticked questions>  <created_at>  <updated_at>
+# Kinds: `discussion` (label `discussion`, or a `Decide:` / `Discussion:` title), `parked` (label `parked` whose latest
+# comment by the repo's own people, read with comments.sh, contains a `?`), `questions` (an unticked `- [ ]` item under
+# a `## Open questions` heading, up to the next heading; the 4th column counts them, 0 for the other kinds).
+# Skipped: tickets labelled `human` (/optivem:walk does those) and tickets assigned to someone else (an unassigned
+# ticket, or one assigned to the gh login, counts). No topics: no output, exit 0.
+# Exit codes: 0 ok, 1 error (a gh call failed: the message says which), 2 bad arguments, 5 not reachable from this
+# session (cloud session blocks).
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+usage() { sed -n '4,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+. "$here/lib.sh"
+
+repo="" dir=.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage ;;
+    -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
+    -*) usage ;;
+    *) [ -z "$repo" ] || usage; repo="$1"; shift ;;
+  esac
+done
+[[ -z "$repo" || "$repo" =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]] || { echo "optivem: '$repo' is not <owner/repo>" >&2; exit 2; }
+[ -n "$repo" ] || repo="$(repo_of "$dir")" || die "no repo given and none found from the origin remote of $dir"
+
+me="$(ghs api user --jq .login)" || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not read the gh login (gh api user failed; run gh auth status)"; }
+issues="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
+  --jq '.[] | select(.pull_request | not) | {number, title, body: (.body // ""), labels: [.labels[].name],
+        assignees: [.assignees[].login], created_at, updated_at}')" \
+  || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not list the open issues of $repo (gh api failed)"; }
+[ -n "$issues" ] || exit 0
+
+# Unticked items under `## Open questions` (the heading ends the section at the next heading of level 1-2).
+topics="$(jq -r --arg me "$me" '
+  def lines: (.body | gsub("\r"; "") | split("\n"));
+  def open_questions:
+    reduce lines[] as $l ({in: false, n: 0};
+      if ($l | test("^#{1,2}[ \t]+[Oo]pen [Qq]uestions[ \t]*$")) then .in = true
+      elif ($l | test("^#{1,2}[ \t]")) then .in = false
+      elif .in and ($l | test("^[ 	]*[-*][ 	]+[[] []]")) then .n += 1
+      else . end) | .n;
+  select((.labels | index("human") | not)
+     and ((.assignees | length) == 0 or (.assignees | index($me) != null)))
+  | open_questions as $q
+  | [ (if (.labels | index("discussion")) or (.title | test("^(Decide|Discussion):")) then "discussion" else empty end),
+      (if (.labels | index("parked")) then "parked" else empty end),
+      (if $q > 0 then "questions" else empty end) ] as $k
+  | select($k | length > 0)
+  | [.number, ($k | join(",")), .title, $q, .created_at, .updated_at] | @tsv' <<<"$issues" | tr -d '\r' | sort -t$'\t' -k5,5)" \
+  || die "could not read the issues of $repo (jq failed on the issue list)"
+[ -n "$topics" ] || exit 0
+
+# A parked ticket is a topic only when its latest comment asks a question; one comment read per parked ticket.
+while IFS=$'\t' read -r n kinds title q created updated; do
+  case ",$kinds," in
+    *,parked,*)
+      c="$(bash "$here/comments.sh" "$repo#$n" 2>/dev/null)" || { echo "optivem: could not read the comments of $repo#$n (comments.sh failed)" >&2; exit 1; }
+      last="$(grep '^{' <<<"$c" | tail -n1 | jq -r '.body // ""' | tr -d '\r')"
+      if ! [[ "$last" == *'?'* ]]; then
+        kinds="${kinds//parked,/}"; kinds="${kinds//,parked/}"
+        [ "$kinds" = parked ] && continue
+      fi ;;
+  esac
+  printf '%s#%s\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$n" "$kinds" "$title" "$q" "$created" "$updated"
+done <<<"$topics"
+exit 0

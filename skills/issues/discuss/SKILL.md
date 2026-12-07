@@ -18,7 +18,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 
 ## 1. Collect the topics
 
-One list call per repo (REST): `gh api "repos/<repo>/issues?state=open&per_page=100" --jq '.[] | select(.pull_request|not) | {number,title,body,labels:[.labels[].name],updated_at,created_at}'` (next page while a page returns 100). A **topic** is an open issue that waits on the user's judgment:
+One call per repo: `bash "$S/topics.sh" <owner/repo>` (no argument: the current repo). It prints one tab-separated line per topic, oldest first: `<owner/repo>#<N>`, the kinds (comma-separated), the title, the count of unticked open questions, `created_at`, `updated_at`; no output: no topics. Do not write your own list call or jq. It applies the definitions below, so use its lines as the topics (a `parked` ticket is listed only when its latest comment, read through `comments.sh`, asks a question). A **topic** is an open issue that waits on the user's judgment:
 
 - **Discussion**: label `discussion`, or a `Decide:` / `Discussion:` title.
 - **Parked decision**: label `parked` whose latest comment asks a question (one comment read per parked issue).

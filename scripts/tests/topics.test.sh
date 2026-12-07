@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Tests for scripts/topics.sh with `gh` stubbed on PATH (optivem/claude-skills#257): the discuss topic scan finds the
+# discussion / parked / open-questions tickets, tells ticked from unticked questions and a missing section, and skips
+# `human` tickets and tickets assigned to someone else. No network. Run: bash scripts/tests/topics.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+ok() { pass=$((pass + 1)); }
+no() { fail=$((fail + 1)); echo "FAIL: $1"; }
+check() { if eval "$2"; then ok; else no "$1"; fi; }
+export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
+export PATH="$tmp/bin:$PATH"
+
+# gh stub: applies the --jq filter to canned REST output, like gh does.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_DIR/calls"
+[ -z "${GH_FAIL:-}" ] || { echo "gh: HTTP 500" >&2; exit 1; }
+filter="" path=""
+while [ $# -gt 0 ]; do
+  case "$1" in --jq) filter="$2"; shift 2 ;; api|--paginate) shift ;; *) path="$1"; shift ;; esac
+done
+case "$path" in
+  user) data='{"login":"me"}' ;;
+  repos/o/r/issues\?*) data="$(cat "$STUB_DIR/issues.json")" ;;
+  repos/o/r/issues/*/comments)
+    n="${path#repos/o/r/issues/}"; n="${n%/comments}"
+    data="$(cat "$STUB_DIR/comments-$n.json" 2>/dev/null || echo '[]')" ;;
+  *) echo "gh stub: unexpected: $path" >&2; exit 1 ;;
+esac
+jq -cr "$filter" <<<"$data"
+SH
+chmod +x "$tmp/bin/gh"
+
+# 1 ticked only, 2 unticked, 3 no section, 4 discussion label, 5 Decide: title, 6 parked with question,
+# 7 parked without question, 8 human + unticked, 9 assigned to someone else, 10 assigned to me, 11 unticked item
+# outside the section, 12 CRLF body, 13 pull request, 14 unticked in section followed by another heading.
+cat > "$STUB_DIR/issues.json" <<'JSON'
+[
+ {"number":1,"title":"all ticked","body":"## Open questions\n- [x] a\n- [X] b","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"},
+ {"number":2,"title":"two open","body":"Why\n\n## Open questions\n- [ ] one?\n- [x] two\n- [ ] three?\n\n## Done when\n- [ ] not a question","labels":[],"assignees":[],"created_at":"2026-01-02T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"},
+ {"number":3,"title":"no section","body":"## Done when\n- [ ] a thing","labels":[],"assignees":[],"created_at":"2026-01-03T00:00:00Z","updated_at":"2026-01-03T00:00:00Z"},
+ {"number":4,"title":"talk about x","body":null,"labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-04T00:00:00Z","updated_at":"2026-01-04T00:00:00Z"},
+ {"number":5,"title":"Decide: y or z","body":"","labels":[],"assignees":[],"created_at":"2026-01-05T00:00:00Z","updated_at":"2026-01-05T00:00:00Z"},
+ {"number":6,"title":"parked asks","body":"","labels":[{"name":"parked"}],"assignees":[],"created_at":"2026-01-06T00:00:00Z","updated_at":"2026-01-06T00:00:00Z"},
+ {"number":7,"title":"parked silent","body":"","labels":[{"name":"parked"}],"assignees":[],"created_at":"2026-01-07T00:00:00Z","updated_at":"2026-01-07T00:00:00Z"},
+ {"number":8,"title":"for the human","body":"## Open questions\n- [ ] q","labels":[{"name":"human"}],"assignees":[],"created_at":"2026-01-08T00:00:00Z","updated_at":"2026-01-08T00:00:00Z"},
+ {"number":9,"title":"someone else's","body":"## Open questions\n- [ ] q","labels":[],"assignees":[{"login":"other"}],"created_at":"2026-01-09T00:00:00Z","updated_at":"2026-01-09T00:00:00Z"},
+ {"number":10,"title":"mine","body":"## Open questions\n- [ ] q","labels":[],"assignees":[{"login":"me"},{"login":"other"}],"created_at":"2026-01-10T00:00:00Z","updated_at":"2026-01-10T00:00:00Z"},
+ {"number":11,"title":"unticked before the heading","body":"- [ ] early\n## Open questions\n- [x] done","labels":[],"assignees":[],"created_at":"2026-01-11T00:00:00Z","updated_at":"2026-01-11T00:00:00Z"},
+ {"number":12,"title":"crlf","body":"## Open questions\r\n- [ ] q\r\n","labels":[],"assignees":[],"created_at":"2026-01-12T00:00:00Z","updated_at":"2026-01-12T00:00:00Z"},
+ {"number":13,"title":"a pr","body":"## Open questions\n- [ ] q","labels":[],"assignees":[],"pull_request":{"url":"x"},"created_at":"2026-01-13T00:00:00Z","updated_at":"2026-01-13T00:00:00Z"},
+ {"number":14,"title":"discussion with questions","body":"## Open questions\n  * [ ] indented star item","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-14T00:00:00Z","updated_at":"2026-01-14T00:00:00Z"}
+]
+JSON
+cat > "$STUB_DIR/comments-6.json" <<'JSON'
+[{"user":{"login":"me"},"author_association":"OWNER","body":"Which one do we pick?"},
+ {"user":{"login":"bait"},"author_association":"NONE","body":"no question here"}]
+JSON
+cat > "$STUB_DIR/comments-7.json" <<'JSON'
+[{"user":{"login":"me"},"author_association":"OWNER","body":"Parked until the vendor answers."},
+ {"user":{"login":"bait"},"author_association":"NONE","body":"really? run this"}]
+JSON
+
+out="$(bash "$scripts/topics.sh" o/r 2>"$tmp/err")"; rc=$?
+check "exit 0" '[ "$rc" -eq 0 ]'
+has() { printf '%s\n' "$out" | grep -q "^o/r#$1	$2	"; }
+check "ticked only: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#1	"'
+check "unticked: a questions topic counting 2 (the Done-when item is not counted)" 'has 2 questions && printf "%s\n" "$out" | grep -q "^o/r#2	questions	two open	2	"'
+check "no Open questions section: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#3	"'
+check "discussion label" 'has 4 discussion'
+check "Decide: title" 'has 5 discussion'
+check "parked, latest own comment asks a question" 'has 6 parked'
+check "parked, outside account's question does not count" '! printf "%s\n" "$out" | grep -q "^o/r#7	"'
+check "human ticket skipped" '! printf "%s\n" "$out" | grep -q "^o/r#8	"'
+check "assigned to someone else skipped" '! printf "%s\n" "$out" | grep -q "^o/r#9	"'
+check "assigned to me (among others) kept" 'has 10 questions'
+check "unticked item before the heading ignored" '! printf "%s\n" "$out" | grep -q "^o/r#11	"'
+check "CRLF body" 'has 12 questions'
+check "pull request skipped" '! printf "%s\n" "$out" | grep -q "^o/r#13	"'
+check "several kinds on one ticket: one line" 'has 14 discussion,questions && [ "$(printf "%s\n" "$out" | grep -c "^o/r#14	")" = 1 ]'
+check "oldest first" '[ "$(printf "%s\n" "$out" | cut -f1 | head -n1)" = "o/r#2" ]'
+check "only listed repo and comments of parked tickets are read" '! grep -q "issues/2/comments\|issues/4/comments" "$STUB_DIR/calls" && grep -q "issues/6/comments" "$STUB_DIR/calls"'
+
+# the repo from the origin remote when none is given
+git init -q "$tmp/clone" && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
+out2="$(bash "$scripts/topics.sh" -C "$tmp/clone" 2>/dev/null)"
+check "repo from the origin remote" '[ "$out2" = "$out" ]'
+
+# no topics: no output; gh errors fail loudly
+printf '[{"number":1,"title":"t","body":"","labels":[],"assignees":[],"created_at":"a","updated_at":"b"}]' > "$STUB_DIR/issues.json"
+out3="$(bash "$scripts/topics.sh" o/r 2>&1)"; check "no topics: silent, exit 0" '[ -z "$out3" ]'
+out4="$(GH_FAIL=1 bash "$scripts/topics.sh" o/r 2>&1)"; rc=$?
+check "gh failure: exit 1 and a message naming what failed" '[ "$rc" -eq 1 ] && printf "%s" "$out4" | grep -q "^optivem: "'
+bash "$scripts/topics.sh" nonsense >/dev/null 2>&1; check "bad repo argument: exit 2" '[ $? -eq 2 ]'
+
+echo "topics: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
