@@ -150,7 +150,7 @@ The **tracking issue** closes the same way, through `close.sh` (comment `Run fin
 
 Never reorder by your own judgment; apply these keys in this order. In single-repo mode only keys 1 and 2 apply; the cross-repo keys (dependency board, `repoPriority`) are skipped. Pipeline Bugs from step 1 come first.
 
-1. **Native blocked-by links**: a blocker is solved before what it blocks. Read them with `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by --jq ".[] | select(.state==\"open\") | .number"`; a ticket blocked by an open issue outside this run is skipped with the reason.
+1. **Native blocked-by links**: a blocker is solved before what it blocks. Read them with `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by --jq ".[] | select(.state==\"open\") | .number"`; a ticket blocked by an open issue outside this run is skipped with the reason. When the user decides a link is wrong, remove it with `bash "$S/link.sh" unblock <owner/repo>#<N> <owner/blocker-repo>#<M>` (`remove-sub-issue <parent> <child>` for a sub-issue link), never a hand-made REST DELETE (optivem/claude-skills#314).
 2. **Board position**: within each repo, its ready queue in board order (`bash "$BOARD" -C <clone dir> list ready`; board exit 3, 4 or 5: the open list). Priority labels never reorder a board queue. Refs keep the order given. Across repos, the order on the dependency board (`dependencyBoard` setting) when it is set.
 3. **`repoPriority`** setting (bare repo names, unlisted repos after listed ones, alphabetically) breaks the remaining ties between repos.
 

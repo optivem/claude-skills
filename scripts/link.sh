@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Add native GitHub links between issues.
+# Add or remove native GitHub links between issues.
 # Usage: link.sh blocked-by <issue> <blocker>   <issue> is blocked by <blocker>
 #        link.sh sub-issue <parent> <child>     <child> becomes a sub-issue of <parent>
+#        link.sh unblock <issue> <blocker>      remove that blocked-by link
+#        link.sh remove-sub-issue <parent> <child>   detach <child> from <parent>
 # Issues are owner/repo#N (or #N / N for the current repo).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 5 a repo isn't attached to this session (cloud session): attach it.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 # Split an issue ref into "<owner/repo> <N>".
@@ -45,6 +47,20 @@ case "$1" in
     ghs api -X POST "repos/$repo/issues/$num/sub_issues" -F sub_issue_id="$cid" >/dev/null \
       || die "could not add $crepo#$cnum as a sub-issue of $repo#$num (it may already have a parent, or no write access to $repo)"
     echo "$crepo#$cnum is a sub-issue of $repo#$num"
+    ;;
+  unblock)
+    ref="$(parse "$2")"; read -r repo num <<<"$ref"
+    ref="$(parse "$3")"; read -r brepo bnum <<<"$ref"
+    bid="$(issue_id "$brepo" "$bnum")"
+    ghs api -X DELETE "repos/$repo/issues/$num/dependencies/blocked_by/$bid" >/dev/null       || die "could not remove the link: $repo#$num is not blocked by $brepo#$bnum, or no write access to $repo"
+    echo "$repo#$num no longer blocked by $brepo#$bnum"
+    ;;
+  remove-sub-issue)
+    ref="$(parse "$2")"; read -r repo num <<<"$ref"
+    ref="$(parse "$3")"; read -r crepo cnum <<<"$ref"
+    cid="$(issue_id "$crepo" "$cnum")"
+    ghs api -X DELETE "repos/$repo/issues/$num/sub_issue" -F sub_issue_id="$cid" >/dev/null       || die "could not remove $crepo#$cnum from the sub-issues of $repo#$num (it is not one, or no write access to $repo)"
+    echo "$crepo#$cnum is no longer a sub-issue of $repo#$num"
     ;;
   *) usage ;;
 esac
