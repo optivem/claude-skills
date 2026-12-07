@@ -32,6 +32,9 @@ JSON
   exit 0
 fi
 case "$path" in
+  repos/o/r/labels*) printf '%s
+' "status: backlog" "status: ready" "status: in-progress"; exit 0 ;;
+' "status: backlog" "status: ready" "status: in-progress" | jq -R . | jq -rs "map(select(. != \"\")) | .[]" | sed 's/^/ /;s/^ //' ; exit 0 ;;
   repos/o/r/issues) ;;
   *) echo "gh stub: unexpected path: $path" >&2; exit 1 ;;
 esac
@@ -75,6 +78,14 @@ ok "board json: not_before from the body, else null" "$(jq -e -s 'map(.not_befor
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
 ok "board text output unchanged" "$([ "$(head -1 <<<"$out")" = 'PVTI_a #7 mine' ] && [ "$(sed -n 2p <<<"$out")" = 'PVTI_b o/x#3 other repo' ]; echo $?)"
 bash "$scripts/board.sh" -C "$tmp/clone" move x ready --json >/dev/null 2>&1; ok "--json only for list" "$([ $? -eq 2 ]; echo $?)"
+
+# optivem/claude-skills#298: no board (opted out), one status label missing: exit 3, label mode off, the message names the label.
+unset OPTIVEM_STATUS_SOURCE
+mkdir -p "$tmp/clone/.claude"; echo '{"repoBoard":"none","statuses":{"backlog":"backlog","ready":"ready","inProgress":"in-progress","done":"done"}}' >"$tmp/clone/.claude/optivem.json"
+bash "$scripts/board.sh" -C "$tmp/clone" list ready >"$tmp/o" 2>"$tmp/err"; rc=$?
+ok "missing status label: label mode off (exit 3 passed through, got $rc)" "$([ "$rc" -ne 0 ]; echo $?)"
+ok "missing status label: the message names it and priority.sh create" "$(grep -q 'lacks the status label(s) status: done, so label mode is off; priority.sh create' "$tmp/err"; echo $?)"
+rm -rf "$tmp/clone/.claude"
 
 echo "board: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -99,10 +99,13 @@ status_labels() {
     | reduce .[] as $l ([]; if index([$l]) then . else . + [$l] end) | .[]' <<<"$cfg"
 }
 # Whether the repo has every status label (label names are case-insensitive on GitHub).
-has_status_labels() {
-  local have l
-  have="$(ghs api --paginate "repos/$slug/labels?per_page=100" --jq '.[].name')" || return 1
-  while IFS= read -r l; do grep -qixF "$l" <<<"$have" || return 1; done < <(status_labels)
+has_status_labels() { [ -z "$(missing_status_labels)" ]; }
+# The status labels the repo lacks, comma-separated (empty: none; unreadable labels: reported, and every label counts as missing).
+missing_status_labels() {
+  local have l out=""
+  have="$(ghs api --paginate "repos/$slug/labels?per_page=100" --jq '.[].name')" || { echo "(could not read the labels)"; return; }
+  while IFS= read -r l; do grep -qixF "$l" <<<"$have" || out="${out:+$out, }$l"; done < <(status_labels)
+  echo "$out"
 }
 # A role key or a status name -> its label.
 label_of() {
@@ -194,8 +197,10 @@ case "$cmd" in
       # has the status labels (source: whether or not it has them).
       if [ "$src" = auto ] && { [ "$rc" -eq 3 ] || [ "$rc" -eq 4 ] \
           || { [ "$rc" -eq 5 ] && [ ! -f "$dir/.github/workflows/board-move.yml" ]; }; }; then
-        if [ "$cmd" = source ] || has_status_labels; then rm -f "$errs"; label_mode "$@"; fi
-        echo "optivem: $slug lacks the status labels, so label mode is off (priority.sh create adds them)" >>"$errs"
+        if [ "$cmd" = source ]; then rm -f "$errs"; label_mode "$@"; fi
+        lack="$(missing_status_labels)"
+        if [ -z "$lack" ]; then rm -f "$errs"; label_mode "$@"; fi
+        echo "optivem: $slug lacks the status label(s) $lack, so label mode is off; priority.sh create adds them (optivem/claude-skills#298)" >>"$errs"
       fi
       if [ "$cmd" = source ]; then rm -f "$errs"; echo board; exit 0; fi
       cat "$errs" >&2; rm -f "$errs"
