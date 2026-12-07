@@ -15,7 +15,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 
 1. **Input**: `$ARGUMENTS` is the feedback in the user's words. Empty: ask for it in one line.
 2. **Gather the context** from the session (never ask for it):
-   - the skill(s) used in the session (e.g. `/optivem:status --walk`), and the step or output the feedback is about;
+   - the skill(s) used in the session (e.g. `/optivem:walk`), and the step or output the feedback is about;
    - the plugin version (`bash "$S/version.sh"`);
    - the repo the session came from (`owner/repo`), named only when it is public; for a private repo write "a private repo", no name;
    - the output the feedback is about, quoted short (a few lines). **No private repo content** in this public tracker: strip ticket text, code, names, URLs and secrets from the quote, or paraphrase it.
