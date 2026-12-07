@@ -1,7 +1,7 @@
 ---
 name: triage
-description: Sort the backlog - propose closing done, obsolete, duplicate issues (you approve each), set P0-P3, label discussion and human tickets. Run now and then or --unattended; /optivem:refine then readies the top ones. Takes --repo, --workspace or nothing.
-argument-hint: "[--repo <name> | --workspace] [--unattended]"
+description: Sort the backlog - propose closing done, obsolete, duplicate issues (you approve each), set P0-P3, label discussion/human tickets. Run now and then or --unattended; /optivem:refine then readies the top ones. Takes --repo (several ok) or --workspace.
+argument-hint: "[--repo <name>... | --workspace] [--unattended]"
 ---
 
 Sort the backlog: triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then ask before closing each done, obsolete or duplicate one (with the evidence and a recommended answer) and set priorities (a default). Triage never closes a ticket without the user's approval. Its own command: a full pass costs about 1k tokens per open issue, so it runs now and then (weekly, or unattended), not before every `/optivem:refine`. Triage never moves a ticket to the ready queue: only `/optivem:refine` does, taking the top-priority backlog tickets this sets.
@@ -17,11 +17,11 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 3. **Apply** (below): the defaults and the approved rest. A close happens only on a clear yes.
 4. **Hand back** in the Report format: the Verdict; **Needs your attention** (unanswered questions, proposed closes not asked in `--unattended` or denied, each with its ready-to-run command, the discussion warning); **FYI** (the report's counts, each approved close, priority change and label, the subagent's reported tokens in plain terms). **Next up for refine** (after Apply, so the new priorities count): the refs and titles of the tickets a plain `/optivem:refine` would take, from `bash "$S/next-refine.sh" -C <clone>`, the script refine's **Steps** step 2 calls too (workable only, priority then oldest, cut to `refineLimit`); never recompute it; a list longer than 10 shows the first 10 and *"and N more"*; empty: say so. Workspace mode: per repo, repos in `repoPriority` order. **Next**, from what the report found: workable backlog tickets: *"Next: `/optivem:refine` (or `--top <N>`) readies the top-priority ones"*; the ready queue already holds tickets: also *"`/optivem:implement` works the N ready ones"*; neither: say the board is clear.
 
-## Workspace mode (`--workspace`)
+## Workspace mode (`--workspace`, or several `--repo`)
 
-Triage every repo in the workspace in one report:
+Triage every repo in the workspace in one report. **`--repo <name>`** (repeatable, `--repo a --repo b`) is this same mode for just those repos: one report, one set of questions, the repos in `repoPriority` order; a single `--repo` triages that one repo.
 
-1. List the repos: `bash "$S/workspace.sh" --code-workspace` (`<owner/repo> <path>` per line). Order them by the `repoPriority` setting of the current repo (bare repo names; listed first in that order, then the rest alphabetically).
+1. List the repos: `bash "$S/workspace.sh" --code-workspace` (`<owner/repo> <path>` per line); with `--repo`, `bash "$S/workspace.sh" --repo <name> [--repo <name2>]` instead (it fails on a name it cannot find: stop and say so). Order them by the `repoPriority` setting of the current repo (bare repo names; listed first in that order, then the rest alphabetically).
 2. For each repo, read its board as below; exit 3, 4 or 5 only drops that repo's drift check, with one line in the report. A repo with no open issues gets no section.
 3. Run the Process below per repo, then print one report grouped by repo (`### <owner/repo>`, same sections per repo). Its questions are asked once for all repos; apply per repo in the same order.
 

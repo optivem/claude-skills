@@ -14,9 +14,9 @@ Numbers are explained in plain terms: good or bad, compared with what (e.g. "~40
 
 ## Stage prefix and Next line
 
-So the user always knows which stage asked or reported, `/optivem:triage`, `/optivem:refine` and `/optivem:implement` follow two rules:
+So the user always knows which stage asked or reported, `/optivem:triage`, `/optivem:refine`, `/optivem:implement` and `/optivem:run` follow two rules:
 
-- **Stage prefix**: every question dialog and every report starts with the stage name and a middle dot: `Triage ·`, `Refine ·`, `Implement ·` (a question: `Refine · Question 3 of 7 (40%), ~5 min left: owner/repo#12 ...`; a report: `Refine · Verdict: ...`; `/optivem:discuss` run from refine's **Discuss first** answer uses `Discuss ·`).
+- **Stage prefix**: every question dialog and every report starts with the stage name and a middle dot: `Triage ·`, `Refine ·`, `Implement ·`, `Run ·` (a question: `Refine · Question 3 of 7 (40%), ~5 min left: owner/repo#12 ...`; a report: `Refine · Verdict: ...`; `/optivem:discuss` run from refine's **Discuss first** answer uses `Discuss ·`).
 - **Next line**: every report ends with a **Next:** line naming the next stage and its command (triage: `/optivem:refine`; refine: `/optivem:implement <refs>`; implement: `/optivem:refine` or the ticket refs to run again; or *the board is clear*), so a report never ends without saying what comes next.
 
 ## Defaults, not questions

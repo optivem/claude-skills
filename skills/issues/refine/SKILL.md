@@ -1,7 +1,7 @@
 ---
 name: refine
-description: Get work ready - check the top backlog tickets (Done when, size, open questions, splits), ask every question once, write the answers onto them and move them to the ready queue for /optivem:implement. Takes refs, --top, --workspace or nothing.
-argument-hint: "[issue refs | --repo <name> [--label <label>] | --workspace] [--top <N>]"
+description: Get work ready - check the top backlog tickets (Done when, size, open questions, splits), ask every question once, write the answers onto them and move them to the ready queue for /optivem:implement. Takes refs, --top, --repo (several), --workspace.
+argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--top <N>]"
 ---
 
 Get work ready, with the user present: check each ticket in scope, ask every question **once, up front**, write the answers onto the tickets and move each refined ticket from the backlog to the ready queue (Todo). No code changes: `/optivem:implement` then works the ready queue unattended and asks nothing. A ticket is ready when it has a testable **Done when**, no unanswered open question, and, when big, sub-issues or a recorded plan decision; the status is the only signal (no "refined" label). Refinement content left on a backlog ticket (a `## Decisions` section, a derived Done when) is recognised next time and not asked again.
@@ -27,8 +27,8 @@ A dialog hides the chat behind it, so each decision is its own `AskUserQuestion`
 `$ARGUMENTS` (empty: none):
 
 - **Nothing**: the current repo: refine its workable backlog tickets in priority order (`P0` first, then oldest), all of them unless limited (`--top`, `refineLimit`).
-- **`--repo <name>`**: another repo in the workspace (resolved with `bash "$S/workspace.sh"`). With `--label <label>`, only its open backlog issues with that label.
-- **`--workspace`**: every repo in `bash "$S/workspace.sh" --code-workspace`, ordered by `repoPriority`.
+- **`--repo <name>`** (repeatable): another repo in the workspace (bare name or `owner/repo`, resolved with `bash "$S/workspace.sh" --repo <name> [--repo <name2>]`, which fails on a name it cannot find). With `--label <label>`, only its open backlog issues with that label. **Several `--repo`** (`--repo a --repo b`): exactly those repos are refined as `--workspace` refines all of them (one set of questions, repos in `repoPriority` order); `--label` then applies to each.
+- **`--workspace`**: every repo in `bash "$S/workspace.sh" --code-workspace`, ordered by `repoPriority`. Repos from several `--repo` flags are treated the same way, so what says `--workspace` below also holds for them.
 - **Issue refs**: `#12`, `api#12`, `my-org/api#12`, or an issue URL; several allowed: only those tickets. A ticket already in the ready queue is checked again and stays there.
 - **`--top <N>`**: refine at most N backlog tickets this run (overrides the `refineLimit` setting; `null`, the default: no limit).
 
