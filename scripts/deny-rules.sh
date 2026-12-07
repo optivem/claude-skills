@@ -24,7 +24,7 @@ missing() {
   local have=""
   if [ -s "$settings" ]; then
     have="$(jq -r '(.permissions.deny // [])[]' "$settings" | tr -d '\r')" \
-      || { echo "optivem: $settings is not valid JSON; left as it is" >&2; return 1; }
+      || { echo "optivem: can't read permissions.deny in $settings (not valid JSON, or not a list); left as it is" >&2; return 1; }
   fi
   while IFS= read -r r; do grep -qxF -- "$r" <<<"$have" || echo "$r"; done < <(list)
 }
@@ -36,9 +36,13 @@ case "${1:-}" in
     mkdir -p "$(dirname "$settings")"
     [ -s "$settings" ] || echo '{}' > "$settings"
     jq -e . "$settings" >/dev/null 2>&1 || { echo "optivem: $settings is not valid JSON; left as it is" >&2; exit 1; }
-    tmp="$settings.optivem.tmp"
-    jq --slurpfile r "$rules_file" '.permissions.deny = (reduce $r[0][] as $x ((.permissions.deny // []); if index($x) != null then . else . + [$x] end))' "$settings" > "$tmp" \
-      && mv "$tmp" "$settings"
+    tmp="$settings.optivem.$$.tmp"
+    if ! jq --slurpfile r "$rules_file" '.permissions.deny = (reduce $r[0][] as $x ((.permissions.deny // []); if index($x) != null then . else . + [$x] end))' "$settings" > "$tmp"; then
+      rm -f "$tmp"
+      echo "optivem: couldn't add the deny rules to $settings (permissions or permissions.deny has an unexpected shape); left as it is" >&2
+      exit 1
+    fi
+    mv "$tmp" "$settings"  # atomic: a crash never leaves a half-written settings.json
     echo "optivem: download-and-run deny rules are in $settings"
     ;;
   *) echo "Usage: deny-rules.sh --list | --missing | --write" >&2; exit 2 ;;

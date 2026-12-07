@@ -39,6 +39,13 @@ check "invalid JSON: file untouched" '[ "$(cat "$s")" = "not json" ]'
 dr --missing >/dev/null 2>&1; rc=$?
 check "invalid JSON: --missing fails too" '[ "$rc" = 1 ]'
 
+# Valid JSON of an unexpected shape (permissions.deny not a list): loud failure, file untouched, no temp file left.
+printf '{"permissions":{"deny":"x"}}' > "$s"
+dr --write >/dev/null 2>&1; rc=$?
+check "deny not a list: --write exits 1" '[ "$rc" = 1 ]'
+check "deny not a list: file untouched" '[ "$(cat "$s")" = "{\"permissions\":{\"deny\":\"x\"}}" ]'
+check "deny not a list: no temp file left" '[ -z "$(ls "$(dirname "$s")" | grep optivem)" ]'
+
 # CLAUDE_CONFIG_DIR moves the settings file.
 rm -f "$s"; export CLAUDE_CONFIG_DIR="$tmp/cfg"
 dr --write >/dev/null

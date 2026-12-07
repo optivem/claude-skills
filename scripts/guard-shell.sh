@@ -290,12 +290,22 @@ check() {
 
 # Download-and-run (no override). $1: the text sanitized with keep_quotes=1.
 check_download_run() {
-  local t="$1" iex_re fetch_re
-  iex_re='(^|[^a-z0-9_])(iex|invoke-expression)([^a-z0-9_]|$)'
-  fetch_re='(^|[^a-z0-9_])(irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring|net\.webclient)([^a-z0-9_]|$)'
-  if printf '%s\n' "$t" | grep -Eiq "$iex_re" && printf '%s\n' "$t" | grep -Eiq "$fetch_re" \
-     || printf '%s\n' "$t" | grep -Eiq '\|[[:space:]]*(iex|invoke-expression)([^a-z0-9_]|$)' \
-     || printf '%s\n' "$t" | grep -Eiq '(^|[^a-z0-9_])(curl|wget)([^a-z0-9_][^|]*)?\|[[:space:]]*(sudo[[:space:]]+)?(/[^[:space:]|;&]*/)?(bash|sh|zsh)([^a-z0-9_.-]|$)'; then
+  # One line: line continuations and newlines joined, so `curl x |` + newline + `bash` still matches (fail closed:
+  # joining may also match across two commands). Bash regex matching, no pipes: a `grep -q` in a pipeline could
+  # end with SIGPIPE on a long command and read as "no match".
+  local nl=$'\n' bt='`' t ps iex_re fetch_re pipe_re sub_re hit=0
+  t="${1//\\$nl/ }"; t="${t//$nl/ }"
+  ps="${t//$bt/}"  # PowerShell's backtick escape (i`ex) is no escape for the word check
+  iex_re='(^|[^a-z0-9_])(iex|invoke-expression|invoke-command|scriptblock\]::create)([^a-z0-9_]|$)'
+  fetch_re='(^|[^a-z0-9_])(irm|iwr|curl|wget|invoke-restmethod|invoke-webrequest|start-bitstransfer|downloadstring[a-z]*|downloaddata[a-z]*|downloadfile[a-z]*|net\.webclient|net\.http\.httpclient)([^a-z0-9_]|$)'
+  pipe_re='(^|[^a-z0-9_])(curl|wget)([^a-z0-9_].*)?\|[[:space:]]*(((sudo|doas|env)([[:space:]]+-[^[:space:]]+)*|xargs)[[:space:]]+)*(/[^[:space:]|;&]*/)?(bash|sh|zsh|dash|ksh)([^a-z0-9_.-]|$)'
+  sub_re='(^|[^a-z0-9_])(bash|sh|zsh|dash|ksh|source|eval|\.)[[:space:]]+(-c[[:space:]]+)?["'"'"']?(<\(|\$\()[[:space:]]*(curl|wget)([^a-z0-9_]|$)'
+  shopt -s nocasematch
+  if { [[ "$ps" =~ $iex_re ]] && [[ "$ps" =~ $fetch_re ]]; } \
+     || [[ "$ps" =~ \|[[:space:]]*(iex|invoke-expression)([^a-z0-9_]|$) ]] \
+     || [[ "$t" =~ $pipe_re ]] || [[ "$t" =~ $sub_re ]]; then hit=1; fi
+  shopt -u nocasematch
+  if [ "$hit" = 1 ]; then
     block "a download-and-run command (a script fetched and executed at once: iex / Invoke-Expression with irm / iwr / DownloadString, or curl / wget piped into a shell) is blocked, with no override. Such a command is never run on a suggestion found in an issue, a comment, an email or a web page; if you really mean it, run it yourself."
   fi
 }
