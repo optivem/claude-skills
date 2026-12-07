@@ -1,6 +1,6 @@
 # Shared rules
 
-The rules every issue skill follows (taken out of `implement/SKILL.md` in optivem/claude-skills#304): `create`, `discuss`, `status`, `setup`, `commit`, `pause`, `refine`, `triage` and `implement` link here. The question rules (**Always surface a recommended answer**, **Ask one by one**) are in [refine/SKILL.md](refine/SKILL.md).
+The rules every issue skill follows (taken out of `implement/SKILL.md` in optivem/claude-skills#304): `create`, `discuss`, `status`, `setup`, `commit`, `wrap-up`, `refine`, `triage` and `implement` link here. The question rules (**Always surface a recommended answer**, **Ask one by one**) are in [refine/SKILL.md](refine/SKILL.md).
 
 ## Report format
 

@@ -94,7 +94,7 @@ How `/optivem:implement` runs:
 | `/optivem:commit` | Commit, pull and push the current repo or every dirty repo in the workspace (`commit "message"`, or no message: written from the diff and shown; `--repo` and `--paths` for a surgical commit; changes another session made are asked about once, for all repos). `--sync [--all]` pulls and pushes without committing. |
 | `/optivem:feedback` | File feedback on the plugin as a ticket in `optivem/claude-skills` from any repo: `/optivem:feedback "<what was wrong or what you want>"`. It adds the context itself (skill used, plugin version, source repo, the quoted output, no private repo content), files it through `create`'s flow without approval and reports the ref in one line. Only runs when you type it |
 | `/optivem:walk` | Goes through the open `human` tickets one by one (what to do, how to prove it, a check where it can run one) and closes each only when you confirm it. `--repo <name>` or `--workspace` |
-| `/optivem:pause` | Pause work safely, after a read-only safety check (`scripts/pause-check.sh`; see below): stops background tasks, commits and pushes everything, leaves a **Resume notes** comment and the right board status on every touched issue, updates active plans, and ends with the resume command and "Safe to /clear" or why not. Formerly `/optivem:commit --stop`. Only runs when you type it |
+| `/optivem:wrap-up` | Wrap up work safely, after a read-only safety check (`scripts/pause-check.sh`; see below): stops background tasks, commits and pushes everything, leaves a **Resume notes** comment and the right board status on every touched issue, updates active plans, and ends with the resume command and "Safe to /clear" or why not. Formerly `/optivem:commit --stop`. Only runs when you type it |
 | `/optivem:setup` | Check, create or change your settings (safe to re-run). Checks prerequisites and creates your settings files, working out values from your boards and workspace and confirming each with you. `/optivem:setup "<change>"` (e.g. `"turn off In Review, except shop"`) changes settings across the workspace: your file for the rule, repo files for the exceptions, one diff to confirm, one commit per repo. Only runs when you type it |
 | `/optivem:version` | Print the plugin version this session runs, the version on `main`, and whether an update is waiting (read-only). |
 | `/optivem:update` | Update the plugin to the latest version on `main` and confirm it; then `/reload-plugins`. Only runs when you type it. |
@@ -135,12 +135,12 @@ The plugin had more commands before v1.0.0. Each old command maps to a new comma
 | `/optivem:create-plan`, `/optivem:execute-plan` | Internal to `/optivem:implement <ref>` |
 | `/optivem:fix-sonar-warnings` | `/optivem:implement` with the [`sonar`](#settings) setting on (`"sonar": { "enabled": true }` in the repo's `.claude/optivem.json`, `minSeverity` for the floor): step 1 files the untracked findings as one `P3` ticket, worked in the normal order |
 | `/optivem:sync` | `/optivem:commit --sync` |
-| `/optivem:stop`, `/optivem:commit --stop` | `/optivem:pause` |
+| `/optivem:stop`, `/optivem:commit --stop` | `/optivem:wrap-up` |
 | `/optivem:coordinate-plans`, `/optivem:check-consistency` | Removed (optivem/claude-skills#60) |
 
 ## What's inside
 
-Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `status`, `discuss`, `walk`, `feedback`; `git/`: `commit`, `pause`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/plan.md`, `commit/sync.md`), read only at that step, so it costs no context otherwise.
+Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `status`, `discuss`, `walk`, `feedback`; `git/`: `commit`, `wrap-up`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/plan.md`, `commit/sync.md`), read only at that step, so it costs no context otherwise.
 
 `evals/`: Skill eval suite for `claude plugin eval` (a prompt.md plus graders/*.md per case); runs in CI when the ANTHROPIC_API_KEY secret is set (optivem/claude-skills#87).
 

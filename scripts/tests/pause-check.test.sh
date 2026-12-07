@@ -17,7 +17,7 @@ echo one > "$tmp/a/f.txt"; g "$tmp/a" add f.txt; g "$tmp/a" commit -m one; g "$t
 a="$tmp/a"
 
 run "$a"
-check "clean clone: one ok line, exit 0" '[ $rc -eq 0 ] && [ "$(wc -l <<<"$out")" -eq 1 ] && grep -q "^ok .*nothing blocks a pause" <<<"$out"'
+check "clean clone: one ok line, exit 0" '[ $rc -eq 0 ] && [ "$(wc -l <<<"$out")" -eq 1 ] && grep -q "^ok .*nothing blocks a wrap-up" <<<"$out"'
 
 echo more >> "$a/f.txt"
 run "$a"

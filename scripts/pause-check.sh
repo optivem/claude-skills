@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only safety check for /optivem:pause (optivem/claude-skills#282): is it safe to commit and push each clone now?
+# Read-only safety check for /optivem:wrap-up (optivem/claude-skills#282): is it safe to commit and push each clone now?
 # Changes nothing in any clone (no fetch, no commit, no stash); it only reads git state, and with --gate runs the gate.
 #
 # Usage: pause-check.sh [--gate "<command>"] <clone>...
@@ -9,7 +9,7 @@
 # none. Exit 0: safe (no `block` line); exit 1: not safe.
 # Blocks: a rebase, merge or cherry-pick in progress; the per-clone lock (lock.sh) held by a live commit or sync;
 # unpushed commits whose push would fail (the upstream moved and rebasing them conflicts); a red gate.
-# Not checked here (skill judgment): a worker mid-ticket; another session's uncommitted files do not block (pause
+# Not checked here (skill judgment): a worker mid-ticket; another session's uncommitted files do not block (wrap-up
 # commits only this session's files and lists the rest).
 set -euo pipefail
 gate=""
@@ -23,15 +23,15 @@ for d in "$@"; do
   note() { echo "block $top: $1; fix: $2"; found=1; rc=1; }
   gp() { p="$(git -C "$top" rev-parse --git-path "$1")"; case "$p" in /*|[A-Za-z]:*) echo "$p" ;; *) echo "$top/$p" ;; esac; }
 
-  [ ! -e "$(gp rebase-merge)" ] && [ ! -e "$(gp rebase-apply)" ] || note "a rebase is in progress" "finish it (git rebase --continue) or abort it (git rebase --abort), then pause again"
-  [ ! -e "$(gp MERGE_HEAD)" ] || note "a merge is in progress" "finish it or abort it (git merge --abort), then pause again"
-  [ ! -e "$(gp CHERRY_PICK_HEAD)" ] || note "a cherry-pick is in progress" "finish it (git cherry-pick --continue) or abort it (git cherry-pick --abort), then pause again"
+  [ ! -e "$(gp rebase-merge)" ] && [ ! -e "$(gp rebase-apply)" ] || note "a rebase is in progress" "finish it (git rebase --continue) or abort it (git rebase --abort), then wrap up again"
+  [ ! -e "$(gp MERGE_HEAD)" ] || note "a merge is in progress" "finish it or abort it (git merge --abort), then wrap up again"
+  [ ! -e "$(gp CHERRY_PICK_HEAD)" ] || note "a cherry-pick is in progress" "finish it (git cherry-pick --continue) or abort it (git cherry-pick --abort), then wrap up again"
 
   gd="$(cd "$top" && cd "$(git rev-parse --git-common-dir)" && pwd)"
   if [ -f "$gd/optivem.lock/pid" ]; then
     pid="$(cat "$gd/optivem.lock/pid" 2>/dev/null || true)"
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      note "a commit or sync holds the clone's lock (pid $pid)" "wait for it to finish (it releases the lock itself), then pause again"
+      note "a commit or sync holds the clone's lock (pid $pid)" "wait for it to finish (it releases the lock itself), then wrap up again"
     fi
   fi
 
@@ -56,11 +56,11 @@ for d in "$@"; do
     dirty="$(git -C "$top" status --porcelain 2>/dev/null | head -n1)"
     if [ -n "$dirty" ] || [ "${ahead:-0}" -gt 0 ]; then
       if ! (cd "$top" && bash -c "$gate") >/dev/null 2>&1; then
-        note "the gate is red ($gate)" "fix it, or decide to leave the changes uncommitted, then pause again"
+        note "the gate is red ($gate)" "fix it, or decide to leave the changes uncommitted, then wrap up again"
       fi
     fi
   fi
 
-  [ "$found" -eq 1 ] || echo "ok $top: nothing blocks a pause"
+  [ "$found" -eq 1 ] || echo "ok $top: nothing blocks a wrap-up"
 done
 exit "$rc"

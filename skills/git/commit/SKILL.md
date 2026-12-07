@@ -7,7 +7,7 @@ argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\" | --sy
 Commit, pull and push. One other mode, in a file read only when its flag is given:
 
 - `--sync [--all]`: pull then push without committing, like an IDE's "Sync" button: follow [sync.md](sync.md).
-- `--stop` was renamed to `/optivem:pause`: tell the user so, and stop.
+- `--stop` was renamed to `/optivem:wrap-up`: tell the user so, and stop.
 
 Otherwise `$ARGUMENTS` supports:
 
