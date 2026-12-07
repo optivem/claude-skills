@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/pause-check.sh on throwaway git repos (no network, no gh). Run: bash scripts/tests/pause-check.test.sh
+# Tests for scripts/wrap-up-check.sh on throwaway git repos (no network, no gh). Run: bash scripts/tests/wrap-up-check.test.sh
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -7,7 +7,7 @@ export HOME="$tmp/home"; mkdir -p "$HOME"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; printf '%s\n' "$out" | sed 's/^/  | /'; fi; }
-run() { out="$(bash "$src/scripts/pause-check.sh" "$@" 2>&1)"; rc=$?; }
+run() { out="$(bash "$src/scripts/wrap-up-check.sh" "$@" 2>&1)"; rc=$?; }
 g() { git -C "$1" "${@:2}" >/dev/null 2>&1; }
 
 # A clone with a pushed commit.
@@ -82,5 +82,5 @@ rmdir "$a/.git/rebase-merge"
 run "$tmp/nope"
 check "not a clone: block" '[ $rc -eq 1 ] && grep -q "^block .*not a git clone" <<<"$out"'
 
-echo "pause-check: $pass passed, $fail failed"
+echo "wrap-up-check: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

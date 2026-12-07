@@ -2,7 +2,7 @@
 # Read-only safety check for /optivem:wrap-up (optivem/claude-skills#282): is it safe to commit and push each clone now?
 # Changes nothing in any clone (no fetch, no commit, no stash); it only reads git state, and with --gate runs the gate.
 #
-# Usage: pause-check.sh [--gate "<command>"] <clone>...
+# Usage: wrap-up-check.sh [--gate "<command>"] <clone>...
 #   --gate  the repo's verification gate (from its CLAUDE.md), run in each clone that has uncommitted changes or
 #           unpushed commits; a non-zero exit is a red gate
 # One line per finding: `block <clone>: <reason>; fix: <what makes it safe>`, or `ok <clone>: ...` for a clone with
@@ -13,8 +13,8 @@
 # commits only this session's files and lists the rest).
 set -euo pipefail
 gate=""
-if [ "${1:-}" = "--gate" ]; then gate="${2:?usage: pause-check.sh [--gate \"<command>\"] <clone>...}"; shift 2; fi
-[ "$#" -gt 0 ] || { echo "usage: pause-check.sh [--gate \"<command>\"] <clone>..." >&2; exit 1; }
+if [ "${1:-}" = "--gate" ]; then gate="${2:?usage: wrap-up-check.sh [--gate \"<command>\"] <clone>...}"; shift 2; fi
+[ "$#" -gt 0 ] || { echo "usage: wrap-up-check.sh [--gate \"<command>\"] <clone>..." >&2; exit 1; }
 
 rc=0
 for d in "$@"; do
