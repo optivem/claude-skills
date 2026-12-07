@@ -46,6 +46,9 @@ bash "$scripts/self-update-hook.sh" --nope >/dev/null 2>&1; check "bad argument:
 cache="$tmp/home/.claude/plugins/cache/claude-skills/optivem/1.0.0"
 mkdir -p "$cache/scripts" "$cache/.claude-plugin" "$tmp/bin"
 cp "$scripts/version.sh" "$cache/scripts/"
+# preflight.sh is stubbed (optivem/claude-skills#256): it prints $RULES_OUT, or fails when RULES_FAIL is set.
+stub_preflight() { printf '#!/usr/bin/env bash\n[ -n "${RULES_FAIL:-}" ] && { echo boom >&2; exit 3; }\nprintf "%%s" "${RULES_OUT:-}"\n' > "$1/preflight.sh"; }
+stub_preflight "$cache/scripts"
 printf '{"version":"1.0.0","repository":"https://github.com/o/r"}\n' > "$cache/.claude-plugin/plugin.json"
 printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
 printf '#!/usr/bin/env bash\necho "{\\"version\\":\\"2.0.0\\"}"\n' > "$tmp/bin/curl"
@@ -67,6 +70,7 @@ check "stale, plain --check: names the latest version" 'printf "%s" "$out" | gre
 mkt="$tmp/home/.claude/plugins/marketplaces/claude-skills"
 mkdir -p "$mkt/scripts" "$mkt/.claude-plugin"
 cp "$scripts/version.sh" "$mkt/scripts/"
+stub_preflight "$mkt/scripts"
 printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$mkt/.claude-plugin/plugin.json"
 printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
 rm -f "$tmp"/optivem-version-* "$tmp/claude.log"
@@ -150,6 +154,40 @@ mkdir "$tmp/optivem-update.lock.d"; touch -d "@$(( $(date +%s) - 300 ))" "$tmp/o
 printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"; rm -f "$tmp"/optivem-version-* "$tmp/claude.log"
 lockrun >/dev/null
 check "stale lock (older than 120 s) is taken over" 'grep -q marketplace "$tmp/claude.log"'
+
+# Allow rules a release needs (optivem/claude-skills#256): the hook only says so, never writes the settings.
+mkdir -p "$tmp/repo" && git -C "$tmp/repo" init -q 2>/dev/null
+printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$cache/.claude-plugin/plugin.json"
+printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
+printf '#!/usr/bin/env bash\necho "{\\"version\\":\\"2.0.0\\"}"\n' > "$tmp/bin/curl"
+rules() { rm -f "$tmp"/optivem-version-*; (unset CLAUDE_CODE_REMOTE; cd "${RULES_CWD:-$tmp/repo}" && PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$cache/scripts/version.sh" --check "$@"); }
+sum0="$(cksum < "$s")"
+out="$(RULES_OUT= rules --hook)"
+check "rules all there: silent" '[ -z "$out" ]'
+out="$(RULES_OUT='Bash(bash */scripts/close.sh*)' rules --hook | jq -r .systemMessage)"
+check "rule missing, current: says which and to run /optivem:setup" 'printf "%s" "$out" | grep -qF "2.0.0 needs 1 new allow rule (Bash(bash */scripts/close.sh*)): run \`/optivem:setup\`."'
+out="$(RULES_OUT=$'Bash(a*)\nBash(b*)' rules --hook | jq -r .systemMessage)"
+check "two rules missing: both named" 'printf "%s" "$out" | grep -qF "needs 2 new allow rules (Bash(a*), Bash(b*))"'
+out="$(RULES_FAIL=1 rules --hook | jq -r .systemMessage)"
+check "preflight fails: one line naming the failure" 'printf "%s" "$out" | grep -qF "could not check for new allow rules (preflight.sh --allow-rules failed with exit 3: boom)"'
+out="$(RULES_CWD="$tmp" RULES_OUT='Bash(a*)' rules --hook)"
+check "not in a git clone: silent" '[ -z "$out" ]'
+out="$(RULES_OUT='Bash(a*)' rules)"
+check "plain --check (skills' first step): no rules check, silent" '[ -z "$out" ]'
+check "settings.json not written by the hook" '[ "$(cksum < "$s")" = "$sum0" ]'
+# after an update the new copy's preflight.sh is asked
+mkdir -p "$tmp/new/scripts"; stub_preflight "$tmp/new/scripts"
+printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"
+cat > "$tmp/bin/claude" <<SH
+#!/usr/bin/env bash
+case "\$*" in
+  "plugin update"*) echo '{"oldVersion":"2.0.0"}' ;;
+  "plugin list"*) echo '[{"id":"optivem@claude-skills","version":"2.1.0","installPath":"$tmp/new"}]' ;;
+esac
+SH
+printf '#!/usr/bin/env bash\necho "{\\"version\\":\\"2.1.0\\"}"\n' > "$tmp/bin/curl"
+out="$(RULES_OUT='Bash(bash */scripts/new.sh*)' rules --hook | jq -r .systemMessage)"
+check "after an update: the new version's missing rule is said in the same message" 'printf "%s" "$out" | grep -q "^optivem plugin updated from 2.0.0 to 2.1.0" && printf "%s" "$out" | grep -qF "2.1.0 needs 1 new allow rule (Bash(bash */scripts/new.sh*)): run \`/optivem:setup\`."'
 
 echo "self-update-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -59,6 +59,24 @@ installed_version() {
   jqr '.version' "$manifest" 2>/dev/null
 }
 
+# Allow rules a new release needs (optivem/claude-skills#256): `preflight.sh --allow-rules` (of the copy in <scripts dir>)
+# lists the rules no settings file has yet. Prints one sentence when some are missing, one when the check itself failed,
+# nothing when all are there or the session is not in a git clone (no repo, no commit/sync/close rules to need). It only
+# says so: writing to settings.json is /optivem:setup's job, after the user's yes. Bounded to 20 s so the hook stays fast.
+rules_note() { # <scripts dir> <version>
+  local out rc=0 n
+  git rev-parse --show-toplevel >/dev/null 2>&1 || return 0
+  if command -v timeout >/dev/null 2>&1; then out="$(timeout 20 bash "$1/preflight.sh" --allow-rules 2>&1)" || rc=$?
+  else out="$(bash "$1/preflight.sh" --allow-rules 2>&1)" || rc=$?; fi
+  out="$(printf '%s\n' "$out" | tr -d '\r')"
+  if [ "$rc" -ne 0 ]; then
+    printf 'could not check for new allow rules (preflight.sh --allow-rules failed with exit %s: %s); run `/optivem:setup` to check.' "$rc" "$(printf '%s' "$out" | tail -n1)"
+  elif [ -n "$out" ]; then
+    n="$(printf '%s\n' "$out" | grep -c .)"
+    printf '%s needs %s new allow rule%s (%s): run `/optivem:setup`.' "$2" "$n" "$([ "$n" -gt 1 ] && echo s)" "$(printf '%s' "$out" | paste -sd, - | sed 's/,/, /g')"
+  fi
+}
+
 # Cheap check: never fails, never slows a session start by more than ~3s, at most one fetch per 5 minutes
 # (a 60-minute cache hid a release made during the session from every later check, optivem/claude-skills#157).
 # The hook form also updates a stale plugin itself, on a computer as in a cloud session (optivem/claude-skills#167;
@@ -68,7 +86,7 @@ installed_version() {
 # files; the next session loads the new version. A failed update says to update by hand (/reload-plugins after it).
 # The pluginAutoUpdate setting false pins the installed version: the hook then only warns.
 quick_check() {
-  local hook="${1:-}" installed slug cache latest="" line out path
+  local hook="${1:-}" installed slug cache latest="" line out path note=""
   installed="$(installed_version)" || return 0
   [ -n "$installed" ] || return 0
   slug="$(jqr '.repository' "$manifest" 2>/dev/null | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')" || return 0
@@ -98,10 +116,14 @@ quick_check() {
   # says the version, so every cloud session shows it at start; the plugin's own hook (from the cache) and any hook on
   # a computer (CLAUDE_CODE_REMOTE not true) stay silent when current (optivem/claude-skills#177).
   if [ -z "$latest" ] || [ "$latest" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" != "$installed" ]; then
+    [ "$hook" = "--hook" ] && note="$(rules_note "$here" "$installed")"
     case "$hook:$here:${CLAUDE_CODE_REMOTE:-}" in
       --hook:*/plugins/marketplaces/*:true)
         if [ -n "$latest" ]; then line="optivem plugin $installed: the latest version (main is $latest)."; else line="optivem plugin $installed: could not check main for a newer version (offline)."; fi
-        jq -cn --arg m "$line" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}' ;;
+        jq -cn --arg m "$line${note:+ $note}" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}' ;;
+      --hook:*)
+        # A note shows only when something is missing, so a current, fully set up session stays silent.
+        [ -z "$note" ] || jq -cn --arg m "optivem plugin $installed: $note" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}' ;;
     esac
     return 0
   fi
@@ -132,6 +154,8 @@ quick_check() {
     fi
     if [ -n "$new" ] && [ "$new" != "$installed" ] && [ -n "$path" ]; then
       line="optivem plugin updated from $installed to $new $where (the latest on main is $latest); this session still has $installed's /optivem commands loaded. For any /optivem:<name> command (also one reported as missing), read and follow $path/skills/*/<name>/SKILL.md instead, with \$S = $path/scripts; a new session loads the new version."
+      # The new copy's own list of rules: the update may have added a command that needs one.
+      [ -f "$path/scripts/preflight.sh" ] && { note="$(rules_note "$path/scripts" "$new")"; [ -z "$note" ] || line="$line $note"; }
     else
       out="$(printf '%s\n' "$out" | grep '^optivem:' | tail -n1)"
       line="optivem plugin $installed: a newer version is out, the latest is $latest on main, but the automatic update failed${out:+ ($out)}. $how"
