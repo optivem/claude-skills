@@ -49,3 +49,8 @@ repo_of() {
   slug="${slug%.git}"
   if [ -n "$slug" ]; then echo "$slug"; else (cd "$dir" && gh repo view --json nameWithOwner -q .nameWithOwner | tr -d '\r'); fi
 }
+# jq: `not_before` turns an issue body into the version of its first `Not before: <version>` line (read as
+# not-before.sh reads it, without a leading v), else null. Prepend "$nb_jq" to a jq program that uses it.
+nb_jq='def not_before: [(. // "") | gsub("\r"; "") | split("\n")[]
+  | capture("^[[:space:]]*(- )?([*][*])?[Nn]ot [Bb]efore:?([*][*])?:?[[:space:]]*`?v?(?<v>[0-9]+([.][0-9]+){0,2}(-[0-9A-Za-z.-]+)?)")
+  | .v] | .[0]; '

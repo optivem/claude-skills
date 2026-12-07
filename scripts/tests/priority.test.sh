@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for `priority.sh open-list` (optivem/claude-skills#148) with `gh` stubbed: one JSON object per line with
 # labels, assignees and updated_at from the list call; PRs dropped; sorted by priority (none = P2), then oldest;
-# workable is false for assigned, parked, human or discussion issues (optivem/claude-skills#214). No network. Run: bash scripts/tests/priority.test.sh
+# workable is false for assigned, parked, human or discussion issues (optivem/claude-skills#214); not_before is the
+# version of the body's `Not before:` line, or null (optivem/claude-skills#220). No network. Run: bash scripts/tests/priority.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -20,10 +21,10 @@ case "$path" in
 esac
 cat <<'JSON' | jq -r "$filter"
 [
- {"number":1,"title":"old plain","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
- {"number":2,"title":"urgent","labels":[{"name":"P0"},{"name":"human"}],"assignees":[],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
+ {"number":1,"title":"old plain","body":"Why\r\nNot before: 3.0.0\r\n","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
+ {"number":2,"title":"urgent","body":"- **Not before:** `v2.6.0` (the release)","labels":[{"name":"P0"},{"name":"human"}],"assignees":[],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
  {"number":3,"title":"a PR","labels":[],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
- {"number":4,"title":"taken","labels":[{"name":"P1"}],"assignees":[{"login":"someone"}],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
+ {"number":4,"title":"taken","body":"mentions Not before: 9.0.0 mid-line","labels":[{"name":"P1"}],"assignees":[{"login":"someone"}],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
  {"number":5,"title":"parked one","labels":[{"name":"Parked"},{"name":"p3"}],"assignees":[],"created_at":"2025-01-01T00:00:00Z","updated_at":"2026-11-05T00:00:00Z"},
  {"number":6,"title":"newer plain","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"}
 ]
@@ -43,6 +44,10 @@ ok "priority none = P2, case-insensitive label" "$(jq -e -s '.[2].priority == "P
 ok "labels, assignees and updated_at carried" "$(jq -e -s '.[0].labels == ["P0","human"] and .[1].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z"' <<<"$out" >/dev/null; echo $?)"
 ok "workable: false when assigned or parked" "$(jq -e -s 'map(select(.number == 4 or .number == 5)) | all(.workable == false)' <<<"$out" >/dev/null; echo $?)"
 ok "workable: false for human and discussion issues (#2, #6); only #1 is workable" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 ' ]; echo $?)"
+
+ok "not_before: the version of the body's 'Not before:' line (CRLF, bold, backtick, v prefix), null without one or mid-line" \
+  "$(jq -e -s 'map([.number, .not_before]) == [[2, "2.6.0"], [4, null], [1, "3.0.0"], [6, null], [5, null]]' <<<"$out" >/dev/null; echo $?)"
+ok "the body itself is not carried" "$(jq -e -s 'all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
 
 echo "priority: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

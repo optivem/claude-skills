@@ -5,9 +5,10 @@
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list                every open issue (no PRs) by priority, then oldest, as
 #                                                        one JSON object per line (JSON Lines): {number, title,
-#                                                        priority, labels, assignees, created_at, updated_at, workable}
-#                                                        (workable: unassigned and not labelled parked, human or
-#                                                        discussion: a ticket a worker may take)
+#                                                        priority, labels, assignees, created_at, updated_at, workable,
+#                                                        not_before} (workable: unassigned and not labelled parked,
+#                                                        human or discussion: a ticket a worker may take; not_before:
+#                                                        the version of the body's `Not before:` line, or null)
 # The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
 # `missing` and `create` also cover `discussion` (discussion, spike, research: closed only with a person's approval),
 # `human` (an action only a person can do), `parked` (not for now, or waiting on a decision) and, when the repo uses label mode (board.sh source prints labels), the `status: <role>` labels (board.sh labels).
@@ -18,7 +19,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; discussion) echo d4c5f9 ;; human) echo 0e8a16 ;; parked) echo ededed ;; *) echo bfdadc ;; esac; }
@@ -104,10 +105,11 @@ case "$cmd" in
     items="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
       --jq '.[] | select(.pull_request | not) | {number, title,
               priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
-              labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at}')" \
+              labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, body}')" \
       || die "could not list the open issues of $repo"
-    [ -z "$items" ] || jq -c -s 'sort_by([.priority, .created_at]) | .[]
-      | .workable = ((.assignees | length) == 0 and (any(.labels[]; ascii_downcase | IN("parked", "human", "discussion")) | not))' <<<"$items" | tr -d '\r'
+    [ -z "$items" ] || jq -c -s "$nb_jq"'sort_by([.priority, .created_at]) | .[]
+      | .workable = ((.assignees | length) == 0 and (any(.labels[]; ascii_downcase | IN("parked", "human", "discussion")) | not))
+      | .not_before = (.body | not_before) | del(.body)' <<<"$items" | tr -d '\r'
     ;;
   *) usage ;;
 esac
