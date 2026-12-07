@@ -13,6 +13,10 @@
 #                             not labelled parked, human or discussion, and not opened by an outside account
 #                             (author not OWNER, MEMBER or COLLABORATOR: untrusted, optivem/claude-skills#290); the text output stays the
 #                             default for existing callers (optivem/claude-skills#180)
+#   list intake [--json]      what triage may add to the queue (optivem/claude-skills#306): the Backlog items, items on the
+#                             board with no Status, and the repo's open issues that are not on the board at all (item `-`,
+#                             `item: null`); parked, human and discussion ones are `workable: false`. Label mode: the same
+#                             as `list backlog`
 #   move <item> <status>      set the item's Status. When the board can't be reached (exit 5) and the clone has
 #                             .github/workflows/board-move.yml, dispatches that workflow instead (REST) for an issue
 #                             <item>, prints "move queued: <run list url>" and exits 0. BOARD_DRY_RUN=1 prints the
@@ -138,6 +142,7 @@ label_mode() {
   case "$cmd" in
     source) echo labels ;;
     list)
+      [ "$1" != intake ] || set -- backlog  # `list intake` (optivem/claude-skills#306): label mode's backlog already is the intake
       label="$(label_of "$1")"
       # backlog (when it has its own label) also holds the open issues with no status label.
       intake=0
@@ -349,6 +354,10 @@ case "$cmd" in
     jqr '"number=\(.number)", "id=\(.id)", "owner=\(.owner.login)", "title=\(.title)", "url=\(.url)", (.field.options[] | "status=\(.name)")' <<<"$board"
     ;;
   list)
+    # `list intake`: what triage may add to the queue (optivem/claude-skills#306): Backlog, items on the board with
+    # no Status, and the repo's open issues that are not on the board at all (off-board ones print `-` as the item).
+    intake=0; onboard="$(mktemp)"
+    if [ "$1" = intake ]; then intake=1; set -- backlog; fi
     resolve_status "$1"
     after=""
     # The body only for --json (its not_before field).
@@ -361,8 +370,9 @@ query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after
     content{... on Issue{number title '"$body"' authorAssociation state createdAt updatedAt repository{nameWithOwner}
       labels(first:50){nodes{name}} assignees(first:20){nodes{login}}}}}}}}}')" \
         || die "could not read the items of $board_name"
-      jqr --arg s "$status_name" --arg r "$slug" --argjson j "$json" "$nb_jq$outside_jq"'.data.node.items.nodes[]
-        | select(.fieldValueByName.name == $s and .content.state == "OPEN")
+      [ "$intake" -eq 0 ] || jqr --arg r "$slug" '.data.node.items.nodes[] | select(.content.repository.nameWithOwner == $r) | .content.number' <<<"$page" >>"$onboard"
+      jqr --arg s "$status_name" --arg r "$slug" --argjson j "$json" --argjson i "$intake" "$nb_jq$outside_jq"'.data.node.items.nodes[]
+        | select((.fieldValueByName.name == $s or ($i == 1 and .fieldValueByName == null)) and .content.state == "OPEN")
         | if $j == 1 then .content as $c | [$c.labels.nodes[].name] as $l | [$c.assignees.nodes[].login] as $a
             | ($c.authorAssociation | outside) as $o | {number: $c.number, title: $c.title,
                priority: ([$l[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
@@ -374,6 +384,22 @@ query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after
       [ "$(jqr '.data.node.items.pageInfo.hasNextPage' <<<"$page")" = true ] || break
       after="$(jqr '.data.node.items.pageInfo.endCursor' <<<"$page")"
     done
+    if [ "$intake" -eq 1 ]; then
+      items="$(ghs api -X GET --paginate "repos/$slug/issues" -f state=open -f per_page=100         --jq '.[] | select(.pull_request | not) | {number, title, body, created_at, updated_at, labels: [.labels[].name], author_association,
+                assignees: [.assignees[].login]}')" || die "could not list the open issues of $slug"
+      [ -z "$items" ] || jqr -s --arg r "$slug" --argjson j "$json" --rawfile on "$onboard" "$nb_jq$outside_jq"'
+        ($on | split("
+") | map(select(. != "") | tonumber)) as $on
+        | map(select(.number as $n | $on | index($n) | not)) | .[] | . as $c | .labels as $l | .assignees as $a
+        | if $j == 1 then ($c.author_association | outside) as $o | {number: $c.number, title: $c.title,
+             priority: ([$l[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
+             labels: $l, assignees: $a, created_at: $c.created_at, updated_at: $c.updated_at,
+             ref: "\($r)#\($c.number)", item: null,
+             workable: (($o | not) and ($a | length) == 0 and (any($l[]; ascii_downcase | IN("parked", "human", "discussion")) | not)),
+             not_before: (if $o then null else $c.body | not_before end), author_association: ($c.author_association // null), outside: $o} | tojson
+          else "- #\($c.number) \($c.title)" end' <<<"$items"
+    fi
+    rm -f "$onboard"
     ;;
   move)
     resolve_status "$2"

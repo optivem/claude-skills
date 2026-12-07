@@ -7,6 +7,9 @@ set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
+# Windows jq.exe ends its output lines with CRLF, which breaks the string comparisons below (optivem/claude-skills#274): strip the CR
+# (pipefail keeps `jq -e`'s exit status).
+jq() { command jq "$@" | tr -d '\r'; }
 export HOME="$tmp/home"; mkdir -p "$HOME" "$tmp/bin" "$tmp/clone"
 export PATH="$tmp/bin:$PATH"
 git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
@@ -75,6 +78,14 @@ ok "board json: human and discussion explicitly workable false" "$([ "$(jq -r 's
 ok "board json: not_before from the body, else null" "$(jq -e -s 'map(.not_before) == ["2.7.0", null, null, null]' <<<"$out" >/dev/null; echo $?)"
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
 ok "board text output unchanged" "$([ "$(head -1 <<<"$out")" = 'PVTI_a #7 mine' ] && [ "$(sed -n 2p <<<"$out")" = 'PVTI_b o/x#3 other repo' ]; echo $?)"
+# list intake (optivem/claude-skills#306): Backlog (#9) plus the open issues not on the board (#1, 2, 4, 5, 6; #3 is a PR).
+out="$(bash "$scripts/board.sh" -C "$tmp/clone" list intake --json 2>"$tmp/err")"; rc=$?
+ok "board intake json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "board intake json: backlog item and the off-board issues, no PR, none already on the board" "$([ "$(jq -r .number <<<"$out" | tr '
+' ' ')" = '9 1 2 4 5 6 ' ]; echo $?)"
+ok "board intake json: off-board has item null, parked/human/discussion not workable" "$(jq -e -s 'map(select(.number == 4 or .number == 5 or .number == 6) | .workable) == [false, false, false] and (map(select(.number == 1) | .item) == [null])' <<<"$out" >/dev/null; echo $?)"
+out="$(bash "$scripts/board.sh" -C "$tmp/clone" list intake 2>&1)"
+ok "board intake text: off-board issue printed with - as item" "$(grep -qx -- '- #1 plain' <<<"$out"; echo $?)"
 bash "$scripts/board.sh" -C "$tmp/clone" move x ready --json >/dev/null 2>&1; ok "--json only for list" "$([ $? -eq 2 ]; echo $?)"
 
 # optivem/claude-skills#298: no board (opted out), one status label missing: exit 3, label mode off, the message names the label.

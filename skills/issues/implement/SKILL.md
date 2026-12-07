@@ -43,7 +43,7 @@ The **repo board** is the repo's first open linked GitHub project. Board steps g
 bash "$BOARD" -C <clone dir> list ready      # <item-id> <ref> <title>, open issues only
 ```
 
-Pass `--json` (`list ready --json`) for one JSON object per line with the fields of the open list below plus `ref` (`owner/repo#N`) and, on a board, `item`, in board order, in board and label mode alike (optivem/claude-skills#180). The pre-work checks read the queue this way and takes its label and assignee skips from these lines (`workable`, `labels`, `assignees`) instead of re-reading each issue.
+Pass `--json` (`list ready --json`) for one JSON object per line with the fields of the open list below plus `ref` (`owner/repo#N`) and, on a board, `item`, in board order, in board and label mode alike (optivem/claude-skills#180). The pre-work checks read the queue this way and takes its label and assignee skips from these lines (`workable`, `labels`, `assignees`) instead of re-reading each issue. `list intake --json` is the set triage may add to the queue in one call: the Backlog (and no-Status) items plus the open issues that are not on the board (`item` null), with `parked`, `human` and `discussion` ones `workable: false` (optivem/claude-skills#306).
 
 The run takes every open issue in `ready`, in board order, up to the `queueLimit` setting (`null`, the default: no limit), and nothing from the backlog. Every ticket goes through the pre-work checks; one that isn't workable is left out with the reason in the hand-back, and the rest still run.
 
