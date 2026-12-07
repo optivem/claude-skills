@@ -12,6 +12,13 @@ Every final summary, hand-back and tracking-issue comment opens with three parts
 
 Numbers are explained in plain terms: good or bad, compared with what (e.g. "~40k tokens per ticket, half the previous run's ~80k"; "3 of 5 done, 2 parked on decisions"), never a bare figure.
 
+## Stage prefix and Next line
+
+So the user always knows which stage asked or reported (optivem/claude-skills#332), `/optivem:triage`, `/optivem:refine` and `/optivem:implement` follow two rules:
+
+- **Stage prefix**: every question dialog and every report starts with the stage name and a middle dot: `Triage ·`, `Refine ·`, `Implement ·` (a question: `Refine · Question 3 of 7 (40%), ~5 min left: owner/repo#12 ...`; a report: `Refine · Verdict: ...`; `/optivem:discuss` run from refine's **Discuss first** answer uses `Discuss ·`).
+- **Next line**: every report ends with a **Next:** line naming the next stage and its command (triage: `/optivem:refine`; refine: `/optivem:implement <refs>`; implement: `/optivem:refine` or the ticket refs to run again; or *the board is clear*), so a report never ends without saying what comes next.
+
 ## Defaults, not questions
 
 Reversible actions are done without asking and listed in the final summary (the README's Approvals table, optivem/claude-skills#64): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found, Bugs for untracked pipeline failures, the tracking issue), creating missing plugin labels (`P0`–`P3`, `discussion`, `spike`, `parked`: `bash "$S/priority.sh" -C <clone dir> create`), priority labels and closes with an evidence comment (`/optivem:triage`), sub-issue splits and refined bodies (`/optivem:refine`), blocked-by and sub-issue links, and **closing finished tickets** (see **Auto-close** in [implement/SKILL.md](implement/SKILL.md)).

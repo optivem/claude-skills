@@ -18,7 +18,7 @@ This skill asks nothing (optivem/claude-skills#300). Every question is asked bef
 
 ## Shared rules
 
-**Report format**, **Defaults, not questions** (with **Discussion tickets** and **Human tickets**) and **Plugin gaps** are in [../shared-rules.md](../shared-rules.md); they apply here as written there, and `implement` follows them like every other skill.
+**Report format**, **Stage prefix and Next line**, **Defaults, not questions** (with **Discussion tickets** and **Human tickets**) and **Plugin gaps** are in [../shared-rules.md](../shared-rules.md); they apply here as written there, and `implement` follows them like every other skill.
 
 ## Input
 
