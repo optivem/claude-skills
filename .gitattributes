@@ -1,0 +1,11 @@
+# Keep LF line endings on every checkout, Windows included (optivem/claude-skills#360):
+# a CRLF tail breaks bash scripts and plain-text edits of skill files.
+* text=auto eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.png binary
+*.jpg binary
+*.gif binary
