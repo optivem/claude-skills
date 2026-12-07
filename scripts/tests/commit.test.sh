@@ -64,5 +64,24 @@ rm -f .git/index.lock
 out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --no-push --paths new.txt "unlocked" 2>&1)"; rc=$?
 check "commits again once the lock is gone" '[ "$rc" -eq 0 ] && [ "$(git log --format=%s -1)" = unlocked ]'
 
+# A mode-only change staged with update-index under core.filemode=false is committed with --paths
+# (optivem/claude-skills#292); staged changes outside the list refuse it.
+git config core.filemode false
+echo m >mode.sh; echo o >other.sh; git add mode.sh other.sh; git commit -q -m "add scripts"
+git update-index --chmod=+x mode.sh
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --no-push --paths mode.sh "mode only" 2>&1)"; rc=$?
+check "mode-only change commits with --paths" '[ "$rc" -eq 0 ] && [ "$(git log --format=%s -1)" = "mode only" ] && git ls-tree HEAD mode.sh | grep -q "^100755"'
+git update-index --chmod=+x other.sh; git update-index --chmod=-x mode.sh
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --no-push --paths mode.sh "mixed" 2>&1)"; rc=$?
+check "staged change outside the paths refuses a mode-only commit" '[ "$rc" -eq 1 ] && [[ "$out" == *"outside the listed paths"* ]] && [ "$(git log --format=%s -1)" = "mode only" ]'
+git update-index --chmod=-x other.sh; git restore --staged mode.sh 2>/dev/null; git update-index --chmod=+x mode.sh
+
+# --files-only refuses a directory entry (optivem/claude-skills#340) and takes a file entry.
+mkdir -p proj; echo a >proj/a.txt; echo b >proj/b.txt
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --no-push --include-untracked --files-only --paths proj "dir" 2>&1)"; rc=$?
+check "--files-only refuses a directory" '[ "$rc" -eq 7 ] && [[ "$out" == *"is a directory"* ]] && [ "$(git log --format=%s -1)" = "mode only" ]'
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --no-push --include-untracked --files-only --paths proj/a.txt "file" 2>&1)"; rc=$?
+check "--files-only commits only the listed file" '[ "$rc" -eq 0 ] && [ "$(git show --name-only --format= HEAD)" = proj/a.txt ]'
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

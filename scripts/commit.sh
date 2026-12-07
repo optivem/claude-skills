@@ -2,7 +2,7 @@
 # Commit, then pull and push per the repo's `branchingStrategy` (sync.sh). The plain-git default behind
 # /optivem:commit; it takes the same arguments as a custom `commitCommand`.
 #
-# Usage: commit.sh [--repo <name|path>] [--paths "<paths>"] [--paths-from <file|->] [--all] [--include-untracked] [--no-push] [--yes] ["message"]
+# Usage: commit.sh [--repo <name|path>] [--paths "<paths>"] [--paths-from <file|->] [--all] [--include-untracked] [--no-push] [--files-only] [--yes] ["message"]
 #   (default)            the current repo
 #   --repo <name|path>   that repo: a folder, or a repo name under the workspace root
 #   --paths "<paths>"    stage and commit only these paths (space-separated; a surgical commit)
@@ -10,12 +10,16 @@
 #   --all                every git repo in the workspace (ignored with --repo or --paths)
 #   --include-untracked  also stage untracked files (otherwise only tracked ones: git add -u)
 #   --no-push            commit locally only, no pull or push (sync.sh); for a review before pushing
+#   --files-only         refuse a --paths entry that is a directory (it would sweep in another lane's edits; use with 2+ lanes)
 #   --yes                accepted for compatibility with commitCommand; this script never asks
 # A repo with nothing to commit is still synced. A message is required when a repo has changes.
 # The commit runs under a per-clone lock (a directory under .git) shared with sync.sh, so parallel runs in one
 # clone take turns (optivem/claude-skills#187).
 # Long path lists are staged in chunks of OPTIVEM_PATH_CHUNK (default 50) paths and committed with the paths read
 # from stdin (--pathspec-from-file), so no git command line grows with the list (optivem/claude-skills#286).
+# A mode-only change staged with `git update-index --chmod` (core.filemode=false: `git add` never changes a mode)
+# is committed from the index when the working-tree commit finds nothing, provided only the listed paths are staged
+# (optivem/claude-skills#292). With core.filemode=false use `git update-index --chmod=+x <file>`, not `git add`.
 # A .git/index.lock found before staging is never removed: it is reported with the fix and the repo fails.
 # With scaled-trunk-based or feature-branching, committing on <main> is refused: switch to a work branch
 # (issue-<N>-<slug> or feature/<N>-<slug>) first.
@@ -25,9 +29,9 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-repo="" paths="" pathsfrom="" all=false untracked=false nopush=false msg=""
+repo="" paths="" pathsfrom="" all=false untracked=false nopush=false filesonly=false msg=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) [ -n "${2:-}" ] || usage; repo="$2"; shift 2 ;;
@@ -36,6 +40,7 @@ while [ $# -gt 0 ]; do
     --all) all=true; shift ;;
     --include-untracked) untracked=true; shift ;;
     --no-push) nopush=true; shift ;;
+    --files-only) filesonly=true; shift ;;
     --yes) shift ;;
     -h|--help) usage ;;
     -*) usage ;;
@@ -81,6 +86,15 @@ commit_one() {
   local branch strategy changes
   why=""
   branch="$(git -C "$d" symbolic-ref -q --short HEAD)" || { why="failed: detached HEAD; check out a branch first"; return 1; }
+  if $filesonly; then
+    local fp
+    for fp in "${pathv[@]}"; do
+      if [ -d "$d/$fp" ]; then
+        why="refused: --files-only: '$fp' is a directory and would sweep in other lanes' edits; list the files you changed"
+        return 7
+      fi
+    done
+  fi
   if [ ${#pathv[@]} -gt 0 ]; then
     changes="" i=0
     while [ "$i" -lt ${#pathv[@]} ]; do
@@ -116,8 +130,20 @@ commit_one() {
       g add -A -- "${addv[@]:i:chunk}" || { why="failed: git add"; return 1; }
       i=$((i + chunk))
     done
-    printf '%s\n' "${pathv[@]}" | git -C "$d" commit -q -m "$msg" --only --pathspec-from-file=- >&2 \
-      || { why="failed: git commit"; return 1; }
+    if ! printf '%s\n' "${pathv[@]}" | git -C "$d" commit -q -m "$msg" --only --pathspec-from-file=- >&2; then
+      # Nothing found in the working tree: a staged mode-only change (core.filemode=false) lives only in the index.
+      # Commit the index when everything staged lies under the listed paths (optivem/claude-skills#292).
+      local f q ok=true staged
+      staged="$(git -C "$d" diff --cached --name-only)"
+      [ -n "$staged" ] || { why="failed: git commit"; return 1; }
+      while IFS= read -r f; do
+        f="${f%$'\r'}"; q=false
+        for p in "${pathv[@]}"; do p="${p%/}"; if [ "$f" = "$p" ] || [[ "$f" == "$p"/* ]]; then q=true; break; fi; done
+        $q || { ok=false; break; }
+      done <<<"$staged"
+      $ok || { why="failed: git commit (the index holds staged changes outside the listed paths, e.g. $f; unstage them with git restore --staged <file>)"; return 1; }
+      git -C "$d" commit -q -m "$msg" >&2 || { why="failed: git commit"; return 1; }
+    fi
   else
     if $untracked; then g add -A; else g add -u; fi || { why="failed: git add"; return 1; }
     g commit -q -m "$msg" || { why="failed: git commit"; return 1; }
