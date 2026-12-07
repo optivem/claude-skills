@@ -261,7 +261,8 @@ rm -f "$HOME/.claude/settings.json" "$repo/.claude/settings.json" "$repo/.claude
 
 # Download-and-run deny list (optivem/claude-skills#279): once per computer; missing: info with the fix, never a warn.
 STUB_LATEST=2.1.0 run
-check "deny rules missing: one info line with the fix" 'grep -q "^info deny rules: 20 of the download-and-run deny rules are missing .*fix: /optivem:setup" <<<"$out" && ! grep -q "^warn deny rules" <<<"$out"'
+n_deny=$(jq length "$plugin/config/deny-rules.json" | tr -d '\r')
+check "deny rules missing: one info line with the fix" 'grep -q "^info deny rules: $n_deny of the download-and-run deny rules are missing .*fix: /optivem:setup" <<<"$out" && ! grep -q "^warn deny rules" <<<"$out"'
 bash "$plugin/scripts/deny-rules.sh" --write >/dev/null
 STUB_LATEST=2.1.0 run
 check "deny rules present: ok line" 'grep -q "^ok deny rules: download-and-run commands are denied" <<<"$out"'
