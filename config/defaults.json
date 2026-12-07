@@ -27,6 +27,7 @@
   "atdd": false,
   "acceptanceTestPaths": [],
   "reviewGate": "code",
+  "localStackGate": "ci",
   "sonar": {
     "enabled": false,
     "minSeverity": "INFO"
