@@ -1,6 +1,6 @@
 # implement: rare paths
 
-Read only when a setting is non-default (see SKILL.md). `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`.
+Read only when a setting is non-default (see SKILL.md). Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`.
 
 ## PR strategy (Work)
 

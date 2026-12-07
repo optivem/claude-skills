@@ -1,6 +1,6 @@
 # implement: plans (internal)
 
-Read when a ticket in scope has a plan, or its `## Decisions` has a `Needs a plan: <reason>` line from `/optivem:refine`. A **plan** is the temporary working document for a big ticket that can't be split into sub-issues up front (next steps depend on earlier findings, mid-work decisions need a log, or several repos must land together); it is created, kept current and deleted inside /optivem:implement, and deleted when the work is done. The user never runs or tracks a plan file: hand-backs name the ticket only. A plan ticket forms its own lane. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`.
+Read when a ticket in scope has a plan, or its `## Decisions` has a `Needs a plan: <reason>` line from `/optivem:refine`. A **plan** is the temporary working document for a big ticket that can't be split into sub-issues up front (next steps depend on earlier findings, mid-work decisions need a log, or several repos must land together); it is created, kept current and deleted inside /optivem:implement, and deleted when the work is done. The user never runs or tracks a plan file: hand-backs name the ticket only. A plan ticket forms its own lane. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`.
 
 ## Create (Needs a plan)
 

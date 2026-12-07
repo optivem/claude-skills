@@ -50,7 +50,7 @@ How to develop and publish the `optivem` plugin.
 
 Skill text is loaded into every session that runs the skill, so these shared rules are written in full only here; each skill carries a one-line form.
 
-- **Scripts path**: a skill says once "`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`" and then calls `bash "$S/<name>.sh"`. A skill that calls a script only once writes the full path instead.
+- **Scripts path**: a skill says once to start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`, so Claude never collapses it by hand; shell state does not persist between calls) and then calls `bash "$S/<name>.sh"`. `${CLAUDE_PLUGIN_ROOT}` is not used because its substitution in skill text is unverified (optivem/claude-skills#250). A skill that calls a script only once writes the full path instead.
 - **Settings**: `bash "$S/config.sh" --get <key> [<clone dir>]`, one call per value (empty for null; dots for nested keys, e.g. `statuses.ready`; objects and arrays as compact JSON), never the whole JSON piped through `jq`; pass the target repo's clone so its own settings apply.
 - **Board exits** (`board.sh`, and `issue-type.sh` for 3 and 5): **3** the repo opted out (`repoBoard: none`) or, for `issue-type.sh`, the owner has no issue types; **4** no open linked board; **5** the session blocks GraphQL (a phone or web session). Skills skip the board step, say so once, and state only what they do differently.
 - **Recommended answer**: every question shows the recommended option first, marked `(Recommended)`, with one sentence of why; "go with your recommendation" is approval. Stated in `implement`; other skills point to it.

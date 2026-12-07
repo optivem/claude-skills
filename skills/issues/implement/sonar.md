@@ -1,6 +1,6 @@
 # implement: SonarCloud findings (step 1)
 
-SonarCloud findings are an automated source of work, like red pipelines: step 1 files the untracked ones as one ticket, and the run works it in the normal solve order. Read this file in step 1 (not with refs or `--label`) only for a repo whose `sonar.enabled` setting is `true` (`bash "$S/config.sh" --get sonar.enabled <clone dir>`; `--workspace`: per repo, with its own clone). `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`.
+SonarCloud findings are an automated source of work, like red pipelines: step 1 files the untracked ones as one ticket, and the run works it in the normal solve order. Read this file in step 1 (not with refs or `--label`) only for a repo whose `sonar.enabled` setting is `true` (`bash "$S/config.sh" --get sonar.enabled <clone dir>`; `--workspace`: per repo, with its own clone). Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`.
 
 `sonar.minSeverity` (`bash "$S/config.sh" --get sonar.minSeverity <clone dir>`; BLOCKER > CRITICAL > MAJOR > MINOR > INFO, default INFO: everything) is a severity floor: only findings at or above it are filed; everything below is filtered out (not deferred, not reported as skipped).
 

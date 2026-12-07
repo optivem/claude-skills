@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Print the plugin version. Read-only: never update, never ask.
 
-Run `bash "${CLAUDE_SKILL_DIR}/../../../scripts/version.sh"`. It prints `installed=<v>` (the copy this session loaded), `on_disk=<v>` only when a newer install is already on disk, `latest=<v>` (main) and `status=up-to-date|update-available`. If it fails (offline), read `version` from `${CLAUDE_SKILL_DIR}/../../../.claude-plugin/plugin.json` and say main couldn't be checked.
+Run `S="${CLAUDE_SKILL_DIR}/../../../scripts"; bash "$S/version.sh"`. It prints `installed=<v>` (the copy this session loaded), `on_disk=<v>` only when a newer install is already on disk, `latest=<v>` (main) and `status=up-to-date|update-available`. If it fails (offline), read `version` from `${CLAUDE_SKILL_DIR}/../../../.claude-plugin/plugin.json` and say main couldn't be checked.
 
 Reply in one or two lines, nothing else:
 

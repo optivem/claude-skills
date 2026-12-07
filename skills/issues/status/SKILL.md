@@ -6,7 +6,7 @@ argument-hint: "[--repo <owner/repo|path> | --workspace] [--walk | --audit]"
 
 A short, read-only picture of where the work stands: open tickets per status, red pipelines, and what is waiting on the user. It changes nothing (no claims, moves, comments, labels or filed issues; `--walk` is the one exception, see Rules); to fix what it shows, run `/optivem:implement` (red pipelines first). Plugin gaps are filed as improvement tickets without asking (`implement` rules).
 
-`$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`. Settings per repo (README → Settings): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`).
+Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Settings per repo (README → Settings): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`).
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
