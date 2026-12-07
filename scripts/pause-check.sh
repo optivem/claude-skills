@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Read-only safety check for /optivem:pause (optivem/claude-skills#282): is it safe to commit and push each clone now?
+# Changes nothing in any clone (no fetch, no commit, no stash); it only reads git state, and with --gate runs the gate.
+#
+# Usage: pause-check.sh [--gate "<command>"] <clone>...
+#   --gate  the repo's verification gate (from its CLAUDE.md), run in each clone that has uncommitted changes or
+#           unpushed commits; a non-zero exit is a red gate
+# One line per finding: `block <clone>: <reason>; fix: <what makes it safe>`, or `ok <clone>: ...` for a clone with
+# none. Exit 0: safe (no `block` line); exit 1: not safe.
+# Blocks: a rebase, merge or cherry-pick in progress; the per-clone lock (lock.sh) held by a live commit or sync;
+# unpushed commits whose push would fail (the upstream moved and rebasing them conflicts); a red gate.
+# Not checked here (skill judgment): a worker mid-ticket; another session's uncommitted files do not block (pause
+# commits only this session's files and lists the rest).
+set -euo pipefail
+gate=""
+if [ "${1:-}" = "--gate" ]; then gate="${2:?usage: pause-check.sh [--gate \"<command>\"] <clone>...}"; shift 2; fi
+[ "$#" -gt 0 ] || { echo "usage: pause-check.sh [--gate \"<command>\"] <clone>..." >&2; exit 1; }
+
+rc=0
+for d in "$@"; do
+  top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { echo "block $d: not a git clone; fix: pass a clone's path"; rc=1; continue; }
+  found=0
+  note() { echo "block $top: $1; fix: $2"; found=1; rc=1; }
+  gp() { p="$(git -C "$top" rev-parse --git-path "$1")"; case "$p" in /*|[A-Za-z]:*) echo "$p" ;; *) echo "$top/$p" ;; esac; }
+
+  [ ! -e "$(gp rebase-merge)" ] && [ ! -e "$(gp rebase-apply)" ] || note "a rebase is in progress" "finish it (git rebase --continue) or abort it (git rebase --abort), then pause again"
+  [ ! -e "$(gp MERGE_HEAD)" ] || note "a merge is in progress" "finish it or abort it (git merge --abort), then pause again"
+  [ ! -e "$(gp CHERRY_PICK_HEAD)" ] || note "a cherry-pick is in progress" "finish it (git cherry-pick --continue) or abort it (git cherry-pick --abort), then pause again"
+
+  gd="$(cd "$top" && cd "$(git rev-parse --git-common-dir)" && pwd)"
+  if [ -f "$gd/optivem.lock/pid" ]; then
+    pid="$(cat "$gd/optivem.lock/pid" 2>/dev/null || true)"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      note "a commit or sync holds the clone's lock (pid $pid)" "wait for it to finish (it releases the lock itself), then pause again"
+    fi
+  fi
+
+  ahead=0; behind=0
+  if up="$(git -C "$top" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)"; then
+    read -r behind ahead < <(git -C "$top" rev-list --left-right --count "$up...HEAD" | tr -d '\r') || true
+    if [ "${ahead:-0}" -gt 0 ] && [ "${behind:-0}" -gt 0 ]; then
+      # Rebasing the unpushed commits onto the upstream must merge cleanly, else the push after the pull fails.
+      conflict=0
+      if git -C "$top" merge-tree --write-tree --quiet HEAD HEAD >/dev/null 2>&1; then
+        git -C "$top" merge-tree --write-tree --quiet HEAD "$up" >/dev/null 2>&1 || conflict=1
+      elif base="$(git -C "$top" merge-base HEAD "$up" 2>/dev/null)"; then  # git before 2.38: the old merge-tree prints conflict markers
+        git -C "$top" merge-tree "$base" HEAD "$up" 2>/dev/null | grep -q '^+<<<<<<<' && conflict=1
+      else
+        echo "info $top: could not test whether the $ahead unpushed commit(s) would conflict with $up (no merge base)"
+      fi
+      [ "$conflict" -eq 0 ] || note "$ahead unpushed commit(s) conflict with $up ($behind new there), so the push would fail" "resolve it first: git pull --rebase, fix the conflict, push"
+    fi
+  fi
+
+  if [ -n "$gate" ]; then
+    dirty="$(git -C "$top" status --porcelain 2>/dev/null | head -n1)"
+    if [ -n "$dirty" ] || [ "${ahead:-0}" -gt 0 ]; then
+      if ! (cd "$top" && bash -c "$gate") >/dev/null 2>&1; then
+        note "the gate is red ($gate)" "fix it, or decide to leave the changes uncommitted, then pause again"
+      fi
+    fi
+  fi
+
+  [ "$found" -eq 1 ] || echo "ok $top: nothing blocks a pause"
+done
+exit "$rc"

@@ -8,7 +8,13 @@ Wind the session down so the user can `/clear`, close the session or switch comp
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Formerly `/optivem:commit --stop` (renamed in optivem/claude-skills#151). Settings per repo (README → Settings): `bash "$S/config.sh" --get <key> <clone dir>`. Board steps go through `bash "$S/board.sh" -C <clone dir> move <owner/repo#N> <role>`; exit **3**, **4** or **5** means skip board steps for that repo (say so once). Issue reads and writes use REST (`gh api repos/...`).
 
-## 1. Find the work in flight
+## 0. Safety check (read-only, changes nothing)
+
+Before anything else (optivem/claude-skills#282), find the dirty repos (step 1) and run `bash "$S/pause-check.sh" --gate "<the repo's gate from its CLAUDE.md>" <clone dir>...`. It prints one line per finding and exits 1 when something blocks: a rebase, merge or cherry-pick in progress, a commit or sync holding the clone's lock, unpushed commits whose push would fail (the upstream moved and they conflict), a red gate. It adds one judgment the script can't make: a worker (or background task) still mid-ticket, i.e. one that has not returned its result for the current ticket, blocks too. Another session's uncommitted files do **not** block: step 4 leaves them out and lists them.
+
+On any block, print **"Not safe to pause: <reasons>"**, each reason with what would make it safe (for a worker: "wait for the worker on <owner/repo>#N to finish its ticket", with roughly how long it has left, judged from its brief and progress), and stop: no task stopped, no commit, no comment, no board move. When nothing blocks, go on; the rest is unchanged.
+
+## 1. Find the work in flight## 1. Find the work in flight
 
 - **Background tasks** this session started: background shells, agents (e.g. `issue-worker`), workflows and monitors.
 - **Issues** worked this session: claimed, edited, committed against or named in a running worker's brief.
