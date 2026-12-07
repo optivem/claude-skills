@@ -145,13 +145,14 @@ Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `tri
 
 ### Hooks
 
-The plugin ships `PreToolUse` hooks (`hooks/hooks.json`) that enforce five rules at zero token cost. A blocked call fails with a message naming the right tool. They cannot be turned off.
+The plugin ships `PreToolUse` hooks (`hooks/hooks.json`) that enforce six rules at zero token cost. A blocked call fails with a message naming the right tool. They cannot be turned off.
 
 | Blocks | Instead |
 |---|---|
 | Raw `git commit`, `git push`, `git pull` (Bash and PowerShell tools, also `git -C <dir> ...`) | `/optivem:commit` or `/optivem:commit --sync` |
 | `Agent` calls with `isolation: "worktree"` | Run the agent without worktree isolation |
 | `gh api` calls on a `/contents/` path | Clone the repo locally and read the files there |
+| `git checkout -b`, `git switch -c`, `git branch <name>` and `git push` to a branch other than the default one, in a repo whose `branchingStrategy` is `trunk-based` (`guard-branch.sh`; allowed under the other strategies; reading commands like `git branch -a` and `git switch main` pass) | Work on the default branch (optivem/claude-skills#277) |
 | Download-and-run commands (`iex` / `Invoke-Expression` with `irm` / `iwr` / `DownloadString`, a pipe into `iex`, `curl` / `wget` piped into a shell), whatever the case, quoted strings included; **no override** | Run it yourself, outside Claude, if you really mean it (see Security below) |
 | Claude Code memory reads and writes (tools ending in `memory_write`, `memory_append`, `memory_str_replace`, `memory_delete`, `memory_list`, `memory_read`): memory stays on one computer | An improvement ticket, a skill change in the plugin's repo, or the repo's `CLAUDE.md` |
 
@@ -368,6 +369,8 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 | `"feature-branching"` | `feature/<N>-<slug>` (can live for days) | merge `origin/main` in; on conflict `merge --abort` | `push`, never force | PR, merge commit allowed |
 
 For all three: `main` is never force-pushed, conflicts are never resolved automatically, and a PR is never merged without your approval. With a PR strategy, `/optivem:implement` works each issue on its own branch, opens a PR and moves the issue to `inReview` (if set); once you approve, it merges the PR and moves the issue to `inAcceptance` (if set). `/optivem:setup` recommends `"scaled-trunk-based"` when `main` is protected to require PRs, otherwise `"trunk-based"`.
+
+**No stray branches (trunk-based).** Two protections keep a `trunk-based` repo on its default branch (optivem/claude-skills#277): the `guard-branch.sh` hook (see What the hooks block) denies `git checkout -b`, `git switch -c`, `git branch <name>` and a push to another branch, and `/optivem:setup` adds a GitHub branch ruleset (`scripts/ruleset.sh`, idempotent) that targets every branch except the default one with **Restrict creations** on and an empty bypass list, so nobody, in any session, can open one. **Free-plan limit:** on the GitHub free plan, rulesets work on public repos only, so a private repo is skipped with one FYI line and has the hook alone. `preflight.sh` reports any branch already on the remote (`warn stray-branch`), and `/optivem:implement` deletes the ones with no unique commits.
 
 The owner (organisation or user) is always derived at runtime from the clone's `origin` remote (`gh repo view` as a fallback).
 

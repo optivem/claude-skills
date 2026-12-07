@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# PreToolUse hook for the shell tools (optivem/claude-skills#277). Reads the hook JSON on stdin and blocks
+# (exit 2, reason on stderr) branch creation in a repo whose `branchingStrategy` is trunk-based:
+#   `git checkout -b/-B`, `git switch -c/-C`, `git branch <name>` (creating; listing, deleting, renaming and
+#   `--show-current` pass), and `git push` to a branch other than the default one (tags and deletions pass).
+# Other branching strategies pass. The repo is the hook's `cwd`, or the command's `git -C <dir>`. Simple command
+# splitting on ; & | and newlines, words taken as typed with quotes dropped. Tests: scripts/tests/guard-branch.test.sh.
+set -euo pipefail
+set -f
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+input="$(cat)"
+cmd="$(jq -r '.tool_input.command // empty' <<<"$input" | tr -d '\r')"
+[ -n "$cmd" ] || exit 0
+cwd="$(jq -r '.cwd // empty' <<<"$input" | tr -d '\r')"; [ -n "$cwd" ] || cwd="$PWD"
+
+block() { echo "optivem: $1 The branching strategy is trunk-based (setting branchingStrategy): all work goes on the default branch ($2), so no other branch is created or pushed." >&2; exit 2; }
+
+check_seg() {
+  local -a w args=() pos=()
+  local i n dir="$cwd" sub a top strategy main cur dest
+  read -r -a w <<<"$(tr -d "\"'" <<<"$1")" || true
+  n=${#w[@]}; i=0
+  while [ "$i" -lt "$n" ] && [ "${w[$i]}" != git ] && [ "${w[$i]}" != git.exe ] && [[ "${w[$i]}" != */git ]]; do
+    case "${w[$i]}" in *=*|env|command|exec|time|nohup|sudo|'$env:'*|'&') i=$((i + 1)) ;; *) return 0 ;; esac
+  done
+  [ "$i" -lt "$n" ] || return 0
+  i=$((i + 1))
+  while [ "$i" -lt "$n" ]; do
+    case "${w[$i]}" in
+      -C) dir="${w[$((i + 1))]:-.}"; [ "${dir#/}" != "$dir" ] || [[ "$dir" =~ ^[A-Za-z]: ]] || dir="$cwd/$dir"; i=$((i + 2)) ;;
+      -c|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env) i=$((i + 2)) ;;
+      -*) i=$((i + 1)) ;;
+      *) break ;;
+    esac
+  done
+  [ "$i" -lt "$n" ] || return 0
+  sub="${w[$i]}"; args=("${w[@]:$((i + 1))}")
+  case "$sub" in checkout|switch|branch|push) ;; *) return 0 ;; esac
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  strategy="$(bash "$here/config.sh" --get branchingStrategy "$top" 2>/dev/null | tr -d '\r' || true)"
+  [ "${strategy:-trunk-based}" = trunk-based ] || return 0
+  main="$(git -C "$top" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"; main="${main#origin/}"
+  [ -n "$main" ] || { git -C "$top" rev-parse -q --verify refs/remotes/origin/master >/dev/null 2>&1 \
+    && ! git -C "$top" rev-parse -q --verify refs/remotes/origin/main >/dev/null 2>&1 && main=master || main=main; }
+  case "$sub" in
+    checkout) for a in "${args[@]}"; do case "$a" in -b|-B|-b?*|-B?*) block "\`git checkout $a\` creates a branch." "$main" ;; esac; done ;;
+    switch)   for a in "${args[@]}"; do case "$a" in -c|-C|--create|--force-create|--create=*|-c?*|-C?*) block "\`git switch $a\` creates a branch." "$main" ;; esac; done ;;
+    branch)
+      for a in "${args[@]}"; do
+        case "$a" in
+          -c|-C|--copy) block "\`git branch $a\` creates a branch." "$main" ;;
+          -*) [[ "$a" =~ ^(-d|-D|--delete|-m|-M|--move|-l|--list|-a|--all|-r|--remotes|-v|-vv|--verbose|--show-current|--contains|--no-contains|--merged|--no-merged|--points-at|--sort|--format|--column|--no-column|-u|--set-upstream-to|--unset-upstream|--edit-description|-h|--help|-q|--quiet|-i|--ignore-case)([=].*)?$ ]] && return 0 ;;
+          *) pos+=("$a") ;;
+        esac
+      done
+      [ "${#pos[@]}" -eq 0 ] || block "\`git branch ${pos[0]}\` creates a branch." "$main" ;;
+    push)
+      cur="$(git -C "$top" branch --show-current 2>/dev/null || true)"
+      for a in "${args[@]}"; do
+        case "$a" in
+          --delete|-d|--tags|--mirror|--all|--follow-tags) return 0 ;;
+          -*) ;;
+          *) pos+=("$a") ;;
+        esac
+      done
+      if [ "${#pos[@]}" -le 1 ]; then  # `git push` / `git push <remote>`: the current branch
+        [ -z "$cur" ] || [ "$cur" = "$main" ] || block "\`git push\` from branch $cur would create or update it on the remote." "$main"
+        return 0
+      fi
+      for a in "${pos[@]:1}"; do
+        case "$a" in :*|refs/tags/*) continue ;; esac
+        dest="${a#+}"; dest="${dest##*:}"; [ "$dest" != HEAD ] || dest="$cur"
+        dest="${dest#refs/heads/}"
+        [ -z "$dest" ] || [ "$dest" = "$main" ] || block "\`git push\` to branch $dest." "$main"
+      done ;;
+  esac
+}
+
+while IFS= read -r seg; do
+  [ -n "${seg//[[:space:]]/}" ] || continue
+  check_seg "$seg"
+done < <(printf '%s\n' "$cmd" | sed -E 's/[;&|(){}`]/\n/g')
+exit 0

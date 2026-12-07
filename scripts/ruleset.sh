@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Branch ruleset for a public trunk-based repo (optivem/claude-skills#277): every branch except the default one gets
+# "Restrict creations" with an empty bypass list, so a session or a person can't open a branch (the guard-branch.sh hook
+# is the client-side half). Idempotent: a ruleset of the same name is updated in place, never duplicated.
+#
+# Usage: ruleset.sh [--check] [clone-dir...]   (default: the current directory's repo)
+#   (default)  create or update the ruleset (POST/PUT repos/<owner>/<repo>/rulesets)
+#   --check    read-only: report whether the ruleset is there
+# One line per repo: `ok ruleset <slug>: ...`, `info ruleset <slug>: ...` (nothing to do or not possible here: report
+# it once, ask nothing) or `warn ruleset <slug>: ...` (--check: missing). Exit 1 when a gh call fails (the message names it).
+# Skipped with an `info` line: a repo whose branchingStrategy is not trunk-based, and a private repo (on the GitHub free
+# plan, rulesets work on public repos only).
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+name="optivem: trunk only (no branches besides the default)"
+check=false
+[ "${1:-}" = "--check" ] && { check=true; shift; }
+[ "$#" -gt 0 ] || set -- "."
+
+body="$(jq -n --arg n "$name" '{name:$n, target:"branch", enforcement:"active", bypass_actors:[],
+  conditions:{ref_name:{include:["~ALL"], exclude:["~DEFAULT_BRANCH"]}}, rules:[{type:"creation"}]}')"
+
+rc=0
+for d in "$@"; do
+  top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: $d is not a git clone" >&2; rc=1; continue; }
+  url="$(git -C "$top" remote get-url origin 2>/dev/null || true)"
+  slug="$(sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p' <<<"${url%.git}")"
+  [ -n "$slug" ] || { echo "optivem: $top has no github.com origin" >&2; rc=1; continue; }
+  strategy="$(bash "$here/config.sh" --get branchingStrategy "$top" | tr -d '\r')"
+  if [ "${strategy:-trunk-based}" != trunk-based ]; then
+    echo "info ruleset $slug: branchingStrategy is $strategy, so branches are expected; no ruleset"; continue
+  fi
+  private="$(gh api "repos/$slug" --jq .private | tr -d '\r')" || { echo "optivem: gh api repos/$slug failed; check gh auth and access" >&2; rc=1; continue; }
+  if [ "$private" = true ]; then
+    echo "info ruleset $slug: private repo, skipped (on the GitHub free plan, rulesets work on public repos only; the guard-branch.sh hook still applies)"; continue
+  fi
+  ids="$(gh api "repos/$slug/rulesets" --jq ".[] | select(.name == \"$name\") | .id" | tr -d '\r')" || { echo "optivem: gh api repos/$slug/rulesets failed; the token needs admin rights on the repo" >&2; rc=1; continue; }
+  id="$(head -n1 <<<"$ids")"
+  if $check; then
+    if [ -n "$id" ]; then echo "ok ruleset $slug: present (id $id)"
+    else echo "warn ruleset $slug: no branch ruleset; fix: bash scripts/ruleset.sh <clone> (or /optivem:setup)"; fi
+    continue
+  fi
+  if [ -n "$id" ]; then
+    printf '%s' "$body" | gh api -X PUT "repos/$slug/rulesets/$id" --input - >/dev/null || { echo "optivem: updating the ruleset on $slug failed (needs admin rights)" >&2; rc=1; continue; }
+    echo "ok ruleset $slug: updated (id $id)"
+  else
+    printf '%s' "$body" | gh api -X POST "repos/$slug/rulesets" --input - >/dev/null || { echo "optivem: creating the ruleset on $slug failed (needs admin rights)" >&2; rc=1; continue; }
+    echo "ok ruleset $slug: created"
+  fi
+done
+exit "$rc"
