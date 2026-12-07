@@ -17,7 +17,8 @@
 # `gh run view --log-failed` in the issue). The run tier also takes the ids of inner runs an orchestrator dispatched
 # (log lines `run <id>) completed with conclusion`); issue comments are searched too (the repo's own people only). Only the best non-empty tier is reported, so a ticket about
 # another workflow that merely mentions this one does not win over the ticket titled by this workflow. Two runs
-# of one workflow get the same ticket. The caller still judges whether a hit really covers the failure.
+# of one workflow get the same ticket. When the repo's own issues do not cite the run id, one more search (no `repo:`) looks for it
+# across the workspace's owners (the repo's own people only): a hit is `tracked <owner/repo#N> run` (optivem/claude-skills#364). The caller still judges whether a hit really covers the failure.
 #
 # A repo that can't be read (no access, not attached to a cloud session) gets an `error` line, with the reason on
 # stderr, and the others are still checked.
@@ -49,6 +50,19 @@ targets() {
     echo "$one ${d:--}"
   else echo "optivem: '$one' is neither a folder nor owner/repo" >&2; exit 2
   fi
+}
+
+# Open issues in the other repos of the workspace's owners that cite one of the run ids ($2, space-separated), as
+# "owner/repo#N,..." (the repo's own people only; the failing repo itself is searched by check). One search, no `repo:`
+# qualifier. A failed search is reported on stderr and narrows nothing (the repo's own result stands).
+cross_repo_hits() {
+  local self="$1" q="" i own res
+  own="$({ echo "${self%%/*}"; awk '$1 ~ /\// { split($1, a, "/"); print a[1] }' <<<"$list"; } | sort -u | sed 's/^/user:/' | paste -sd' ' -)"
+  for i in $2; do q="${q:+$q OR }\"$i\""; done
+  res="$(ghs api -X GET search/issues -f q="is:issue is:open $own $q" -f per_page=30 --jq '.items')" \
+    || { echo "optivem: could not search run $2 across the workspace's repos; only $self was searched" >&2; return 0; }
+  jqr --arg self "$self" '[.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR"))
+      | ((.repository_url // "") | sub("^.*/repos/"; "")) as $r | select($r != "" and $r != $self) | "\($r)#\(.number)"] | join(",")' <<<"$res"
 }
 
 check() {
@@ -149,6 +163,13 @@ check() {
         | if ($m | length) == 0 then empty
           else ($m | map(.t) | min) as $b
             | "\(["run","title","body-weak","error"][$b - 1])\t\($m | map(select(.t == $b) | .n) | join(","))" end' <<<"$items")" || hits=""
+    # The fix often belongs to another repo (the failing workflow builds code from a template repo): unless the repo's own
+    # issues already cite the run id, search the run id across the workspace's owners; a hit there is the run tier
+    # (optivem/claude-skills#364), listed as owner/repo#N.
+    if [ "${hits%%$'\t'*}" != run ]; then
+      xhits="$(cross_repo_hits "$repo" "$id $inner")"
+      [ -z "$xhits" ] || hits="run	$xhits"
+    fi
     if [ -n "$hits" ]; then hits="tracked	${hits#*$'\t'}	${hits%%$'\t'*}"; else hits="untracked"; fi
     # A failing run older than the stale limit gets its age appended: the failure may be long gone.
     age=$(( (now - $(date -d "$created" +%s)) / 86400 ))

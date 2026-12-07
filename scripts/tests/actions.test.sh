@@ -16,10 +16,11 @@ check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 if [ "${1:-}" = run ]; then f="$STUB_DIR/log-$3.txt"; [ ! -f "$f" ] || cat "$f"; exit 0; fi  # gh run view <id> -R <repo> --log-failed
-path="" filter=""
+path="" filter="" q=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --jq) filter="$2"; shift 2 ;;
+    -f) case "$2" in q=*) q="${2#q=}" ;; esac; shift 2 ;;
     -X|-f|-F|-H) shift 2 ;;
     api|--paginate) shift ;;
     *) [ -n "$path" ] || path="$1"; shift ;;
@@ -33,13 +34,14 @@ case "$path" in
   repos/o/r/actions/workflows/*/runs*per_page=1) id="${path#repos/o/r/actions/workflows/}"; f="$STUB_DIR/runs-${id%%/*}.json" ;;
   repos/o/r/actions/workflows*) f="$STUB_DIR/workflows.json" ;;
   repos/o/r/issues/*/comments*) id="${path#repos/o/r/issues/}"; f="$STUB_DIR/comments-${id%%/*}.json" ;;
-  search/issues*) f="$STUB_DIR/search.json" ;;
+  search/issues*) case "$q" in *repo:*) f="$STUB_DIR/search.json" ;; *) echo "$q" >"$STUB_DIR/ws-query.txt"; f="$STUB_DIR/search-ws.json" ;; esac ;;
   *) echo "gh stub: unexpected path $path" >&2; exit 1 ;;
 esac
 if [ -n "$filter" ]; then jq -r "$filter" "$f"; else cat "$f"; fi
 SH
 chmod +x "$tmp/bin/gh"
 echo '{"default_branch":"main"}' >"$STUB_DIR/repo.json"
+echo '{"items":[]}' >"$STUB_DIR/search-ws.json"
 # Active workflows: Acceptance Stage (1), Cleanup (2) and a scheduled meta workflow (3) whose latest run is red but
 # is older than 25 newer runs of the other workflows (outside any "newest 20" window); 4 is disabled and 5 never ran.
 cat >"$STUB_DIR/workflows.json" <<'JSON'
@@ -127,5 +129,29 @@ check "a stale default-branch failure is judged by the newer tag run (pass)" 'gr
 echo '{"workflow_runs":[]}' >"$STUB_DIR/any-1.json"
 out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
 check "an old failing run is flagged stale with its age" 'grep -qF "111${tab}u1${tab}untracked${tab}stale${tab}30d" <<<"$out"'
+
+# optivem/claude-skills#364: the failure is tracked in another repo of the workspace (the failing run id cited there):
+# one search without `repo:`, a hit from the repo's own people is the run tier as owner/repo#N, replacing a weak local match.
+echo '{"workflow_runs":[{"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","status":"completed","conclusion":"failure","created_at":"'"$newer"'","head_sha":"aaaaaaa1111","id":111,"html_url":"u1","event":"push"}]}' >"$STUB_DIR/runs-1.json"
+echo '{"workflow_runs":[]}' >"$STUB_DIR/any-1.json"
+echo '{"items":[{"number":7,"title":"Unrelated","body":"mentions the Acceptance Stage"}]}' >"$STUB_DIR/search.json"
+cat >"$STUB_DIR/search-ws.json" <<'JSON'
+{"items":[
+ {"number":5,"title":"Template build broken","body":"run 111","author_association":"OWNER","repository_url":"https://api.github.com/repos/o/template"},
+ {"number":6,"title":"Spam","body":"run 111","author_association":"NONE","repository_url":"https://api.github.com/repos/o/other"},
+ {"number":8,"title":"Own repo, already searched","body":"run 111","author_association":"OWNER","repository_url":"https://api.github.com/repos/o/r"}]}
+JSON
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "a run id cited in another repo's ticket: tracked o/template#5, run tier (not the weak local #7)" \
+  'grep -qF "111${tab}u1${tab}tracked${tab}o/template#5${tab}run" <<<"$out"'
+check "an outside account's ticket and the failing repo itself are not listed" '! grep -qF "o/other#6" <<<"$out" && ! grep -qF "o/r#8" <<<"$out"'
+check "one workspace search: no repo: qualifier, the run id and the owner" \
+  '[ "$(wc -l < "$STUB_DIR/ws-query.txt")" -eq 1 ] && grep -qF "\"111\"" "$STUB_DIR/ws-query.txt" && grep -qF "user:o" "$STUB_DIR/ws-query.txt" && ! grep -qF "repo:" "$STUB_DIR/ws-query.txt"'
+echo '{"items":[{"number":9,"title":"Local","body":"run 111 failed"}]}' >"$STUB_DIR/search.json"
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "the repo's own run-tier ticket wins: no cross-repo hit replaces it" 'grep -qF "111${tab}u1${tab}tracked${tab}#9${tab}run" <<<"$out" && ! grep -qF "o/template#5" <<<"$out"'
+echo '{"items":[]}' >"$STUB_DIR/search-ws.json"; echo '{"items":[]}' >"$STUB_DIR/search.json"
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "no hit anywhere is still untracked" 'grep -qF "111${tab}u1${tab}untracked" <<<"$out"'
 echo "actions.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
