@@ -61,6 +61,11 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
    - **Guards**: warn when more than 2 `P0`s are open. For each `P3` untouched for 90 days (`updated_at`), propose closing it (not planned) or re-prioritising it.
 9. **Discussion label** (a default): every open issue without the `discussion` label whose title starts with `Decide:`, or whose body asks for a decision, research or an evaluation rather than a change (the `create` test), gets it, so the label alone marks discussion tickets. If the repo lacks the label (`priority.sh missing`), it is created at Apply with the others (a default).
 10. **Human label** (a default): every open issue without `human` that only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye; no code or repo change) gets it, so auto-close leaves it to the user and `/optivem:walk` walks them through it. A missing label is created with the others.
+11. **Stale blockers** (optivem/claude-skills#330): for each issue you keep open, read its blockers: native links (`gh api repos/<repo>/issues/<N>/dependencies/blocked_by --jq '.[] | {number,state,state_reason,repo:.repository_url}'`) and `waits on #M` / `blocked by #M` lines in the body. A blocker that is **closed** is stale:
+    - Its closing evidence (the closing comment via `bash "<plugin>/scripts/comments.sh" <ref>`, `state_reason`) names a **replacement** (`duplicate of`, `replaced by #R`, `superseded by #R`): re-point the dependency to #R (a default, Apply).
+    - No replacement and `state_reason` is `completed`: the wait is over; remove the link (a default).
+    - No replacement and any other reason (`not_planned`, or none): ask under Questions, with a recommendation (remove the link, or keep it and say why).
+    A blocker you cannot read (no access, outside account's issue) is reported, never guessed.
 
 ## Output
 
@@ -92,6 +97,9 @@ A single markdown report with these sections:
 ## Labelled human (default)
 - #NN — <title> — <the action only a person can do>
 
+## Stale blockers (re-pointed or unlinked by default)
+- #NN waits on #OLD (closed: <evidence>) → #NEW | link removed (completed) | ask: <question>
+
 ## Unclear (need user input)
 - #NN — <title> — <question>
 
@@ -115,7 +123,7 @@ Keep each bullet to one line. Do not pad.
 
 ## Apply
 
-**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, the live-check splits, merging a duplicate's missing detail into the issue it duplicates, the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), and deleting leftover plans (listed under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for `/optivem:discuss`.
+**Defaults** (not asked, listed in the report): the done, obsolete and duplicate closes, the live-check splits, merging a duplicate's missing detail into the issue it duplicates, the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), re-pointing or removing stale blockers, and deleting leftover plans (listed under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for `/optivem:discuss`.
 
 Apply the defaults and the approved rest:
 
@@ -125,6 +133,7 @@ Close = write the comment to a file, then `bash "$S/close.sh" <repo>#<N> <commen
 - **Obsolete, or not for now**: reason `not_planned`, comment `<why>`.
 - **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M.
 - **Code done, live check left**: create the live check as its own ticket, `gh api repos/<repo>/issues -f title="Check live: <what>" -F body=@<file> -f 'labels[]=human'` (body: the check's steps and its Done when, `Split from <repo>#<N>`), link it, `bash "$S/link.sh" sub-issue <repo>#<N> <repo>#<child>`, then close the code ticket as **Done** with the comment `Code done: <evidence>. The live check continues in <repo>#<child>.` The child stays open and linked until the user confirms it (`/optivem:walk`).
+- **Stale blocker** (the one exception to "triage never edits issue text", optivem/claude-skills#330): with a replacement #R, add the new link first (`bash "$S/link.sh" blocked-by <repo>#<N> <repo-of-R>#<R>`), then remove the old (`bash "$S/link.sh" unblock <repo>#<N> <blocker-ref>`); rewrite only the line of the body naming the old blocker (`waits on #OLD` becomes `waits on #R`; `gh api -X PATCH repos/<repo>/issues/<N> -F body=@<file>`, the rest of the body unchanged) and comment `Blocker <old> was closed (<evidence>); now waits on <new>`. Without a replacement (closed as completed): `unblock` only, with the same comment. List each under FYI with the evidence. Keep the text and the link in agreement: if either call fails, report it under Needs your attention.
 - **Discussion** and **human**: `gh api -X POST repos/<repo>/issues/<N>/labels -f 'labels[]=<discussion|human>'` for each issue in the report's Labelled discussion and Labelled human sections.
 - **Priority**: create the missing labels (`bash "$PRI" -C <target clone dir> create`), then for each issue whose label changes, `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (it removes the old priority label).
 - **Delete plan**: for each leftover plan (of an issue closed before, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths (via the `commitCommand` setting, or `scripts/commit.sh` when it is null) as `Remove plans of closed issues (<repo>#N, …)`.
@@ -133,7 +142,7 @@ Closed issues move to the done status through the board's "Item closed" workflow
 
 ## Rules
 
-- Read-only until Apply. Then run only the default and approved closes (with their closing comment), duplicate merges, live-check splits (the `human` child and its sub-issue link), plan deletions, label creation and `discussion`, `human` and priority labels. Triage moves no Status. Never add other comments, edit other bodies or change other labels.
+- Read-only until Apply. Then run only the default and approved closes (with their closing comment), duplicate merges, live-check splits (the `human` child and its sub-issue link), stale-blocker re-points, plan deletions, label creation and `discussion`, `human` and priority labels. Triage moves no Status. Never add other comments, edit other bodies (except the one blocker line of a stale blocker) or change other labels.
 - Never use `gh api` to read external repo file contents. Use local clones under the workspace root.
 - Do not create plan files or intermediate docs. Return the report inline.
 
