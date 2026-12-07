@@ -18,9 +18,9 @@
 #                        `optivem-tracking: owner/repo#N` line, else the newest open `Implement run` issue
 #                        in the strategyRepo setting's repo, else the clone's repo)
 #   --dry-run            print the looped claude command and the cycle cap instead of running it
-#   implement args  passed on, e.g. --workspace or --repo api; --unattended is always added
+#   implement args  passed on, e.g. --workspace or --repo api; OPTIVEM_RUN=script is always set
 #
-# Runs: claude -p "/optivem:implement --unattended <args>" --permission-mode auto [--permission-prompts none]
+# Runs: claude -p "/optivem:implement <args>" --permission-mode auto [--permission-prompts none]
 #       --max-turns N --max-budget-usd X
 # Between cycles, in the plugin's own repo (optivem/claude-skills), the installed plugin is updated to main's version
 # (version.sh update) only when `claude plugin validate .` passes there, so the next cycle runs the new skills.
@@ -74,7 +74,8 @@ done
 command -v claude >/dev/null 2>&1 || { echo "optivem: claude is not on PATH (a scheduled task may have a shorter PATH; use its full path)" >&2; exit 1; }
 cd "$dir" || { echo "optivem: cannot cd to $dir" >&2; exit 1; }
 
-prompt="/optivem:implement --unattended${args[*]:+ ${args[*]}}"
+export OPTIVEM_RUN=script   # tells implement a script started the run (optivem/claude-skills#328)
+prompt="/optivem:implement${args[*]:+ ${args[*]}}"
 cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget")
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
 

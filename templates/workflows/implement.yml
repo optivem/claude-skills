@@ -1,4 +1,4 @@
-# Optivem: run /optivem:implement --unattended on GitHub Actions, without your computer: every weekday
+# Optivem: run /optivem:implement on GitHub Actions, without your computer: every weekday
 # morning, and when one of the repo's pipelines fails on the default branch (the run files the failure as a Bug
 # and works it first). Install: copy to .github/workflows/implement.yml (/optivem:setup does it) and list
 # your pipeline workflows under workflow_run.workflows.
@@ -50,12 +50,13 @@ jobs:
       - uses: anthropics/claude-code-action@v1
         env:
           GH_TOKEN: ${{ secrets.OPTIVEM_PROJECT_TOKEN || github.token }}
+          OPTIVEM_RUN: script
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ secrets.OPTIVEM_PROJECT_TOKEN || github.token }}
           plugin_marketplaces: https://github.com/optivem/claude-skills.git
           plugins: optivem@claude-skills
-          prompt: /optivem:implement --unattended
+          prompt: /optivem:implement
           claude_args: >-
             --max-turns 200
             --max-budget-usd 10

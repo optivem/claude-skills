@@ -16,7 +16,8 @@ cat > "$tmp/bin/claude" <<'SH'
 #!/usr/bin/env bash
 case "${1:-} ${2:-}" in
   "--help "*) echo "  --permission-prompts <target>" ;;
-  "-p /optivem:implement"*) echo "summary"; [ -z "${STUB_TRACKING:-}" ] || echo "optivem-tracking: $STUB_TRACKING"; echo "optivem-cycle: $STUB_OUTCOME" ;;
+  "-p /optivem:implement"*) printf '%s|%s
+' "$2" "${OPTIVEM_RUN:-}" > "$STUB_DIR/prompt"; echo "summary"; [ -z "${STUB_TRACKING:-}" ] || echo "optivem-tracking: $STUB_TRACKING"; echo "optivem-cycle: $STUB_OUTCOME" ;;
   "-p "*) printf '%s\n' "$2" >> "$STUB_DIR/push" ;;
 esac
 SH
@@ -59,7 +60,7 @@ ok() {  # $1 description, $2 condition result
 }
 run() {  # $1 outcome, then morning.sh args
   export STUB_OUTCOME="$1"; shift
-  rm -f "$STUB_DIR"/comment-* "$STUB_DIR/push"
+  rm -f "$STUB_DIR"/comment-* "$STUB_DIR/push" "$STUB_DIR/prompt"
   out="$(bash "$scripts/morning.sh" -C "$repo" --log-dir "$tmp/logs" "$@" 2>&1)"; rc=$?
   ok "exit 0 (got $rc: $out)" "$rc"
 }
@@ -110,6 +111,11 @@ case="--dry-run"
 settings; run continue --dry-run
 ok "names the stop notice" "$(grep -q 'comment on the optivem-tracking issue of the cycle, else the newest open Implement run issue' <<<"$out"; echo $?)"
 ok "runs no cycle" "$(! grep -q 'finished' <<<"$out"; echo $?)"
+
+case="script-started run (optivem/claude-skills#328)"
+settings; run done --once
+ok "prompt has no --unattended" "$(! grep -q -- '--unattended' "$STUB_DIR/prompt"; echo $?)"
+ok "OPTIVEM_RUN=script is set" "$(grep -q '|script$' "$STUB_DIR/prompt"; echo $?)"
 
 case="plugin version line (optivem/claude-skills#168)"
 settings; run done --once
