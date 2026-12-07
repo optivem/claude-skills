@@ -15,6 +15,8 @@
 # or `cat > file` is data; one fed to a shell is code) but keeps quoted strings, so a quoted /contents/
 # path still counts. Unquoted heredoc bodies run their $(...) / backtick substitutions as code, and a
 # `pwsh -EncodedCommand` payload is decoded and checked (blocked if it cannot be decoded).
+# It also warns once per session when this copy is older than the installed plugin (stale-hook.sh,
+# optivem/claude-skills#276): on an allow as a systemMessage, on a block appended to the reason.
 # Tests: scripts/tests/guard-shell.test.sh.
 set -euo pipefail
 set -f  # no globbing while splitting words
@@ -24,13 +26,17 @@ input="$(cat)"
 cmd="$(jq -r '.tool_input.command // empty' <<<"$input" | tr -d '\r')"
 [ -n "$cmd" ] || exit 0
 agent_id="$(jq -r '.agent_id // empty' <<<"$input" | tr -d '\r')"
+session_id="$(jq -r '.session_id // empty' <<<"$input" | tr -d '\r')"
+# Advisory only: stale-hook.sh always exits 0, and an unexpected failure must not stop the guard itself.
+bs='\'; here="$(dirname "${0//"$bs"//}")"  # ${CLAUDE_PLUGIN_ROOT} may expand with backslashes on Windows
+stale_note="$(bash "$here/stale-hook.sh" "$(cd "$here/.." && pwd)" "$session_id" 2>/dev/null || true)"
 
 allow_git=0
 if [ -z "$agent_id" ] && printf '%s' "$cmd" | head -n 1 | grep -Eq '^[[:space:]]*(\$env:)?OPTIVEM_ALLOW_RAW_GIT=["'"'"']?1'; then
   allow_git=1
 fi
 
-block() { echo "optivem: $1" >&2; exit 2; }
+block() { echo "optivem: $1" >&2; [ -z "$stale_note" ] || echo "$stale_note" >&2; exit 2; }
 
 # A shell program (optionally behind env assignments / wrappers), as a regex fragment.
 shell_re='(^|[[:space:];&|(])(sudo[[:space:]]+|env[[:space:]]+|command[[:space:]]+|exec[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)(\.exe)?'
@@ -296,4 +302,5 @@ shopt -u nocasematch
 # If sanitizing fails, fall back to the raw text (fail closed).
 if text="$(keep_quotes=1; sanitize "$cmd")"; then check gh "$text"; else check gh "$cmd"; fi
 if code="$(sanitize "$cmd")"; then check git "$code"; else check git "$cmd"; fi
+[ -z "$stale_note" ] || jq -n --arg m "$stale_note" '{systemMessage: $m}'
 exit 0
