@@ -15,6 +15,7 @@ check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "
 
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+if [ "${1:-}" = run ]; then f="$STUB_DIR/log-$3.txt"; [ ! -f "$f" ] || cat "$f"; exit 0; fi  # gh run view <id> -R <repo> --log-failed
 path="" filter=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -28,6 +29,7 @@ case "$path" in
   repos/o/r) f="$STUB_DIR/repo.json" ;;
   repos/o/r/actions/workflows/*/runs*per_page=1) id="${path#repos/o/r/actions/workflows/}"; f="$STUB_DIR/runs-${id%%/*}.json" ;;
   repos/o/r/actions/workflows*) f="$STUB_DIR/workflows.json" ;;
+  repos/o/r/issues/*/comments*) id="${path#repos/o/r/issues/}"; f="$STUB_DIR/comments-${id%%/*}.json" ;;
   search/issues*) f="$STUB_DIR/search.json" ;;
   *) echo "gh stub: unexpected path $path" >&2; exit 1 ;;
 esac
@@ -71,6 +73,25 @@ check "a body-only mention is the body tier" 'grep -qF "111${tab}u1${tab}tracked
 echo '{"items":[]}' >"$STUB_DIR/search.json"
 out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
 check "no hit is untracked" 'grep -qF "111${tab}u1${tab}untracked" <<<"$out"'
+
+# An orchestrator (run 111) dispatched inner run 9999; an open issue cites the inner run only in a comment, or
+# (another case) only the failing test's error line in its body (optivem/claude-skills#264).
+printf '2026-12-07T10:00:00.0000000Z Dispatched
+2026-12-07T10:05:00.0000000Z run 9999) completed with conclusion: failure
+2026-12-07T10:05:01.0000000Z FAIL: TestCheckoutRetries timed out waiting for the order
+' >"$STUB_DIR/log-111.txt"
+echo '{"items":[{"number":20,"title":"Acceptance is red","body":"see below","comments":1}]}' >"$STUB_DIR/search.json"
+echo '{"items":[]}' >"$STUB_DIR/search-empty.json"
+echo '[{"author_association":"OWNER","body":"Failing in https://x/actions/runs/9999"}]' >"$STUB_DIR/comments-20.json"
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "an inner run id cited in a comment is the run tier" 'grep -qF "111${tab}u1${tab}tracked${tab}#20${tab}run" <<<"$out"'
+echo '[{"author_association":"NONE","body":"Failing in https://x/actions/runs/9999"}]' >"$STUB_DIR/comments-20.json"
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "a comment from an outside account does not count" 'grep -qF "111${tab}u1${tab}untracked" <<<"$out"'
+echo '{"items":[{"number":21,"title":"Checkout flaky","body":"FAIL: TestCheckoutRetries timed out waiting for the order","comments":0}]}' >"$STUB_DIR/search.json"
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "a failing test's error line in the body is the error tier" 'grep -qF "111${tab}u1${tab}tracked${tab}#21${tab}error" <<<"$out"'
+rm "$STUB_DIR/log-111.txt"
 
 echo "actions.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
