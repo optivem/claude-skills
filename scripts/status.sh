@@ -10,7 +10,7 @@
 #   status  (intake)  -  <count>                     open issues on no status (board only)
 #   ready   <ref>  <title>                           the top 3 of ready
 #   priority  <P0|P1|P2|P3|assigned|parked>  <count> without a board or status labels (no label = P2)
-#   pipeline  <actions.sh fields: pass | none | error <msg> | fail <workflow> <sha7> <run-id> <url> tracked <#N,..> <run|title|body> | untracked>
+#   pipeline  <actions.sh fields: pass | none | error <msg> | fail <workflow> <sha7> <run-id> <url> tracked <#N,..> <run|title|body-weak|error> | untracked [stale <N>d] | waiting <workflow> <sha7> <run-id> <url> <env> <N>h overdue|ok>
 #   pipeline  custom  <command>                      actionsStatusCommand is set: run it instead
 #   waiting  <decision|discussion|parked|human|review|qa>  #<N>  <title>
 #   last-run  #<N>  <open|closed>  <ticked>/<boxes>  <title>   in the tracking repo (strategyRepo; none: no line)

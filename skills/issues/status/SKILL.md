@@ -19,11 +19,12 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 
 ## 1. Count
 
-`bash "$S/status.sh" -C <clone dir>` (`--workspace`: add `--workspace`; `--repo`: `-C` that repo's clone). It does every read (REST, plus `board.sh` on a board) and prints one tab-separated fact per line (its header lists them): `source` (board, labels, or priority with the board exit's reason: say it once), `status` counts per status (board order; `(intake)`: on no status) or `priority` counts (P0–P3, assigned, parked), the top 3 `ready`, `pipeline` lines (`actions.sh` fields), `waiting` lines (decision, discussion, parked, human, review, qa) and the `last-run` tracking issue (checklist ticked/total). Don't redo its reads.
+`bash "$S/status.sh" -C <clone dir>` (`--workspace`: add `--workspace`; `--repo`: `-C` that repo's clone). It does every read (REST, plus `board.sh` on a board) and prints one tab-separated fact per line (its header lists them): `source` (board, labels, or priority with the board exit's reason: say it once), `status` counts per status (board order; `(intake)`: on no status) or `priority` counts (P0–P3, assigned, parked), the top 3 `ready`, `pipeline` lines (`actions.sh` fields, incl. `waiting` runs: environment, hours waited, `overdue` past 24 h), `waiting` lines (decision, discussion, parked, human, review, qa) and the `last-run` tracking issue (checklist ticked/total). Don't redo its reads.
 
 ## 2. Explain
 
 - **Pipelines**: `pipeline custom <command>`: run that command and report its output. Per `fail` line, `gh run view <id> -R <owner/repo> --log-failed` and keep the first real error line; check each `tracked` hit (same workflow; same run id or error) and show "tracked: `<owner/repo>#N`" or "untracked".
+- **Waiting for approval**: each `pipeline … waiting … overdue` line (a release run waiting on an environment approval for more than 24 h; a run pending behind it is blocked by it and gets no entry) is a **Needs your attention** item: run link, environment, "approve or reject it". It is not red.
 - **Any pipeline red** (a `fail` line in scope): stop explaining here; the rest is noise until it is fixed (optivem/claude-skills#153). Skip Waiting on you and Last run (no comment read) and go to Output, red.
 - **Waiting on you**: the `waiting` lines grouped by kind (`discussion`, `decision`, `parked`: `/optivem:discuss` goes through them one by one, never closed without your yes; `human`: `/optivem:walk` walks through them).
 - **Last run**: its state and progress, and the **Needs your attention** items of its summary comment (one read: its latest comment, through `bash "$S/comments.sh" <owner/repo>#<N>`, which keeps only the repo's own people's comments; never a raw `gh api .../comments`).
@@ -33,7 +34,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 Short, so it reads on a phone (optivem/claude-skills#153). Generic for any repo and workflow: no workflow gets special treatment.
 
 - **Any pipeline red**: only the failures, one line each: `<owner/repo>` (`--workspace` only) `<workflow>` `<short commit>`: `<first real error>` (tracked: `<owner/repo>#N` | untracked); then *"Next: `/optivem:implement`"* (with the scope flag used). Nothing else: no verdict section, ticket counts, waiting items, parked list or last run.
-- **All green** ([Report format](../shared-rules.md)): one **Verdict** line (*all green, nothing waits on you*, or *all green, N items wait on you*); **Needs your attention**: the waiting items, one line each (ref, kind, what it needs, the recommended next step), or *nothing*; **FYI**: the counts on one compact line per repo (e.g. `Ready 3 · In Progress 1 · Backlog 12`, or the priority counts), the top 3 ready and the last run in one line each. End with *"Next: `/optivem:implement`"* when there is ready work, with the scope flag used.
+- **All green** ([Report format](../shared-rules.md)): one **Verdict** line (*all green, nothing waits on you*, or *all green, N items wait on you*, overdue approvals counted); **Needs your attention**: the waiting items and the overdue approvals, one line each (ref or run link, kind, what it needs, the recommended next step), or *nothing*; **FYI**: the counts on one compact line per repo (e.g. `Ready 3 · In Progress 1 · Backlog 12`, or the priority counts), the top 3 ready and the last run in one line each. End with *"Next: `/optivem:implement`"* when there is ready work, with the scope flag used.
 
 ## Rules
 

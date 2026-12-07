@@ -4,7 +4,13 @@
 #   (default)  every git repo `workspace.sh` lists; --repo: only that repo (a clone path, or owner/repo)
 # Output, tab-separated, one line per repo and one per failing workflow:
 #   <owner/repo> pass | none (no workflow runs) | error <message>
-#   <owner/repo> fail <workflow> <sha7> <run-id> <run-url> tracked <#N,#M> <tier> | untracked
+#   <owner/repo> fail <workflow> <sha7> <run-id> <run-url> tracked <#N,#M> <tier> | untracked [stale <N>d]
+#   <owner/repo> waiting <workflow> <sha7> <run-id> <run-url> <environment> <N>h overdue | ok
+# A workflow whose newest run waits for an environment approval is `waiting` (not `fail` from an older run;
+# `overdue` past ACTIONS_WAIT_HOURS, default 24; runs pending behind it are not listed). A workflow's run is the
+# latest on the default branch, or, when that is older than ACTIONS_STALE_DAYS (default 14), the newest completed
+# run on any ref but a pull request's; a failing run older than that is flagged `stale <N>d`
+# (optivem/claude-skills#309, #337). Tier `body-weak` is a mere mention in an issue body: check it is really about this failure.
 # "tracked" lists the open issues that cover the failure (one search per failure), best match first: tier "run"
 # (the run id anywhere in the issue), else "title" (the workflow's file name or display name in the issue
 # title), else "body" (a mention in the body), else "error" (a failing test or error line of the run's
@@ -23,6 +29,8 @@ usage() { sed -n '3,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; 
 . "$here/lib.sh"
 
 one=""
+stale_days="${ACTIONS_STALE_DAYS:-14}"  # a failing run older than this is flagged stale
+wait_hours="${ACTIONS_WAIT_HOURS:-24}"  # a run waiting for approval longer than this is overdue
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) [ $# -ge 2 ] || usage; one="$2"; shift 2 ;;
@@ -44,7 +52,7 @@ targets() {
 }
 
 check() {
-  local repo="$1" dir="$2" branch ids r runs fails q hits
+  local repo="$1" dir="$2" branch ids r runs waits fails q hits d a now cut hrs envs age stale
   branch=""
   [ "$dir" = - ] || branch="$(git -C "$dir" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')" || branch=""
   [ -n "$branch" ] || branch="$(ghs api "repos/$repo" --jq .default_branch)" \
@@ -53,20 +61,58 @@ check() {
   # not among the repo's newest runs in a busy repo (optivem/claude-skills#226), so ask per workflow.
   ids="$(ghs api "repos/$repo/actions/workflows?per_page=100" --jq '.workflows[] | select(.state == "active") | .id')" \
     || { printf '%s\terror\tcould not list the workflows\n' "$repo"; return; }
-  runs="" wf=""
+  runs="" waits="" wf=""
+  now="$(date +%s)"
+  cut="$(date -u -d "@$((now - stale_days * 86400))" +%Y-%m-%dT%H:%M:%SZ)"  # ISO strings compare as text (jq has no strptime on every platform)
   while read -r wf; do
     [ -n "$wf" ] || continue
-    r="$(ghs api "repos/$repo/actions/workflows/$wf/runs?branch=$branch&per_page=1" \
-      --jq '.workflow_runs[] | {name, path: (.path // "" | split("/") | last), conclusion, sha: .head_sha[:7], id, url: .html_url}')" \
+    # The latest run on the default branch, and the newest runs on any ref (a workflow that runs on tag pushes
+    # has its real latest runs off the default branch; optivem/claude-skills#309).
+    d="$(ghs api "repos/$repo/actions/workflows/$wf/runs?branch=$branch&per_page=1" \
+      --jq '.workflow_runs[0] // empty | {name, path: (.path // "" | split("/") | last), status, conclusion, sha: .head_sha[:7], id, url: .html_url, created_at, event}')" \
       || { printf '%s\terror\tcould not list the runs of workflow %s\n' "$repo" "$wf"; return; }
-    [ -z "$r" ] || runs="${runs:+$runs$'\n'}$r"
+    a="$(ghs api "repos/$repo/actions/workflows/$wf/runs?per_page=20" \
+      --jq '[.workflow_runs[] | {name, path: (.path // "" | split("/") | last), status, conclusion, sha: .head_sha[:7], id, url: .html_url, created_at, event}]')" \
+      || { printf '%s\terror\tcould not list the runs of workflow %s\n' "$repo" "$wf"; return; }
+    # Judged run: a newest run waiting for approval is reported as waiting (not as an older failure); else the
+    # latest run on the default branch, or, when that is older than the stale limit, the newest completed run on any ref.
+    r="$(jq -c -n --argjson d "${d:-null}" --argjson a "${a:-[]}" --arg cut "$cut" '
+        ($a | map(select(.event != "pull_request" and .event != "pull_request_target"))) as $c
+        | ($c | map(select(.status | IN("queued", "pending", "requested") | not)) | .[0]) as $head
+        | if $head != null and $head.status == "waiting" then {kind: "waiting", run: $head}
+          else ($c | map(select(.status == "completed")) | .[0]) as $any
+            | (if $d == null or ($d.created_at < $cut)
+               then (if $any != null and ($d == null or $any.created_at > $d.created_at) then $any else $d end)
+               else $d end) as $j
+            | if $j == null then empty else {kind: "run", run: $j} end
+          end')" || { printf '%s\terror\tcould not judge the runs of workflow %s\n' "$repo" "$wf"; return; }
+    [ -n "$r" ] || continue
+    if [ "$(jq -r .kind <<<"$r")" = waiting ]; then
+      waits="${waits:+$waits$'\n'}$(jq -c .run <<<"$r")"
+    else
+      runs="${runs:+$runs$'\n'}$(jq -c '.run | .conclusion //= ""' <<<"$r")"
+    fi
   done <<<"$ids"
-  if [ -z "$runs" ]; then printf '%s\tnone\n' "$repo"; return; fi
+  # Runs waiting for an environment approval: with the environment and the hours waited (overdue past the limit).
+  # A run pending behind a waiting one is not listed: it is blocked by it.
+  if [ -n "$waits" ]; then
+    while IFS= read -r w; do
+      envs="$(ghs api "repos/$repo/actions/runs/$(jq -r .id <<<"$w")/pending_deployments" --jq '[.[].environment.name] | join(",")')" \
+        || { envs=""; echo "optivem: could not read the pending deployments of run $(jq -r .id <<<"$w") in $repo" >&2; }
+      hrs=$(( (now - $(date -d "$(jq -r .created_at <<<"$w")" +%s)) / 3600 ))
+      jqr --arg repo "$repo" --arg env "${envs:-unknown}" --argjson h "$hrs" --argjson lim "$wait_hours" '
+        [$repo, "waiting", .name, .sha, (.id | tostring), .url, $env, "\($h)h", (if $h > $lim then "overdue" else "ok" end)] | @tsv' <<<"$w"
+    done <<<"$waits"
+  fi
+  if [ -z "$runs" ]; then
+    if [ -n "$waits" ]; then printf '%s\tpass\n' "$repo"; else printf '%s\tnone\n' "$repo"; fi
+    return
+  fi
   fails="$(jqr -s 'reduce .[] as $r ({}; if has($r.name) then . else .[$r.name] = $r end) | .[]
       | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")
-      | [.name, .sha, (.id | tostring), .url, .path] | @tsv' <<<"$runs")"
+      | [.name, .sha, (.id | tostring), .url, .path, .created_at] | @tsv' <<<"$runs")"
   if [ -z "$fails" ]; then printf '%s\tpass\n' "$repo"; return; fi
-  while IFS=$'\t' read -r name sha id url wfile; do
+  while IFS=$'\t' read -r name sha id url wfile created; do
     # The failing run's log: the inner runs an orchestrator dispatched ("run <id>) completed with conclusion")
     # and the failing test / error lines (optivem/claude-skills#264). A log we can't read just narrows the match.
     log="$(gh run view "$id" -R "$repo" --log-failed 2>/dev/null | tr -d '\r' | sed -E 's/\x1b\[[0-9;]*m//g')" \
@@ -102,9 +148,12 @@ check() {
           | select(.t < 5)] as $m
         | if ($m | length) == 0 then empty
           else ($m | map(.t) | min) as $b
-            | "\(["run","title","body","error"][$b - 1])\t\($m | map(select(.t == $b) | .n) | join(","))" end' <<<"$items")" || hits=""
+            | "\(["run","title","body-weak","error"][$b - 1])\t\($m | map(select(.t == $b) | .n) | join(","))" end' <<<"$items")" || hits=""
     if [ -n "$hits" ]; then hits="tracked	${hits#*$'\t'}	${hits%%$'\t'*}"; else hits="untracked"; fi
-    printf '%s\tfail\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$name" "$sha" "$id" "$url" "$hits"
+    # A failing run older than the stale limit gets its age appended: the failure may be long gone.
+    age=$(( (now - $(date -d "$created" +%s)) / 86400 ))
+    stale=""; [ "$age" -le "$stale_days" ] || stale=$'\tstale\t'"${age}d"
+    printf '%s\tfail\t%s\t%s\t%s\t%s\t%s%s\n' "$repo" "$name" "$sha" "$id" "$url" "$hits" "$stale"
   done <<<"$fails"
 }
 

@@ -27,6 +27,9 @@ while [ $# -gt 0 ]; do
 done
 case "$path" in
   repos/o/r) f="$STUB_DIR/repo.json" ;;
+  repos/o/r/actions/workflows/*/runs*per_page=20) id="${path#repos/o/r/actions/workflows/}"; f="$STUB_DIR/any-${id%%/*}.json"
+    [ -f "$f" ] || { echo '{"workflow_runs":[]}' >"$f"; } ;;
+  repos/o/r/actions/runs/*/pending_deployments) id="${path#repos/o/r/actions/runs/}"; f="$STUB_DIR/pending-${id%%/*}.json" ;;
   repos/o/r/actions/workflows/*/runs*per_page=1) id="${path#repos/o/r/actions/workflows/}"; f="$STUB_DIR/runs-${id%%/*}.json" ;;
   repos/o/r/actions/workflows*) f="$STUB_DIR/workflows.json" ;;
   repos/o/r/issues/*/comments*) id="${path#repos/o/r/issues/}"; f="$STUB_DIR/comments-${id%%/*}.json" ;;
@@ -42,9 +45,10 @@ echo '{"default_branch":"main"}' >"$STUB_DIR/repo.json"
 cat >"$STUB_DIR/workflows.json" <<'JSON'
 {"workflows":[{"id":1,"state":"active"},{"id":2,"state":"active"},{"id":3,"state":"active"},{"id":4,"state":"disabled_manually"},{"id":5,"state":"active"}]}
 JSON
-echo '{"workflow_runs":[{"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","conclusion":"failure","head_sha":"aaaaaaa1111","id":111,"html_url":"u1"}]}' >"$STUB_DIR/runs-1.json"
-echo '{"workflow_runs":[{"name":"Cleanup","path":".github/workflows/cleanup.yml","conclusion":"failure","head_sha":"bbbbbbb2222","id":222,"html_url":"u2"}]}' >"$STUB_DIR/runs-2.json"
-echo '{"workflow_runs":[{"name":"Meta Verification","path":".github/workflows/meta.yml","conclusion":"failure","head_sha":"ddddddd4444","id":333,"html_url":"u3"}]}' >"$STUB_DIR/runs-3.json"
+recent="$(date -u -d "-2 days" +%Y-%m-%dT%H:%M:%SZ)"
+echo '{"workflow_runs":[{"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","status":"completed","conclusion":"failure","created_at":"RECENT","head_sha":"aaaaaaa1111","id":111,"html_url":"u1","event":"push"}]}' | sed "s/RECENT/$recent/" >"$STUB_DIR/runs-1.json"
+echo '{"workflow_runs":[{"name":"Cleanup","path":".github/workflows/cleanup.yml","status":"completed","conclusion":"failure","created_at":"RECENT","head_sha":"bbbbbbb2222","id":222,"html_url":"u2","event":"push"}]}' | sed "s/RECENT/$recent/" >"$STUB_DIR/runs-2.json"
+echo '{"workflow_runs":[{"name":"Meta Verification","path":".github/workflows/meta.yml","status":"completed","conclusion":"failure","created_at":"RECENT","head_sha":"ddddddd4444","id":333,"html_url":"u3","event":"push"}]}' | sed "s/RECENT/$recent/" >"$STUB_DIR/runs-3.json"
 echo '{"workflow_runs":[]}' >"$STUB_DIR/runs-5.json"
 # #7 (about cleanup) mentions the acceptance display name in its body; #3 is titled by the file name.
 cat >"$STUB_DIR/search.json" <<'JSON'
@@ -68,7 +72,7 @@ check "a red scheduled workflow outside the newest 20 runs is reported" \
 # Body-only mention: reported with the body tier.
 echo '{"items":[{"number":7,"title":"Fix the cleanup workflow","body":"Also seen after the Acceptance Stage run."}]}' >"$STUB_DIR/search.json"
 out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
-check "a body-only mention is the body tier" 'grep -qF "111${tab}u1${tab}tracked${tab}#7${tab}body" <<<"$out"'
+check "a body-only mention is the weak body tier" 'grep -qF "111${tab}u1${tab}tracked${tab}#7${tab}body-weak" <<<"$out"'
 
 echo '{"items":[]}' >"$STUB_DIR/search.json"
 out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
@@ -93,5 +97,35 @@ out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
 check "a failing test's error line in the body is the error tier" 'grep -qF "111${tab}u1${tab}tracked${tab}#21${tab}error" <<<"$out"'
 rm "$STUB_DIR/log-111.txt"
 
+
+# optivem/claude-skills#309 / #337: a workflow whose newest run (on a tag) waits for approval is `waiting`, with
+# the environment and the hours waited, not `fail` from an older run; the pending run behind it is not listed.
+old="$(date -u -d "-30 days" +%Y-%m-%dT%H:%M:%SZ)"; wsince="$(date -u -d "-50 hours" +%Y-%m-%dT%H:%M:%SZ)"; newer="$(date -u -d "-3 hours" +%Y-%m-%dT%H:%M:%SZ)"
+echo '{"items":[]}' >"$STUB_DIR/search.json"
+echo '{"workflow_runs":[]}' >"$STUB_DIR/runs-2.json"; echo '{"workflow_runs":[]}' >"$STUB_DIR/runs-3.json"
+echo '{"workflow_runs":[{"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","status":"completed","conclusion":"failure","created_at":"'"$old"'","head_sha":"aaaaaaa1111","id":111,"html_url":"u1","event":"push"}]}' >"$STUB_DIR/runs-1.json"
+echo '{"workflow_runs":[
+ {"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","status":"pending","conclusion":null,"created_at":"'"$newer"'","head_sha":"ccccccc3333","id":131,"html_url":"u31","event":"push"},
+ {"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","status":"waiting","conclusion":null,"created_at":"'"$wsince"'","head_sha":"ccccccc3333","id":130,"html_url":"u30","event":"push"},
+ {"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","status":"completed","conclusion":"failure","created_at":"'"$old"'","head_sha":"aaaaaaa1111","id":111,"html_url":"u1","event":"push"}]}' >"$STUB_DIR/any-1.json"
+echo '[{"environment":{"name":"production-release"}}]' >"$STUB_DIR/pending-130.json"
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "a newest run waiting for approval is a waiting line with environment, hours and overdue"   'grep -qF "o/r${tab}waiting${tab}Acceptance Stage${tab}ccccccc${tab}130${tab}u30${tab}production-release${tab}50h${tab}overdue" <<<"$out"'
+check "the older failure is not reported as fail, nor the pending run listed" '! grep -qF "${tab}fail${tab}" <<<"$out" && ! grep -qF "131" <<<"$out"'
+check "a repo with only a waiting run is pass" 'grep -qF "o/r${tab}pass" <<<"$out"'
+wsince="$(date -u -d "-5 hours" +%Y-%m-%dT%H:%M:%SZ)"
+sed -i "s/\"created_at\":\"[^\"]*\",\"head_sha\":\"ccccccc3333\",\"id\":130/\"created_at\":\"$wsince\",\"head_sha\":\"ccccccc3333\",\"id\":130/" "$STUB_DIR/any-1.json"
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "a run waiting under a day is ok, not overdue" 'grep -qF "130${tab}u30${tab}production-release${tab}5h${tab}ok" <<<"$out"'
+
+# A stale default-branch failure (30 days) while the newest completed run on a tag succeeded: judged by that run.
+echo '{"workflow_runs":[{"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","status":"completed","conclusion":"success","created_at":"'"$newer"'","head_sha":"eeeeeee5555","id":150,"html_url":"u50","event":"push"},
+ {"name":"Acceptance Stage","path":".github/workflows/acceptance-stage.yml","status":"completed","conclusion":"failure","created_at":"'"$old"'","head_sha":"aaaaaaa1111","id":111,"html_url":"u1","event":"push"}]}' >"$STUB_DIR/any-1.json"
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "a stale default-branch failure is judged by the newer tag run (pass)" 'grep -qF "o/r${tab}pass" <<<"$out" && ! grep -qF "${tab}fail${tab}" <<<"$out"'
+# With no newer run anywhere the old failure is still reported, flagged stale.
+echo '{"workflow_runs":[]}' >"$STUB_DIR/any-1.json"
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "an old failing run is flagged stale with its age" 'grep -qF "111${tab}u1${tab}untracked${tab}stale${tab}30d" <<<"$out"'
 echo "actions.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
