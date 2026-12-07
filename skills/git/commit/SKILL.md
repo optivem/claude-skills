@@ -19,7 +19,7 @@ Otherwise `$ARGUMENTS` supports:
 
 A commit message is required whenever a repo has changes. If none is given, write one per repo from its diff (what changed and why, with any `owner/repo#N` the work belongs to), commit with it without asking, and show each message in the report (optivem/claude-skills#114); a wrong one is fixed by the user's next commit, never by rewriting pushed history.
 
-Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Settings (README → Settings): `bash "$S/config.sh" --get <key>` (empty for null).
+Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key>` (empty for null).
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
@@ -41,7 +41,7 @@ Run [`scripts/commit.sh`](../../../scripts/commit.sh) (the same arguments as `co
 bash "$S/commit.sh" [--all] $ARGUMENTS
 ```
 
-Pass `--all` for a whole-workspace sweep (after the one question below, if any). It stages (`--paths`, or tracked files, plus untracked with `--include-untracked`), commits, then pulls and pushes each repo per its `branchingStrategy` setting (README → Settings); clean repos are only synced. It never resolves a conflict, never force-pushes `main`, and force-pushes (with lease) only your own branch under `scaled-trunk-based`.
+Pass `--all` for a whole-workspace sweep (after the one question below, if any). It stages (`--paths`, or tracked files, plus untracked with `--include-untracked`), commits, then pulls and pushes each repo per its `branchingStrategy` setting (docs/settings.md); clean repos are only synced. It never resolves a conflict, never force-pushes `main`, and force-pushes (with lease) only your own branch under `scaled-trunk-based`.
 
 Never sweep up changes made by others: list every repo with changes you did not make in this session, with those files, in **one** question: *"Also commit these? (no, recommended: they may be another session's work / yes, all / only <repos>)"*; on no, commit only your own files there with `--paths`. Repos with only your changes need no question, and `--paths` limiting the commit to your files needs none.
 

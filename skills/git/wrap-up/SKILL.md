@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Wind the session down so the user can `/clear`, close the session or switch computers without losing anything: everything committed and pushed, every touched issue on the right board status with a **Resume notes** comment, every active plan current, and the command to resume. Run only when the user typed `/optivem:wrap-up` (never on your own). Running it is the user's consent for the comments and board moves below; everything else follows the `implement` rules.
 
-Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Formerly `/optivem:commit --stop` (renamed in optivem/claude-skills#151). Settings per repo (README → Settings): `bash "$S/config.sh" --get <key> <clone dir>`. Board steps go through `bash "$S/board.sh" -C <clone dir> move <owner/repo#N> <role>`; exit **3**, **4** or **5** means skip board steps for that repo (say so once). Issue reads and writes use REST (`gh api repos/...`).
+Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Formerly `/optivem:commit --stop` (renamed in optivem/claude-skills#151). Settings per repo (docs/settings.md): `bash "$S/config.sh" --get <key> <clone dir>`. Board steps go through `bash "$S/board.sh" -C <clone dir> move <owner/repo#N> <role>`; exit **3**, **4** or **5** means skip board steps for that repo (say so once). Issue reads and writes use REST (`gh api repos/...`).
 
 ## 0. Safety check (read-only, changes nothing)
 

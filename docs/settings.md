@@ -1,0 +1,72 @@
+# Settings
+
+Every setting has a default, and you override only what you need, in two JSON files:
+
+1. `~/.claude/optivem.json`: your own defaults, for every repo.
+2. `<repo>/.claude/optivem.json`: overrides for that one repo.
+
+Later wins, key by key: plugin defaults ([`config/defaults.json`](../config/defaults.json)), then your file, then the repo's file. Nested objects such as `statuses` merge per key, so a repo can override one status and keep the rest. The schema is in [`config/schema.json`](../config/schema.json); add `"$schema"` pointing at it for editor completion. Skills read the effective settings with [`scripts/config.sh`](../scripts/config.sh), which you can run yourself to check them:
+
+```bash
+bash <plugin-dir>/scripts/config.sh [repo-dir]
+```
+
+Example `~/.claude/optivem.json` for an Inbox / Next / Now / In Review / Done board and a custom commit tool:
+
+```json
+{
+  "statuses": { "backlog": "Inbox", "ready": "Next", "inProgress": "Now", "inReview": "In Review" },
+  "commitCommand": "gh my-tool commit",
+  "syncCommand": "gh my-tool sync",
+  "actionsStatusCommand": "gh my-tool actions status",
+  "strategyRepo": "my-org/strategy",
+  "dependencyBoard": 29,
+  "repoPriority": ["shop", "gh-optivem", "courses"]
+}
+```
+
+`/optivem:setup` writes these files for you. When the repo has no linked board, it offers to create one: you keep or drop each proposed status (Backlog, Ready, In Progress and Done, plus the optional In Review, In Acceptance and In QA; it recommends what your other repos' boards use). It then creates the project, sets its Status options, links it to the repo, puts the open issues in Backlog (and on the `dependencyBoard`, if set) and writes any statuses that differ from your own file into the repo's file. Switch on the project's "Item closed" → Done workflow yourself, at `<project url>/workflows`: GitHub has no API for it. The other choices are [status labels](how-it-works.md#status-labels) (no board and no token: it creates the `status:` labels), no statuses: triage still classifies and closes, and issues are solved straight from the open list (`repoBoard: "none"` with `statusSource: "board"`), or skip for now.
+
+Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue that the skills must not touch:
+
+```json
+{ "repoBoard": "none" }
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that `--workspace`, `--all` and cross-repo work cover |
+| `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
+| `statusSource` | `"auto"` | Where statuses live. `"auto"`: the repo board when one exists and is reachable, otherwise `status: <role>` labels. `"board"`: the board only (board steps are skipped without one). `"labels"`: always labels (see [Status labels](how-it-works.md#status-labels)) |
+| `statuses` | `{ "backlog": "Backlog", "ready": "Ready", "inProgress": "In Progress", "inReview": null, "inAcceptance": null, "inQa": null, "done": "Done" }` | Status names on the repo board, by role (see [The board workflow](how-it-works.md#the-board-workflow)). A name missing from the board is an error, never skipped silently |
+| `branchingStrategy` | `"trunk-based"` | How work reaches `main`; see the table below |
+| `commitCommand` | `null`: [`scripts/commit.sh`](../scripts/commit.sh) (stage the given paths, commit, then pull and push per `branchingStrategy`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
+| `syncCommand` | `null`: [`scripts/sync.sh`](../scripts/sync.sh) (pull, then push, per `branchingStrategy`) | Custom command used to sync a repo; `/optivem:implement` runs it with the repo's path as its argument, so it must sync only that repo |
+| `actionsStatusCommand` | `null`: [`scripts/actions.sh`](../scripts/actions.sh) (REST: per repo the latest run of each workflow on the default branch, and the open issues tracking each failure) | Custom command used to report CI status across the workspace. `implement` runs it through [`scripts/actions-status.sh`](../scripts/actions-status.sh): in single-repo mode as `<command> --repo <repo>`, with a 60 s limit, falling back to `actions.sh` on a timeout or a failure |
+| `strategyRepo` | `null`: no strategy routing; the tracking issue goes to the run's repo | Private `owner/repo` that receives strategy, product, roadmap and client issues (never a public repo) and the `/optivem:implement` tracking issue. With `null`, the tracking issue goes to the current repo, or for `--workspace` to the first repo by `repoPriority` (else alphabetical). `"none"`: no strategy routing and no tracking issue |
+| `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |
+| `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering (also the repo order of `/optivem:implement --workspace`) when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order |
+| `pluginAutoUpdate` | `true` | `true`: a stale plugin updates itself at session start, on your computer and in cloud sessions, and prints one line with the old, new and latest versions; the session follows the new copy's skill files. `false`: pins the installed version; the session-start check and the skills only warn (update by hand with `/optivem:update`) |
+| `improvementRepo` | `"optivem/claude-skills"` | Where plugin gaps a run hit are filed as `from-users` improvement issues (see [Continuous improvement](how-it-works.md#continuous-improvement)). `null` turns it off |
+| `queueLimit` | `null`: no limit | Most issues one `/optivem:implement` run takes from the ready queue or the open list. Set a number to work in smaller batches; `--top <N>` overrides it for one run. With `null` a run takes every ready ticket and never picks a smaller batch itself |
+| `refineLimit` | `null`: no limit | Most backlog tickets one `/optivem:refine` run without refs refines, highest priority first. `--top <N>` overrides it for one run |
+| `maxCycles` | `5` | Most `/optivem:implement` cycles one `scripts/morning.sh` run starts, each in a fresh session; it stops earlier when a cycle ends with `optivem-cycle: done` or `no-progress` |
+| `atdd` | `false` | `true`: an ATDD repo. `/optivem:implement` works each Feature or Bug ticket acceptance test first: a commit with the new acceptance test, shown failing (red), then the implementation in a second commit (green) that may not change any file under `acceptanceTestPaths`. You review the test, not the code. `/optivem:setup` proposes it when it finds an acceptance suite |
+| `acceptanceTestPaths` | `[]` | Globs of the acceptance test files (e.g. `"tests/acceptance/**"`), detected by `/optivem:setup`. With `atdd: true`, the green commit may not touch them |
+| `localStackGate` | `"ci"` | Whether an unattended `/optivem:implement` run may start a local system-test stack (Docker, `--sample` runs) as part of a ticket's gate. `ci`: never; workers skip local stack runs, CI acceptance is the check and the ticket goes to `inAcceptance` when set. `run`: workers run them. `/optivem:refine` asks once when a repo's gate includes such runs |
+| `reviewGate` | `"code"` | After a ticket's gate passes and before it is pushed (workers commit with `commit.sh --no-push` and go on with their lane; the run pushes once the commits pass review), `/optivem:implement` has a read-only subagent review the ticket's diff: `"code"` (code review), `"code+security"` (plus a security review), `"none"` (no review; e.g. a docs-only repo such as this plugin's). An important finding is fixed (counts toward the ticket's 2 retries) or parks the ticket |
+| `sonar` | `{ "enabled": false, "minSeverity": "INFO" }` | SonarCloud findings as a source of work. `enabled: true` (per repo): `/optivem:implement` step 1 also checks the repo's SonarCloud project(s) (`SONAR_TOKEN` for a private one) and files the findings no open ticket tracks yet, at or above `minSeverity` (`BLOCKER` > `CRITICAL` > `MAJOR` > `MINOR` > `INFO`; `INFO`: all), as one `P3` ticket that triage ranks like any other (unlike a red pipeline, it doesn't go first). `false`: no SonarCloud calls |
+
+`branchingStrategy` decides how `main` gets into your work (pull) and how your work gets into `main` (merge):
+
+| Value | Work on | Pull / integrate | Push | Into `main` |
+|---|---|---|---|---|
+| `"trunk-based"` (default) | `main` | `pull --rebase`; on conflict `rebase --abort` | `push`, never force | directly |
+| `"scaled-trunk-based"` | short-lived `issue-<N>-<slug>` (hours) | `rebase origin/main` | `--force-with-lease`, own branch only | PR, squash or rebase merge (never a merge commit) |
+| `"feature-branching"` | `feature/<N>-<slug>` (can live for days) | merge `origin/main` in; on conflict `merge --abort` | `push`, never force | PR, merge commit allowed |
+
+For all three: `main` is never force-pushed, conflicts are never resolved automatically, and a PR is never merged without your approval. With a PR strategy, `/optivem:implement` works each issue on its own branch, opens a PR and moves the issue to `inReview` (if set); once you approve, it merges the PR and moves the issue to `inAcceptance` (if set). `/optivem:setup` recommends `"scaled-trunk-based"` when `main` is protected to require PRs, otherwise `"trunk-based"`.
+
+**No stray branches (trunk-based).** Two protections keep a `trunk-based` repo on its default branch (optivem/claude-skills#277): the `guard-branch.sh` hook (see What the hooks block) denies `git checkout -b`, `git switch -c`, `git branch <name>` and a push to another branch, and `/optivem:setup` adds a GitHub branch ruleset (`scripts/ruleset.sh`, idempotent) that targets every branch except the default one with **Restrict creations** on and an empty bypass list, so nobody, in any session, can open one. **Free-plan limit:** on the GitHub free plan, rulesets work on public repos only, so a private repo is skipped with one FYI line and has the hook alone. `preflight.sh` reports any branch already on the remote (`warn stray-branch`), and `/optivem:implement` deletes the ones with no unique commits.
+
+The owner (organisation or user) is always derived at runtime from the clone's `origin` remote (`gh repo view` as a fallback).

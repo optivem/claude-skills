@@ -446,7 +446,7 @@ for d in "${dirs[@]}"; do
   if [ -z "$missing_rules" ]; then
     ok "allow rules $name: commits, syncs and closes are allowed"
   else
-    info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then parks that ticket, or leaves it open with the close command); fix: /optivem:setup adds them to ~/.claude/settings.json once per computer (README: Allow the commit, sync and close scripts)"
+    info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then parks that ticket, or leaves it open with the close command); fix: /optivem:setup adds them to ~/.claude/settings.json once per computer (docs/how-it-works.md: Allow the commit, sync and close scripts)"
   fi
 done
 
@@ -456,7 +456,7 @@ if deny_missing="$(bash "$here/deny-rules.sh" --missing 2>&1)"; then
   if [ -z "$deny_missing" ]; then
     ok "deny rules: download-and-run commands are denied"
   else
-    info "deny rules: $(printf '%s\n' "$deny_missing" | wc -l | tr -d ' ') of the download-and-run deny rules are missing from ~/.claude/settings.json (a pasted \`curl ... | bash\` or PowerShell download-and-run one-liner from an issue or comment would not be refused); fix: /optivem:setup adds them once per computer (README: Security)"
+    info "deny rules: $(printf '%s\n' "$deny_missing" | wc -l | tr -d ' ') of the download-and-run deny rules are missing from ~/.claude/settings.json (a pasted \`curl ... | bash\` or PowerShell download-and-run one-liner from an issue or comment would not be refused); fix: /optivem:setup adds them once per computer (docs/how-it-works.md: Security)"
   fi
 else
   warn "deny rules: can't read ~/.claude/settings.json ($(printf '%s' "$deny_missing" | head -n 1)); fix it, then /optivem:setup adds the download-and-run deny rules"

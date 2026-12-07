@@ -43,7 +43,7 @@ For a list or a transcript (a meeting, a voice note, a conversation), run the ph
 
 ## Settings
 
-Settings (README → Settings) for the target repo once it is picked: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`). Before the target repo is known (Phase 1 routing), read them without a dir. This skill uses:
+Settings (docs/settings.md) for the target repo once it is picked: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`). Before the target repo is known (Phase 1 routing), read them without a dir. This skill uses:
 
 - `strategyRepo`: if it is an `owner/repo`, strategy items are filed there (Phase 1). If null or `"none"`, skip that routing rule.
 - `dependencyBoard`: if non-null, every new issue is also added to that owner-level project (Phase 4). If null, skip that step.

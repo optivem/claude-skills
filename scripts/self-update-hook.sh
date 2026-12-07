@@ -9,7 +9,7 @@
 # Usage: self-update-hook.sh            add the hook to ~/.claude/settings.json (idempotent; replaces an older copy of it)
 #        self-update-hook.sh --check    exit 0 when the hook is installed, 1 when not
 #        self-update-hook.sh --print    print the hook command
-# Called from the cloud environment's setup script (README: Phone and web sessions). Needs jq.
+# Called from the cloud environment's setup script (docs/how-it-works.md: Phone and web sessions). Needs jq.
 set -euo pipefail
 
 settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
