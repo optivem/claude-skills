@@ -1,7 +1,7 @@
 ---
 name: create
 description: Create tickets - get work onto the board by turning an idea, bug, failure (CI run, log, stack trace), hand-off, list, transcript, or a question worth discussing (a discussion ticket) into GitHub issues in the repos that will do the work.
-argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list | transcript or path to one] [--defer-questions]"
+argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list | transcript or path to one] [--repo <owner/repo|name|path>] [--defer-questions]"
 ---
 
 Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-off, a list or a transcript into GitHub issues, each in the repo that will do the work. One input can become several tickets (batch mode). Drafts each issue, checks for duplicates, and creates it without asking for approval (a default) and reports it; only questions that decide which tickets exist are asked first, the rest are written onto the ticket for `/optivem:refine` to ask. No code changes and no plan file: the issue is the single source of truth for the work. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`; questions show a recommended answer (`refine` rules), defaults are not asked, and plugin gaps are filed as improvement tickets without asking ([shared rules](../shared-rules.md)).
@@ -22,6 +22,8 @@ Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-
 **A question worth discussing**: when the user asks a question, in this skill or any other, that is worth discussing (a design question, a trade-off, a direction for the project or the plugin; not a quick factual one), answer it in chat and also file it as a ticket labelled `discussion` (a default, no approval): title `Discussion: <the question>`, body **Why** (the question in the user's words and its context), the answer given as the first **Findings**, and **Open questions**. It is then worked and closed as any discussion ticket (`implement` rules: never closed without the user's yes).
 
 Several ideas, a list or a transcript → [Batch mode](#batch-mode). A path to a transcript (or any text file) is read as the input. A failure → [Failures](#failures).
+
+**`--repo <owner/repo|name|path>`**: file every ticket of the input in that repo (optivem/claude-skills#263), also in batch mode (every item goes there; leave it out for routing). Resolve it with `bash "$S/workspace.sh"` (`<owner/repo> <path>` per line) the way `discuss` does: `owner/repo`, a path, or a short name matched against the workspace repos; no match or several matches: stop and say so, never guess. Without `--repo`, routing is Phase 1's (the repo whose code changes, else the current repo). The `strategyRepo` routing and the public-repo sensitivity check still apply: when `--repo` names a public repo and the content is strategy, ask first (a ticket-shaping question).
 
 ## Batch mode
 
@@ -46,7 +48,7 @@ Settings (README → Settings) for the target repo once it is picked: `bash "$S/
 
 ## Phase 1: Draft
 
-1. **Pick the target repo**: the repo whose code or content will change. Resolve the GitHub owner/repo from the local clone's `git remote get-url origin`.
+1. **Pick the target repo**: the `--repo` argument when given (see Input), else the repo whose code or content will change. Resolve the GitHub owner/repo from the local clone's `git remote get-url origin`.
    - If the `strategyRepo` setting is an `owner/repo`: strategy, product direction, positioning, naming, pricing, roadmap and client items go in that repo, never in a public repo.
    - Before filing in a public repo (`gh api repos/<repo> --jq .visibility`), keep out anything sensitive: business strategy, client names, personal details, secrets, internal URLs.
    - If two repos must change, file in the repo that must change first and name the other in **Steps**. Use two issues only when the work can ship independently.
