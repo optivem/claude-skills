@@ -18,6 +18,11 @@ printf '%s\n' "$*" >> "$STUB_DIR/calls"
 case "$*" in
   "api repos/o/r/issues/1 --jq .state") echo open ;;
   "api repos/o/r/issues/2 --jq .state") echo closed ;;
+  "api repos/o/r/issues/3 --jq .state") echo closed ;;
+  "api repos/o/r/issues/2 --jq .labels[].name") echo "status: done" ;;
+  "api repos/o/r/issues/3 --jq .labels[].name") echo "status: in-progress" ;;
+  "api -X POST repos/o/r/issues/3/labels -f labels[]=status: done") echo "{}" ;;
+  "api -X DELETE repos/o/r/issues/3/labels/status%3A%20in-progress") echo "{}" ;;
   "api repos/o/r/issues/1/comments -F body=@"*) echo https://x ;;
   "api -X PATCH repos/o/r/issues/1 "*) echo closed ;;
   "api repos/o/r/issues/1 --jq .labels[].name") printf "%s
@@ -68,10 +73,24 @@ ok "done label added" "$(grep -qF "POST repos/o/r/issues/1/labels -f labels[]=st
 ok "in-progress label removed" "$(grep -q "DELETE repos/o/r/issues/1/labels/status%3A%20in-progress" "$STUB_DIR/calls"; echo $?)"
 ok "says moved" "$(grep -q "moved o/r#1 to done" <<<"$out"; echo $?)"
 
-case="label mode, already closed: no label write"
+case="label mode, already closed with status: done: no label write"
 run o/r#2 "$tmp/c.md"
-ok "no label write" "$(! grep -q labels "$STUB_DIR/calls"; echo $?)"
-export OPTIVEM_STATUS_SOURCE=board
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "says already closed" "$(grep -q 'already closed o/r#2' <<<"$out"; echo $?)"
+ok "no comment, PATCH or label write" "$(! grep -qE 'comments|PATCH|POST|DELETE' "$STUB_DIR/calls"; echo $?)"
+
+case="label mode, already closed with a stale status: retry fixes the label"
+run o/r#3 "$tmp/c.md"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "no comment or PATCH" "$(! grep -qE 'comments|PATCH' "$STUB_DIR/calls"; echo $?)"
+ok "done label added, in-progress removed" "$(grep -qF 'POST repos/o/r/issues/3/labels' "$STUB_DIR/calls" && grep -qF 'DELETE repos/o/r/issues/3/labels/status%3A%20in-progress' "$STUB_DIR/calls"; echo $?)"
+
+case="status source unknown: fails loud after the close"
+export OPTIVEM_STATUS_SOURCE=bogus   # board.sh source dies on it
+run o/r#1 "$tmp/c.md"
+ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "closed anyway" "$(grep -q PATCH "$STUB_DIR/calls"; echo $?)"
+ok "message names the problem" "$(grep -q 'could not determine the status source' "$tmp/err"; echo $?)"
 
 echo "close: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
