@@ -10,7 +10,7 @@
     {
       "name": "optivem",
       "source": "./",
-      "description": "Issue-driven, trunk-based development in two commands: /optivem:create and /optivem:implement (pipelines, triage, solve, commit, tracking), plus status, commit and setup."
+      "description": "Issue-driven, trunk-based development in four commands: /optivem:create, /optivem:triage, /optivem:refine (every question up front) and /optivem:implement (pipelines, solve, commit, tracking; asks nothing), plus status, commit and setup."
     }
   ]
 }

@@ -24,7 +24,7 @@ A repo may publish to **several** project keys (e.g. a monorepo with frontend + 
      "https://sonarcloud.io/api/components/search?organization=$ORG&qualifiers=TRK&q=$REPO&ps=100" | jq -r '.components[].key'
    ```
    Mark keys found this way `(from SonarCloud API search)`.
-3. **Zero keys**: a question for the step 4 batch ("`sonar.enabled` is on, but no `sonar.projectKey` was found. Does it publish to SonarCloud? Provide a key, or turn `sonar.enabled` off."; unattended: skip, under **Needs your attention**). Never guess.
+3. **Zero keys**: skip it and list under **Needs your attention**: "`sonar.enabled` is on, but no `sonar.projectKey` was found. Does it publish to SonarCloud? Provide a key, or turn `sonar.enabled` off." (implement asks nothing). Never guess.
 
 ## 2. Fetch the open findings
 
@@ -59,4 +59,4 @@ Deferred findings from a worked findings ticket become one follow-up ticket thro
 
 ## 5. Into the run
 
-List the filed ticket in the step 4 printout under the defaults and in the hand-back, with the counts. Read-only on SonarCloud: never call `projects/delete`, `issues/do_transition` or any mutating endpoint. 2+ seconds between SonarCloud API calls. Never use `gh api` to read file contents; the repo is checked out.
+List the filed ticket in the hand-back under the defaults, with the counts. Read-only on SonarCloud: never call `projects/delete`, `issues/do_transition` or any mutating endpoint. 2+ seconds between SonarCloud API calls. Never use `gh api` to read file contents; the repo is checked out.

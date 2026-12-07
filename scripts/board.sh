@@ -36,7 +36,7 @@
 # counts as the board. With a board in use, labels are never written. find, create and dep-add are board-only.
 # OPTIVEM_STATUS_SOURCE=board|labels|auto overrides the `statusSource` setting (the board-move workflow pins board).
 #
-# <status> is a role key from `statuses.*` (backlog, selected, ready, inProgress, inReview, inAcceptance, inQa, done),
+# <status> is a role key from `statuses.*` (backlog, ready, inProgress, inReview, inAcceptance, inQa, done),
 # which resolves to its configured name, or a literal Status name (e.g. Ready).
 # <item> is a board item id (PVTI_...) or an issue: #N, N, owner/repo#N or an issue URL. An issue not yet on the
 # board is added to it.
@@ -89,7 +89,7 @@ if [ -z "$slug" ]; then
     || die "could not resolve the GitHub repo of '$dir' (run it in a clone, or pass -R owner/repo)"
 fi
 # --- label mode: statuses as `status: <role>` issue labels, over REST ---------
-roles='["backlog","selected","ready","inProgress","inReview","inAcceptance","inQa","done"]'
+roles='["backlog","ready","inProgress","inReview","inAcceptance","inQa","done"]'
 # The status labels of the roles that are set, one per line, in workflow order.
 status_labels() {
   jqr --argjson r "$roles" '.statuses as $s | [$r[] | select($s[.] != null)] as $set

@@ -4,14 +4,16 @@ description: Create tickets - get work onto the board by turning an idea, bug, f
 argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list | transcript or path to one] [--defer-questions]"
 ---
 
-Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-off, a list or a transcript into GitHub issues, each in the repo that will do the work. One input can become several tickets (batch mode). Drafts each issue, checks for duplicates, and creates it without asking for approval (a default) and reports it; only questions that decide which tickets exist are asked first, the rest are written onto the ticket for the `implement` up-front batch. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer, defaults are not asked, and plugin gaps are filed as improvement tickets without asking (`implement` rules).
+Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-off, a list or a transcript into GitHub issues, each in the repo that will do the work. One input can become several tickets (batch mode). Drafts each issue, checks for duplicates, and creates it without asking for approval (a default) and reports it; only questions that decide which tickets exist are asked first, the rest are written onto the ticket for `/optivem:refine` to ask. No code changes and no plan file: the issue is the single source of truth for the work. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`; questions show a recommended answer (`refine` rules), defaults are not asked, and plugin gaps are filed as improvement tickets without asking (`implement` rules).
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
 ## When to use which command
 
 - `/optivem:create` (this one): you have an **idea, a bug, a failure, a hand-off or a transcript** and no issue yet. A failure (CI run, log, stack trace) is filed as a Bug straight away; root-causing it is part of solving it.
-- `/optivem:implement`: issues **already exist** and you want them done. For a Bug it first pins the root cause to `file:line`; a big issue is split into sub-issues, or gets an internal plan when it can't be split.
+- `/optivem:triage`: sort the backlog now and then (close done, obsolete and duplicate issues; set priorities).
+- `/optivem:refine`: issues **already exist**; get them ready: every question asked once, a big issue split into sub-issues, then moved to the ready queue.
+- `/optivem:implement`: ready issues, and you want them done, unattended. For a Bug it first pins the root cause to `file:line`; a big issue is split into sub-issues, or gets an internal plan when it can't be split.
 
 ## Input
 
@@ -31,7 +33,7 @@ For a list or a transcript (a meeting, a voice note, a conversation), run the ph
 4. **One table** (title, repo, type, priority, labels, one-line summary; parent or blocked-by where set) and only the **ticket-shaping questions** underneath (Phase 2), each with a recommendation. No approval to create: once those are answered (none: straight away), create; every other open question goes into its ticket's body.
 5. **Create in dependency order** (parents and blockers first, otherwise stable), so references and links use real numbers. Parent/sub-issue and blocked-by links between issues of the batch go through `link.sh` (Phase 4). Phase 4 board steps run per issue; look up board ids once per board per run.
 
-**Called from another skill** (`--defer-questions`, or the prompt says it is called from `/optivem:implement`): do steps 1-4 but do not ask. Return the table and open questions to the caller, which asks them in its up-front batch. Create (step 5) once the caller passes the answers.
+**Called from another skill** (`--defer-questions`, or the prompt says it is called from `/optivem:implement` or `/optivem:refine`): do steps 1-4 but do not ask. Return the table and open questions to the caller, which asks them in its question sitting (refine) or writes them onto the tickets (implement, which asks nothing). Create (step 5) once the caller passes the answers.
 
 ## Settings
 
@@ -100,7 +102,7 @@ Settings (README → Settings) for the target repo once it is picked: `bash "$S/
 Show the draft in chat compactly: repo, type, priority, title, labels, blocked by (if any), then the body. Type and priority are yours to set (the user can change them later). Split the open questions (optivem/claude-skills#115):
 
 - **Ticket-shaping**: which tickets exist and where: one ticket or several, which repo, a duplicate to comment on instead, a public repo for possibly sensitive content. Ask these now, each with **your recommendation and one sentence of why**, one by one (`implement` **Ask one by one**: each its own question naming the issue and the choice, up to 4 per dialog).
-- **Everything else** (design choices, scope details, wording): don't ask. Write each into the body's **Open questions** section as `- [ ] <question> — Recommended: <answer>, because <why>`. `/optivem:implement` asks them in its up-front questions when the work starts, so the user answers once, and a worker never guesses a design decision. If the user is already answering, they may settle any of them now: write the answer under `## Decisions` instead.
+- **Everything else** (design choices, scope details, wording): don't ask. Write each into the body's **Open questions** section as `- [ ] <question> — Recommended: <answer>, because <why>`. `/optivem:refine` asks them before the work starts, so the user answers once, and a worker never guesses a design decision. If the user is already answering, they may settle any of them now: write the answer under `## Decisions` instead.
 
 For several issues, show one table (title, repo, type, priority, labels, one-line summary) and the ticket-shaping questions underneath.
 
@@ -143,13 +145,13 @@ A repo's **repo board** is its first open linked project, whose Status field has
 2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `bash "$S/board.sh" -C <target clone dir> dep-add <owner/repo>#<N>`. It sets no Status. Exit **5**: the dependency board is out of reach from this session; say so once.
 3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
-Report in the Report format (`implement`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*), then **FYI**: each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:implement` to triage the repo and work its queue (when the repo has a board), or `/optivem:implement <owner/repo>#<N>` for this issue (it splits a big issue, or plans and runs it when needed). If a board step fails, say so. Never report the issue as on the board when it isn't.
+Report in the Report format (`implement`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*), then **FYI**: each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:refine <owner/repo>#<N>` to get this issue ready (it asks its open questions and splits a big issue), then `/optivem:implement <owner/repo>#<N>`. If a board step fails, say so. Never report the issue as on the board when it isn't.
 
 ## Rules
 
 - **No code changes, no plan files.** Work that needs a working document gets its plan from `/optivem:implement` on the issue afterwards.
 - **Create without approval** (a default), once the ticket-shaping questions are answered; other open questions go on the ticket with a recommendation; never put sensitive content in a public repo, which is visible to everyone.
-- **Every new issue lands in its repo board's intake status** when the repo has a board and hasn't opted out (and on the dependency board, when `dependencyBoard` is set). The queue's order is set by triage in `/optivem:implement` (new items by priority, a default) or by the user dragging, never at creation.
+- **Every new issue lands in its repo board's intake status** when the repo has a board and hasn't opted out (and on the dependency board, when `dependencyBoard` is set). The queue's order is set by `/optivem:refine` (new ready items by priority, a default) or by the user dragging, never at creation.
 - **Dependencies are native "blocked by" links**, not just a sentence in the body. A board's "Blocked" view only sees links.
 - **Strategy goes to the `strategyRepo`** when that setting is an `owner/repo`. Never put business strategy, client or product-naming content in a public repo.
 - **Recommend, don't enumerate.** Every question carries a recommendation; minimize the choices the user has to make.

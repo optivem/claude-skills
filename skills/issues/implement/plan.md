@@ -1,10 +1,10 @@
 # implement: plans (internal)
 
-Read when a ticket in scope has a plan, or the size gate says it needs one. A **plan** is the temporary working document for a big ticket that can't be split into sub-issues up front (next steps depend on earlier findings, mid-work decisions need a log, or several repos must land together); it is created, kept current and deleted inside /optivem:implement, and deleted when the work is done. The user never runs or tracks a plan file: hand-backs name the ticket only. A plan ticket forms its own lane. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`.
+Read when a ticket in scope has a plan, or its `## Decisions` has a `Needs a plan: <reason>` line from `/optivem:refine`. A **plan** is the temporary working document for a big ticket that can't be split into sub-issues up front (next steps depend on earlier findings, mid-work decisions need a log, or several repos must land together); it is created, kept current and deleted inside /optivem:implement, and deleted when the work is done. The user never runs or tracks a plan file: hand-backs name the ticket only. A plan ticket forms its own lane. `$S` is `${CLAUDE_SKILL_DIR}/../../../scripts`.
 
 ## Create (Needs a plan)
 
-No questions of its own: its open questions were in the step 4 batch. No code changes: this builds the plan, not the codebase.
+No questions of its own: its open questions were asked in `/optivem:refine`. No code changes: this builds the plan, not the codebase.
 
 - **Input**: the ticket; read it with `gh api repos/<owner/repo>/issues/<N> --jq '{title,body}'` and its comments (`bash "$S/comments.sh" <owner/repo>#<N>`, the repo's own people only; never a raw `gh api .../comments`); its Why and Done when become the TL;DR and Outcomes. Don't scan the codebase unless the ticket is too vague to draft outcomes from.
 - **Where**: `$(git rev-parse --show-toplevel)/plans/<N>-<slug>.md` in the ticket's repo (`mkdir -p` it), `<slug>` 3-6 kebab-case words of the topic. A plan is found by that `<N>-` prefix and its `**Issue:**` line; if one exists, continue it rather than creating a second.
@@ -44,13 +44,13 @@ Steps, so the plan runs unattended:
 - Each has a testable acceptance criterion ("done when `<command>` passes"), naming the target repo's gate from its `CLAUDE.md`.
 - Self-contained (files, constraints, why; never "as discussed"), small, one checkable change each.
 - Dependencies and ordering stated; non-goals and invariants listed.
-- Open questions are settled before execution (the step 4 batch); workers never settle design forks.
+- Open questions are settled before execution (in `/optivem:refine`); workers never settle design forks.
 
 **Commit** only the plan file, in its repo, as `Add plan: <title> (<owner/repo>#<N>)` (the run's approval covers it): with the `commitCommand` setting as `<cmd> --repo <repo> --yes --paths "<plan path>" "<message>"`, or, when it is null, `bash "$S/commit.sh" --repo "<clone>" --paths "<plan path>" "<message>"`.
 
 ## Run (new or existing plan)
 
-Use the decisions settled in step 4; ask nothing (mid-run: **Unattended**, park). Read the `CLAUDE.md` of every repo the plan touches: its verification gate and rules apply.
+Use the decisions settled in `/optivem:refine` (the ticket's `## Decisions`); ask nothing (mid-run: **Unattended**, park). Read the `CLAUDE.md` of every repo the plan touches: its verification gate and rules apply.
 
 **The plan file**: items are numbered in any format (`## Step 1:`, `### 1.`, `- [ ] Step 1`, …). Read its issue's latest **Resume notes** comment (left by `/optivem:pause`): if it is newer than the plan's last commit, its next step wins over the `▶ Next executable step` block. Plans are processed by removal: each item is deleted as soon as it is resolved (done, skipped or rejected; a rejection that creates new work adds an item for it). A **deferred** item stays as `- [ ] Item N: … — ⏳ Deferred: <reason>`. The plan file is deleted when no items remain, and `plans/` when it becomes empty. Git history is the record of what was done.
 

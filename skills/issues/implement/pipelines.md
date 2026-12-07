@@ -20,6 +20,6 @@ File each untracked failure straight away as a Bug with `/optivem:create --defer
 
 ## Into the run
 
-Put the failure tickets (filed or tracked) at the head of the solve order, ahead of the queue, and show them in the step 4 batch as in scope (recommended: yes, keep pipelines green). Each is root-caused before it is fixed (Work → Diagnose a Bug first). Send a **failure** notification per red pipeline.
+Put the failure tickets (filed or tracked) at the head of the solve order, ahead of the queue (a default: keep pipelines green; a Bug this step files counts as refined). Each is root-caused before it is fixed (Work → Diagnose a Bug first). Send a **failure** notification per red pipeline.
 
 Report which repos pass, which fail and which have no workflows, with the workflow name, the triggering commit and the error per failure.

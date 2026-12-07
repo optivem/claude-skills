@@ -5,7 +5,7 @@
 # Usage: close.sh <owner/repo#N> <comment-file> [--reason completed|not_planned|duplicate]
 #   <owner/repo#N>   the issue (#N or N: the current directory's repo)
 #   <comment-file>   the closing comment's body (e.g. "Done in <sha>."); posted first
-#   --reason         the close reason (default completed; triage uses not_planned for obsolete and duplicates)
+#   --reason         the close reason (default completed; /optivem:triage uses not_planned for obsolete and duplicates)
 # An issue already closed is left as it is (no comment); prints `closed <ref>` or `already closed <ref>`.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 5 the repo isn't attached to this session (cloud session).

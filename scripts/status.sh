@@ -45,7 +45,7 @@ targets() {
         | sort_by([(($p | index([.[0]])) // 1e9), .[0]]) | .[] | "\(.[1]) \(.[2])"'
 }
 
-roles=(backlog selected ready inProgress inReview inAcceptance inQa)
+roles=(backlog ready inProgress inReview inAcceptance inQa)
 
 one() {
   local repo="$1" path="$2" issues src rc out role name seen="" listed="" r ready_out first_rc

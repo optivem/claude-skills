@@ -39,16 +39,9 @@
           "type": "string",
           "description": "Where new issues land."
         },
-        "selected": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Optional. Issues chosen to do soon but not yet refined, in board order. triage (/optivem:implement) moves chosen issues here; /optivem:implement refines the top one and moves it to ready when ready is empty. null = no selected step: chosen issues go straight to ready."
-        },
         "ready": {
           "type": "string",
-          "description": "Refined issues that can be started, in board order; /optivem:implement takes the top one."
+          "description": "Refined issues that can be started (Todo), in board order: /optivem:refine moves each refined ticket here, /optivem:implement takes only these. There is no selected role: a ticket not refined yet stays in backlog."
         },
         "inProgress": {
           "type": "string",
@@ -104,7 +97,15 @@
         "null"
       ],
       "minimum": 1,
-      "description": "Most issues a run works or triage puts in the queue. null = no limit: triage proposes every still-valid issue, /optivem:implement takes the whole queue (or the whole open list)."
+      "description": "Most issues one /optivem:implement run takes from the ready queue (or the open list). null = no limit: the whole queue."
+    },
+    "refineLimit": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "Most backlog tickets one /optivem:refine run without named tickets refines, highest priority first (P0, then oldest). null = no limit: every workable backlog ticket. --top <N> overrides it for one run."
     },
     "pluginAutoUpdate": {
       "type": "boolean",

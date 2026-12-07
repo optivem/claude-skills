@@ -12,7 +12,9 @@ if [ "${1:-}" = "--validate" ]; then
   f="${2:?usage: config.sh --validate <file>}"
   [ -f "$f" ] || { echo "optivem: $f not found" >&2; exit 1; }
   jq -e . "$f" >/dev/null 2>&1 || { echo "optivem: $f is not valid JSON" >&2; exit 1; }
-  errs="$(jq -r --slurpfile s "$here/../config/schema.json" '
+  # Keys removed from the schema: a settings file that still has one gets this line, not "unknown key".
+  removed='{"$.statuses.selected": "removed in 2.7.0: /optivem:refine moves refined tickets straight to the ready status; delete it, or run /optivem:setup"}'
+  errs="$(jq -r --slurpfile s "$here/../config/schema.json" --argjson removed "$removed" '
     def jtype: if type == "number" and . == floor then ["integer", "number"] else [type] end;
     def check($v; $s; $p):
       ( if $s.enum and ($s.enum | index([$v]) | not) then "\($p): \($v | tojson) is not one of \($s.enum | map(tojson) | join(", "))" else empty end ),
@@ -24,6 +26,7 @@ if [ "${1:-}" = "--validate" ]; then
       ( if ($v | type) == "object" and ($s.properties or $s.additionalProperties == false) then
           $v | to_entries[] | .key as $k
           | if $s.properties[$k] then check(.value; $s.properties[$k]; "\($p).\($k)")
+            elif $removed["\($p).\($k)"] then "\($p).\($k): \($removed["\($p).\($k)"])"
             elif $s.additionalProperties == false then "\($p): unknown key \($k | tojson)"
             else empty end
         else empty end ),

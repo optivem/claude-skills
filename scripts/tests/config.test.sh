@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Tests for scripts/config.sh --validate: a valid file passes, an unknown key fails, and a removed key
+# (statuses.selected, removed in 2.7.0) fails with its own "removed ... delete it" line, not "unknown key".
+# No network. Run: bash scripts/tests/config.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+
+ok() {  # $1 description, $2 condition result
+  if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi
+}
+run() { printf '%s\n' "$1" > "$tmp/s.json"; err="$(bash "$scripts/config.sh" --validate "$tmp/s.json" 2>&1)"; rc=$?; }
+
+case=valid
+run '{"statuses":{"inReview":"In Review"},"refineLimit":10,"queueLimit":null}'
+ok "exit 0" "$([ "$rc" -eq 0 ]; echo $?)"
+
+case=defaults
+bash "$scripts/config.sh" --validate "$scripts/../config/defaults.json" >/dev/null 2>&1
+ok "defaults.json is valid" "$?"
+
+case=unknown-key
+run '{"nope":1}'
+ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "names the unknown key" "$(grep -q 'unknown key "nope"' <<<"$err"; echo $?)"
+
+case=removed-selected
+run '{"statuses":{"selected":"Selected","inReview":"In Review"}}'
+ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "says removed and how to fix" "$(grep -q '^\$\.statuses\.selected: removed in 2\.7\.0.*delete it' <<<"$err"; echo $?)"
+ok "not reported as unknown" "$(grep -q 'unknown key' <<<"$err"; [ $? -ne 0 ]; echo $?)"
+
+case=refineLimit-min
+run '{"refineLimit":0}'
+ok "below minimum fails" "$([ "$rc" -eq 1 ]; echo $?)"
+
+printf 'config.test.sh: %d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

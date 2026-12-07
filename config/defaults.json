@@ -5,7 +5,6 @@
   "statusSource": "auto",
   "statuses": {
     "backlog": "Backlog",
-    "selected": null,
     "ready": "Ready",
     "inProgress": "In Progress",
     "done": "Done",
@@ -16,6 +15,7 @@
   "dependencyBoard": null,
   "repoPriority": null,
   "queueLimit": null,
+  "refineLimit": null,
   "maxCycles": 5,
   "strategyRepo": null,
   "branchingStrategy": "trunk-based",
