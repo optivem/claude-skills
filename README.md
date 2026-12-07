@@ -17,7 +17,7 @@ To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then th
 
 ### Update
 
-**On your computer** a stale plugin updates itself when a session starts (see **Out-of-date warning** below; `pluginAutoUpdate: false` pins it). To update by hand, run:
+**On your computer** a stale plugin updates itself when a session starts (see **Out-of-date warning** below; `pluginAutoUpdate: false` pins it). That needs **2.0.0 or later** and the user-level hook that `/optivem:setup` installs: an older install has neither, so it never updates itself. Update it once by hand (`claude plugin update optivem@claude-skills` in a terminal, or `! claude plugin update optivem@claude-skills` in a session), start a new session, and run `/optivem:setup` once; from then on it updates itself. To update by hand, run:
 
 ```
 /optivem:setup --update
