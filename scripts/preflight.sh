@@ -20,7 +20,8 @@
 # `status:` line, naming any status label still to create; board -> its reachability, `board.sh find`: exit 3/4/5),
 # the commit/sync/close allow rules and one per custom commitCommand/syncCommand (~/.claude/settings.json or
 # <repo>/.claude/settings*.json; missing: `info`, never asked, since /optivem:setup writes them once per computer,
-# optivem/claude-skills#200, #234), the `parked` label per repo,
+# optivem/claude-skills#200, #234), the `parked` label per repo, the branch ruleset of a public trunk-based repo (`ruleset.sh --check`:
+# `warn ruleset` when missing, `info` for a private repo, optivem/claude-skills#357),
 # a leftover .github/workflows/implement-issues.yml (renamed implement.yml in 2.0.0, optivem/claude-skills#181),
 # in a cloud session (CLAUDE_CODE_REMOTE=true) the toolchains the repos' files ask for (dotnet, java, node, docker; a missing
 # one: its download hosts are probed, all reachable: `info toolchain` with the install line the run runs itself, a blocked
@@ -408,6 +409,18 @@ for d in "${dirs[@]}"; do
           warn "stray-branch $name: origin has branch $sb; could not compare it with $main (gh api repos/$slug/compare/$main...$sb failed)"
         fi
       done <<<"$stray"
+    fi
+  fi
+
+  # Branch ruleset (optivem/claude-skills#357, from #277): a public trunk-based repo without it can have branches opened
+  # in it. ruleset.sh --check prints the ok/info/warn line itself (private and non-trunk-based repos: an info line);
+  # a failed check (no admin rights, no access) is an info line naming the cause, never a silent skip.
+  if $gh_ok && [ -n "$slug" ]; then
+    rs_rc=0; rs="$(bash "$here/ruleset.sh" --check "$top" 2>&1)" || rs_rc=$?; rs="${rs//$'\r'/}"
+    if [ "$rs_rc" -eq 0 ] && [ -n "$rs" ]; then
+      printf '%s\n' "$rs"
+    else
+      info "ruleset $name: could not check the branch ruleset (${rs:-no output}); fix: gh auth status, then bash scripts/ruleset.sh --check $top"
     fi
   fi
 

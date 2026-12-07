@@ -282,5 +282,30 @@ git -C "$up" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "second
 out="$(bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
 check "ahead of the upstream: one warn line with the count and the oldest commit" '[ "$(grep -c "^warn unpushed " <<<"$out")" -eq 1 ] && grep -q "^warn unpushed a/b: 2 commit(s) ahead of origin/main, oldest: [0-9a-f]* first held back;" <<<"$out"'
 
+# Branch ruleset (optivem/claude-skills#357): a public trunk-based repo without the ruleset gets a warn line with the fix;
+# present: ok; private: an info line (ruleset.sh's own, no warn); a failed check: an info line naming it, never silent.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  "api user"*|"api -i user"*) echo '{"login":"t"}' ;;
+  "api repos/a/b --jq .private") [ -z "${STUB_RS_FAIL:-}" ] || exit 1; echo "${STUB_PRIVATE:-false}" ;;
+  "api repos/a/b/rulesets --jq"*) [ -z "${STUB_RULESET_ID:-}" ] || echo "$STUB_RULESET_ID" ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"
+STUB_LATEST=2.1.0 run
+check "ruleset missing, public: one warn line with the fix" '[ "$(grep -c "^warn ruleset a/b: no branch ruleset" <<<"$out")" -eq 1 ] && grep -q "^warn ruleset a/b: .*/optivem:setup" <<<"$out"'
+STUB_RULESET_ID=42 STUB_LATEST=2.1.0 run
+check "ruleset present: ok line, no warn" 'grep -qx "ok ruleset a/b: present (id 42)" <<<"$out" && ! grep -q "^warn ruleset" <<<"$out"'
+STUB_PRIVATE=true STUB_LATEST=2.1.0 run
+check "private repo: an info line, no warn" 'grep -q "^info ruleset a/b: private repo, skipped" <<<"$out" && ! grep -q "^warn ruleset" <<<"$out"'
+STUB_RS_FAIL=1 STUB_LATEST=2.1.0 run
+check "ruleset check fails: an info line naming it, no warn" 'grep -q "^info ruleset a/b: could not check the branch ruleset" <<<"$out" && ! grep -q "^warn ruleset" <<<"$out"'
+mkdir -p "$repo/.claude"; printf '{"branchingStrategy":"scaled-trunk-based"}\n' > "$repo/.claude/optivem.json"
+STUB_LATEST=2.1.0 run
+check "PR strategy: no warn ruleset" '! grep -q "^warn ruleset" <<<"$out"'
+rm -f "$repo/.claude/optivem.json"
+
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
