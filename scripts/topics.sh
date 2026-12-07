@@ -49,7 +49,7 @@ topics="$(jq -r --arg me "$me" "$nld_jq"'
   select((.labels | index("human") | not) and (.labels | index("spike") | not)
      and ((.assignees | length) == 0 or (.assignees | index($me) != null)))
   | open_questions as $q
-  | [ (if ((.labels | index("discussion")) or (.title | test("^(Decide|Discussion):"))) and (.body | no_longer_discussion | not) then "discussion" else empty end),
+  | [ (if ((any(.labels[]; ascii_downcase == "discussion")) or (.title | test("^(Decide|Discussion):"))) and (.body | no_longer_discussion | not) then "discussion" else empty end),
       (if (.labels | index("parked")) then "parked" else empty end),
       (if $q > 0 then "questions" else empty end) ] as $k
   | select($k | length > 0)

@@ -63,6 +63,8 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number": 4, "title": "Talk it over", "body": "", "labels": [{"name": "discussion"}, {"name": "p3"}], "assignees": []},
  {"number": 5, "title": "Later", "body": "", "labels": [{"name": "parked"}], "assignees": []},
  {"number": 6, "title": "Needs a person", "body": "", "labels": [{"name": "human"}, {"name": "P1"}], "assignees": []},
+ {"number": 8, "title": "Stale label LF", "body": "## Decisions (2026-12-07)\n- No longer a discussion", "labels": [{"name": "Discussion"}, {"name": "P3"}], "assignees": []},
+ {"number": 9, "title": "Stale label CRLF", "body": "## Decisions\r\n- No longer a discussion\r\n", "labels": [{"name": "discussion"}, {"name": "P3"}], "assignees": []},
  {"number": 7, "title": "A pull request", "body": "", "labels": [], "assignees": [], "pull_request": {}}
 ]
 JSON
@@ -84,6 +86,8 @@ waiting() {
   has "waiting${tab}discussion$tab#4${tab}Talk it over"
   has "waiting${tab}parked$tab#5${tab}Later"
   has "waiting${tab}human$tab#6${tab}Needs a person"
+  lacks "waiting${tab}discussion$tab#8"
+  lacks "waiting${tab}discussion$tab#9"
   has "pipeline${tab}custom${tab}echo ok"
 }
 
@@ -97,7 +101,7 @@ has "ready$tab#6${tab}Needs a person"
 has "status${tab}In Progress${tab}inProgress${tab}0"
 has "status${tab}In Review${tab}inReview${tab}1"
 has "waiting${tab}review${tab}o/other#9${tab}Other repo"
-has "status${tab}(intake)$tab-${tab}2"
+has "status${tab}(intake)$tab-${tab}4"
 has "last-run$tab#40${tab}open${tab}2/3${tab}Implement run 2026-12-01"
 lacks "priority"
 waiting
@@ -120,7 +124,7 @@ for code in 3:"opted out (repoBoard: none)" 4:"no open board" 5:"board unreachab
   has "priority${tab}P0${tab}1"
   has "priority${tab}P1${tab}2"
   has "priority${tab}P2${tab}2"
-  has "priority${tab}P3${tab}1"
+  has "priority${tab}P3${tab}3"
   has "priority${tab}assigned${tab}1"
   has "priority${tab}parked${tab}1"
   lacks "status$tab"

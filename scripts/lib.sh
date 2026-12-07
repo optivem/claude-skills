@@ -62,7 +62,7 @@ outside_jq='def outside: ((. // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLL
 # `held($labels; $body)` is true when a label keeps the ticket from a worker: `parked`, `human`, or `discussion` (unless the
 # body says it is no longer one). Prepend "$nld_jq".
 nld_jq='def no_longer_discussion: reduce ((. // "") | gsub("\r"; "") | split("\n")[]) as $l ({in: false, hit: false};
-    if ($l | test("^#{1,2}[ \t]+Decisions[ \t]*$"; "i")) then .in = true
+    if ($l | test("^#{1,2}[ \t]+Decisions([^A-Za-z0-9].*)?$"; "i")) then .in = true
     elif ($l | test("^#{1,2}[ \t]")) then .in = false
     elif .in and ($l | test("no longer a discussion"; "i")) then .hit = true else . end) | .hit;
   def held($l; $b): any($l[]; ascii_downcase | IN("parked", "human")) or (any($l[]; ascii_downcase == "discussion") and ($b | no_longer_discussion | not)); '

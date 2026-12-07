@@ -107,10 +107,10 @@ one() {
   fi
 
   # Waiting on the user, from the same list.
-  jqr -s --arg r "$repo" '.[] | . as $i
+  jqr -s --arg r "$repo" "$nld_jq"'.[] | . as $i
     | ((select((.title | test("^Decide:"; "i")) or (.body | test("(?m)^## Open questions"))
          or (.body | split("\n## ") | any(.[]; test("^(## )?Decisions") and test("(?m)^\\s*- \\[ \\]")))) | "decision"),
-       (select(.labels | index(["discussion"])) | "discussion"),
+       (select((any(.labels[]; ascii_downcase == "discussion")) and (.body | no_longer_discussion | not)) | "discussion"),
        (select(.labels | index(["parked"])) | "parked"),
        (select(.labels | index(["human"])) | "human"))
     | "\($r)\twaiting\t\(.)\t#\($i.number)\t\($i.title)"' <<<"$issues"

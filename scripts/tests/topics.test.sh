@@ -56,7 +56,8 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number":15,"title":"spike with a question","body":"## Open questions\n- [ ] q","labels":[{"name":"spike"}],"assignees":[],"created_at":"2026-01-15T00:00:00Z","updated_at":"2026-01-15T00:00:00Z"},
  {"number":16,"title":"stale label","body":"## Decisions\n- No longer a discussion: worked as a normal ticket","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-16T00:00:00Z","updated_at":"2026-01-16T00:00:00Z"},
  {"number":17,"title":"Decide: stale title, one question","body":"## Decisions\r\n- No longer a discussion\r\n\r\n## Open questions\r\n- [ ] q","labels":[],"assignees":[],"created_at":"2026-01-17T00:00:00Z","updated_at":"2026-01-17T00:00:00Z"},
- {"number":18,"title":"phrase outside Decisions","body":"It is no longer a discussion.\n\n## Why\nx","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-18T00:00:00Z","updated_at":"2026-01-18T00:00:00Z"}
+ {"number":18,"title":"phrase outside Decisions","body":"It is no longer a discussion.\n\n## Why\nx","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-18T00:00:00Z","updated_at":"2026-01-18T00:00:00Z"},
+ {"number":19,"title":"capitalised label","body":"","labels":[{"name":"Discussion"}],"assignees":[],"created_at":"2026-01-19T00:00:00Z","updated_at":"2026-01-19T00:00:00Z"}
 ]
 JSON
 cat > "$STUB_DIR/comments-6.json" <<'JSON'
@@ -78,6 +79,7 @@ check "discussion label" 'has 4 discussion'
 check "No longer a discussion under ## Decisions: a stale discussion label is not a topic (#16)" '! printf "%s\n" "$out" | grep -q "^o/r#16	"'
 check "No longer a discussion, stale Decide: title: only its open question is a topic (#17)" 'has 17 questions && ! printf "%s\n" "$out" | grep -q "^o/r#17	discussion"'
 check "the phrase outside ## Decisions does not end a discussion (#18)" 'has 18 discussion'
+check "label case-insensitive (#19)" 'has 19 discussion'
 check "Decide: title" 'has 5 discussion'
 check "parked, latest own comment asks a question" 'has 6 parked'
 check "parked, outside account's question does not count" '! printf "%s\n" "$out" | grep -q "^o/r#7	"'
