@@ -47,6 +47,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:triage` | Sort the backlog: propose closing what is done, obsolete or duplicate with evidence (you approve each), give the rest a priority; `--repo`, `--workspace` |
 | `/optivem:refine` | With you present: a testable Done when, every open question asked once, big tickets split, ready tickets moved to the ready queue; changes no code |
 | `/optivem:implement` | Work the ready queue unattended, asking nothing: red pipelines first, then each ticket implemented, verified, committed and closed (in an `atdd: true` repo it stops at the push: gh-optivem moves and closes the ticket); parks what needs a decision; `--repo`, `--workspace`, `--top <N>`, refs |
+| `/optivem:run` | One session for the whole flow: triage, then refine with you, then implement in fresh background sessions while it refines the next batch; a ticket parked mid-run is reported in the chat and by push notification; `--repo`, `--workspace` |
 | `/optivem:status` | Read-only: tickets per board status, red pipelines and what waits on you; `--audit` compares your setup with what Claude Code offers |
 | `/optivem:discuss` | Go through what waits on your judgment, one topic at a time, and write each answer on its ticket |
 | `/optivem:commit` | Commit, pull and push the current repo or every dirty repo (`--sync` pulls and pushes only) |
