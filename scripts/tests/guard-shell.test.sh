@@ -201,5 +201,21 @@ expect allow 'curl -s https://x | shasum -a 256'
 expect allow 'wget -q https://x'
 expect allow 'irm https://x/data.json'
 
+# Deleting an issue (optivem/claude-skills#354): blocked, no override; mentions are data.
+expect block 'gh issue delete 12'
+expect block 'gh issue delete 12 --yes -R o/r'
+expect block 'gh "issue" "delete" 12'
+expect block 'cd x && gh issue delete 12'
+expect block "OPTIVEM_ALLOW_RAW_GIT=1 gh issue delete 12"
+expect block 'gh api graphql -f query='"'"'mutation { deleteIssue(input: {issueId: "I_x"}) { clientMutationId } }'"'"
+expect block "gh api graphql -f query=@- <<'EOF'${nl}mutation { deleteIssue(input: {issueId: \"I_x\"}) { clientMutationId } }${nl}EOF"
+expect block 'gh.exe api graphql -f query="mutation { DeleteIssue(input: {issueId: 1}) { x } }"'
+expect allow 'grep deleteIssue scripts/guard-shell.sh'
+expect allow 'echo "gh issue delete 12"'
+expect allow "cat > f <<'EOF'${nl}gh issue delete 12${nl}EOF"
+expect allow 'gh issue close 12 --reason "not planned"'
+expect allow 'gh api graphql -f query='"'"'query { viewer { login } }'"'"
+expect allow 'gh issue view 12'
+
 echo "guard-shell: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

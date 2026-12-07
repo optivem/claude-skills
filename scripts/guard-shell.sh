@@ -20,6 +20,9 @@
 # `Invoke-Expression`, and `curl` / `wget` piped into a shell, case-insensitively. It reads code the way the gh api rule
 # does (quoted strings count, since the bait hides its URL in a quoted format string) and has NO override:
 # OPTIVEM_ALLOW_RAW_GIT does not apply.
+# The delete-issue rule (optivem/claude-skills#354) blocks `gh issue delete` and a `gh api graphql` call whose command
+# line mentions `deleteIssue` (also in a heredoc body; a query read from a file is not seen), with NO override: an
+# issue is retired by closing it (close.sh). A quoted mention in a commit message or a `grep` is not matched.
 # It also warns once per session when this copy is older than the installed plugin (stale-hook.sh,
 # optivem/claude-skills#276): on an allow as a systemMessage, on a block appended to the reason.
 # Tests: scripts/tests/guard-shell.test.sh.
@@ -277,8 +280,14 @@ check() {
         esac
         ;;
       gh:gh)
+        if [ "${w[$((i + 1))]//[\"\']/}" = issue ] && [ "${w[$((i + 2))]//[\"\']/}" = delete ]; then
+          block "deleting an issue (\`gh issue delete\`) is blocked, with no override: a deleted issue loses its history, comments and links. Close it instead: \`bash \"<plugin>/scripts/close.sh\" <ref> <comment-file> --reason not_planned\` (or \`duplicate\`, or \`completed\`) with an evidence comment."
+        fi
         [ "${w[$((i + 1))]:-}" = api ] || continue
         for ((j = i + 2; j < n; j++)); do
+          if [ "${w[$j]//[\"\']/}" = graphql ] && [[ "${cmd,,}" == *deleteissue* ]]; then
+            block "deleting an issue (a \`gh api graphql\` \`deleteIssue\` mutation) is blocked, with no override: a deleted issue loses its history, comments and links. Close it instead: \`bash \"<plugin>/scripts/close.sh\" <ref> <comment-file> --reason not_planned\` (or \`duplicate\`, or \`completed\`) with an evidence comment."
+          fi
           if printf '%s' "${w[$j]}" | grep -Eq '/contents([/?"'"'"']|$)'; then
             block "\`gh api\` on a /contents/ path is blocked. Clone the repo locally (gh repo clone into a temp dir, with the user's permission), read the files there, then delete the clone."
           fi
