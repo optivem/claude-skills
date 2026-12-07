@@ -4,7 +4,8 @@
 #   (default)  every git repo `workspace.sh` lists; --repo: only that repo (a clone path, or owner/repo)
 # Output, tab-separated, one line per repo and one per failing workflow:
 #   <owner/repo> pass | none (no workflow runs) | error <message>
-#   <owner/repo> fail <workflow> <sha7> <run-id> <run-url> tracked <#N,#M> <tier> | untracked [stale <N>d]
+#   <owner/repo> fail <workflow> <sha7> <run-id> <run-url> tracked <#N,#M> <tier> | untracked [search-failed | cross-repo-unchecked] [stale <N>d]
+#     (`untracked search-failed` / `untracked cross-repo-unchecked`: a search failed, so the failure may be tracked: not untracked, re-check)
 #   <owner/repo> waiting <workflow> <sha7> <run-id> <run-url> <environment> <N>h overdue | ok
 # A workflow whose newest run waits for an environment approval is `waiting` (not `fail` from an older run;
 # `overdue` past ACTIONS_WAIT_HOURS, default 24; runs pending behind it are not listed). A workflow's run is the
@@ -54,13 +55,14 @@ targets() {
 
 # Open issues in the other repos of the workspace's owners that cite one of the run ids ($2, space-separated), as
 # "owner/repo#N,..." (the repo's own people only; the failing repo itself is searched by check). One search, no `repo:`
-# qualifier. A failed search is reported on stderr and narrows nothing (the repo's own result stands).
+# qualifier. A failed search prints the cause on stderr and returns 1 (an indeterminate result, never an empty one: the caller
+# marks the failure `untracked cross-repo-unchecked`, not a plain `untracked`).
 cross_repo_hits() {
   local self="$1" q="" i own res
   own="$({ echo "${self%%/*}"; awk '$1 ~ /\// { split($1, a, "/"); print a[1] }' <<<"$list"; } | sort -u | sed 's/^/user:/' | paste -sd' ' -)"
   for i in $2; do q="${q:+$q OR }\"$i\""; done
-  res="$(ghs api -X GET search/issues -f q="is:issue is:open $own $q" -f per_page=30 --jq '.items')" \
-    || { echo "optivem: could not search run $2 across the workspace's repos; only $self was searched" >&2; return 0; }
+  res="$(ghs api -X GET search/issues -f q="is:issue is:open $own ($q)" -f per_page=30 --jq '.items')" \
+    || { echo "optivem: could not search run $2 across the workspace's repos; only $self was searched" >&2; return 1; }
   jqr --arg self "$self" '[.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR"))
       | ((.repository_url // "") | sub("^.*/repos/"; "")) as $r | select($r != "" and $r != $self) | "\($r)#\(.number)"] | join(",")' <<<"$res"
 }
@@ -139,7 +141,8 @@ check() {
     [ -z "$wfile" ] || q="$q OR \"${wfile//\"/}\""
     for i in $inner; do q="$q OR \"$i\""; done
     while IFS= read -r e; do [ -z "$e" ] || [ "${#q}" -gt 190 ] || q="$q OR \"$e\""; done <<<"$errs"
-    items="$(ghs api -X GET search/issues -f q="$q" -f per_page=30 --jq '.items')" || items="[]"
+    lsearch=ok xsearch=ok
+    items="$(ghs api -X GET search/issues -f q="$q" -f per_page=30 --jq '.items')"       || { items="[]"; lsearch=failed; echo "optivem: could not search the open issues of $repo for the failure of run $id; not reporting it as untracked" >&2; }
     # An issue's comments count too (the repo's own people only, as comments.sh does).
     ct="{}"
     for n in $(jqr '.[] | select(.comments > 0) | .number' <<<"$items"); do
@@ -167,10 +170,15 @@ check() {
     # issues already cite the run id, search the run id across the workspace's owners; a hit there is the run tier
     # (optivem/claude-skills#364), listed as owner/repo#N.
     if [ "${hits%%$'\t'*}" != run ]; then
-      xhits="$(cross_repo_hits "$repo" "$id $inner")"
+      xhits="$(cross_repo_hits "$repo" "$id $inner")" || xsearch=failed
       [ -z "$xhits" ] || hits="run	$xhits"
     fi
     if [ -n "$hits" ]; then hits="tracked	${hits#*$'\t'}	${hits%%$'\t'*}"; else hits="untracked"; fi
+    # An indeterminate search is never a plain `untracked` (the run would file a duplicate Bug): say which search failed.
+    if [ "$hits" = untracked ]; then
+      [ "$lsearch" = ok ] || hits="untracked	search-failed"
+      [ "$xsearch" = ok ] || hits="untracked	cross-repo-unchecked"
+    fi
     # A failing run older than the stale limit gets its age appended: the failure may be long gone.
     age=$(( (now - $(date -d "$created" +%s)) / 86400 ))
     stale=""; [ "$age" -le "$stale_days" ] || stale=$'\tstale\t'"${age}d"

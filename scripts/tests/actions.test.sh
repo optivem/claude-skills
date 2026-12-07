@@ -34,7 +34,7 @@ case "$path" in
   repos/o/r/actions/workflows/*/runs*per_page=1) id="${path#repos/o/r/actions/workflows/}"; f="$STUB_DIR/runs-${id%%/*}.json" ;;
   repos/o/r/actions/workflows*) f="$STUB_DIR/workflows.json" ;;
   repos/o/r/issues/*/comments*) id="${path#repos/o/r/issues/}"; f="$STUB_DIR/comments-${id%%/*}.json" ;;
-  search/issues*) case "$q" in *repo:*) f="$STUB_DIR/search.json" ;; *) echo "$q" >"$STUB_DIR/ws-query.txt"; f="$STUB_DIR/search-ws.json" ;; esac ;;
+  search/issues*) case "$q" in *repo:*) [ -z "${STUB_LOCAL_FAIL:-}" ] || exit 1; f="$STUB_DIR/search.json" ;; *) [ -z "${STUB_WS_FAIL:-}" ] || exit 1; echo "$q" >"$STUB_DIR/ws-query.txt"; f="$STUB_DIR/search-ws.json" ;; esac ;;
   *) echo "gh stub: unexpected path $path" >&2; exit 1 ;;
 esac
 if [ -n "$filter" ]; then jq -r "$filter" "$f"; else cat "$f"; fi
@@ -153,5 +153,12 @@ check "the repo's own run-tier ticket wins: no cross-repo hit replaces it" 'grep
 echo '{"items":[]}' >"$STUB_DIR/search-ws.json"; echo '{"items":[]}' >"$STUB_DIR/search.json"
 out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
 check "no hit anywhere is still untracked" 'grep -qF "111${tab}u1${tab}untracked" <<<"$out"'
+# A failed search is indeterminate, never a plain untracked (the run would file a duplicate Bug).
+out="$(STUB_WS_FAIL=1 bash "$scripts/actions.sh" --repo o/r 2>"$tmp/err")"
+check "the cross-repo search fails: untracked cross-repo-unchecked, cause on stderr" 'grep -qF "111${tab}u1${tab}untracked${tab}cross-repo-unchecked" <<<"$out" && grep -q "could not search run" "$tmp/err"'
+out="$(STUB_LOCAL_FAIL=1 bash "$scripts/actions.sh" --repo o/r 2>"$tmp/err")"
+check "the repo's own search fails: untracked search-failed, cause on stderr" 'grep -qF "111${tab}u1${tab}untracked${tab}search-failed" <<<"$out" && grep -q "could not search the open issues" "$tmp/err"'
+out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
+check "both searches fine, no hit: plain untracked" 'grep -qE "111${tab}u1${tab}untracked$" <<<"$out"'
 echo "actions.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
