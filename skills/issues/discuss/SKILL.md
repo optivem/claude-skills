@@ -11,6 +11,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
+**Pull first** (optivem/claude-skills#308): before reading any code, bring the target clone up to date with `bash "$S/sync.sh" <clone dir>` (or the `syncCommand` setting, run with that clone as its argument), never a raw `git pull` (the guard blocks it). A clone with uncommitted changes is reported, never stashed by hand.
+
 ## Scope
 
 - **Default**: the current repo. **`--repo <owner/repo|path>`**: that repo (`bash "$S/workspace.sh"`). **`--workspace`**: every repo in `bash "$S/workspace.sh" --code-workspace`.
