@@ -103,7 +103,7 @@ A worker runs in the foreground unless the session has other work on separate fi
 
 ### Renamed in 2.0.0
 
-The two main commands got shorter names. The old names still answer, as deprecated stubs that only say what the command is now called (they run nothing; optivem/claude-skills#184):
+The two main commands got shorter names. The old names were removed in 2.3.0:
 
 | Old command | Now |
 |---|---|
@@ -127,7 +127,7 @@ The plugin had more commands before v1.0.0. Each old command maps to a new comma
 | `/optivem:fix-sonar-warnings` | `/optivem:implement --sonar` |
 | `/optivem:sync` | `/optivem:commit --sync` |
 | `/optivem:stop`, `/optivem:commit --stop` | `/optivem:pause` |
-| `/optivem:update` | `/optivem:setup --update` (the old name answers with a deprecated stub naming it) |
+| `/optivem:update` | `/optivem:setup --update` |
 | `/optivem:audit-tokens` | Removed from the plugin: maintainer tooling in this repo's `.claude/skills/audit-tokens/` |
 | `/optivem:coordinate-plans`, `/optivem:check-consistency` | Removed (optivem/claude-skills#60) |
 
