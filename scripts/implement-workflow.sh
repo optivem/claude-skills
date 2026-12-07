@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Render templates/workflows/implement.yml for a repo: workflow_run.workflows gets the names of the repo's
 # own pipeline workflows (each .github/workflows/*.yml|yaml's top-level `name:`, else its path, as GitHub names
-# it), leaving out the optivem workflows (implement, acceptance-result, board-move, and the pre-2.0.0 implement-issues).
+# it), leaving out the optivem workflows (implement, board-move, and the pre-2.0.0 implement-issues).
 # Then lints the result: actionlint when installed, else a YAML parse (python3 with PyYAML), else says it was not linted.
 #
 # Usage: implement-workflow.sh [--write] [repo-dir]
@@ -38,7 +38,7 @@ if $write && [ -e "$dest" ]; then echo "optivem: $dest already exists; not overw
 names=()
 shopt -s nullglob
 for f in "$top"/.github/workflows/*.yml "$top"/.github/workflows/*.yaml; do
-  case "${f##*/}" in implement.yml|implement.yaml|acceptance-result.yml|acceptance-result.yaml|board-move.yml|board-move.yaml|implement-issues.yml|implement-issues.yaml) continue ;; esac
+  case "${f##*/}" in implement.yml|implement.yaml|board-move.yml|board-move.yaml|implement-issues.yml|implement-issues.yaml) continue ;; esac
   n="$(tr -d '\r' <"$f" | sed -nE 's/^name:[[:space:]]*//p' | head -1 | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
   case "$n" in \"*\") n="${n#\"}"; n="${n%\"}" ;; \'*\') n="${n#\'}"; n="${n%\'}" ;; esac
   [ -n "$n" ] || n=".github/workflows/${f##*/}"
