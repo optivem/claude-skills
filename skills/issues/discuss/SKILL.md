@@ -57,7 +57,7 @@ The user may stop at any point (*"stop"*, *"enough for today"*): record what was
 
 In the Report format ([shared-rules.md](../shared-rules.md)): **Verdict** (*N of M topics decided*), **Needs your attention** (topics left for later, each with its recommendation; or *nothing*), **FYI** (per topic: the decision, the tickets closed, parked, unparked or filed).
 
-- **Every topic answered** (none left as Later): the Verdict is **Discussion finished** (*all M topics decided*), and the report ends with *"Next: `/clear`, then `/optivem:implement`"* (just *"`/clear`"* when no decision unblocked work): the discussion's research would otherwise ride along in every later turn (optivem/claude-skills#146). This and `implement`'s **Discuss first** stop are the only hand-backs that tell the user to `/clear`.
+- **Every topic answered** (none left as Later): the Verdict is **Discussion finished** (*all M topics decided*), and the report ends with *"Next: `/clear`, then `/optivem:implement`"* (just *"`/clear`"* when no decision unblocked work): the discussion's research would otherwise ride along in every later turn (optivem/claude-skills#146). This, `implement`'s **Discuss first** stop and `walk`'s finished report are the only hand-backs that tell the user to `/clear`.
 - **Topics left for later**: never say finished; end with *"Next: `/optivem:implement`"* when a decision unblocked work.
 
 ## Rules
