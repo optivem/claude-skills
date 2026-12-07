@@ -48,6 +48,10 @@ Steps, so the plan runs unattended:
 
 **Commit** only the plan file, in its repo, as `Add plan: <title> (<owner/repo>#<N>)` (the run's approval covers it): with the `commitCommand` setting as `<cmd> --repo <repo> --yes --paths "<plan path>" "<message>"`, or, when it is null, `bash "$S/commit.sh" --repo "<clone>" --paths "<plan path>" "<message>"`.
 
+## Existing plan: sub-issues first
+
+Before continuing a plan that already exists, test its remaining steps against the three "Needs a plan" conditions (`/optivem:refine`'s size gate: next steps depend on findings, mid-work decisions need a log, several repos must land together). If none still holds (each remaining step can be named up front with its own Done when), **convert** instead of continuing: file one sub-issue per remaining step (`/optivem:create --defer-questions`, in the step's repo, Done when from the plan), link them (`bash "$S/link.sh" sub-issue <parent> <child>`, and `blocked-by` in plan order), move the plan's findings and decisions to the issue (its `## Decisions`, or a comment), delete the plan file and commit that, and report "plan converted to sub-issues <refs>" (they join the ready queue once refined; the parent stays open). Keep the plan only when a condition still holds, and say which.
+
 ## Run (new or existing plan)
 
 Use the decisions settled in `/optivem:refine` (the ticket's `## Decisions`); ask nothing (mid-run: **Unattended**, park). Read the `CLAUDE.md` of every repo the plan touches: its verification gate and rules apply.
