@@ -1,7 +1,7 @@
 ---
 name: implement
-description: Get work off the board - red pipelines first, triage, pre-flight, every question once, then implement, verify and commit each ticket (lanes in parallel) unattended, and close what is done. Takes refs, a filter, --workspace, --sonar or nothing.
-argument-hint: "[issue refs | --repo <name> [--label <label>] | --workspace] [--no-triage | --triage-only] [--sonar [--min-severity <level>]] [--unattended] [--once]"
+description: Get work off the board - red pipelines first, triage, pre-flight, every question once, then implement, verify and commit each ticket (lanes in parallel) unattended, and close what is done. Takes refs, a filter, --workspace or nothing.
+argument-hint: "[issue refs | --repo <name> [--label <label>] | --workspace] [--no-triage | --triage-only] [--unattended] [--once]"
 ---
 
 Get work off the board, end to end, in one run: keep the pipelines green, triage, check each ticket is ready, ask every question **once, up front**, then implement, verify and commit each ticket on its own (in this session for one small ticket, via `optivem:issue-worker` agents in **lanes** otherwise), with a tracking issue and phone notifications, and close each finished ticket automatically. After the up-front answers the run is unattended. A big ticket is split into sub-issues worked in the same run, or gets an internal plan only when one is really needed (size gate). The user works in issues and never runs or tracks a plan file.
@@ -52,7 +52,6 @@ Note each plugin gap as it happens (a fallback, a script error, a refused comman
 - **Issue refs**: `#12` (current repo), `api#12`, `my-org/api#12`, or an issue URL; several allowed. Skips steps 0 to 2: only those tickets, from pre-flight on.
 - **`--no-triage`**: skip step 2.
 - **`--triage-only`**: triage without solving: steps 0-2 (step 1 read-only: red pipelines are reported, no Bugs filed), the step 4 questions (environment and triage items only), then step 5 applies only the triage, and the run ends with the hand-back. No pre-flight, tracking issue or work. With `--unattended`, only the triage defaults are applied (closes with evidence); the rest goes under **Needs your attention**.
-- **`--sonar [--min-severity <level>]`**: fix the repo's open SonarCloud findings instead of the queue: read [sonar.md](sonar.md) and follow it in place of steps 1 to 6.
 - **`--unattended`** (from `scripts/morning.sh`; nobody answers): step 4 asks nothing. A stale plugin is updated and the run continues on the new copy (see **Version first**). A `fail` line from step 0 skips that repo; each ticket with an open decision is parked (see **Unattended**) with its recommended answer; other questions take their recommended answer when it is reversible and are left undone otherwise. All of them go under **Needs your attention**.
 - **`--once`**: one **cycle**, which is what every run of this skill is (a manual run included); `scripts/morning.sh` loops cycles in fresh sessions unless given `--once`, reading each cycle's **Cycle line** (Hand back).
 
