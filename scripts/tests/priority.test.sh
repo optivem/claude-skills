@@ -42,11 +42,11 @@ ok() {  # $1 description, $2 condition result
 out="$(bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$tmp/err")"; rc=$?
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "every line is a JSON object" "$(jq -e -s 'length == 7 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
-ok "order: P0, P1, P2 oldest first, P3; the PR dropped" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 4 1 6 7 8 5 ' ]; echo $?)"
+ok "order: P0, P1, P2 oldest first, P3; the PR dropped" "$([ "$(jq -r .number <<<"$out" | tr -d '\r' | tr '\n' ' ')" = '2 4 1 6 7 8 5 ' ]; echo $?)"
 ok "priority none = P2, case-insensitive label" "$(jq -e -s '.[2].priority == "P2" and .[6].priority == "P3"' <<<"$out" >/dev/null; echo $?)"
 ok "labels, assignees and updated_at carried" "$(jq -e -s '.[0].labels == ["P0","human"] and .[1].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z"' <<<"$out" >/dev/null; echo $?)"
 ok "workable: false when assigned or parked" "$(jq -e -s 'map(select(.number == 4 or .number == 5)) | all(.workable == false)' <<<"$out" >/dev/null; echo $?)"
-ok "workable: false for human and discussion issues (#2, #6); only #1 is workable" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 ' ]; echo $?)"
+ok "workable: false for human and discussion issues (#2, #6); only #1 is workable" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr -d '\r' | tr '\n' ' ')" = '1 ' ]; echo $?)"
 
 ok "not_before: the version of the body's 'Not before:' line (CRLF, bold, backtick, v prefix), null without one or mid-line" \
   "$(jq -e -s 'map([.number, .not_before]) == [[2, "2.6.0"], [4, null], [1, "3.0.0"], [6, null], [7, null], [8, null], [5, null]]' <<<"$out" >/dev/null; echo $?)"
