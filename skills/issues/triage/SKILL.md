@@ -56,7 +56,7 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
 6. **Leftover plans.** In the target repo's clone, list `plans/<N>-*.md` files (skip names that don't start with a number) whose issue #N is not in the open-issue list from step 1 (so it is closed; no extra `gh` call). Plans of issues closed in this run count too.
 7. **Duplicate detection.** After classifying individually, do one pass looking for overlaps across the full list, especially issues filed months apart that describe the same thing.
 8. **Priority** (labels `P0` drop everything, `P1`, `P2`, `P3` someday; none counts as `P2`). The board's rank sets the order; the label is shown and informs it. `PRI="$S/priority.sh"`.
-   - Set a priority for every issue you keep (still-valid or unclear), keeping its current label unless it is clearly wrong (a default). If `bash "$PRI" -C <target clone dir> missing` lists labels, they are created at Apply (`bash "$PRI" -C <target clone dir> create`, a default).
+   - Set a priority for every issue you keep (still-valid or unclear; not a parked backlog issue, step 13), keeping its current label unless it is clearly wrong (a default). If `bash "$PRI" -C <target clone dir> missing` lists labels, they are created at Apply (`bash "$PRI" -C <target clone dir> create`, a default).
    - **Drift**: a queue item ranked above one of higher priority (e.g. a `P3` above `P1`s). The user's rank wins: raise the item's label to match its rank (a default, listed with the old label), never move the item.
    - **Guards**: warn when more than 2 `P0`s are open. For each `P3` untouched for 90 days (`updated_at`), propose closing it (not planned) or re-prioritising it.
 9. **Discussion label** (a default): every open issue without the `discussion` label whose title starts with `Decide:`, or whose body asks for a decision, research or an evaluation rather than a change (the `create` test), gets it, so the label alone marks discussion tickets. If the repo lacks the label (`priority.sh missing`), it is created at Apply with the others (a default).
@@ -67,6 +67,7 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
     - No replacement and any other reason (`not_planned`, or none): ask under Questions, with a recommendation (remove the link, or keep it and say why).
     A blocker you cannot read (no access, outside account's issue) is reported, never guessed.
 12. **Parked in the ready queue**: an open issue that carries `parked` and sits in `statuses.ready` (board mode: `board.sh list ready --json`; label mode: `status: ready`) is asked about, one question per issue under Questions, never moved or unlabelled by default, because `/optivem:implement` takes ready tickets unattended. A `parked` issue in the backlog is normal and not asked.
+13. **Parked in the backlog stay quiet**: an open issue labelled `parked` (the label's current name) that is not in the ready queue is deferred on purpose. It is still classified, within the triage set only, so one found done, obsolete or a duplicate is proposed for closing like any other. Otherwise it is not shown: no Still-valid bullet, no priority, label, drift or stale-blocker proposal, no question (not even an unclear one or a stale `P3`), no Discussion or Human label. The report carries one count line, `Parked (not shown): N`. Once the user answers step 12 with *move back to backlog*, the issue is a parked backlog issue and drops out of every later report.
 
 ## Output
 
@@ -75,6 +76,7 @@ A single markdown report with these sections:
 ```
 ## Summary
 - Total open: N
+- Parked (not shown): N
 - Done: N   Code done, live check left: N   Obsolete: N   Duplicate: N   Still-valid: N   Unclear: N
 
 ## Done (close: ask, with the evidence)
