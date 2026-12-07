@@ -33,6 +33,7 @@ jq -cr "$filter" <<<"$data"
 SH
 chmod +x "$tmp/bin/gh"
 
+# 15 spike with an unticked question (skipped).
 # 1 ticked only, 2 unticked, 3 no section, 4 discussion label, 5 Decide: title, 6 parked with question,
 # 7 parked without question, 8 human + unticked, 9 assigned to someone else, 10 assigned to me, 11 unticked item
 # outside the section, 12 CRLF body, 13 pull request, 14 unticked in section followed by another heading.
@@ -51,7 +52,8 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number":11,"title":"unticked before the heading","body":"- [ ] early\n## Open questions\n- [x] done","labels":[],"assignees":[],"created_at":"2026-01-11T00:00:00Z","updated_at":"2026-01-11T00:00:00Z"},
  {"number":12,"title":"crlf","body":"## Open questions\r\n- [ ] q\r\n","labels":[],"assignees":[],"created_at":"2026-01-12T00:00:00Z","updated_at":"2026-01-12T00:00:00Z"},
  {"number":13,"title":"a pr","body":"## Open questions\n- [ ] q","labels":[],"assignees":[],"pull_request":{"url":"x"},"created_at":"2026-01-13T00:00:00Z","updated_at":"2026-01-13T00:00:00Z"},
- {"number":14,"title":"discussion with questions","body":"## Open questions\n  * [ ] indented star item","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-14T00:00:00Z","updated_at":"2026-01-14T00:00:00Z"}
+ {"number":14,"title":"discussion with questions","body":"## Open questions\n  * [ ] indented star item","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-14T00:00:00Z","updated_at":"2026-01-14T00:00:00Z"},
+ {"number":15,"title":"spike with a question","body":"## Open questions\n- [ ] q","labels":[{"name":"spike"}],"assignees":[],"created_at":"2026-01-15T00:00:00Z","updated_at":"2026-01-15T00:00:00Z"}
 ]
 JSON
 cat > "$STUB_DIR/comments-6.json" <<'JSON'
@@ -79,6 +81,7 @@ check "assigned to me (among others) kept" 'has 10 questions'
 check "unticked item before the heading ignored" '! printf "%s\n" "$out" | grep -q "^o/r#11	"'
 check "CRLF body" 'has 12 questions'
 check "pull request skipped" '! printf "%s\n" "$out" | grep -q "^o/r#13	"'
+check "spike ticket: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#15	"'
 check "several kinds on one ticket: one line" 'has 14 discussion,questions && [ "$(printf "%s\n" "$out" | grep -c "^o/r#14	")" = 1 ]'
 check "oldest first" '[ "$(printf "%s\n" "$out" | cut -f1 | head -n1)" = "o/r#2" ]'
 check "only listed repo and comments of parked tickets are read" '! grep -q "issues/2/comments\|issues/4/comments" "$STUB_DIR/calls" && grep -q "issues/6/comments" "$STUB_DIR/calls"'

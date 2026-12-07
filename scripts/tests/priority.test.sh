@@ -17,6 +17,7 @@ filter=""; path=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
 case "$path" in
   "repos/o/r/issues?state=open&per_page=100") ;;
+  "repos/o/r/labels?per_page=100") printf 'P0\nP1\nP2\nP3\ndiscussion\nhuman\nparked\n'; exit 0 ;;
   *) echo "gh stub: unexpected path: $path" >&2; exit 1 ;;
 esac
 cat <<'JSON' | jq -r "$filter"
@@ -48,6 +49,12 @@ ok "workable: false for human and discussion issues (#2, #6); only #1 is workabl
 ok "not_before: the version of the body's 'Not before:' line (CRLF, bold, backtick, v prefix), null without one or mid-line" \
   "$(jq -e -s 'map([.number, .not_before]) == [[2, "2.6.0"], [4, null], [1, "3.0.0"], [6, null], [5, null]]' <<<"$out" >/dev/null; echo $?)"
 ok "the body itself is not carried" "$(jq -e -s 'all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
+
+# spike label (optivem/claude-skills#280): missing and create --dry-run name it, next to discussion
+miss="$(bash "$scripts/priority.sh" -C "$tmp/clone" missing 2>&1)"
+ok "missing: the spike label is among the missing labels" "$([ "$miss" = spike ]; echo $?)"
+dry="$(bash "$scripts/priority.sh" -C "$tmp/clone" create --dry-run 2>&1)"
+ok "create --dry-run: would create the spike label" "$(grep -q "would create o/r label spike" <<<"$dry"; echo $?)"
 
 echo "priority: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

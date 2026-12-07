@@ -20,7 +20,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 
 One call per repo: `bash "$S/topics.sh" <owner/repo>` (no argument: the current repo). It prints one tab-separated line per topic, oldest first: `<owner/repo>#<N>`, the kinds (comma-separated), the title, the count of unticked open questions, `created_at`, `updated_at`; no output: no topics. Do not write your own list call or jq. It applies the definitions below, so use its lines as the topics (a `parked` ticket is listed only when its latest comment, read through `comments.sh`, asks a question). A **topic** is an open issue that waits on the user's judgment:
 
-- **Discussion**: label `discussion`, or a `Decide:` / `Discussion:` title.
+- **Discussion**: label `discussion`, or a `Decide:` / `Discussion:` title. A ticket labelled `spike` is not a topic, whatever its title or open questions: `/optivem:implement` works it unattended (`topics.sh` skips it).
 - **Parked decision**: label `parked` whose latest comment asks a question (one comment read per parked issue).
 - **Open questions**: an unticked `- [ ]` item under `## Open questions` (written by `create`, each with its recommendation). One topic per issue, covering all of its open questions.
 

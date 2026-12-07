@@ -8,7 +8,7 @@
 # Kinds: `discussion` (label `discussion`, or a `Decide:` / `Discussion:` title), `parked` (label `parked` whose latest
 # comment by the repo's own people, read with comments.sh, contains a `?`), `questions` (an unticked `- [ ]` item under
 # a `## Open questions` heading, up to the next heading; the 4th column counts them, 0 for the other kinds).
-# Skipped: tickets labelled `human` (/optivem:walk does those) and tickets assigned to someone else (an unassigned
+# Skipped: tickets labelled `spike` (/optivem:implement works those unattended) or `human` (/optivem:walk does those) and tickets assigned to someone else (an unassigned
 # ticket, or one assigned to the gh login, counts). No topics: no output, exit 0.
 # Exit codes: 0 ok, 1 error (a gh call failed: the message says which), 2 bad arguments, 5 not reachable from this
 # session (cloud session blocks).
@@ -45,7 +45,7 @@ topics="$(jq -r --arg me "$me" '
       elif ($l | test("^#{1,2}[ \t]")) then .in = false
       elif .in and ($l | test("^[ 	]*[-*][ 	]+[[] []]")) then .n += 1
       else . end) | .n;
-  select((.labels | index("human") | not)
+  select((.labels | index("human") | not) and (.labels | index("spike") | not)
      and ((.assignees | length) == 0 or (.assignees | index($me) != null)))
   | open_questions as $q
   | [ (if (.labels | index("discussion")) or (.title | test("^(Decide|Discussion):")) then "discussion" else empty end),
