@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Tests for scripts/prework.sh (optivem/claude-skills#345) with `gh` stubbed: one JSON line per ticket with state,
+# assignees, labels, type, open blockers, the not_before verdict and the refined fields. No network.
+# Run: bash scripts/tests/prework.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export PATH="$tmp/bin:$PATH"; mkdir -p "$tmp/bin" "$tmp/clone"
+git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
+
+# gh stub. #1: refined, assigned, Bug, blocked by one open and one closed issue. #2: no Done when, an unticked open
+# question, waits on release 9.0.0. #3: Done when and a ticked question, Not before 1.0.0 (released). #4: closed.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+filter=""; path=""
+while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
+issue() { jq -nc --arg b "$2" --arg s "$3" --arg t "$4" --argjson a "$5" --argjson l "$6" \
+  '{number: $ARGS.positional[0]|tonumber, state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
+    assignees: ($a | map({login: .})), labels: ($l | map({name: .}))}' --args "$1"; }
+case "$path" in
+  repos/o/r/issues/1) issue 1 $'## Why\nx\n\n## Done when\n- it works\n' open Bug '["me"]' '["parked"]' ;;
+  repos/o/r/issues/2) issue 2 $'## Why\nx\n\n## Open questions\n- [ ] which one?\n- [x] other\n\n## Decisions\n- a\n\nNot before: 9.0.0\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/3) issue 3 $'## Done when\r\n- ok\r\n\r\n## Open questions\r\n- [x] answered\r\n\r\nNot before: 1.0.0\r\n' open Task '[]' '[]' ;;
+  repos/o/r/issues/4) issue 4 'closed one' closed "" '[]' '[]' ;;
+  repos/o/r/issues/1/dependencies/blocked_by) echo '[{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"closed","number":8,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/*/dependencies/blocked_by) echo '[]' | jq -c "$filter" ;;
+  repos/o/r/releases/latest) echo '{"tag_name":"v2.0.0"}' | jq -r "$filter" ;;
+  *) echo "gh stub: not found: $path (HTTP 404)" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"
+
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi; }
+run() { out="$(bash "$scripts/prework.sh" -C "$tmp/clone" "$@" 2>"$tmp/err")"; rc=$?; }
+field() { jq -r "$2" <<<"$(sed -n "$1p" <<<"$out")"; }
+
+run o/r#1 '#2' 3 4
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$([ "$rc" -eq 0 ]; echo $?)"
+ok "four lines" "$([ "$(wc -l <<<"$out")" -eq 4 ]; echo $?)"
+ok "#1 state, assignees, labels, type" "$([ "$(field 1 '[.ref,.state,(.assignees|join(",")),(.labels|join(",")),.type]|join("|")')" = 'o/r#1|open|me|parked|Bug' ]; echo $?)"
+ok "#1 only the open blocker" "$([ "$(field 1 '.blockers|join(",")')" = 'o/other#7' ]; echo $?)"
+ok "#1 refined, no marker" "$([ "$(field 1 '[.done_when,.refined,.not_before.verdict]|join("|")')" = 'true|true|none' ]; echo $?)"
+ok "#2 not refined: no Done when, one unticked question, Decisions present" "$([ "$(field 2 '[.done_when,.open_questions,.decisions,.refined]|join("|")')" = 'false|1|true|false' ]; echo $?)"
+ok "#2 waiting on 9.0.0" "$([ "$(field 2 '[.not_before.version,.not_before.verdict]|join("|")')" = '9.0.0|waiting' ]; echo $?)"
+ok "#3 CRLF body: refined, released marker, no type issue" "$([ "$(field 3 '[.refined,.not_before.verdict,.type]|join("|")')" = 'true|released|Task' ]; echo $?)"
+ok "#4 closed" "$([ "$(field 4 .state)" = closed ]; echo $?)"
+ok "#4 no blockers, outside false" "$([ "$(field 4 '[(.blockers|length),.outside]|join("|")')" = '0|false' ]; echo $?)"
+
+run o/r#99
+ok "unreadable ticket: error line, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$(field 1 '.error|startswith("could not read")')" = true ]; echo $?)"
+run
+ok "no refs: exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
+run nonsense
+ok "bad ref: exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
+
+printf '%s passed, %s failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
