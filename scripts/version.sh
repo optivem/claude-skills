@@ -115,9 +115,11 @@ quick_check() {
   elif [ "$hook" = "--hook" ] && command -v claude >/dev/null 2>&1; then
     # Two hooks may run this at once (the plugin's own and the user-level one from self-update-hook.sh,
     # optivem/claude-skills#158): one updates, the other waits and, finding the install current, stays silent.
-    # A portable mkdir lock (macOS has no flock, optivem/claude-skills#175), stale after 120 s, waits up to 100 s.
+    # A portable lock (macOS has no flock, optivem/claude-skills#175), stale after 1 min, waits up to 100 s: the
+    # file owner in the lock dir, created with bash's noclobber, not mkdir's exit code, which uutils coreutils
+    # (Ubuntu 26.04) also gives when another process created the dir at the same moment (optivem/claude-skills#251).
     local lock="${TMPDIR:-/tmp}/optivem-update.lock.d" waited=0
-    until mkdir "$lock" 2>/dev/null; do
+    until mkdir -p "$lock" 2>/dev/null && (set -C; echo "$$" >"$lock/owner") 2>/dev/null; do
       if [ -n "$(find "$lock" -mmin +1 2>/dev/null)" ]; then rm -rf "$lock"; continue; fi
       sleep 1; waited=$((waited + 1)); [ "$waited" -ge 100 ] && break
     done
