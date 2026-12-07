@@ -2,10 +2,11 @@
 # Commit, then pull and push per the repo's `branchingStrategy` (sync.sh). The plain-git default behind
 # /optivem:commit; it takes the same arguments as a custom `commitCommand`.
 #
-# Usage: commit.sh [--repo <name|path>] [--paths "<paths>"] [--all] [--include-untracked] [--no-push] [--yes] ["message"]
+# Usage: commit.sh [--repo <name|path>] [--paths "<paths>"] [--paths-from <file|->] [--all] [--include-untracked] [--no-push] [--yes] ["message"]
 #   (default)            the current repo
 #   --repo <name|path>   that repo: a folder, or a repo name under the workspace root
 #   --paths "<paths>"    stage and commit only these paths (space-separated; a surgical commit)
+#   --paths-from <file>  the same, one path per line from a file (or - for stdin): no command-line length limit
 #   --all                every git repo in the workspace (ignored with --repo or --paths)
 #   --include-untracked  also stage untracked files (otherwise only tracked ones: git add -u)
 #   --no-push            commit locally only, no pull or push (sync.sh); for a review before pushing
@@ -13,6 +14,9 @@
 # A repo with nothing to commit is still synced. A message is required when a repo has changes.
 # The commit runs under a per-clone lock (a directory under .git) shared with sync.sh, so parallel runs in one
 # clone take turns (optivem/claude-skills#187).
+# Long path lists are staged in chunks of OPTIVEM_PATH_CHUNK (default 50) paths and committed with the paths read
+# from stdin (--pathspec-from-file), so no git command line grows with the list (optivem/claude-skills#286).
+# A .git/index.lock found before staging is never removed: it is reported with the fix and the repo fails.
 # With scaled-trunk-based or feature-branching, committing on <main> is refused: switch to a work branch
 # (issue-<N>-<slug> or feature/<N>-<slug>) first.
 #
@@ -21,13 +25,14 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-repo="" paths="" all=false untracked=false nopush=false msg=""
+repo="" paths="" pathsfrom="" all=false untracked=false nopush=false msg=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) [ -n "${2:-}" ] || usage; repo="$2"; shift 2 ;;
     --paths) [ -n "${2:-}" ] || usage; paths="$2"; shift 2 ;;
+    --paths-from) [ -n "${2:-}" ] || usage; pathsfrom="$2"; shift 2 ;;
     --all) all=true; shift ;;
     --include-untracked) untracked=true; shift ;;
     --no-push) nopush=true; shift ;;
@@ -38,6 +43,14 @@ while [ $# -gt 0 ]; do
   esac
 done
 read -r -a pathv <<<"$paths"
+if [ -n "$pathsfrom" ]; then
+  if [ "$pathsfrom" = - ]; then src=/dev/stdin; else src="$pathsfrom"; fi
+  [ "$src" = /dev/stdin ] || [ -f "$src" ] || { echo "optivem: --paths-from file not found: $pathsfrom" >&2; exit 2; }
+  while IFS= read -r line || [ -n "$line" ]; do line="${line%$'\r'}"; [ -z "$line" ] || pathv+=("$line"); done <"$src"
+  [ ${#pathv[@]} -gt 0 ] && paths="${pathv[*]}"
+fi
+chunk="${OPTIVEM_PATH_CHUNK:-50}"
+case "$chunk" in ''|*[!0-9]*|0) echo "optivem: OPTIVEM_PATH_CHUNK must be a positive number, got '$chunk'" >&2; exit 2 ;; esac
 
 if [ -n "$repo" ]; then
   if [ -d "$repo" ]; then d="$repo"; else d="$(bash "$here/workspace.sh" --root)/$repo" || exit 1; fi
@@ -69,7 +82,11 @@ commit_one() {
   why=""
   branch="$(git -C "$d" symbolic-ref -q --short HEAD)" || { why="failed: detached HEAD; check out a branch first"; return 1; }
   if [ ${#pathv[@]} -gt 0 ]; then
-    changes="$(git -C "$d" status --porcelain -- "${pathv[@]}")"
+    changes="" i=0
+    while [ "$i" -lt ${#pathv[@]} ]; do
+      changes+="$(git -C "$d" status --porcelain -- "${pathv[@]:i:chunk}")"
+      i=$((i + chunk))
+    done
   elif $untracked; then
     changes="$(git -C "$d" status --porcelain)"
   else
@@ -82,15 +99,25 @@ commit_one() {
     why="refused: branchingStrategy is $strategy, so nothing is committed on $branch; switch to a work branch first (git switch -c issue-<N>-<slug>)"
     return 7
   fi
+  # A leftover index.lock (a git process killed mid-run) blocks every git command: report it, never remove it
+  # (a parallel lane may legitimately hold it) (optivem/claude-skills#286).
+  if [ -e "$d/.git/index.lock" ]; then
+    why="failed: $d/.git/index.lock exists. If no git process is running in this clone, remove it (rm \"$d/.git/index.lock\") and run again; otherwise wait for that process"
+    return 1
+  fi
   if [ ${#pathv[@]} -gt 0 ]; then
     # Stage only paths git can still match (on disk or in the index): a path already removed with `git rm`
     # is staged and would make `git add` fail with "pathspec did not match" (optivem/claude-skills#82).
-    local addv=() p
+    local addv=() p i=0
     for p in "${pathv[@]}"; do
       if [ -e "$d/$p" ] || [ -n "$(git -C "$d" ls-files -- "$p")" ]; then addv+=("$p"); fi
     done
-    { [ ${#addv[@]} -eq 0 ] || g add -A -- "${addv[@]}"; } && g commit -q -m "$msg" -- "${pathv[@]}" \
-      || { why="failed: git add/commit"; return 1; }
+    while [ "$i" -lt ${#addv[@]} ]; do
+      g add -A -- "${addv[@]:i:chunk}" || { why="failed: git add"; return 1; }
+      i=$((i + chunk))
+    done
+    printf '%s\n' "${pathv[@]}" | git -C "$d" commit -q -m "$msg" --only --pathspec-from-file=- >&2 \
+      || { why="failed: git commit"; return 1; }
   else
     if $untracked; then g add -A; else g add -u; fi || { why="failed: git add"; return 1; }
     g commit -q -m "$msg" || { why="failed: git commit"; return 1; }

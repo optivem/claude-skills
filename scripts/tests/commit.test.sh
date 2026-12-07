@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Tests for scripts/commit.sh with long path lists and a leftover index.lock (optivem/claude-skills#286): a list
+# of 300 paths is staged in chunks (a stubbed git logs how many paths each `add` got, none over the chunk size),
+# --paths-from reads the list from a file or stdin, a deleted path in the list still commits, and a stale
+# .git/index.lock fails the repo with the fix, is left in place, and leaves no optivem.lock behind.
+# Local bare repo as origin, no network. Run: bash scripts/tests/commit.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home"; mkdir -p "$HOME"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+pass=0; fail=0
+check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
+
+git init -q --bare -b main "$tmp/origin.git"
+git clone -q "$tmp/origin.git" "$tmp/w" 2>/dev/null
+cd "$tmp/w" || exit 1
+echo gone >gone.txt; git add gone.txt; git commit -q -m init && git push -q -u origin main
+
+# Stubbed git: logs the number of pathspecs after `--` of every add.
+real="$(command -v git)"; log="$tmp/add.log"; mkdir -p "$tmp/bin"
+cat >"$tmp/bin/git" <<STUB
+#!/usr/bin/env bash
+a=("\$@"); i=0
+while [ "\$i" -lt \${#a[@]} ]; do
+  case "\${a[\$i]}" in -C|-c) i=\$((i + 2)) ;; -*) i=\$((i + 1)) ;; *) break ;; esac
+done
+if [ "\${a[\$i]:-}" = add ]; then n=0; seen=false; for x in "\${a[@]}"; do if \$seen; then n=\$((n + 1)); fi; [ "\$x" = -- ] && seen=true; done; echo "\$n" >>"$log"; fi
+exec "$real" "\$@"
+STUB
+chmod +x "$tmp/bin/git"
+
+# 300 paths as --paths, chunk size 40.
+list=""; for i in $(seq 1 300); do echo "$i" >"f$i.txt"; list="$list f$i.txt"; done
+rm gone.txt; list="$list gone.txt"
+out="$(PATH="$tmp/bin:$PATH" OPTIVEM_PATH_CHUNK=40 bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --paths "$list" "many via paths" 2>&1)"; rc=$?
+check "300 paths via --paths exit 0" '[ "$rc" -eq 0 ] || { echo "$out"; false; }'
+check "add was chunked" '[ "$(wc -l <"$log")" -ge 8 ] && [ "$(sort -n "$log" | tail -1)" -le 40 ]'
+check "all 301 paths in one commit" '[ "$(git show --name-only --format= HEAD | wc -l)" -eq 301 ] && [ "$(git log --format=%s -1)" = "many via paths" ]'
+check "pushed" '[ "$(git rev-list --count @{u}..HEAD)" -eq 0 ]'
+check "locks released" '[ ! -e .git/optivem.lock ] && [ ! -e .git/index.lock ]'
+
+# --paths-from a file, then stdin.
+for i in $(seq 1 120); do echo "$i" >"g$i.txt"; done
+seq 1 120 | sed 's/^/g/; s/$/.txt/' >"$tmp/paths"
+out="$(OPTIVEM_PATH_CHUNK=40 bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --no-push --paths-from "$tmp/paths" "from file" 2>&1)"; rc=$?
+check "--paths-from file exits 0" '[ "$rc" -eq 0 ] || { echo "$out"; false; }'
+check "--paths-from file committed 120 paths" '[ "$(git show --name-only --format= HEAD | wc -l)" -eq 120 ]'
+for i in $(seq 1 30); do echo "$i" >"h$i.txt"; done
+out="$(seq 1 30 | sed 's/^/h/; s/$/.txt/' | bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --no-push --paths-from - "from stdin" 2>&1)"; rc=$?
+check "--paths-from stdin exits 0" '[ "$rc" -eq 0 ] || { echo "$out"; false; }'
+check "--paths-from stdin committed 30 paths" '[ "$(git show --name-only --format= HEAD | wc -l)" -eq 30 ]'
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --paths-from "$tmp/missing" "x" 2>&1)"; rc=$?
+check "--paths-from missing file exits 2" '[ "$rc" -eq 2 ] && [[ "$out" == *"not found"* ]]'
+
+# A stale index.lock: reported with the fix, left in place, the clone's own lock released.
+echo new >new.txt; touch .git/index.lock
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --no-push --paths new.txt "locked" 2>&1)"; rc=$?
+check "stale index.lock fails the repo" '[ "$rc" -eq 1 ]'
+check "stale index.lock reported with the fix" '[[ "$out" == *"index.lock exists"*"remove it"* ]]'
+check "stale index.lock left in place" '[ -f .git/index.lock ]'
+check "own lock released after the failure" '[ ! -e .git/optivem.lock ]'
+rm -f .git/index.lock
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --no-push --paths new.txt "unlocked" 2>&1)"; rc=$?
+check "commits again once the lock is gone" '[ "$rc" -eq 0 ] && [ "$(git log --format=%s -1)" = unlocked ]'
+
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]
