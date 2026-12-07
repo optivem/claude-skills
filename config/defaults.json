@@ -26,5 +26,9 @@
   "pluginAutoUpdate": true,
   "atdd": false,
   "acceptanceTestPaths": [],
-  "reviewGate": "code"
+  "reviewGate": "code",
+  "sonar": {
+    "enabled": false,
+    "minSeverity": "INFO"
+  }
 }
