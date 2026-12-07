@@ -54,3 +54,6 @@ repo_of() {
 nb_jq='def not_before: [(. // "") | gsub("\r"; "") | split("\n")[]
   | capture("^[[:space:]]*(- )?([*][*])?[Nn]ot [Bb]efore:?([*][*])?:?[[:space:]]*`?v?(?<v>[0-9]+([.][0-9]+){0,2}(-[0-9A-Za-z.-]+)?)")
   | .v] | .[0]; '
+# jq: `outside` is true for an author association that is not OWNER, MEMBER or COLLABORATOR (null counts as outside),
+# an issue opened by an outside account: untrusted, never workable (optivem/claude-skills#290). Prepend "$outside_jq".
+outside_jq='def outside: ((. // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not); '

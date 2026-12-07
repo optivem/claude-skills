@@ -7,9 +7,11 @@
 #   list <status> [--json]    print the open issues in that status, in board order: <item-id> <ref> <title>
 #                             (<ref> is #N for the repo's own issues, owner/repo#N for others).
 #                             --json: one JSON object per line (JSON Lines) with the fields of `priority.sh open-list`
-#                             {number, title, priority, labels, assignees, created_at, updated_at, workable, not_before} plus
+#                             {number, title, priority, labels, assignees, created_at, updated_at, workable, not_before,
+#                             author_association, outside} plus
 #                             ref (owner/repo#N) and, on a board, item (the board item id); workable: unassigned and
-#                             not labelled parked, human or discussion; the text output stays the
+#                             not labelled parked, human or discussion, and not opened by an outside account
+#                             (author not OWNER, MEMBER or COLLABORATOR: untrusted, optivem/claude-skills#290); the text output stays the
 #                             default for existing callers (optivem/claude-skills#180)
 #   move <item> <status>      set the item's Status. When the board can't be reached (exit 5) and the clone has
 #                             .github/workflows/board-move.yml, dispatches that workflow instead (REST) for an issue
@@ -139,16 +141,16 @@ label_mode() {
       [ "$label" != "$(label_of backlog)" ] || [ "$label" = "$(label_of ready)" ] || intake=1
       if [ "$intake" -eq 1 ]; then set -- -f state=open; else set -- -f state=open -f labels="$label"; fi
       items="$(ghs api -X GET --paginate "repos/$slug/issues" "$@" -f per_page=100 \
-        --jq '.[] | select(.pull_request | not) | {number, title, body, created_at, updated_at, labels: [.labels[].name],
+        --jq '.[] | select(.pull_request | not) | {number, title, body, created_at, updated_at, labels: [.labels[].name], author_association,
                 assignees: [.assignees[].login], l: [.labels[].name | ascii_downcase],
                 p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
         || die "could not list the open issues of $slug labelled '$label'"
-      [ -z "$items" ] || jqr -s --arg r "$slug" --arg w "$label" --argjson i "$intake" --argjson j "$json" "$nb_jq"'
+      [ -z "$items" ] || jqr -s --arg r "$slug" --arg w "$label" --argjson i "$intake" --argjson j "$json" "$nb_jq$outside_jq"'
         map(select((.l | index([$w | ascii_downcase])) or ($i == 1 and (.l | all(startswith("status: ") | not)))))
         | sort_by([.p, .created_at]) | .[]
-        | if $j == 1 then {number, title, priority: .p, labels, assignees, created_at, updated_at, ref: "\($r)#\(.number)",
-            workable: ((.assignees | length) == 0 and (any(.labels[]; ascii_downcase | IN("parked", "human", "discussion")) | not)),
-            not_before: (.body | not_before)} | tojson
+        | if $j == 1 then (.author_association | outside) as $o | {number, title, priority: .p, labels, assignees, created_at, updated_at, ref: "\($r)#\(.number)",
+            workable: (($o | not) and (.assignees | length) == 0 and (any(.labels[]; ascii_downcase | IN("parked", "human", "discussion")) | not)),
+            not_before: (if $o then null else .body | not_before end), author_association: (.author_association // null), outside: $o} | tojson
           else "\($r)#\(.number) #\(.number) \(.title)" end' <<<"$items"
       ;;
     move)
@@ -351,18 +353,18 @@ case "$cmd" in
 query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after:$after,orderBy:{field:POSITION,direction:ASC}){
   pageInfo{hasNextPage endCursor}
   nodes{id fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}
-    content{... on Issue{number title '"$body"' state createdAt updatedAt repository{nameWithOwner}
+    content{... on Issue{number title '"$body"' authorAssociation state createdAt updatedAt repository{nameWithOwner}
       labels(first:50){nodes{name}} assignees(first:20){nodes{login}}}}}}}}}')" \
         || die "could not read the items of $board_name"
-      jqr --arg s "$status_name" --arg r "$slug" --argjson j "$json" "$nb_jq"'.data.node.items.nodes[]
+      jqr --arg s "$status_name" --arg r "$slug" --argjson j "$json" "$nb_jq$outside_jq"'.data.node.items.nodes[]
         | select(.fieldValueByName.name == $s and .content.state == "OPEN")
         | if $j == 1 then .content as $c | [$c.labels.nodes[].name] as $l | [$c.assignees.nodes[].login] as $a
-            | {number: $c.number, title: $c.title,
+            | ($c.authorAssociation | outside) as $o | {number: $c.number, title: $c.title,
                priority: ([$l[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
                labels: $l, assignees: $a, created_at: $c.createdAt, updated_at: $c.updatedAt,
                ref: "\($c.repository.nameWithOwner)#\($c.number)", item: .id,
-               workable: (($a | length) == 0 and (any($l[]; ascii_downcase | IN("parked", "human", "discussion")) | not)),
-               not_before: ($c.body | not_before)} | tojson
+               workable: (($o | not) and ($a | length) == 0 and (any($l[]; ascii_downcase | IN("parked", "human", "discussion")) | not)),
+               not_before: (if $o then null else $c.body | not_before end), author_association: ($c.authorAssociation // null), outside: $o} | tojson
           else "\(.id) \(if .content.repository.nameWithOwner == $r then "" else .content.repository.nameWithOwner end)#\(.content.number) \(.content.title)" end' <<<"$page"
       [ "$(jqr '.data.node.items.pageInfo.hasNextPage' <<<"$page")" = true ] || break
       after="$(jqr '.data.node.items.pageInfo.endCursor' <<<"$page")"

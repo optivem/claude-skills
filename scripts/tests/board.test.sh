@@ -21,11 +21,11 @@ if [ "$graphql" -eq 1 ]; then
     *projectsV2*) echo '{"data":{"repository":{"projectsV2":{"nodes":[{"id":"P1","number":1,"title":"B","url":"u","closed":false,"owner":{"login":"o"},"field":{"id":"F1","options":[{"id":"O1","name":"Ready"},{"id":"O2","name":"Backlog"}]}}]}}}}' ;;
     *) cat <<'JSON'
 {"data":{"node":{"items":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
- {"id":"PVTI_a","fieldValueByName":{"name":"Ready"},"content":{"number":7,"title":"mine","body":"**Not before** 2.7.0","state":"OPEN","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-02-01T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"P1"}]},"assignees":{"nodes":[]}}},
- {"id":"PVTI_b","fieldValueByName":{"name":"Ready"},"content":{"number":3,"title":"other repo","state":"OPEN","createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-02-02T00:00:00Z","repository":{"nameWithOwner":"o/x"},"labels":{"nodes":[{"name":"parked"}]},"assignees":{"nodes":[{"login":"someone"}]}}},
- {"id":"PVTI_h","fieldValueByName":{"name":"Ready"},"content":{"number":11,"title":"human","state":"OPEN","createdAt":"2026-01-04T00:00:00Z","updatedAt":"2026-02-04T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"human"}]},"assignees":{"nodes":[]}}},
- {"id":"PVTI_d","fieldValueByName":{"name":"Ready"},"content":{"number":12,"title":"discussion","state":"OPEN","createdAt":"2026-01-05T00:00:00Z","updatedAt":"2026-02-05T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"discussion"}]},"assignees":{"nodes":[]}}},
- {"id":"PVTI_c","fieldValueByName":{"name":"Backlog"},"content":{"number":9,"title":"not ready","state":"OPEN","createdAt":"2026-01-03T00:00:00Z","updatedAt":"2026-02-03T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[]},"assignees":{"nodes":[]}}}]}}}}
+ {"id":"PVTI_a","fieldValueByName":{"name":"Ready"},"content":{"number":7,"title":"mine","authorAssociation":"MEMBER","body":"**Not before** 2.7.0","state":"OPEN","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-02-01T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"P1"}]},"assignees":{"nodes":[]}}},
+ {"id":"PVTI_b","fieldValueByName":{"name":"Ready"},"content":{"number":3,"title":"other repo","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-02-02T00:00:00Z","repository":{"nameWithOwner":"o/x"},"labels":{"nodes":[{"name":"parked"}]},"assignees":{"nodes":[{"login":"someone"}]}}},
+ {"id":"PVTI_h","fieldValueByName":{"name":"Ready"},"content":{"number":11,"title":"human","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-04T00:00:00Z","updatedAt":"2026-02-04T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"human"}]},"assignees":{"nodes":[]}}},
+ {"id":"PVTI_d","fieldValueByName":{"name":"Ready"},"content":{"number":12,"title":"discussion","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-05T00:00:00Z","updatedAt":"2026-02-05T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"discussion"}]},"assignees":{"nodes":[]}}},
+ {"id":"PVTI_c","fieldValueByName":{"name":"Backlog"},"content":{"number":9,"title":"not ready","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-03T00:00:00Z","updatedAt":"2026-02-03T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[]},"assignees":{"nodes":[]}}}]}}}}
 JSON
     ;;
   esac
@@ -37,12 +37,12 @@ case "$path" in
 esac
 cat <<'JSON' | jq -r "$filter"
 [
- {"number":1,"title":"plain","body":"Not before: v3.0.0","labels":[{"name":"status: ready"}],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
- {"number":2,"title":"urgent","labels":[{"name":"status: ready"},{"name":"P0"}],"assignees":[{"login":"someone"}],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
- {"number":3,"title":"a PR","labels":[{"name":"status: ready"}],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
- {"number":4,"title":"parked","labels":[{"name":"status: ready"},{"name":"Parked"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
- {"number":5,"title":"human","labels":[{"name":"status: ready"},{"name":"human"}],"assignees":[],"created_at":"2026-04-01T00:00:00Z","updated_at":"2026-11-05T00:00:00Z"},
- {"number":6,"title":"discussion","labels":[{"name":"status: ready"},{"name":"Discussion"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"}
+ {"number":1,"title":"plain","author_association":"MEMBER","body":"Not before: v3.0.0","labels":[{"name":"status: ready"}],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
+ {"number":2,"title":"urgent","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"P0"}],"assignees":[{"login":"someone"}],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
+ {"number":3,"title":"a PR","author_association":"MEMBER","labels":[{"name":"status: ready"}],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
+ {"number":4,"title":"parked","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"Parked"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
+ {"number":5,"title":"human","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"human"}],"assignees":[],"created_at":"2026-04-01T00:00:00Z","updated_at":"2026-11-05T00:00:00Z"},
+ {"number":6,"title":"discussion","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"Discussion"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"}
 ]
 JSON
 SH
