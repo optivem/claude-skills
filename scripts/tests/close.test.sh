@@ -8,6 +8,8 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
+export HOME="$tmp/home"; mkdir -p "$HOME"
+export OPTIVEM_STATUS_SOURCE=board   # the cases below close on a board: no status label is touched
 
 # gh stub: o/r#1 is open, o/r#2 closed; every call is logged to $STUB_DIR/calls.
 cat > "$tmp/bin/gh" <<'SH'
@@ -18,6 +20,11 @@ case "$*" in
   "api repos/o/r/issues/2 --jq .state") echo closed ;;
   "api repos/o/r/issues/1/comments -F body=@"*) echo https://x ;;
   "api -X PATCH repos/o/r/issues/1 "*) echo closed ;;
+  "api repos/o/r/issues/1 --jq .labels[].name") printf "%s
+" "status: in-progress" "P1" ;;
+  "api repos/o/r/labels/status%3A%20done") echo "{}" ;;
+  "api -X POST repos/o/r/issues/1/labels -f labels[]=status: done") echo "{}" ;;
+  "api -X DELETE repos/o/r/issues/1/labels/status%3A%20in-progress") echo "{}" ;;
   *) echo "gh stub: unexpected: $*" >&2; exit 1 ;;
 esac
 SH
@@ -51,6 +58,20 @@ case="bad reason"
 run o/r#1 "$tmp/c.md" --reason wontfix
 ok "usage exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 ok "no gh call" "$([ ! -f "$STUB_DIR/calls" ]; echo $?)"
+
+case="label mode moves the closed ticket to done (optivem/claude-skills#355)"
+export OPTIVEM_STATUS_SOURCE=labels
+run o/r#1 "$tmp/c.md"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "closed first, then the done label added" "$(grep -n . "$STUB_DIR/calls" | grep -F -e PATCH -e "=status: done" | cut -d: -f2- | head -1 | grep -q PATCH; echo $?)"
+ok "done label added" "$(grep -qF "POST repos/o/r/issues/1/labels -f labels[]=status: done" "$STUB_DIR/calls"; echo $?)"
+ok "in-progress label removed" "$(grep -q "DELETE repos/o/r/issues/1/labels/status%3A%20in-progress" "$STUB_DIR/calls"; echo $?)"
+ok "says moved" "$(grep -q "moved o/r#1 to done" <<<"$out"; echo $?)"
+
+case="label mode, already closed: no label write"
+run o/r#2 "$tmp/c.md"
+ok "no label write" "$(! grep -q labels "$STUB_DIR/calls"; echo $?)"
+export OPTIVEM_STATUS_SOURCE=board
 
 echo "close: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

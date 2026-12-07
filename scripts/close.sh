@@ -7,6 +7,8 @@
 #   <comment-file>   the closing comment's body (e.g. "Done in <sha>."); posted first
 #   --reason         the close reason (default completed; /optivem:triage uses not_planned for obsolete and duplicates)
 # An issue already closed is left as it is (no comment); prints `closed <ref>` or `already closed <ref>`.
+# In label mode (statusSource labels) the closed issue's `status:` label is then swapped to `statuses.done` (settings
+# are read from the current directory; on a board its Item closed workflow does this).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 5 the repo isn't attached to this session (cloud session).
 set -euo pipefail
@@ -43,3 +45,19 @@ ghs api "repos/$repo/issues/$num/comments" -F "body=@$file" --jq .html_url >/dev
 ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f "state_reason=$reason" --jq .state >/dev/null \
   || die "commented, but could not close $repo#$num"
 echo "closed $repo#$num"
+
+# Label mode (statusSource labels) has no "Item closed" workflow, so swap the status label to `statuses.done` here,
+# or the closed ticket keeps `status: in-progress` (optivem/claude-skills#355). On a board nothing is written: its
+# Item closed workflow moves the item. Settings are read from the current directory.
+[ "${OPTIVEM_STATUS_SOURCE:-}" != board ] || exit 0   # pinned to the board: nothing to swap
+errf="$(mktemp)"
+if ! src="$(bash "$here/board.sh" -R "$repo" source 2>"$errf")"; then
+  echo "optivem: closed $repo#$num, but could not tell where its status lives, so it was not moved to done: $(tr '\n' ' ' <"$errf")" >&2
+  rm -f "$errf"; exit 0
+fi
+rm -f "$errf"
+if [ "$src" = labels ]; then
+  bash "$here/board.sh" -R "$repo" move "$repo#$num" done >/dev/null \
+    || die "closed $repo#$num, but could not move it to done (its status label is unchanged)"
+  echo "moved $repo#$num to done"
+fi
