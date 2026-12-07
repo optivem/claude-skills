@@ -12,4 +12,4 @@ Reply in one or two lines, nothing else:
 
 - Up to date: `optivem <installed>: the latest version (main is <latest>).`
 - `on_disk` set: `optivem <installed> is loaded; <on_disk> is installed - run /reload-plugins (cloud session: start a new session).`
-- Update available: `optivem <installed>: a newer version is out, the latest is <latest> on main - /optivem:setup --update, then /reload-plugins (cloud session: a new session updates it).`
+- Update available: `optivem <installed>: a newer version is out, the latest is <latest> on main - /optivem:update, then /reload-plugins (cloud session: a new session updates it).`

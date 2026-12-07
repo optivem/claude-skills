@@ -23,7 +23,7 @@ CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 vc
 check "cloud, stale: claude plugin update, then a new session" 'grep -qF "Update: claude plugin update optivem@claude-skills, then a new session" <<<"$out"'
 check "cloud, stale: no setup in the hint" '! grep -q "optivem:setup" <<<"$out"'
 (unset CLAUDE_CODE_REMOTE; STUB_LATEST=2.1.0 vc; echo "$out") > "$tmp/out"; out="$(cat "$tmp/out")"
-check "computer, stale: /optivem:setup --update, then /reload-plugins, no new session" 'grep -qF "/optivem:setup --update, then /reload-plugins" <<<"$out" && ! grep -q "new session" <<<"$out"'
+check "computer, stale: /optivem:update, then /reload-plugins, no new session" 'grep -qF "/optivem:update, then /reload-plugins" <<<"$out" && ! grep -q "new session" <<<"$out"'
 CLAUDE_CODE_REMOTE=true STUB_LATEST=2.0.0 vc
 check "cloud, current: silent (no new session asked)" '[ -z "$out" ]'
 

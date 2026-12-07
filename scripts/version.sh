@@ -129,7 +129,7 @@ quick_check() {
   fi
   # The hint names this session's own way only: a cloud session needs a new session only because the plugin changed
   # (optivem/claude-skills#189); setup is never part of it there.
-  local how="Update: /optivem:setup --update, then /reload-plugins."
+  local how="Update: /optivem:update, then /reload-plugins."
   [ "${CLAUDE_CODE_REMOTE:-}" = true ] && how="Update: claude plugin update optivem@claude-skills, then a new session (it loads the new version)."
   line="optivem plugin $installed: a newer version is out, the latest is $latest on main. $how"
   if [ "$hook" = "--hook" ] && [ "$(bash "$here/config.sh" --get pluginAutoUpdate 2>/dev/null | tr -d '\r')" = false ]; then

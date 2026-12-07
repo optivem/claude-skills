@@ -313,7 +313,7 @@ inst="$(sed -n 's/^installed=//p' <<<"$v")" latest="$(sed -n 's/^latest=//p' <<<
 case "$(sed -n 's/^status=//p' <<<"$v")" in
   up-to-date) ok "plugin: $inst installed, $latest on main" ;;
   update-available)
-    msg="plugin: installed $inst is older than $latest on main, so this run would follow outdated skills; /optivem:implement updates it (version.sh update) and continues on the new copy's skill files (by hand: /optivem:setup --update, then /reload-plugins)"
+    msg="plugin: installed $inst is older than $latest on main, so this run would follow outdated skills; /optivem:implement updates it (version.sh update) and continues on the new copy's skill files (by hand: /optivem:update, then /reload-plugins)"
     [ "${CLAUDE_CODE_REMOTE:-}" = true ] && msg="${msg% (by hand:*} (by hand: claude plugin update optivem@claude-skills, then a new session)"
     $own && msg="$msg; this is the plugin's own repo: for this run, follow the clone's skills/ and agents/ files, not the installed copy"
     warn "$msg" ;;

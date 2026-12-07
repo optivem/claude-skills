@@ -1,7 +1,7 @@
 ---
 name: setup
-description: Check the optivem plugin's prerequisites and create or update its settings files (user and repo), working out values from the board and workspace; apply a one-sentence settings change; or, with --update, update the plugin.
-argument-hint: "[repo-dir] [--user-only | --repo-only] | \"<change>\" | --update"
+description: Check the optivem plugin's prerequisites and create or update its settings files (user and repo), working out values from the board and workspace; apply a one-sentence settings change.
+argument-hint: "[repo-dir] [--user-only | --repo-only] | \"<change>\""
 disable-model-invocation: true
 ---
 
@@ -9,7 +9,7 @@ Set up the plugin's settings for this user and, optionally, for one repo. Setup 
 
 **Version first**: follow [version-first.md](../version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
-`$ARGUMENTS`: an optional repo folder (default: the current repo), and `--user-only` or `--repo-only` to limit what gets written. An argument that is a sentence rather than a folder or flag is a **change** (e.g. `"turn off In Review, except shop"`): skip to [Change on request](#change-on-request). `--update` only updates the plugin: follow [update.md](update.md) and stop.
+`$ARGUMENTS`: an optional repo folder (default: the current repo), and `--user-only` or `--repo-only` to limit what gets written. An argument that is a sentence rather than a folder or flag is a **change** (e.g. `"turn off In Review, except shop"`): skip to [Change on request](#change-on-request).
 
 Validate any settings file before writing it: write its proposed content to a temp file and run `bash "$S/config.sh" --validate <file>` (exit 1 lists each key or type that breaks `config/schema.json`). Fix the proposal; never write a file that fails.
 
