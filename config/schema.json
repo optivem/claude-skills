@@ -97,7 +97,7 @@
         "null"
       ],
       "minimum": 1,
-      "description": "Most issues one /optivem:implement run takes from the ready queue (or the open list). null = no limit: the whole queue."
+      "description": "Most issues one /optivem:implement run takes from the ready queue (or the open list). null = no limit: the whole queue, never a batch the run picks itself. --top <N> overrides it for one run."
     },
     "refineLimit": {
       "type": [
