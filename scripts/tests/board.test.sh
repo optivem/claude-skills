@@ -32,9 +32,7 @@ JSON
   exit 0
 fi
 case "$path" in
-  repos/o/r/labels*) printf '%s
-' "status: backlog" "status: ready" "status: in-progress"; exit 0 ;;
-' "status: backlog" "status: ready" "status: in-progress" | jq -R . | jq -rs "map(select(. != \"\")) | .[]" | sed 's/^/ /;s/^ //' ; exit 0 ;;
+  repos/o/r/labels*) printf '%s\n' "status: backlog" "status: ready" "status: in-progress"; exit 0 ;;
   repos/o/r/issues) ;;
   *) echo "gh stub: unexpected path: $path" >&2; exit 1 ;;
 esac
