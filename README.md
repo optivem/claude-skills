@@ -154,13 +154,15 @@ A `PermissionDenied` hook (`scripts/record-denial.sh`) records each call that au
 
 ### Allow the commit, sync and close scripts
 
-In auto mode Claude Code judges each shell call on its own, and it has refused unattended commits (even through `scripts/commit.sh`) and closing a finished or approved ticket while letting the same command through elsewhere. An explicit allow rule is resolved before that check, so commits and closes stop being refused (closes go through `scripts/close.sh`, which comments, then closes). `/optivem:setup` offers to add these to the repo's `.claude/settings.json` (committed, so cloud sessions read it; your `~/.claude/settings.json` is the alternative):
+In auto mode Claude Code judges each shell call on its own, and it has refused unattended commits (even through `scripts/commit.sh`) and closing a finished or approved ticket while letting the same command through elsewhere. An explicit allow rule is resolved before that check, so commits and closes stop being refused (closes go through `scripts/close.sh`, which comments, then closes). `/optivem:setup` checks for them and, on one yes per computer, adds them to your `~/.claude/settings.json`, so they cover every repo on that computer and survive plugin updates:
 
 ```json
 { "permissions": { "allow": ["Bash(bash */scripts/commit.sh*)", "Bash(bash */scripts/sync.sh*)", "Bash(bash */scripts/close.sh*)"] } }
 ```
 
-To check: run `/permissions` in a session and look for the three rules under **Allow**. Without them, `/optivem:implement` parks a ticket whose commit is refused, leaves a ticket whose close is refused open under **Needs your attention** with the ready-to-run `close.sh` command, and carries on with the others.
+With a custom `commitCommand` or `syncCommand` (e.g. a gh extension's `commit` and `sync`), the run commits and syncs through it, so setup adds a rule for each too, e.g. `"Bash(gh optivem commit*)"`. In a cloud session your user file isn't kept: the rules go in the environment's setup script, or in the repo's committed `.claude/settings.json`. `/optivem:implement` never asks about them: when some are missing it says so once under FYI, with this fix.
+
+To check: `bash scripts/preflight.sh --allow-rules <repo>` (from the plugin folder) prints the rules still missing, nothing when all are there; or run `/permissions` in a session and look for them under **Allow**. Without them, `/optivem:implement` parks a ticket whose commit is refused, leaves a ticket whose close is refused open under **Needs your attention** with the ready-to-run `close.sh` command, and carries on with the others.
 
 ### Unattended morning run
 
@@ -176,7 +178,7 @@ optivem-morning -C ~/code/api --workspace     # every repo in the workspace
 
 It runs `claude -p "/optivem:implement --unattended ..." --permission-mode auto --max-turns 300 --max-budget-usd 25`, plus `--permission-prompts none` (Claude Code v2.1.259+; on older versions update Claude Code to get it) so a call that would prompt is denied instead of waiting. Change the limits with `--max-turns N` and `--max-budget-usd X`; the budget is a client-side estimate that includes subagents and can overshoot. The limits apply per cycle. `--dry-run` prints the command and the cycle cap.
 
-With `--unattended` nobody answers questions: it parks each ticket with an open decision (with its recommended answer), parks a ticket whose commit is refused, and works the rest (see `implement` above). It posts the final summary, with its **Needs your attention** list, on the tracking issue, so you can read it from your phone. Add the allow rules above first; the run starts with `scripts/preflight.sh`, which lists what is missing (an interactive `/optivem:implement` shows it among its up-front questions).
+With `--unattended` nobody answers questions: it parks each ticket with an open decision (with its recommended answer), parks a ticket whose commit is refused, and works the rest (see `implement` above). It posts the final summary, with its **Needs your attention** list, on the tracking issue, so you can read it from your phone. Add the allow rules above first (`/optivem:setup`, once per computer); the run starts with `scripts/preflight.sh`, which lists what is missing (an interactive `/optivem:implement` asks about what you can fix now among its up-front questions; missing allow rules only show under FYI).
 
 To start it every morning, use a local scheduled task, since the session needs your clones and your `gh` login:
 

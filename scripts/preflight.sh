@@ -4,18 +4,23 @@
 # from this session: report it once, ask nothing), `warn <check>: ...` (the run continues without it, and the user can
 # fix it now: ask) or `fail <check>: ...` (the run can't work).
 #
-# Usage: preflight.sh [--workspace] [clone-dir...] | preflight.sh --needs [clone-dir...]
+# Usage: preflight.sh [--workspace] [clone-dir...] | preflight.sh --needs|--allow-rules [clone-dir...]
 #   clone-dir    the repos to check (default: the current directory's repo)
 #   --workspace  check every repo in `workspace.sh --code-workspace`, and list folders named there with no clone
 #   --needs      only print what a cloud environment needs for these repos (/optivem:setup), from the same detection, one per line:
 #                `toolchain <name> installed|missing <install line, or - for docker>`, `host <host> reachable|blocked
 #                toolchain:<name>|image:<image,...>` (each needed toolchain's download hosts, each image registry), `skip <image>`
 #                (an image named through a variable); exit 0
+#   --allow-rules  only print the allow rules these repos' commits, syncs and closes need that no settings file has yet, one
+#                per line (the plugin's commit, sync and close scripts, plus `Bash(<command>*)` for a custom commitCommand or
+#                syncCommand), for /optivem:setup to write into ~/.claude/settings.json; nothing printed: all there; exit 0
 #
 # Checks (the plugin line first): settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
 # gh login and token scopes (REST), push access per repo, where statuses live (`board.sh source`: labels -> one
 # `status:` line, naming any status label still to create; board -> its reachability, `board.sh find`: exit 3/4/5),
-# the commit/sync/close allow rules (<repo>/.claude/settings*.json or ~/.claude/settings.json), the `parked` label per repo,
+# the commit/sync/close allow rules and one per custom commitCommand/syncCommand (~/.claude/settings.json or
+# <repo>/.claude/settings*.json; missing: `info`, never asked, since /optivem:setup writes them once per computer,
+# optivem/claude-skills#200, #234), the `parked` label per repo,
 # a leftover .github/workflows/implement-issues.yml (renamed implement.yml in 2.0.0, optivem/claude-skills#181),
 # in a cloud session (CLAUDE_CODE_REMOTE=true) the toolchains the repos' files ask for (dotnet, java, node, docker; a missing
 # one: its download hosts are probed, all reachable: `info toolchain` with the install line the run runs itself, a blocked
@@ -35,13 +40,14 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '7,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-ws=false needs_mode=false dirs=()
+ws=false needs_mode=false rules_mode=false dirs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --workspace) ws=true; shift ;;
     --needs) needs_mode=true; shift ;;
+    --allow-rules) rules_mode=true; shift ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) dirs+=("$1"); shift ;;
@@ -251,6 +257,34 @@ if $needs_mode; then
   exit 0
 fi
 
+# Allow rules (optivem/claude-skills#57, #234): the plugin's commit, sync and close scripts, and a custom commitCommand or
+# syncCommand, which commits and syncs in their place.
+need_rules() { # <clone top>: every allow rule its runs need, one per line
+  printf '%s\n' 'Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/close.sh*)'
+  local k c
+  for k in commitCommand syncCommand; do
+    c="$(bash "$here/config.sh" --get "$k" "$1" 2>/dev/null | tr -d '\r' || true)"
+    [ -z "$c" ] || printf 'Bash(%s*)\n' "$c"
+  done
+}
+lacks_rules() { # <clone top>: the needed rules that none of ~/.claude/settings.json, <repo>/.claude/settings{,.local}.json has
+  local have r
+  have="$(for f in "$HOME/.claude/settings.json" "$1/.claude/settings.json" "$1/.claude/settings.local.json"; do
+    [ -f "$f" ] && jq -r '(.permissions.allow // [])[]' "$f" 2>/dev/null | tr -d '\r'; done)"
+  while IFS= read -r r; do grep -qxF -- "$r" <<<"$have" || echo "$r"; done < <(need_rules "$1")
+}
+
+# --allow-rules (optivem/claude-skills#234): the rules still missing, for /optivem:setup; no other check.
+if $rules_mode; then
+  { $ws || $needs_mode; } && usage
+  [ ${#dirs[@]} -gt 0 ] || dirs=(.)
+  for d in "${dirs[@]}"; do
+    top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { echo "$d is not a git clone" >&2; exit 2; }
+    lacks_rules "$top"
+  done | awk '!seen[$0]++'
+  exit 0
+fi
+
 if $ws; then
   [ ${#dirs[@]} -eq 0 ] || usage
   list="$(bash "$here/workspace.sh" --code-workspace 2>/dev/null)" || { fail "workspace: workspace.sh failed; run it to see why"; list=; }
@@ -308,16 +342,10 @@ else
   fail "gh: gh api user failed; run gh auth login"
 fi
 
-rules=('Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/close.sh*)')
-has_rules() { # <settings file>: every allow rule present
-  [ -f "$1" ] && jq -e --argjson r "$(printf '%s\n' "${rules[@]}" | jq -R . | jq -s .)" \
-    '(.permissions.allow // []) as $a | all($r[]; . as $x | $a | index($x))' "$1" >/dev/null 2>&1
-}
 slugs=()
 
 
 cloud=false; [ "${CLAUDE_CODE_REMOTE:-}" = true ] && cloud=true
-user_rules=false; has_rules "$HOME/.claude/settings.json" && user_rules=true
 
 for d in "${dirs[@]}"; do
   top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { fail "clone: $d is not a git clone"; continue; }
@@ -382,10 +410,12 @@ for d in "${dirs[@]}"; do
     [ -f "$top/.github/workflows/$old" ] && warn "workflow $name: .github/workflows/$old is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup replaces it with implement.yml (or delete it)"
   done
 
-  if $user_rules || has_rules "$top/.claude/settings.json" || has_rules "$top/.claude/settings.local.json"; then
-    ok "allow rules $name: commit.sh, sync.sh and close.sh"
+  # Missing rules are info, never a question (optivem/claude-skills#200): setup writes them once per computer (#234).
+  missing_rules="$(lacks_rules "$top" | paste -sd, - | sed 's/,/, /g')"
+  if [ -z "$missing_rules" ]; then
+    ok "allow rules $name: commits, syncs and closes are allowed"
   else
-    warn "allow rules $name: commit.sh/sync.sh/close.sh not all allowed; auto mode may refuse commits and closes (README: Allow the commit, sync and close scripts; /optivem:setup adds them)"
+    info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then parks that ticket, or leaves it open with the close command); fix: /optivem:setup adds them to ~/.claude/settings.json once per computer (README: Allow the commit, sync and close scripts)"
   fi
 done
 
