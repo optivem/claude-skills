@@ -34,7 +34,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 Short, so it reads on a phone (optivem/claude-skills#153). Generic for any repo and workflow: no workflow gets special treatment.
 
 - **Any pipeline red**: only the failures, one line each: `<owner/repo>` (`--workspace` only) `<workflow>` `<short commit>`: `<first real error>` (tracked: `<owner/repo>#N` | untracked); then *"Next: `/optivem:implement`"* (with the scope flag used). Nothing else: no verdict section, ticket counts, waiting items, parked list or last run.
-- **All green** (the Report format, `implement`): one **Verdict** line (*all green, nothing waits on you*, or *all green, N items wait on you*); **Needs your attention**: the waiting items, one line each (ref, kind, what it needs, the recommended next step), or *nothing*; **FYI**: the counts on one compact line per repo (e.g. `Ready 3 · In Progress 1 · Backlog 12`, or the priority counts), the top 3 ready and the last run in one line each. End with *"Next: `/optivem:implement`"* when there is ready work, with the scope flag used.
+- **All green** ([Report format](../shared-rules.md)): one **Verdict** line (*all green, nothing waits on you*, or *all green, N items wait on you*); **Needs your attention**: the waiting items, one line each (ref, kind, what it needs, the recommended next step), or *nothing*; **FYI**: the counts on one compact line per repo (e.g. `Ready 3 · In Progress 1 · Backlog 12`, or the priority counts), the top 3 ready and the last run in one line each. End with *"Next: `/optivem:implement`"* when there is ready work, with the scope flag used.
 
 ## Rules
 

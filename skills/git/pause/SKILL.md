@@ -51,7 +51,7 @@ Then its board status: **partly done** stays `inProgress`; **nothing started** g
 
 ## 6. Summary
 
-In the Report format (`implement`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*), then **FYI**:
+In the Report format ([shared-rules.md](../../issues/shared-rules.md)), **FYI**:
 
 1. **Verdict**: **"Safe to /clear"**, or **"Not safe to /clear: <reason>"** (uncommitted or unpushed work, a failed comment, a task that would not stop).
 2. **Needs your attention**: what the user must do before clearing (uncommitted files, a conflict), or *nothing*.

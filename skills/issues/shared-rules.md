@@ -1,0 +1,25 @@
+# Shared rules
+
+The rules every issue skill follows (taken out of `implement/SKILL.md` in optivem/claude-skills#304): `create`, `discuss`, `status`, `setup`, `commit`, `pause`, `refine`, `triage` and `implement` link here. The question rules (**Always surface a recommended answer**, **Ask one by one**) are in [refine/SKILL.md](refine/SKILL.md).
+
+## Report format
+
+Every final summary, hand-back and tracking-issue comment opens with three parts, in this order:
+
+1. **Verdict**: one line: *all fine*, *fine, N items for you*, or *failed: <why>*.
+2. **Needs your attention**: numbered, each item with its recommended answer and one line of why, so "1 yes, 2 as recommended" answers it; or the word *nothing*.
+3. **FYI**: the details (per-ticket table, defaults taken, tickets closed, improvement tickets filed, usage).
+
+Numbers are explained in plain terms: good or bad, compared with what (e.g. "~40k tokens per ticket, half the previous run's ~80k"; "3 of 5 done, 2 parked on decisions"), never a bare figure.
+
+## Defaults, not questions
+
+Reversible actions are done without asking and listed in the final summary (the README's Approvals table, optivem/claude-skills#64): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found, Bugs for untracked pipeline failures, the tracking issue), creating missing plugin labels (`P0`–`P3`, `discussion`, `parked`: `bash "$S/priority.sh" -C <clone dir> create`), priority labels and closes with an evidence comment (`/optivem:triage`), sub-issue splits and refined bodies (`/optivem:refine`), blocked-by and sub-issue links, and **closing finished tickets** (see **Auto-close** in [implement/SKILL.md](implement/SKILL.md)).
+
+**Discussion tickets** (label `discussion`, the single signal: `/optivem:triage` adds it to `Decide:` and research tickets; a `Decide:` title without the label counts too): their outcome is a finding or a decision, not a gated change, and it is the user's to discuss. **Warn, don't act** (the user's rule, 2026-12-05): a run never works, comments on, moves or closes a discussion ticket, also when it is named by ref or found done, obsolete or a duplicate. It only warns: at the top of the first progress table and in the tracking issue, one line, *"N topics wait for your judgment: <refs>. This run leaves them alone; `/optivem:discuss` goes through them."*, the same for parked tickets waiting on a decision, and again under **Needs your attention**. `/optivem:discuss` is where they are researched, decided and closed. A question the user asks during a run that is worth discussing becomes such a ticket too (`create`, a default).
+
+**Human tickets** (label `human`): a step only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye), found anywhere in a run, becomes its own `human` ticket (`create`, a default), never a line in prose; triage labels such existing tickets (a default). They close only on the user's yes (`/optivem:status --walk`).
+
+## Plugin gaps
+
+Note each plugin gap as it happens (a fallback, a script error, a refused command, an unclear step, a manual step, a user correction or extra instruction, avoidable token waste) and carry on. File each as an improvement ticket straight away, without asking, per [improvements.md](implement/improvements.md) (off with `improvementRepo: null`). Never save to (or read) Claude Code memory, not even on top of a ticket (the user works on several computers; a hook denies it): a user correction or preference becomes a ticket, and in the plugin's own repo a skill change in the same run (a rule for one repo: its `CLAUDE.md`).

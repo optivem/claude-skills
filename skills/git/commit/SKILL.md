@@ -49,4 +49,4 @@ Explain its non-zero exits: **6** a conflict (the rebase or merge was aborted, t
 
 ## Report
 
-In the Report format (`implement`): a one-line **Verdict**, then **Needs your attention** (numbered, each with a recommended answer, or *nothing*), then **FYI**. FYI: which repos were committed and pushed, which were already clean, and any that were skipped or failed (with the reason).
+In the Report format ([shared-rules.md](../../issues/shared-rules.md)), **FYI**: which repos were committed and pushed, which were already clean, and any that were skipped or failed (with the reason).
