@@ -1,7 +1,7 @@
 ---
 name: audit-tokens
 description: Review skills, agents, commands and CLAUDE.md files for token waste and propose edits that keep their behaviour but cost fewer tokens. Maintainer tooling for the optivem plugin (not shipped with it); use on its skills, this one, or any folder of skills.
-argument-hint: "[paths or globs] [--apply]"
+argument-hint: "[paths or globs] [--apply] [--dry-run]"
 disable-model-invocation: true
 ---
 
@@ -32,6 +32,7 @@ Weigh each finding by how often its cost is paid:
 - **Dead content:** references to skills, files, settings or tools that no longer exist; rules for cases that cannot happen.
 - **Wrong layer:** a project-specific rule in a global file, or a detail that is always loaded but needed only on a rare path. Move it to where it is used.
 - **Expensive instructions:** see item 3 above; propose the cheaper path that is good enough.
+- **Could be a script:** always ask this of every step. A step whose outcome is deterministic (fixed commands, parsing, filtering, formatting, counting, a fixed decision table, a multi-call `gh`/`jq` sequence) belongs in a script under `scripts/` that the skill calls in one line, not in prose the model re-reads and re-executes each run. Name the script, its arguments and output, and what stays in the skill (only the judgment: choosing, wording, asking). Estimate the saving: the prose removed per run, plus the tool calls and retries the model no longer makes.
 - **Wordy phrasing:** sentences, bullets or tables that can say the same thing in fewer words (filler like "in order to", roundabout phrasing, a paragraph that could be one bullet, a table where a list would do). Show before → after for each. Don't make text so terse that the model or a human could misread it: clarity wins over the last few tokens.
 
 Never count as waste: a rule that changes behaviour, a safety or approval gate, or a guard against a known past mistake. Shorten its wording, but keep it.
@@ -43,3 +44,11 @@ Never count as waste: a rule that changes behaviour, a safety or approval gate, 
 3. Report a table, biggest saving first: file, finding, proposed edit, estimated tokens saved, and when it is paid (always / per run / runtime). Add totals.
 4. Flag any edit that could change behaviour, and say how.
 5. With `--apply`, or once the user approves, make the edits with small surgical replacements, not whole-file rewrites, and re-list the new sizes. Leave anything the user excluded. Never edit files outside the given scope.
+6. **File** every finding not applied in this run (none with `--dry-run`), so it outlives the session: one ticket per repo that owns the files, its findings as a `- [ ]` checklist (finding, proposed edit, tokens saved, when paid). Findings flagged in step 4 go in a separate ticket per repo, labelled `discussion`, each with its recommendation, and are listed under **Needs your attention**. Route by owner:
+   - this plugin's files: per `skills/issues/implement/improvements.md` (Draft and File), as `/audit-goal` does: `bash "$S/improve.sh" search` first and `plus-one` a match, otherwise `improve.sh file --type Task "audit-tokens: <summary>" <body-file>` (`$S`: this repo's `scripts/`; add the `discussion` label afterwards with `gh api -X POST repos/<repo>/issues/<N>/labels -f 'labels[]=discussion'`);
+   - a file in another repo (e.g. `~/claude-config/CLAUDE.md`, a repo's `.claude/`): `/optivem:create --defer-questions` in that repo (resolve it with `git -C <dir> remote get-url origin`);
+   - a file in no repo (e.g. `~/.claude/commands/`): not filed; list it under **Needs your attention** with its proposed edit.
+
+   **Cost savings set the priority.** Each ticket states its estimated saving: per finding and in total, in tokens, with when it is paid (always / per run of `<skill>` / runtime), plus a rough per-week figure (always-loaded × sessions, per-run × runs; say the guess behind it). Its priority label follows from that: **P1** for an always-loaded saving of 300+ tokens, or 2k+ per run of a skill used daily; **P3** for under 100 tokens, or a rare path (a flag or a once-per-computer skill); **P2** otherwise. Pass it with `--priority` (or `-f 'labels[]=P<n>'`) and state the reason in the body.
+
+   End the report with the filed ticket refs.
