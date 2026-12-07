@@ -1,6 +1,6 @@
 # Shared rules
 
-The rules every issue skill follows (taken out of `implement/SKILL.md` in optivem/claude-skills#304): `create`, `discuss`, `status`, `setup`, `commit`, `wrap-up`, `refine`, `triage` and `implement` link here. The question rules (**Always surface a recommended answer**, **Ask one by one**) are in [refine/SKILL.md](refine/SKILL.md).
+The rules every issue skill follows: `create`, `discuss`, `status`, `setup`, `commit`, `wrap-up`, `refine`, `triage` and `implement` link here. The question rules (**Always surface a recommended answer**, **Ask one by one**) are in [refine/SKILL.md](refine/SKILL.md).
 
 ## Report format
 
@@ -14,16 +14,16 @@ Numbers are explained in plain terms: good or bad, compared with what (e.g. "~40
 
 ## Stage prefix and Next line
 
-So the user always knows which stage asked or reported (optivem/claude-skills#332), `/optivem:triage`, `/optivem:refine` and `/optivem:implement` follow two rules:
+So the user always knows which stage asked or reported, `/optivem:triage`, `/optivem:refine` and `/optivem:implement` follow two rules:
 
 - **Stage prefix**: every question dialog and every report starts with the stage name and a middle dot: `Triage ·`, `Refine ·`, `Implement ·` (a question: `Refine · Question 3 of 7 (40%), ~5 min left: owner/repo#12 ...`; a report: `Refine · Verdict: ...`; `/optivem:discuss` run from refine's **Discuss first** answer uses `Discuss ·`).
 - **Next line**: every report ends with a **Next:** line naming the next stage and its command (triage: `/optivem:refine`; refine: `/optivem:implement <refs>`; implement: `/optivem:refine` or the ticket refs to run again; or *the board is clear*), so a report never ends without saying what comes next.
 
 ## Defaults, not questions
 
-Reversible actions are done without asking and listed in the final summary (CONTRIBUTING.md's Approvals table, optivem/claude-skills#64): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found, Bugs for untracked pipeline failures, the tracking issue), creating missing plugin labels (`P0`–`P3`, `discussion`, `spike`, `parked`: `bash "$S/priority.sh" -C <clone dir> create`), priority labels and closes with an evidence comment (`/optivem:triage`), sub-issue splits and refined bodies (`/optivem:refine`), blocked-by and sub-issue links, and **closing finished tickets** (see **Auto-close** in [implement/SKILL.md](implement/SKILL.md)).
+Reversible actions are done without asking and listed in the final summary (CONTRIBUTING.md's Approvals table): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found, Bugs for untracked pipeline failures, the tracking issue), creating missing plugin labels (`P0`–`P3`, `discussion`, `spike`, `parked`: `bash "$S/priority.sh" -C <clone dir> create`), priority labels and closes with an evidence comment (`/optivem:triage`), sub-issue splits and refined bodies (`/optivem:refine`), blocked-by and sub-issue links, and **closing finished tickets** (see **Auto-close** in [implement/SKILL.md](implement/SKILL.md)).
 
-**Never delete an issue** (optivem/claude-skills#354): a deleted issue loses its history, comments and links, and a hook blocks `gh issue delete` and the GraphQL `deleteIssue` mutation. Retire a ticket by closing it (not planned, duplicate or completed) with an evidence comment (`close.sh`).
+**Never delete an issue**: a deleted issue loses its history, comments and links, and a hook blocks `gh issue delete` and the GraphQL `deleteIssue` mutation. Retire a ticket by closing it (not planned, duplicate or completed) with an evidence comment (`close.sh`).
 
 **Discussion tickets** (label `discussion`, the single signal: `/optivem:triage` adds it to `Decide:` and research tickets; a `Decide:` title without the label counts too): their outcome is a finding or a decision, not a gated change, and it is the user's to discuss. **Warn, don't act** (the user's rule, 2026-12-05): a run never works, comments on, moves or closes a discussion ticket, also when it is named by ref or found done, obsolete or a duplicate. The one exception is a **spike** it files for one (a `spike` Task sub-issue, when the discussion's open questions name a check Claude can run: [implement/SKILL.md](implement/SKILL.md) → **Spikes**): that is worked, and named in the report, but the discussion ticket stays untouched. It only warns: at the top of the first progress table and in the tracking issue, one line, *"N topics wait for your judgment: <refs>. This run leaves them alone; `/optivem:discuss` goes through them."*, the same for parked tickets waiting on a decision, and again under **Needs your attention**. `/optivem:discuss` is where they are researched, decided and closed. A question the user asks during a run that is worth discussing becomes such a ticket too (`create`, a default).
 

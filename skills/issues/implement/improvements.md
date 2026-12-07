@@ -1,6 +1,6 @@
 # Continuous improvement (plugin gaps)
 
-The shared rule for every optivem skill (optivem/claude-skills#72, #100). Read it as soon as a run notes its first gap. `$S` is the plugin's `scripts` folder. Off when the `improvementRepo` setting is `null` (`improve.sh` exits 3: do nothing).
+The shared rule for every optivem skill. Read it as soon as a run notes its first gap. `$S` is the plugin's `scripts` folder. Off when the `improvementRepo` setting is `null` (`improve.sh` exits 3: do nothing).
 
 ## Note gaps as you go
 
@@ -10,7 +10,7 @@ Note each gap with one line and carry on as usual. A gap is:
 - a step the user had to do by hand that the skill could have done;
 - the user had to **correct** the skill or **add an instruction** it should have known ("no, the other repo", "don't ask me that", "you forgot X"): quote the gist and say what the skill should do instead;
 - **avoidable token waste**: a large file re-read, a worker started cold for a tiny change, a big report kept in context. Name the step, the rough cost (the reported tokens, when there are any) and the cheaper way;
-- an **improvement idea** for the running skill, noticed while running it even though nothing failed: a step that could be a script, a missing mode, a clearer order, a cheaper way (optivem/claude-skills#103).
+- an **improvement idea** for the running skill, noticed while running it even though nothing failed: a step that could be a script, a missing mode, a clearer order, a cheaper way.
 
 A run with none of these files nothing.
 
@@ -30,7 +30,7 @@ Title `<skill>: <the gap, in a few words>`. Body in the plugin's issue format: *
 
 ## File
 
-**Never a hand-made `gh api .../issues` call** (optivem/claude-skills#159). A gap a skill notes itself is filed through `improve.sh`, which dedupes, labels it `from-users` and `P2` (priority) and puts it on the board's backlog. When the user asks to record a bug, idea or ticket (in the plugin's repo or any other), that is `/optivem:create`, also outside a skill run. For a Bug, Feature or Task type, pass `--type <T>` to `file`.
+**Never a hand-made `gh api .../issues` call**. A gap a skill notes itself is filed through `improve.sh`, which dedupes, labels it `from-users` and `P2` (priority) and puts it on the board's backlog. When the user asks to record a bug, idea or ticket (in the plugin's repo or any other), that is `/optivem:create`, also outside a skill run. For a Bug, Feature or Task type, pass `--type <T>` to `file`.
 
 For each approved draft (body in a scratch file):
 

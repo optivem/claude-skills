@@ -12,7 +12,7 @@ Find token waste in skill-like files and propose behaviour-preserving edits.
 `$ARGUMENTS` lists files, folders or globs, and optionally how often a file is loaded (e.g. "atdd-test runs ~10× per ticket"). If no paths are given, audit:
 - the current repo's `CLAUDE.md` and `.claude/` folder (its skills, agents, commands),
 - only when run in the optivem plugin repo (it has `.claude-plugin/plugin.json`): its `skills/*/*/*.md` (each `SKILL.md` and its supporting files) and `agents/*.md`,
-- `~/.claude/skills/`, `~/.claude/commands/`, `~/.claude/agents/`, `~/.claude/CLAUDE.md`.
+- `~/.claude/skills/` (not `~/.claude/skills/synced/`, which Claude manages), `~/.claude/commands/`, `~/.claude/agents/`, `~/.claude/CLAUDE.md`.
 
 Follow `@path` includes and imports in agents, skills and `CLAUDE.md`: each included file is paid by every file that includes it, so count it once per includer. Flag docs in scope that nothing includes or references (dead weight or orphaned).
 
