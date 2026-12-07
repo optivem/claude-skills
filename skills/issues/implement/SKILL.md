@@ -175,7 +175,7 @@ Repo list (`--workspace`): `bash "$S/workspace.sh" --code-workspace`; settings p
 
 ## Unattended
 
-The run never asks a question: the user may be away from the start. **Mid-run input**: a message from the user during the run is filed as ticket(s) for the next cycle (`/optivem:create --defer-questions`, a default; listed under FYI), not acted on, unless it says stop or "do X now". Decide everything yourself and record each such decision in the hand-back and on its ticket (a `## Decisions` line), so it can be reviewed and reversed. Two cases **park** the ticket instead, and the run continues with the next one:
+The run never asks a question: the user may be away from the start. **Mid-run input**: a message from the user during the run is filed as ticket(s) for the next cycle (`/optivem:create --defer-questions`, a default; listed under FYI), not acted on, unless it says stop or "do X now". Decide everything yourself and record each such decision in the hand-back and on its ticket (a `## Decisions` line, written with `bash "$S/issue-body.sh" <owner/repo>#<N> --decision "<line>"`), so it can be reviewed and reversed. Two cases **park** the ticket instead, and the run continues with the next one:
 
 - **A decision expensive to rework** (an API, schema, architecture or settings-shape fork, data loss, a release, force-push, spending money).
 - **A blocked tool call** (a permission refusal, a refused push, the commit command's exit 6 or 7). Save the ticket's uncommitted work as a patch (`git -C <clone> diff -- <files> > <scratchpad>/<repo>-<N>.patch`), then restore those files (`git -C <clone> checkout HEAD -- <files>`). Later tickets that touch the same files are parked too.

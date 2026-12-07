@@ -108,7 +108,7 @@ Settings (docs/settings.md) for the target repo once it is picked: `bash "$S/con
 Show the draft in chat compactly: repo, type, priority, title, labels, blocked by (if any), then the body. Type and priority are yours to set (the user can change them later). Split the open questions:
 
 - **Ticket-shaping**: which tickets exist and where: one ticket or several, which repo, a duplicate to comment on instead, a public repo for possibly sensitive content. Ask these now, each with **your recommendation and one sentence of why**, one by one (`implement` **Ask one by one**: each its own question naming the issue and the choice, up to 4 per dialog).
-- **Everything else** (design choices, scope details, wording): don't ask. Write each into the body's **Open questions** section as `- [ ] <question> — Recommended: <answer>, because <why>`. `/optivem:refine` asks them before the work starts, so the user answers once, and a worker never guesses a design decision. If the user is already answering, they may settle any of them now: write the answer under `## Decisions` instead.
+- **Everything else** (design choices, scope details, wording): don't ask. Write each into the body's **Open questions** section as `- [ ] <question> — Recommended: <answer>, because <why>`. `/optivem:refine` asks them before the work starts, so the user answers once, and a worker never guesses a design decision. If the user is already answering, they may settle any of them now: write the answer under `## Decisions` instead (on an existing ticket with `bash "$S/issue-body.sh" <owner/repo>#<N> --decision "<line>" --tick "<question text>"`).
 
 ## Phase 3: Create
 

@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Tests for scripts/issue-body.sh with `gh` stubbed (optivem/claude-skills#319): a decision line is appended under
+# `## Decisions` (section added when missing), a question is ticked, a write another session got to first prints
+# "already decided elsewhere", a dropped write is retried once and fails loudly when it is dropped twice.
+# No network. Run: bash scripts/tests/issue-body.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
+export PATH="$tmp/bin:$PATH"
+
+# gh stub: `gh api repos/o/r/issues/5 --jq ...` prints the stored body; `gh api -X PATCH ... -F body=@file` stores it,
+# except the first $STUB_DROP PATCHes, which are accepted and lost (another session's write won).
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+patch=false file=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X) patch=true; shift 2 ;;
+    -F) file="${2#body=@}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if $patch; then
+  n="$(cat "$STUB_DIR/patches" 2>/dev/null || echo 0)"; echo $((n + 1)) > "$STUB_DIR/patches"
+  [ "$n" -lt "${STUB_DROP:-0}" ] || cp "$file" "$STUB_DIR/body"
+  exit 0
+fi
+cat "$STUB_DIR/body"
+SH
+chmod +x "$tmp/bin/gh"
+
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
+body() { printf '%b' "$1" > "$STUB_DIR/body"; rm -f "$STUB_DIR/patches"; unset STUB_DROP; }
+run() { out="$(bash "$scripts/issue-body.sh" "$@" 2>"$tmp/err")"; rc=$?; }
+has() { grep -qxF -- "$1" "$STUB_DIR/body"; ok "body has: $1" $?; }
+lacks() { ! grep -qxF -- "$1" "$STUB_DIR/body"; ok "body lacks: $1" $?; }
+
+B='## Why\nx\n\n## Open questions\n- [ ] Pick A or B? - Recommended: A\n- [ ] Name it?\n\n## Decisions\n- first: yes (2026-12-07)\n\n## Done when\n- ok\n'
+
+case=append-and-tick; body "$B"
+run o/r#5 --decision "- Pick A or B?: A (2026-12-07)" --tick "Pick A or B?"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "prints recorded" "$(grep -qx 'recorded: o/r#5' <<<"$out"; echo $?)"
+has "- [x] Pick A or B? - Recommended: A"; has "- [ ] Name it?"; has "- first: yes (2026-12-07)"
+ok "decision sits after the first line, inside its section" \
+  "$([ "$(grep -n -F -e '- first' -e '- Pick A or B?: A' -e '## Done when' "$STUB_DIR/body" | cut -d: -f1 | tr '\n' ' ')" = "9 10 12 " ]; echo $?)"
+
+case=no-section; body '## Why\nx\n'
+run o/r#5 --decision "- q: a (d)"
+has "## Decisions"; has "- q: a (d)"
+
+case=already-present; body "$B"
+run o/r#5 --decision "- first: yes (2026-12-07)"
+ok "exit 0" "$rc"; ok "says already decided elsewhere" "$(grep -qx 'already decided elsewhere: - first: yes (2026-12-07)' <<<"$out"; echo $?)"
+ok "no write" "$([ ! -e "$STUB_DIR/patches" ]; echo $?)"
+
+case=already-ticked; body '## Open questions\n- [x] Pick A or B? - Recommended: A\n\n## Decisions\n- Pick A or B?: B (other session)\n'
+run o/r#5 --decision "- Pick A or B?: A (mine)" --tick "Pick A or B?"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "names the ticked line" "$(grep -qx 'already decided elsewhere: - \[x\] Pick A or B? - Recommended: A' <<<"$out"; echo $?)"
+lacks "- Pick A or B?: A (mine)"; has "- Pick A or B?: B (other session)"
+
+case=no-match; body "$B"
+run o/r#5 --decision "- z: z" --tick "Nonsense"
+ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says tick match count 0" "$(grep -q 'tick match count 0' "$tmp/err"; echo $?)"
+
+case=ambiguous; body '- [ ] Same thing?\n- [ ] Same thing again?\n'
+run o/r#5 --tick "Same thing"
+ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says count 2" "$(grep -q 'tick match count 2' "$tmp/err"; echo $?)"
+
+case=retry-once; body "$B"; export STUB_DROP=1
+run o/r#5 --decision "- n: y (d)"
+ok "exit 0 after one dropped write (got $rc: $(cat "$tmp/err"))" "$rc"; has "- n: y (d)"
+ok "two PATCHes" "$([ "$(cat "$STUB_DIR/patches")" -eq 2 ]; echo $?)"
+
+case=fails-loudly; body "$B"; export STUB_DROP=5
+run o/r#5 --decision "- n: y (d)"
+ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says not in its body" "$(grep -q 'not in its body' "$tmp/err"; echo $?)"
+unset STUB_DROP
+
+case=bad-args
+run o/r#5; ok "no change given: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+run notaref --decision x; ok "bad ref: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
+
+echo "issue-body: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
