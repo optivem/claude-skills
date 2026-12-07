@@ -18,7 +18,7 @@ Reversible actions are done without asking and listed in the final summary (the 
 
 **Discussion tickets** (label `discussion`, the single signal: `/optivem:triage` adds it to `Decide:` and research tickets; a `Decide:` title without the label counts too): their outcome is a finding or a decision, not a gated change, and it is the user's to discuss. **Warn, don't act** (the user's rule, 2026-12-05): a run never works, comments on, moves or closes a discussion ticket, also when it is named by ref or found done, obsolete or a duplicate. It only warns: at the top of the first progress table and in the tracking issue, one line, *"N topics wait for your judgment: <refs>. This run leaves them alone; `/optivem:discuss` goes through them."*, the same for parked tickets waiting on a decision, and again under **Needs your attention**. `/optivem:discuss` is where they are researched, decided and closed. A question the user asks during a run that is worth discussing becomes such a ticket too (`create`, a default).
 
-**Human tickets** (label `human`): a step only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye), found anywhere in a run, becomes its own `human` ticket (`create`, a default), never a line in prose; triage labels such existing tickets (a default). They close only on the user's yes (`/optivem:status --walk`).
+**Human tickets** (label `human`): a step only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye), found anywhere in a run, becomes its own `human` ticket (`create`, a default), never a line in prose; triage labels such existing tickets (a default). They close only on the user's yes (`/optivem:walk`).
 
 ## Plugin gaps
 

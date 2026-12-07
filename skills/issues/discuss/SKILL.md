@@ -24,7 +24,7 @@ One list call per repo (REST): `gh api "repos/<repo>/issues?state=open&per_page=
 - **Parked decision**: label `parked` whose latest comment asks a question (one comment read per parked issue).
 - **Open questions**: an unticked `- [ ]` item under `## Open questions` (written by `create`, each with its recommendation). One topic per issue, covering all of its open questions.
 
-Skip `human` tickets (`/optivem:status --walk` does those) and issues assigned to someone else. None: say so and stop.
+Skip `human` tickets (`/optivem:walk` does those) and issues assigned to someone else. None: say so and stop.
 
 ## 2. Order them (yours, explained)
 
