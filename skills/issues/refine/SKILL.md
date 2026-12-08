@@ -65,7 +65,7 @@ In `/optivem:flow --unattended` nobody answers: ask nothing and follow **Unatten
 
 ## Hand back
 
-In the **Report format** ([shared-rules.md](../shared-rules.md)): the Verdict; **Needs your attention** (the discussion warning with refs, suggesting `/optivem:discuss`; tickets left in the backlog with the reason; denied closes with their ready-to-run command); **FYI** (per ticket: moved to ready / left in backlog / skipped, with the reason; already-done closes; sub-issues created; decisions recorded; improvement tickets filed; the subagents' reported tokens and their sum, in plain terms). Then **Next**: the exact command for the tickets moved to the ready queue, in queue order, e.g. *"Next: `/optivem:implement owner/repo#12 owner/repo#15`"* (all of a repo's ready queue: `/optivem:implement`); none moved: say why.
+In the **Report format** ([shared-rules.md](../shared-rules.md)): the Verdict; **Needs your attention** (the discussion warning with refs, suggesting `/optivem:discuss`; tickets left in the backlog with the reason; denied closes with their ready-to-run command); **FYI** (per ticket: moved to ready / left in backlog / skipped, with the reason; already-done closes; sub-issues created; decisions recorded; improvement tickets filed; the subagents' reported tokens and their sum against the budget (`bash "$S/token-budget.sh" refine <tokens> <candidates> [--subagent]`, **Token budgets** in the shared rules: ~2k per candidate, +30k for a subagent; over 2x is a plugin gap)). Then **Next**: the exact command for the tickets moved to the ready queue, in queue order, e.g. *"Next: `/optivem:implement owner/repo#12 owner/repo#15`"* (all of a repo's ready queue: `/optivem:implement`); none moved: say why.
 
 ## Rules
 

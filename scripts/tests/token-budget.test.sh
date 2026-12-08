@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Tests for token-budget.sh (optivem/claude-skills#403): within budget, over budget (up to 2x), over 2x (exit 1),
+# the subagent start-up allowance, `k` suffix, bad arguments. No network.
+# Run: bash scripts/tests/token-budget.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+pass=0; fail=0
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi; }
+run() { out="$(bash "$scripts/token-budget.sh" "$@" 2>/dev/null)"; rc=$?; }
+
+run triage 4k 5;           ok "5 tickets, 4k, direct: within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"within budget" ]]; echo $?)"
+run triage 8k 5;           ok "8k for 5: over budget, exit 0 ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
+run triage 68k 5;          ok "the 68k baseline for 5, direct: over 2x, exit 1 ($out)" "$([ $rc -eq 1 ] && [[ "$out" == *"OVER 2x"* ]]; echo $?)"
+run triage 68k 5 --subagent; ok "68k for 5 in a subagent (budget 35k): 1.9x, no gap ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
+run triage 71k 5 --subagent; ok "71k for 5 in a subagent: over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
+run refine 75k 19 --subagent; ok "the refine baseline 75k for 19 (budget 68k): over budget only ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
+run implement 250000 2;    ok "implement 250000 for 2 (budget 200k): over budget ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"1.2x"* ]]; echo $?)"
+run implement 450000 2;    ok "implement 450000 for 2: over 2x" "$([ $rc -eq 1 ]; echo $?)"
+run bogus 1k 1;            ok "unknown stage: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run triage abc 1;          ok "bad tokens: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run triage 1k 0;           ok "zero units: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+
+printf 'token-budget.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
