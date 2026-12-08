@@ -2,7 +2,7 @@
 # Tests for scripts/help.sh (optivem/claude-skills#265): one line per skill folder of this plugin (a folder without a
 # line fails here), the text and flags taken from the frontmatter, every command named under "Which one when" exists,
 # --markdown rows, and a folder without a SKILL.md or a description fails. No network. Run: bash scripts/tests/help.test.sh
-# Covers: skills/ .claude-plugin/plugin.json
+# Covers: skills/ .claude-plugin/plugin.json README.md
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -18,6 +18,9 @@ for dir in "$src"/skills/*/*/; do
   check "line for skills/.../$n" '[ "$(grep -c "^/optivem:$n " <<<"$out")" -eq 1 ]'
   check "markdown row for skills/.../$n" '[ "$(grep -cF "| \`/optivem:$n\` |" <<<"$md")" -eq 1 ]'
 done
+# The README's commands table is help.sh --markdown, verbatim (regenerate it with: bash scripts/help.sh --markdown).
+readme_table="$(sed -n '/^| Command | What it does |$/,/^$/p' "$src/README.md" | sed '/^$/d')"
+check "README commands table matches help.sh --markdown" '[ "$readme_table" = "$md" ]'
 when="$(sed -n '/^Which one when:/,$p' <<<"$out")"
 check "which-one-when section present" '[ -n "$when" ]'
 for c in $(grep -oE '/optivem:[a-z-]+' <<<"$when" | sort -u); do

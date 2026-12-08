@@ -45,20 +45,21 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 
 | Command | What it does |
 |---|---|
-| `/optivem:create` | Turn an idea, bug, failure, hand-off, list or transcript into well-formed GitHub issues in the right repos; `--repo`, `--type`, `--priority` |
-| `/optivem:triage` | Sort the backlog: propose closing what is done, obsolete or duplicate with evidence (you approve each), give the rest a priority; `--repo`, `--workspace` |
-| `/optivem:refine` | With you present: first what waits on your judgment (discussion tickets, parked decisions), one topic at a time with each answer written on its ticket; then a testable Done when, every open question asked once, big tickets split, ready tickets moved to the ready queue; changes no code |
-| `/optivem:implement` | Work the ready queue unattended, asking nothing: red pipelines first, then each ticket implemented, verified, committed and closed (in an `atdd: true` repo it stops at the push: gh-optivem moves and closes the ticket); parks what needs a decision; `--repo`, `--workspace`, `--top <N>`, refs |
-| `/optivem:flow` | One session for the whole flow: triage, then refine with you, then implement in fresh background sessions while it refines the next batch; a ticket parked mid-run is reported in the chat and by push notification; `--unattended` asks nothing (each question is left on its ticket as an unticked open question with a recommended answer, or becomes a `discussion` ticket), repeats triage, refine and implement cycles in fresh sessions until `done` or `no-progress`, and lists every ticket waiting on you with the command; `--repo`, `--workspace` |
-| `/optivem:board` | Read-only: tickets per board status, red pipelines and what waits on you; `--audit` compares your setup with what Claude Code offers |
-| `/optivem:commit` | Commit, pull and push the current repo or every dirty repo (`--sync` pulls and pushes only) |
-| `/optivem:plugin-feedback` | File feedback on the plugin as a ticket from any repo |
-| `/optivem:walk` | Go through the open `human` tickets one by one and close each you confirm |
-| `/optivem:wrap-up` | Wrap up safely: commit and push everything, leave resume notes, say whether it is safe to `/clear` |
-| `/optivem:setup` | Check, create or change your settings (safe to re-run); `/optivem:setup "<change>"` changes settings across the workspace |
-| `/optivem:version` | Print the installed and latest plugin version (read-only) |
-| `/optivem:update` | Update the plugin to the latest version on `main` |
-| `/optivem:audit-tokens` | Review a repo's `CLAUDE.md`, `.claude/` and `~/.claude/` for token waste and propose behaviour-preserving edits |
+| `/optivem:board` | Show where the work stands, read-only; `--repo`, `--workspace`, `--audit` |
+| `/optivem:create` | Create tickets; `--repo`, `--type`, `--priority`, `--defer-questions` |
+| `/optivem:flow` | One session for the whole flow; `--unattended`, `--repo`, `--workspace` |
+| `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--once`, `--top` |
+| `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket in optivem/claude-skills, from any repo, with the session's context (skill used, plugin version, quoted output) added for you |
+| `/optivem:refine` | Get work ready; `--repo`, `--label`, `--workspace`, `--top` |
+| `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--unattended` |
+| `/optivem:walk` | Walk through the open human tickets (actions only you can do) one by one; `--repo`, `--workspace` |
+| `/optivem:commit` | Commit, pull and push the current repo or every dirty repo in the workspace (--repo/--paths for a surgical commit); `--repo`, `--paths`, `--yes`, `--sync`, `--all` |
+| `/optivem:wrap-up` | Wrap up work safely |
+| `/optivem:audit-tokens` | Review skills, agents, commands and CLAUDE.md files for token waste and propose edits that keep their behaviour but cost fewer tokens; `--apply`, `--dry-run` |
+| `/optivem:help` | List the optivem commands |
+| `/optivem:setup` | Check the optivem plugin's prerequisites and create or update its settings files (user and repo), working out values from the board and workspace; apply a one-sentence settings change; `--user-only`, `--repo-only` |
+| `/optivem:update` | Update the optivem plugin to the latest version on main and confirm the new version |
+| `/optivem:version` | Print the optivem plugin version this session runs, the version on main, and whether an update is waiting |
 
 Plus one agent, `implementer`, that implements one lane of tickets on behalf of `/optivem:implement`.
 
