@@ -16,7 +16,7 @@ old="2020-01-01T00:00:00Z" new="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
 line() { printf '{"ref":"o/r#%s","title":"T%s","assignees":%s,"updated_at":"%s"}\n' "$1" "$1" "$2" "$3"; }
 { line 1 '["me"]' "$old"; line 2 '["me"]' "$old"; line 3 '[]' "$old"; line 4 '["bob"]' "$old"
   line 5 '["me"]' "$old"; line 6 '["me"]' "$new"; line 7 '["me"]' "$old"; line 8 '["me"]' "$old"
-  line 9 '[]' "$old"; } > "$STUB_DIR/list"
+  line 9 '[]' "$old"; line 10 '["me"]' "$old"; line 11 '["me"]' "$old"; } > "$STUB_DIR/list"
 
 # board.sh stub: list prints $STUB_DIR/list (or exits $STUB_DIR/rc); move is logged.
 cat > "$tmp/bin/board.sh" <<'SH'
@@ -41,7 +41,7 @@ case "$path" in
   user) data='{"login":"me"}' ;;
   repos/o/r/issues\?state=open*) data='[{"number":40,"title":"Implement run 2026-12-08","body":"Last audit: never\n- [ ] o/r#1 T1\n- [x] o/r#2 T2"},{"number":41,"title":"Other","body":"- [ ] o/r#3 T3"}]' ;;
   repos/o/r/issues/40) data='{"body":"- [ ] o/r#1 T1"}' ;;
-  repos/o/r/issues/1|repos/o/r/issues/2) data='{"body":"## Why\nx\n\n## Done when\n- it works"}' ;;
+  repos/o/r/issues/1|repos/o/r/issues/2|repos/o/r/issues/10) data='{"body":"## Why\nx\n\n## Done when\n- it works"}' ;;
   repos/o/r/issues/*) data='{"body":"just an idea"}' ;;
   *) echo "gh stub: unexpected: $path" >&2; exit 1 ;;
 esac
@@ -50,8 +50,9 @@ SH
 chmod +x "$tmp/bin/gh" "$tmp/bin/board.sh"
 
 git init -q "$tmp/clone" && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
-# Old pushed commits on origin/main: #7 named bare (shipped), #9 by full ref (shipped), #8 only by a WIP commit (stale).
-for m in "Fix export (#7)" "WIP: export (o/r#8)" "Fix import (o/r#9)"; do
+# Old pushed commits on origin/main: #7 named bare (shipped), #9 by full ref (shipped), #8 only by a WIP commit (stale),
+# #10 only by a partial commit (stale), #11 only by a version bump commit (stale).
+for m in "Fix export (#7)" "WIP: export (o/r#8)" "Fix import (o/r#9)" "Add stage (partial, o/r#10)" "Bump to 2.9.0 (o/r#11)"; do
   GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty --date=2020-01-01T00:00:00Z -m "$m"
 done
 git -C "$tmp/clone" update-ref refs/remotes/origin/main HEAD
@@ -78,6 +79,9 @@ ok "a pushed commit names it: shipped" "$(has "shipped o/r#7 $s7 - no running im
 ok "unassigned, full ref: shipped" "$(has "shipped o/r#9 $s9 - no running implement run holds it, but commit $s9 on origin/main names it - T9")"
 ok "only a WIP commit names it: stale" "$(has 'stale o/r#8 backlog - no running implement run holds it - T8')"
 
+ok "only a partial commit names it: stale" "$(has 'stale o/r#10 ready - no running implement run holds it - T10')"
+ok "only a version bump commit names it: stale" "$(has 'stale o/r#11 backlog - no running implement run holds it - T11')"
+
 case="in flight (#430)"
 ok "assigned to me, in progress, held: in flight, never stale" "$(grep -q '^stale o/r#1 ' <<<"$out"; [ $? = 1 ]; echo $?)"
 
@@ -89,9 +93,9 @@ ok "a recent claim still live" "$(has 'live o/r#6 - claimed or updated in the la
 case="apply"
 run --apply
 ok "exit 0" "$rc"
-ok "moves only the stale ones, never a shipped one" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#2 ready' 'o/r#3 backlog' 'o/r#8 backlog')" ]; echo $?)"
+ok "moves only the stale ones, never a shipped one" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#2 ready' 'o/r#3 backlog' 'o/r#8 backlog' 'o/r#10 ready' 'o/r#11 backlog')" ]; echo $?)"
 ok "prints moved lines" "$(has 'moved o/r#3 backlog')"
-ok "unassigns me only where assigned and moved" "$([ "$(cat "$STUB_DIR/deletes")" = "$(printf '%s\n' repos/o/r/issues/2/assignees repos/o/r/issues/8/assignees)" ]; echo $?)"
+ok "unassigns me only where assigned and moved" "$([ "$(cat "$STUB_DIR/deletes")" = "$(printf '%s\n' repos/o/r/issues/2/assignees repos/o/r/issues/8/assignees repos/o/r/issues/10/assignees repos/o/r/issues/11/assignees)" ]; echo $?)"
 
 case="no tracking issues"
 out="$(bash "$scripts/in-progress.sh" -C "$tmp/clone" --tracking none --me me 2>&1 | tr -d '\r')"

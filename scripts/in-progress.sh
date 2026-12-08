@@ -19,7 +19,9 @@
 #   shipped <ref> <sha> - <reason> - <title>
 #                                             no running run holds it, but a commit on the upstream default branch
 #                                             (origin/HEAD as last fetched) names it: shipped, not verified; a commit
-#                                             whose subject starts with WIP doesn't count
+#                                             whose subject starts with WIP or `Bump to`, or
+#                                             marks itself partial (`partial` inside the parenthesised ref, e.g.
+#                                             `(partial, o/r#N)`), doesn't count
 #   stale <ref> <ready|backlog> - <reason> - <title>
 #                                             no running run holds it: back to ready (its body has a Done when) or to
 #                                             backlog (not refined)
@@ -122,7 +124,7 @@ while IFS= read -r j; do
   fi
   # Shipped, not verified (#436): a pushed commit names it, so it is never returned to ready; implement verifies and closes it.
   if [ -n "$up" ]; then
-    sha="$(git -C "$top" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ WIP' | head -n1 | cut -d' ' -f1 || true)"
+    sha="$(git -C "$top" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' | grep -viE '\([^)]*partial[^)]*\)' | head -n1 | cut -d' ' -f1 || true)"
     if [ -n "$sha" ]; then echo "shipped $ref $sha - $reason, but commit $sha on $up names it - $title"; continue; fi
   fi
   body="$(ghs api "repos/${ref%%#*}/issues/$n" --jq '.body // ""')" || die "could not read $ref"
