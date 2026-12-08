@@ -75,6 +75,9 @@ command -v claude >/dev/null 2>&1 || { echo "optivem: claude is not on PATH (a s
 cd "$dir" || { echo "optivem: cannot cd to $dir" >&2; exit 1; }
 
 export OPTIVEM_RUN=script   # tells implement a script started the run (optivem/claude-skills#328)
+# claude -p stops background lane subagents 10 minutes after the last turn, cutting a long lane off mid-ticket;
+# wait for them however long they take: --max-budget-usd and --max-turns bound the cycle (optivem/claude-skills#419)
+export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 prompt="/optivem:implement${args[*]:+ ${args[*]}}"
 cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget")
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
