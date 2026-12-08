@@ -8,6 +8,7 @@
 #   --check    read-only: report whether the ruleset is there
 # One line per repo: `ok ruleset <slug>: ...`, `info ruleset <slug>: ...` (nothing to do or not possible here: report
 # it once, ask nothing) or `warn ruleset <slug>: ...` (--check: missing). Exit 1 when a gh call fails (the message names it).
+# Setting `allowedBranches` (globs, e.g. ["rehearsal/*"]) is written into the ruleset's exclude list next to ~DEFAULT_BRANCH.
 # Skipped with an `info` line: a repo whose branchingStrategy is not trunk-based, and a private repo (on the GitHub free
 # plan, rulesets work on public repos only).
 set -euo pipefail
@@ -17,8 +18,12 @@ check=false
 [ "${1:-}" = "--check" ] && { check=true; shift; }
 [ "$#" -gt 0 ] || set -- "."
 
-body="$(jq -n --arg n "$name" '{name:$n, target:"branch", enforcement:"active", bypass_actors:[],
-  conditions:{ref_name:{include:["~ALL"], exclude:["~DEFAULT_BRANCH"]}}, rules:[{type:"creation"}]}')"
+# The body is built per repo: its `allowedBranches` patterns (optivem/claude-skills#426) join ~DEFAULT_BRANCH in the exclude
+# list as refs/heads/<pattern>, so those branches may be created; a re-run writes the same list again.
+make_body() { # $1 JSON array of allowedBranches patterns
+  jq -n --arg n "$name" --argjson a "$1" '{name:$n, target:"branch", enforcement:"active", bypass_actors:[],
+    conditions:{ref_name:{include:["~ALL"], exclude:(["~DEFAULT_BRANCH"] + ($a | map("refs/heads/" + .)))}}, rules:[{type:"creation"}]}'
+}
 
 rc=0
 for d in "$@"; do
@@ -30,6 +35,9 @@ for d in "$@"; do
   if [ "${strategy:-trunk-based}" != trunk-based ]; then
     echo "info ruleset $slug: branchingStrategy is $strategy, so branches are expected; no ruleset"; continue
   fi
+  allowed="$(bash "$here/config.sh" --get allowedBranches "$top" 2>/dev/null | tr -d '\r' || true)"
+  jq -e 'type == "array" and all(.[]; type == "string")' <<<"${allowed:-[]}" >/dev/null 2>&1 || { echo "optivem: allowedBranches in $top is not a list of strings" >&2; rc=1; continue; }
+  body="$(make_body "${allowed:-[]}")"
   private="$(gh api "repos/$slug" --jq .private | tr -d '\r')" || { echo "optivem: gh api repos/$slug failed; check gh auth and access" >&2; rc=1; continue; }
   if [ "$private" = true ]; then
     echo "info ruleset $slug: private repo, skipped (on the GitHub free plan, rulesets work on public repos only; the guard-branch.sh hook still applies)"; continue

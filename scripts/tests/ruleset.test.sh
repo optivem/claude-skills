@@ -29,6 +29,13 @@ check "public, none yet: POST creates it" 'grep -q "^api -X POST repos/o/r/rules
 check "body: all branches except the default" '[ "$(jq -c .conditions.ref_name "$tmp/body.json")" = "{\"include\":[\"~ALL\"],\"exclude\":[\"~DEFAULT_BRANCH\"]}" ]'
 check "body: restrict creations, empty bypass list, active" '[ "$(jq -c "[.rules[].type, .bypass_actors, .enforcement, .target]" "$tmp/body.json")" = "[\"creation\",[],\"active\",\"branch\"]" ]'
 
+mkdir -p "$repo/.claude"; printf '{"allowedBranches":["rehearsal/*"]}\n' > "$repo/.claude/optivem.json"
+run
+check "allowedBranches: pattern joins the exclude list as refs/heads/<pattern>" '[ "$(jq -c .conditions.ref_name "$tmp/body.json")" = "{\"include\":[\"~ALL\"],\"exclude\":[\"~DEFAULT_BRANCH\",\"refs/heads/rehearsal/*\"]}" ]'
+STUB_RULESET_ID=42 run
+check "allowedBranches, re-run: PUT keeps the pattern" 'grep -q "X PUT repos/o/r/rulesets/42" "$tmp/gh.log" && jq -e ".conditions.ref_name.exclude | index(\"refs/heads/rehearsal/*\")" "$tmp/body.json" >/dev/null'
+rm -f "$repo/.claude/optivem.json"
+
 STUB_RULESET_ID=42 run
 check "existing ruleset: PUT updates it, no second POST" 'grep -q "^api -X PUT repos/o/r/rulesets/42 --input -" "$tmp/gh.log" && ! grep -q "X POST" "$tmp/gh.log" && grep -qx "ok ruleset o/r: updated (id 42)" <<<"$out"'
 

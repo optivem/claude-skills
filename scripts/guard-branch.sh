@@ -4,7 +4,9 @@
 #   `git checkout -b/-B`, `git switch -c/-C`, `git branch <name>` (creating; listing, deleting, renaming and
 #   `--show-current` pass), and `git push` to a branch other than the default one (tags and deletions pass).
 # Other branching strategies pass. The repo is the hook's `cwd`, or the command's `git -C <dir>`. Simple command
-# splitting on ; & | and newlines, words taken as typed with quotes dropped. Tests: scripts/tests/guard-branch.test.sh.
+# splitting on ; & | and newlines, words taken as typed with quotes dropped; heredoc bodies are data and skipped.
+# Setting `allowedBranches` (globs like "rehearsal/*", matched with shell `case` patterns; the same list ruleset.sh writes into
+# the ruleset's exclude list) lets creating and pushing a matching branch through (optivem/claude-skills#426). Tests: scripts/tests/guard-branch.test.sh.
 set -euo pipefail
 set -f
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,9 +17,16 @@ cwd="$(jq -r '.cwd // empty' <<<"$input" | tr -d '\r')"; [ -n "$cwd" ] || cwd="$
 
 block() { echo "optivem: $1 The branching strategy is trunk-based (setting branchingStrategy): all work goes on the default branch ($2), so no other branch is created or pushed." >&2; exit 2; }
 
+is_allowed() {  # $1 a branch name: does it match an allowedBranches pattern (set by check_seg)?
+  local p
+  [ -n "${1:-}" ] || return 1
+  for p in ${pats[@]+"${pats[@]}"}; do [ -n "$p" ] || continue; case "$1" in $p) return 0 ;; esac; done
+  return 1
+}
+
 check_seg() {
-  local -a w args=() pos=()
-  local i n dir="$cwd" sub a top strategy main cur dest
+  local -a w args=() pos=() pats=()
+  local j i n dir="$cwd" sub a top strategy main cur dest
   read -r -a w <<<"$(tr -d "\"'" <<<"$1")" || true
   n=${#w[@]}; i=0
   while [ "$i" -lt "$n" ] && [ "${w[$i]}" != git ] && [ "${w[$i]}" != git.exe ] && [[ "${w[$i]}" != */git ]]; do
@@ -42,9 +51,19 @@ check_seg() {
   main="$(git -C "$top" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"; main="${main#origin/}"
   [ -n "$main" ] || { git -C "$top" rev-parse -q --verify refs/remotes/origin/master >/dev/null 2>&1 \
     && ! git -C "$top" rev-parse -q --verify refs/remotes/origin/main >/dev/null 2>&1 && main=master || main=main; }
+  mapfile -t pats < <(bash "$here/config.sh" --get allowedBranches "$top" 2>/dev/null | tr -d '\r' | jq -r '.[]? // empty' 2>/dev/null | tr -d '\r' || true)
   case "$sub" in
-    checkout) for a in "${args[@]}"; do case "$a" in -b|-B|-b?*|-B?*) block "\`git checkout $a\` creates a branch." "$main" ;; esac; done ;;
-    switch)   for a in "${args[@]}"; do case "$a" in -c|-C|--create|--force-create|--create=*|-c?*|-C?*) block "\`git switch $a\` creates a branch." "$main" ;; esac; done ;;
+    checkout) for ((j = 0; j < ${#args[@]}; j++)); do a="${args[$j]}"
+      case "$a" in
+        -b|-B) is_allowed "${args[$((j + 1))]:-}" || block "\`git checkout $a ${args[$((j + 1))]:-}\` creates a branch." "$main" ;;
+        -b?*|-B?*) is_allowed "${a:2}" || block "\`git checkout $a\` creates a branch." "$main" ;;
+      esac; done ;;
+    switch)   for ((j = 0; j < ${#args[@]}; j++)); do a="${args[$j]}"
+      case "$a" in
+        -c|-C|--create|--force-create) is_allowed "${args[$((j + 1))]:-}" || block "\`git switch $a ${args[$((j + 1))]:-}\` creates a branch." "$main" ;;
+        --create=*) is_allowed "${a#--create=}" || block "\`git switch $a\` creates a branch." "$main" ;;
+        -c?*|-C?*) is_allowed "${a:2}" || block "\`git switch $a\` creates a branch." "$main" ;;
+      esac; done ;;
     branch)
       for a in "${args[@]}"; do
         case "$a" in
@@ -53,7 +72,7 @@ check_seg() {
           *) pos+=("$a") ;;
         esac
       done
-      [ "${#pos[@]}" -eq 0 ] || block "\`git branch ${pos[0]}\` creates a branch." "$main" ;;
+      [ "${#pos[@]}" -eq 0 ] || is_allowed "${pos[0]}" || block "\`git branch ${pos[0]}\` creates a branch." "$main" ;;
     push)
       cur="$(git -C "$top" branch --show-current 2>/dev/null || true)"
       for a in "${args[@]}"; do
@@ -64,14 +83,14 @@ check_seg() {
         esac
       done
       if [ "${#pos[@]}" -le 1 ]; then  # `git push` / `git push <remote>`: the current branch
-        [ -z "$cur" ] || [ "$cur" = "$main" ] || block "\`git push\` from branch $cur would create or update it on the remote." "$main"
+        [ -z "$cur" ] || [ "$cur" = "$main" ] || is_allowed "$cur" || block "\`git push\` from branch $cur would create or update it on the remote." "$main"
         return 0
       fi
       for a in "${pos[@]:1}"; do
         case "$a" in :*|refs/tags/*) continue ;; esac
         dest="${a#+}"; dest="${dest##*:}"; [ "$dest" != HEAD ] || dest="$cur"
         dest="${dest#refs/heads/}"
-        [ -z "$dest" ] || [ "$dest" = "$main" ] || block "\`git push\` to branch $dest." "$main"
+        [ -z "$dest" ] || [ "$dest" = "$main" ] || is_allowed "$dest" || block "\`git push\` to branch $dest." "$main"
       done ;;
   esac
 }
@@ -79,5 +98,9 @@ check_seg() {
 while IFS= read -r seg; do
   [ -n "${seg//[[:space:]]/}" ] || continue
   check_seg "$seg"
-done < <(printf '%s\n' "$cmd" | sed -E 's/[;&|(){}`]/\n/g')
+done < <(printf '%s\n' "$cmd" | awk '
+  skip != "" { t = $0; if (dash) sub(/^[ \t]+/, "", t); sub(/[ \t\r]+$/, "", t); if (t == skip) skip = ""; next }
+  { print
+    if (match($0, /(^|[^<])<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
+      t = substr($0, RSTART, RLENGTH); dash = (t ~ /<<-/); sub(/^[^<]*<<-?[ \t]*["\047]?/, "", t); skip = t } }' | sed -E 's/[;&|(){}`]/\n/g')
 exit 0

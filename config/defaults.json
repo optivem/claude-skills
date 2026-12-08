@@ -20,6 +20,7 @@
   "maxCycles": 5,
   "strategyRepo": null,
   "branchingStrategy": "trunk-based",
+  "allowedBranches": [],
   "commitCommand": null,
   "syncCommand": null,
   "actionsStatusCommand": null,

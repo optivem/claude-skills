@@ -140,6 +140,13 @@
       ],
       "description": "How work reaches main. trunk-based = commit on main: pull --rebase, push, never force. scaled-trunk-based = short-lived issue-<N>-<slug> branches rebased on origin/main, pushed with --force-with-lease (own branch only), merged by PR with squash or rebase (never a merge commit). feature-branching = feature/<N>-<slug> branches that merge origin/main in, pushed without force, merged by PR (merge commit allowed)."
     },
+    "allowedBranches": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Branch-name globs (e.g. \"rehearsal/*\") that may be created and pushed in a trunk-based repo. scripts/ruleset.sh writes them into the ruleset's exclude list (as refs/heads/<glob>, next to the default branch) and the guard-branch.sh hook lets a matching branch through. [] = only the default branch."
+    },
     "commitCommand": {
       "type": [
         "string",

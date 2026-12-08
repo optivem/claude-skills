@@ -76,6 +76,28 @@ expect allow 'git -C "'"$pr"'" switch -c y'
 # A directory that is no repo passes.
 expect allow 'git switch -c y' "$tmp"
 
+# allowedBranches (optivem/claude-skills#426): a matching name passes, a non-matching one still blocks.
+ab="$tmp/ab"; git init -q -b main "$ab"; mkdir -p "$ab/.claude"; printf '{"allowedBranches":["rehearsal/*","demo-?"]}\n' > "$ab/.claude/optivem.json"
+expect allow 'git checkout -b rehearsal/2026-12' "$ab"
+expect allow 'git switch -c rehearsal/x' "$ab"
+expect allow 'git switch --create=rehearsal/x' "$ab"
+expect allow 'git branch rehearsal/x' "$ab"
+expect allow 'git push -u origin rehearsal/x' "$ab"
+expect allow 'git push origin HEAD:rehearsal/x' "$ab"
+expect allow 'git checkout -b demo-1' "$ab"
+expect block 'git checkout -b feature/x' "$ab"
+expect block 'git switch -c rehearsals/x' "$ab"
+expect block 'git branch other' "$ab"
+expect block 'git push origin feature/x' "$ab"
+expect block 'git checkout -b feature/x && git checkout -b rehearsal/y' "$ab"
+expect block 'git checkout -b rehearsal/x' "$repo"
+
+# Heredoc bodies are data: a body that only mentions the command passes; the command line itself is still checked.
+expect allow "$(printf 'cat > f.md <<'"'"'EOF'"'"'\ngit checkout -b feature/x\ngit push origin feature/x\nEOF')"
+expect allow "$(printf 'cat <<-EOF\n\tgit switch -c y\n\tEOF')"
+expect block "$(printf 'cat > f <<EOF\nhi\nEOF\ngit switch -c y')"
+expect block "$(printf 'git checkout -b y <<<x')"
+
 # hooks.json routes the shell tools to the guard.
 m="$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("guard-branch.sh"))) | .matcher' "$root/hooks/hooks.json")"
 if printf 'Bash' | grep -Eq "^(${m})\$" && printf 'PowerShell' | grep -Eq "^(${m})\$"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: hooks.json matcher '$m' misses Bash or PowerShell"; fi
