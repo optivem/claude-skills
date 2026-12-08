@@ -15,6 +15,7 @@ cat > "$OPTIVEM_BOARD_SH" <<'SH'
 #!/usr/bin/env bash
 [ "${1:-}" = -C ] && shift 2
 [ -z "${STUB_BOARD_RC:-}" ] || exit "$STUB_BOARD_RC"
+echo "$*" > "$STUB_DIR/board.args"
 cat "$STUB_DIR/board.jsonl"
 SH
 cat > "$OPTIVEM_PRIORITY_SH" <<'SH'
@@ -51,6 +52,7 @@ rc_is() { if [ "$rc" -eq "$1" ]; then pass=$((pass + 1)); else fail=$((fail + 1)
 
 all="o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two\no/r#6${tab}P1${tab}six\no/r#1${tab}P2${tab}one\no/r#5${tab}P2${tab}five"
 run; rc_is 0 "no limit"; want "workable only, priority then oldest, all" "$all"
+grep -qx "list intake --json" "$STUB_DIR/board.args" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: reads list intake --json (no-status items), got: $(cat "$STUB_DIR/board.args")"; }
 run --top 2; rc_is 0 "--top"; want "--top 2 cuts" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two"
 echo '{"refineLimit": 3}' > "$repo/.claude/optivem.json"
 run; rc_is 0 "refineLimit"; want "refineLimit 3 cuts" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two\no/r#6${tab}P1${tab}six"

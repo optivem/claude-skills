@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # The tickets /optivem:refine takes next (optivem/claude-skills#367): one rule for refine and triage, so the two can't
-# drift apart. The backlog's workable tickets, by priority label (P0 first, none counts as P2), then oldest, cut to
+# drift apart. The backlog's (and no-status board items') workable tickets, by priority label (P0 first, none counts as P2), then oldest, cut to
 # --top or the `refineLimit` setting (null: all).
 # Usage: next-refine.sh [-C <dir>] [--top <N>]
 #   -C <dir>    the clone (default: the current directory)
 #   --top <N>   at most N tickets (overrides refineLimit)
-# Source: `board.sh list backlog --json` (board or label mode); when it exits 3, 4 or 5 (no board: opted out, none,
+# Source: `board.sh list intake --json` (optivem/claude-skills#387: the Backlog items plus board items with no Status and
+# open issues not on the board; label mode: the backlog) (board or label mode); when it exits 3, 4 or 5 (no board: opted out, none,
 # unreachable), `priority.sh open-list` instead, which has no status, so tickets already refined are not dropped here.
 # Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title>. None: no output, exit 0.
 # Exit codes: 0 ok, 1 error (a script failed: the message says which), 2 bad arguments.
@@ -31,11 +32,11 @@ if [ -z "$top" ]; then
 fi
 [ -z "$top" ] || [[ "$top" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: '$top' is not a count of tickets (a whole number, 1 or more)" >&2; exit 2; }
 
-out="$(bash "$board_sh" -C "$dir" list backlog --json)"; rc=$?
+out="$(bash "$board_sh" -C "$dir" list intake --json)"; rc=$?
 case "$rc" in
   0) ;;
   3|4|5) out="$(bash "$priority_sh" -C "$dir" open-list)" || die "could not list the open issues (priority.sh open-list failed); the board gave exit $rc" ;;
-  *) die "could not list the backlog (board.sh exit $rc)" ;;
+  *) die "could not list the backlog and the no-status items (board.sh exit $rc)" ;;
 esac
 out="$(tr -d '\r' <<<"$out")"
 [ -n "$out" ] || exit 0
