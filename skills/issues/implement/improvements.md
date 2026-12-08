@@ -18,9 +18,21 @@ A run with none of these files nothing.
 
 Never save to Claude Code memory (no `memory_write`, `memory_append`, `memory_str_replace`), not even on top of a ticket, and don't read it: memory stays on one computer and surface, while the user works on several and the plugin is installed on all of them (optivem/claude-skills#152). The plugin's `PreToolUse` hook (`scripts/guard-memory.sh`) denies memory writes and reads. A correction, preference or new instruction from the user becomes an improvement ticket (below); when the session works in the plugin's own repo (`improvementRepo`), also change the skill in the same run, and a rule for one repo goes into that repo's `CLAUDE.md`.
 
-## File automatically
+## Propose, file on yes
 
-File each gap as soon as it is noted (Draft, then File, below), without asking, and carry on. **Except when it needs the user**: an improvement that needs their decision (a design fork, a behaviour change they may not want) or an action only they can do is not filed silently; it joins the next question batch (or **Needs your attention** in the hand-back) with a recommended answer, and is filed or done only after their yes. The hand-back lists the filed tickets under FYI. Workers, read-only subagents and skills called with `--defer-questions` return their drafts to the caller, which files them.
+The `improvementFiling` setting (`bash "$S/config.sh" --get improvementFiling`, default `ask`) decides when a draft (below) is filed:
+
+- **`ask`**: draft each gap as it is noted and carry on; propose the drafts together in the next question batch, or under **Needs your attention** in the hand-back (one line each: title, one line of why, recommended yes), and file each only on the user's yes. In an `--unattended` run (nobody answers) they stay under **Needs your attention** (and in the tracking issue) for the user's yes; none is filed. The first time a run proposes tickets and `~/.claude/optivem.json` has no `improvementFiling` key, it also asks once: *"File plugin improvement tickets without asking from now on? (`auto`; keep `ask` recommended, because each ticket is public)"*, and writes the answer to that file (`ask`, `auto` or `off`); the user can change it there at any time (docs/settings.md).
+- **`auto`**: file each gap as soon as it is noted, without asking, and carry on.
+- **`off`**: nothing is drafted, proposed or filed.
+
+**Always asked, whatever the setting**: an improvement that needs the user's decision (a design fork, a behaviour change they may not want) or an action only they can do joins the next question batch with a recommended answer, and is filed or done only after their yes. The hand-back lists the filed tickets under FYI. Workers, read-only subagents and skills called with `--defer-questions` return their drafts to the caller, which proposes or files them.
+
+Errors from Claude's own ad-hoc commands (an `ls` glob that matches nothing, a typo) are not plugin gaps.
+
+## Logged plugin errors
+
+The plugin's `PostToolUseFailure` hook (`scripts/record-error.sh`) logs each failed Bash or PowerShell call that ran a plugin script to `~/.claude/optivem-errors.log` (one log per computer; home paths cleaned). At the hand-back of `implement` and `board`, and in `/optivem:plugin-feedback`, `bash "$S/record-error.sh" --count` prints `<entries> <groups>`; when entries is not 0, one **Needs your attention** line offers them: *"N plugin errors logged (M kinds): file them in <improvementRepo>? (recommended yes)"*. On yes (or with `improvementFiling: auto`, without asking), `bash "$S/record-error.sh" --report` gives them grouped by error; each group becomes one draft (title `<skill or script>: <the error line>`, body with the count, first and last time, plugin version, cleaned command and stderr) and is filed as below (a matching open issue gets the +1 and the new case instead). Before filing, check the text once more: no private repo names (name a repo only when it is public), no file contents, no paths beyond `<user>`/`<plugin>`. Then `bash "$S/record-error.sh" --clear`. Nothing is sent without the yes (or `auto`); with `off` nothing is logged or offered. The first offer also asks the once-only auto question above.
 
 ## Draft
 

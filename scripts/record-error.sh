@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# PostToolUseFailure hook: logs a failed Bash or PowerShell call that ran one of the plugin's own scripts (the command
+# names the plugin's install path, a plugin cache path, or "$S/<script>.sh" for a script in this folder), so a skill can
+# offer to file it in the improvementRepo (optivem/claude-skills#275). Any other failure (the user's build, Claude's own
+# ad-hoc commands) is ignored. Appends one JSON line to ~/.claude/optivem-errors.log (one log per computer): time,
+# plugin version, skill (from a skills/<group>/<name>/ path in the command, else null), script, command, exit code and
+# the last 20 lines of the error, with home paths replaced by <user> and the plugin's path by <plugin>. Nothing is
+# logged when the improvementFiling setting is "off". Always exits 0.
+#
+# Usage: record-error.sh < hook-input.json   (registered in hooks/hooks.json)
+#        record-error.sh --log                print the log path
+#        record-error.sh --count              print "<entries> <groups>" (0 0 when there is no log)
+#        record-error.sh --report             the entries grouped by error, as a JSON array (count, skill, script,
+#                                             exit, error, version, first, last, command, stderr), most frequent first
+#        record-error.sh --clear              empty the log (after filing)
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$here/.." && pwd)"
+log="$HOME/.claude/optivem-errors.log"
+
+case "${1:-}" in
+  -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
+  --log) echo "$log"; exit 0 ;;
+  --clear) [ -f "$log" ] && : > "$log"; exit 0 ;;
+esac
+command -v jq >/dev/null 2>&1 || { [ -z "${1:-}" ] && exit 0; echo "record-error.sh: jq is needed" >&2; exit 1; }
+
+# Groups the log's lines: same skill, script, exit code and first error line.
+report='[ .[] | select(type == "object") ] | group_by([.skill, .script, .exit, .error])
+  | map({count: length, skill: .[0].skill, script: .[0].script, exit: .[0].exit, error: .[0].error,
+         version: .[-1].version, first: .[0].time, last: .[-1].time, command: .[-1].command, stderr: .[-1].stderr})
+  | sort_by(-.count)'
+case "${1:-}" in
+  --count)
+    if [ -s "$log" ]; then jq -rs "$report | \"\\(map(.count) | add // 0) \\(length)\"" "$log" 2>/dev/null || echo "0 0"
+    else echo "0 0"; fi
+    exit 0 ;;
+  --report)
+    if [ -s "$log" ]; then jq -s "$report" "$log"; else echo "[]"; fi
+    exit 0 ;;
+  '') ;;
+  *) echo "record-error.sh: unknown argument: $1" >&2; exit 2 ;;
+esac
+
+input="$(cat)"
+cmd="$(jq -r '(.tool_input // {}) | .command // empty' <<<"$input" 2>/dev/null)"
+[ -n "$cmd" ] || exit 0
+
+# Lower case, forward slashes, and a Git Bash /c/... path as c:/..., so every spelling of a path compares equal.
+norm() { printf '%s' "$1" | tr 'A-Z\\' 'a-z/' | sed -E 's#(^|[^a-z0-9_.-])/([a-z])/#\1\2:/#g'; }
+ncmd="$(norm "$cmd")"
+nroot="$(norm "$root")"
+names="$(cd "$here" && ls -1 *.sh 2>/dev/null | sed 's/\.sh$//' | paste -sd'|' -)"
+plugin=false
+case "$ncmd" in *"$nroot/"*) plugin=true ;; esac
+if [ "$plugin" = false ]; then
+  if printf '%s' "$ncmd" | grep -Eq '/plugins/cache/[^/ ]+/optivem/'; then plugin=true
+  elif [ -n "$names" ] && printf '%s' "$ncmd" | grep -Eq "\\\$\{?s\}?/($names)\.sh"; then plugin=true; fi
+fi
+[ "$plugin" = true ] || exit 0
+
+cwd="$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)"
+[ -d "${cwd:-}" ] || cwd=.
+[ "$(bash "$here/config.sh" --get improvementFiling "$cwd" 2>/dev/null)" = off ] && exit 0
+
+version="$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json" 2>/dev/null)"
+mkdir -p "$(dirname "$log")" 2>/dev/null
+# The two paths go in as one JSON array: Git Bash would turn a bare /c/... or /tmp/... argument into a Windows path.
+ctx="$(printf '%s\n%s' "$root" "$HOME" | jq -Rsc 'split("\n")')"
+jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg v "$version" --argjson ctx "$ctx" '
+  # Backslashes become slashes; the plugin path (this copy, or any copy in the plugin cache) becomes <plugin> and a
+  # home path <user>; what follows <user> (a clone, a file) becomes <path>, so no private repo or file name is kept.
+  def esc: gsub("(?<c>[.^$*+?()\\[\\]{}|])"; "\\\(.c)");
+  def spellings: gsub("\\\\"; "/") | [., sub("^(?<d>[A-Za-z]):"; "/\(.d)"), sub("^/(?<d>[A-Za-z])/"; "\(.d):/")]
+    | unique | map(select(length > 1) | esc) | join("|");
+  ($ctx[0] | spellings) as $root | ($ctx[1] | spellings) as $home
+  | def clean: gsub("\\\\"; "/")
+      | gsub("(?i)(" + $root + ")"; "<plugin>")
+      | gsub("(?i)[^\\s\"'"'"'`]*/plugins/cache/[^/\\s]+/optivem/[^/\\s\"'"'"'`]+"; "<plugin>")
+      | gsub("(?i)(" + $home + ")"; "<user>")
+      | gsub("(?i)(/home|/users|[a-z]:/users|/[a-z]/users)/[^/\\s\"'"'"'`]+"; "<user>")
+      | gsub("<user>/[^\\s\"'"'"'`]*"; "<user>/<path>");
+  ((.tool_input.command // "") | tostring) as $cmd
+  | ((.error // .tool_response.stderr // .tool_response // "") | if type == "string" then . else tojson end) as $err
+  | ($err | split("\n") | map(select(test("\\S"))) | .[-20:] | join("\n") | clean) as $tail
+  | {
+      time: $t,
+      version: $v,
+      skill: ($cmd | gsub("\\\\"; "/") | capture("(^|/)skills/[^/]+/(?<s>[a-z0-9-]+)/").s // null),
+      script: ([$cmd | gsub("\\\\"; "/") | capture("(\\$\\{?S\\}?|scripts)/(?<s>[A-Za-z0-9_-]+)\\.sh"; "g").s] | first),
+      command: ($cmd | .[0:500] | clean),
+      exit: ($err | capture("(?i)exit code:? *(?<n>[0-9]+)").n | tonumber? // null),
+      error: ($tail | split("\n") | map(select(test("(?i)exit code") | not)) | first // ""),
+      stderr: $tail
+    }' <<<"$input" >>"$log"
+exit 0

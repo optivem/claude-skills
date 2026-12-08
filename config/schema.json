@@ -174,7 +174,15 @@
         "null"
       ],
       "pattern": "^[^/]+/[^/]+$",
-      "description": "owner/repo where skills file the plugin gaps and improvement ideas a run hits as from-users improvement issues, automatically (one that needs your decision or action is asked first). null = off."
+      "description": "owner/repo where skills file the plugin gaps and improvement ideas a run hits as from-users improvement issues (when, per improvementFiling). null = off."
+    },
+    "improvementFiling": {
+      "enum": [
+        "ask",
+        "auto",
+        "off"
+      ],
+      "description": "How skills file the improvement tickets they find themselves (plugin gaps, and plugin script errors the PostToolUseFailure hook logged to ~/.claude/optivem-errors.log). ask = propose each and file it only on your yes (the first offer asks once whether to switch to auto). auto = file without asking. off = never propose or file, and log no errors."
     },
     "atdd": {
       "type": "boolean",

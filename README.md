@@ -83,6 +83,10 @@ Plus one agent, `implementer`, that implements one lane of tickets on behalf of 
 
 Every setting has a default; you override only what you need in `~/.claude/optivem.json` (all repos) and `<repo>/.claude/optivem.json` (one repo). The full reference is in [docs/settings.md](docs/settings.md).
 
+## Plugin errors and improvement tickets
+
+When a plugin script fails (a Bash or PowerShell call that runs one of the plugin's scripts; your own commands are ignored), a hook appends one line to `~/.claude/optivem-errors.log` on that computer: the time, plugin version, skill, script, command, exit code and the last 20 lines of the error, with your home path replaced by `<user>` and the path after it by `<path>`. `/optivem:implement`, `/optivem:board` and `/optivem:plugin-feedback` offer the logged errors in one line and file them in optivem/claude-skills only on your yes, then empty the log; gaps a skill notices itself are proposed the same way. The first offer asks once whether to file without asking from now on. Change it with `improvementFiling` in `~/.claude/optivem.json`: `"ask"` (default), `"auto"`, or `"off"` (nothing is logged, proposed or filed). See [Settings](docs/settings.md).
+
 ## More
 
 - [How it works](docs/how-it-works.md): lanes, hooks, allow rules, unattended runs, the board workflow, cloud sessions, security.

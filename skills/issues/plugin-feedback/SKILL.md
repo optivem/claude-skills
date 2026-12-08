@@ -20,7 +20,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
    - the repo the session came from (`owner/repo`), named only when it is public; for a private repo write "a private repo", no name;
    - the output the feedback is about, quoted short (a few lines). **No private repo content** in this public tracker: strip ticket text, code, names, URLs and secrets from the quote, or paraphrase it.
 3. **File it** with `create`'s flow and `--repo optivem/claude-skills`: the body is **Why** (the feedback in the user's words and the quoted output), **Context** (skill, version, source repo), and **Done when** (a testable line derived from the feedback; if the feedback is only a wish, write it as an open question with a recommended answer, as `create` does). Duplicate check, type, priority and board placement as `create` does it.
-4. **Report** in one line: the new ticket's ref (`optivem/claude-skills#<N>`), or the existing ticket it was added to as a duplicate.
+4. **Logged plugin errors**: when `bash "$S/record-error.sh" --count` is not `0 0`, offer them in one line and file them on yes, as [improvements.md](../implement/improvements.md) → Logged plugin errors says (the log is emptied after filing).
+5. **Report** in one line: the new ticket's ref (`optivem/claude-skills#<N>`), or the existing ticket it was added to as a duplicate.
 
 ## Rules
 

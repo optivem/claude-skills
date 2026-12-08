@@ -56,6 +56,7 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
 - **Review gate** (`reviewGate`, repo-level when it differs): `code` (the default) for a repo with code; `code+security` when it handles auth, secrets, payments or user input from the network (a web service or API); `none` for a repo of docs or prompts only.
 - **SonarCloud** (`sonar`: `{ "enabled": false, "minSeverity": "INFO" }`, repo-level): look for a SonarCloud project in the clone (`sonar-project.properties`, `.sonarcloud.properties`, or `sonar.projectKey` / `sonar.organization` in CI config or build files). Found: ask whether `implement` should file its findings (recommended: `enabled: true` in the repo file, keeping `minSeverity: "INFO"` unless the user wants only the higher severities, `BLOCKER` > `CRITICAL` > `MAJOR` > `MINOR` > `INFO`; a private project also needs `SONAR_TOKEN` in the environment). Not found: keep the default (off) without asking.
 - **Continuous improvement** (`improvementRepo`, default `optivem/claude-skills`): show the effective value. Don't ask unless the user wants it off (`null`) or pointed at a fork.
+- **Improvement filing** (`improvementFiling`, default `ask`, user-level): show the effective value. Don't ask unless the user wants it changed: `ask` proposes each improvement ticket and logged plugin error and files it on yes; `auto` files without asking; `off` proposes, files and logs nothing.
 - **Queue size** (`queueLimit`): show the effective value (`null`: no limit, every still-valid issue is queued and solved in one run). Don't ask about it unless the user wants smaller batches.
 - **Direct work threshold** (`directBelow`, default 5): show the effective value (fewer tickets than this: triage and refine work in the session, no helper subagent). Don't ask unless the user wants it changed (`0`: always a subagent).
 - **Plugin self-update** (`pluginAutoUpdate`, default `true`, user-level): show the effective value. Don't ask unless the user wants to pin the installed version (`false`: the session-start check only warns).
@@ -109,6 +110,6 @@ For a `"<change>"` argument. Prerequisites and detection (steps 1 and 3) are ski
 
 ## Report
 
-Plugin gaps setup hits are filed as improvement tickets without asking ([shared-rules.md](../../issues/shared-rules.md), **Plugin gaps**).
+Plugin gaps setup hits are proposed as improvement tickets and filed on the user's yes ([shared-rules.md](../../issues/shared-rules.md), **Plugin gaps**).
 
 In the Report format ([shared-rules.md](../../issues/shared-rules.md)): **Needs your attention** is the prerequisites still missing, **FYI** (the files written, the effective settings), and the next step (e.g. `/optivem:implement` once the board is set up).
