@@ -14,7 +14,9 @@ Numbers are explained in plain terms: good or bad, compared with what (e.g. "~40
 
 ## Stage prefix and Next line
 
-So the user always knows which stage asked or reported, `/optivem:triage`, `/optivem:refine`, `/optivem:implement` and `/optivem:flow` follow two rules:
+So the user always knows which stage asked or reported, `/optivem:triage`, `/optivem:refine`, `/optivem:implement` and `/optivem:flow` follow three rules:
+
+- **Status line**: the stage is also shown in the Claude Code status line, between messages and while agents work. The skill's first command runs `bash "$S/stage.sh" start <triage|refine|implement|flow>` (with `<done>/<total>` once the ticket count is known); each time a ticket finishes, `bash "$S/stage.sh" progress <done>/<total>`; after its final report, `bash "$S/stage.sh" end`. A skill called by another (refine's pre-flight from `flow`, an `implement` started in a background session) records its own stage the same way. The status line then reads `optivem: refine · 3/7 tickets` during the run and `optivem: last: refine, 2h ago` after it (`/optivem:setup` offers to add it to `statusLine`).
 
 - **Stage prefix**: every question dialog and every report starts with the stage name and a middle dot: `Triage ·`, `Refine ·`, `Implement ·`, `Run ·` (a question: `Refine · Question 3 of 7 (40%), ~5 min left: owner/repo#12 ...`; a report: `Refine · Verdict: ...`; `/optivem:discuss` run from refine's **Discuss first** answer uses `Discuss ·`).
 - **Next line**: every report ends with a **Next:** line naming the next stage and its command (triage: `/optivem:refine`; refine: `/optivem:implement <refs>`; implement: `/optivem:refine` or the ticket refs to run again; or *the board is clear*), so a report never ends without saying what comes next.

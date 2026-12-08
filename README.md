@@ -61,6 +61,10 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 
 Plus one agent, `implementer`, that implements one lane of tickets on behalf of `/optivem:implement`.
 
+## Which stage am I in?
+
+`/optivem:triage`, `/optivem:refine`, `/optivem:implement` and `/optivem:flow` start every question and report with the stage name (`Refine · Question 3 of 7 ...`, `Implement · Verdict: ...`) and end every report with a **Next:** line naming the next stage and its command. They also record the running stage in `~/.claude/optivem-stage.json`, which the Claude Code status line can show: `optivem: refine · 3/7 tickets` while a stage runs, `optivem: last: triage, 2h ago` after it. `/optivem:setup` offers to add it to your `statusLine` (the command is `bash scripts/stage.sh statusline-command`'s output).
+
 ## Running sessions in parallel
 
 - **`/optivem:implement`, one repo per session**: safe. Each session has its own clone, claims and working tree.
