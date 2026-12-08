@@ -39,7 +39,7 @@ Paginate while `paging.total > paging.pageSize`, 2+ seconds between requests. Ke
 
 ## 3. Tracked or not
 
-A finding already tracked by an open ticket is never filed again. Every ticket this file creates lists its findings' keys (below), so list the repo's open SonarCloud tickets in one call, `gh api --paginate "repos/<owner>/<repo>/issues?state=open&per_page=100" --jq '.[] | select(.pull_request | not) | select(.title | startswith("SonarCloud:")) | {number, body}'`, and drop every finding whose `key` appears in one of their bodies. Those tickets are already in the queue or the backlog; list them as "already tracked: `<owner/repo>#N`".
+A finding already tracked by an open ticket is never filed again. Every ticket this file creates lists its findings' keys (below), so list the repo's open SonarCloud tickets in one call, `bash "$S/issue.sh" open <owner>/<repo> --title-prefix "SonarCloud:" --full`, and drop every finding whose `key` appears in one of their bodies. Those tickets are already in the queue or the backlog; list them as "already tracked: `<owner/repo>#N`".
 
 ## 4. File the untracked ones (a default, no question)
 

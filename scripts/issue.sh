@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Issue reads and writes the skills used to spell as raw `gh api` calls (optivem/claude-skills#456).
 # Usage: issue.sh body <ref>                 print the issue body
+#        issue.sh view <ref>                 print the title, a blank line, then the body
 #        issue.sh set-body <ref> <file>      replace the body with <file> (one writer: for a decision line use issue-body.sh)
 #        issue.sh comment <ref> <file>       post <file> as a comment
 #        issue.sh title <ref> <new title>    rename the issue
@@ -16,11 +17,13 @@
 #        issue.sh visibility <owner/repo>    public|private|internal
 #        issue.sh labels <owner/repo>        the repo's label names
 #        issue.sh create <owner/repo> <title> <body-file> [<label>...]   prints `<N> <url>`
+#        issue.sh open <owner/repo> [--title-prefix <p>] [--full]   its open issues (not PRs, every page): numbers, one
+#                                            per line (--full: JSON lines {number,title,body}); --title-prefix: only titles starting so
 # <ref> is owner/repo#N.
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 5 a repo isn't attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 [ $# -ge 2 ] || usage
@@ -32,6 +35,9 @@ ref_parse() {
 need_file() { [ -s "$1" ] || { echo "optivem: file '$1' is missing or empty" >&2; exit 2; }; }
 case "$cmd" in
   body) ref_parse "$1"; ghs api "repos/$repo/issues/$num" --jq .body ;;
+  view) ref_parse "$1"; ghs api "repos/$repo/issues/$num" --jq '.title + "
+
+" + (.body // "")' ;;
   set-body) [ $# -eq 2 ] || usage; ref_parse "$1"; need_file "$2"
     ghs api -X PATCH "repos/$repo/issues/$num" -F "body=@$2" --jq .html_url >/dev/null || die "could not edit $repo#$num"; echo "edited $repo#$num" ;;
   comment) [ $# -eq 2 ] || usage; ref_parse "$1"; need_file "$2"
@@ -69,5 +75,10 @@ case "$cmd" in
   create) [ $# -ge 3 ] || usage; repo="$1"; t="$2"; f="$3"; shift 3; need_file "$f"; args=()
     for l in "$@"; do args+=(-f "labels[]=$l"); done
     ghs api "repos/$repo/issues" -f "title=$t" ${args[@]+"${args[@]}"} -F "body=@$f" --jq '"\(.number) \(.html_url)"' || die "could not create the issue in $repo" ;;
+  open) repo="$1"; shift; pre=""; full=0
+    while [ $# -gt 0 ]; do case "$1" in
+      --title-prefix) [ -n "${2:-}" ] || usage; pre="$2"; shift 2 ;; --full) full=1; shift ;; *) usage ;; esac; done
+    if [ "$full" = 1 ]; then out='{number,title,body}'; else out='.number'; fi
+    ghs api --paginate "repos/$repo/issues?state=open&per_page=100"       --jq ".[] | select(.pull_request | not) | select(.title | startswith(\"${pre//\"/\\\"}\")) | $out" ;;
   *) usage ;;
 esac

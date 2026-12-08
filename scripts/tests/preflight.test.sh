@@ -367,5 +367,13 @@ rm -f "$repo/.claude/optivem.json"
 STUB_LATEST=2.1.0 run
 check "no actionsStatusCommand: no line" '! grep -q "actionsStatusCommand" <<<"$out"'
 
+# --write-allow-rules (optivem/claude-skills#456): stdin rules merged into permissions.allow, other keys kept, no duplicates.
+sf="$tmp/allow-settings.json"; printf '{"model":"m","permissions":{"allow":["B"]}}\n' > "$sf"
+out="$(printf 'A\r\nB\n\n' | bash "$plugin/scripts/preflight.sh" --write-allow-rules "$sf" 2>&1)"
+check "--write-allow-rules: merged, de-duplicated" '[ "$(jq -c .permissions.allow "$sf" | tr -d "\r")" = "[\"A\",\"B\"]" ]'
+check "--write-allow-rules: other keys kept" '[ "$(jq -r .model "$sf" | tr -d "\r")" = m ]'
+printf 'not json' > "$sf"; out="$(echo A | bash "$plugin/scripts/preflight.sh" --write-allow-rules "$sf" 2>&1)"; rc=$?
+check "--write-allow-rules: invalid JSON left as it is, exit 1" '[ "$rc" = 1 ] && [ "$(cat "$sf")" = "not json" ]'
+
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

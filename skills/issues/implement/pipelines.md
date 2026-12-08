@@ -12,7 +12,7 @@ A `waiting` line past 24 h (`overdue`) goes under Needs your attention in the re
 
 The check can be slow in a busy workspace: `actions-status.sh` bounds a custom `actionsStatusCommand` at 60 s; run any other long `actions.sh` scan with a timeout (e.g. `timeout 120`) or in the background and carry on, never block the run on it.
 
-For each failure, get the details with `gh run view <id> -R <owner>/<repo> --log-failed` and keep the relevant lines.
+For each failure, get the details with `bash "$S/repo.sh" run-log <owner>/<repo> <id>` (`--errors`: only the error lines) and keep the relevant lines.
 
 ## Tracked or not
 

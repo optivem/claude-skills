@@ -14,6 +14,9 @@
 #   --allow-rules  only print the allow rules these repos' commits, syncs and closes need that no settings file has yet, one
 #                per line (the plugin's commit, sync and close scripts, plus `Bash(<command>*)` for a custom commitCommand or
 #                syncCommand), for /optivem:setup to write into ~/.claude/settings.json; nothing printed: all there; exit 0
+#   --write-allow-rules <settings.json>  merge the rules read from stdin (one per line, e.g. --allow-rules' output) into
+#                permissions.allow of that file (created when missing; de-duplicated; every other key kept; written through a
+#                temp file); exit 1: the file is not valid JSON (left as it is)
 #
 # Checks (the plugin line first): settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
 # gh login and token scopes (REST), push access per repo, where statuses live (`board.sh source`: labels -> one
@@ -47,19 +50,34 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '7,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-ws=false needs_mode=false rules_mode=false dirs=()
+ws=false needs_mode=false rules_mode=false write_allow="" dirs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --workspace) ws=true; shift ;;
     --needs) needs_mode=true; shift ;;
     --allow-rules) rules_mode=true; shift ;;
+    --write-allow-rules) [ $# -ge 2 ] || usage; write_allow="$2"; shift 2 ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) dirs+=("$1"); shift ;;
   esac
 done
+
+# --write-allow-rules (optivem/claude-skills#456): /optivem:setup's merge of the allow rules into a settings file.
+if [ -n "$write_allow" ]; then
+  { $ws || $needs_mode || $rules_mode || [ ${#dirs[@]} -gt 0 ]; } && usage
+  f="$write_allow"; [ -L "$f" ] && f="$(readlink -f "$f")"
+  mkdir -p "$(dirname "$f")"; [ -s "$f" ] || echo '{}' > "$f"
+  jq -e . "$f" >/dev/null 2>&1 || { echo "optivem: $f is not valid JSON; left as it is" >&2; exit 1; }
+  r="$(tr -d '\r' | sed '/^$/d' | jq -R . | jq -s .)" || exit 1
+  tmp="$f.optivem.$$.tmp"
+  if ! jq --argjson r "$r" '.permissions.allow = ((.permissions.allow // []) + $r | unique)' "$f" > "$tmp"; then
+    rm -f "$tmp"; echo "optivem: couldn't add the allow rules to $f (unexpected shape); left as it is" >&2; exit 1
+  fi
+  mv "$tmp" "$f"; echo "optivem: $(jq length <<<"$r") allow rule(s) merged into $f"; exit 0
+fi
 
 failed=0
 ok() { echo "ok $*"; }

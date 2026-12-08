@@ -23,7 +23,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## 2. Explain
 
-- **Pipelines**: `pipeline custom <command>`: run that command and report its output. Per `fail` line, `gh run view <id> -R <owner/repo> --log-failed` and keep the first real error line; check each `tracked` hit (same workflow; same run id or error) and show "tracked: `<owner/repo>#N`" or "untracked".
+- **Pipelines**: `pipeline custom <command>`: run that command and report its output. Per `fail` line, `bash "$S/repo.sh" run-log <owner/repo> <id> --errors` and keep the first real error line; check each `tracked` hit (same workflow; same run id or error) and show "tracked: `<owner/repo>#N`" or "untracked".
 - **Waiting for approval**: each `pipeline … waiting … overdue` line (a release run waiting on an environment approval for more than 24 h; a run pending behind it is blocked by it and gets no entry) is a **Needs your attention** item: run link, environment, "approve or reject it". It is not red.
 - **Any pipeline red** (a `fail` line in scope): stop explaining here; the rest is noise until it is fixed. Skip Waiting on you and Last run (no comment read) and go to Output, red.
 - **Waiting on you**: the `waiting` lines grouped by kind (`discussion`, `decision`, `parked`: `/optivem:refine` discusses them first, one by one, never closed without your yes; `human`: `/optivem:walk` walks through them).

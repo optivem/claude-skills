@@ -43,4 +43,8 @@ case="bad ref"; run body nope; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?
 case="unknown"; run frob x; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 case="last-audit"; run last-audit o/t; ok "query" "$(called 'in:title "Implement run"')"
 case="was-unlabeled"; run was-unlabeled o/r#1 discussion; ok "yes (stub prints a line)" "$([ "$out" = yes ]; echo $?)"; ok "events call" "$(called 'issues/1/events')"
+case="view";    run view o/r#1; ok "call" "$(called 'api repos/o/r/issues/1 --jq .title')"
+case="open";    run open o/r; ok "paginated" "$(called 'api --paginate repos/o/r/issues?state=open&per_page=100')"; ok "no PRs" "$(called 'select(.pull_request | not)')"
+case="open prefix full"; run open o/r --title-prefix "SonarCloud:" --full; ok "prefix" "$(called 'startswith("SonarCloud:")')"; ok "full" "$(called '{number,title,body}')"
+case="open bad flag"; run open o/r --nope; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 printf '%d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
