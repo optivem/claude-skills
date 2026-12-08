@@ -8,8 +8,8 @@
 #   {"ref","state","assignees":[...],"labels":[...],"type":"" when none,"outside":bool (author not OWNER/MEMBER/COLLABORATOR),
 #    "blockers":["owner/repo#M",...] (open blocked-by links),
 #    "not_before":{"version":null|"x.y.z","verdict":"none"|"released"|"waiting"|"unknown"},
-#    "done_when":bool (a `## Done when` heading), "open_questions":N (unticked `- [ ]` under `## Open questions`),
-#    "decisions":bool (a `## Decisions` heading), "refined":bool (done_when and open_questions 0)}
+#    "done_when":bool (a `## Done when` heading or a bold `**Done when**` line), "open_questions":N (unticked `- [ ]` under
+#    `## Open questions` or a bold `**Open questions**` line), "decisions":bool (a `## Decisions` heading or bold `**Decisions**` line), "refined":bool (done_when and open_questions 0)}
 # A ticket with open_questions > 0 and decisions true needs the judgment of whether its Decisions answer them.
 # What stays judgment (the caller's): already done, size, lanes, whether the Done when is testable. Comments are not
 # read here (comments.sh). A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
@@ -62,12 +62,12 @@ for arg in "${refs[@]}"; do
 
   line="$(jq -c --arg ref "$ref" --argjson blockers "$blockers" "$nb_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
-    def heading(t): test("^#{2,}[[:space:]]*" + t; "i");
+    def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     (lines) as $l
     | ([$l | to_entries[] | select(.value | heading("open questions")) | .key] | .[0]) as $oq
     | (if $oq == null then 0
        else ($l[($oq + 1):]) as $rest
-            | ([range(0; $rest | length) | select($rest[.] | test("^#{1,6}[[:space:]]"))] | .[0]) as $stop
+            | ([range(0; $rest | length) | select($rest[.] | test("^(#{1,6}[[:space:]]|[*][*][^*]+[*][*]:?[[:space:]]*$)"))] | .[0]) as $stop
             | (if $stop == null then $rest else $rest[:$stop] end)
             | map(select(test("^[[:space:]]*[-*][[:space:]]+\\[ \\]"))) | length end) as $nq
     | ([$l[] | select(heading("done when"))] | length > 0) as $dw

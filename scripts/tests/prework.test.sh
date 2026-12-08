@@ -22,6 +22,27 @@ case "$path" in
   repos/o/r/issues/1) issue 1 $'## Why\nx\n\n## Done when\n- it works\n' open Bug '["me"]' '["parked"]' ;;
   repos/o/r/issues/2) issue 2 $'## Why\nx\n\n## Open questions\n- [ ] which one?\n- [x] other\n\n## Decisions\n- a\n\nNot before: 9.0.0\n' open "" '[]' '[]' ;;
   repos/o/r/issues/3) issue 3 $'## Done when\r\n- ok\r\n\r\n## Open questions\r\n- [x] answered\r\n\r\nNot before: 1.0.0\r\n' open Task '[]' '[]' ;;
+  repos/o/r/issues/5) issue 5 $'**Why**: x
+
+**Done when**
+- ok
+
+**Open questions**
+- [ ] q?
+
+**Decisions**
+- a
+' open "" '[]' '[]' ;;
+  repos/o/r/issues/6) issue 6 $'**Why**: x
+
+**Done when**: it works
+
+**Open questions**
+- [x] q?
+
+**Steps**
+- [ ] not a question
+' open "" '[]' '[]' ;;
   repos/o/r/issues/4) issue 4 'closed one' closed "" '[]' '[]' ;;
   repos/o/r/issues/1/dependencies/blocked_by) echo '[{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"closed","number":8,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
   repos/o/r/issues/*/dependencies/blocked_by) echo '[]' | jq -c "$filter" ;;
@@ -46,6 +67,10 @@ ok "#2 waiting on 9.0.0" "$([ "$(field 2 '[.not_before.version,.not_before.verdi
 ok "#3 CRLF body: refined, released marker, no type issue" "$([ "$(field 3 '[.refined,.not_before.verdict,.type]|join("|")')" = 'true|released|Task' ]; echo $?)"
 ok "#4 closed" "$([ "$(field 4 .state)" = closed ]; echo $?)"
 ok "#4 no blockers, outside false" "$([ "$(field 4 '[(.blockers|length),.outside]|join("|")')" = '0|false' ]; echo $?)"
+
+run 5 6
+ok "bold headings: #5 done_when, 1 open question, decisions" "$([ "$(field 1 '[.done_when,.open_questions,.decisions,.refined]|join("|")')" = 'true|1|true|false' ]; echo $?)"
+ok "bold headings: #6 refined, Steps checkbox not counted" "$([ "$(field 2 '[.done_when,.open_questions,.refined]|join("|")')" = 'true|0|true' ]; echo $?)"
 
 run o/r#99
 ok "unreadable ticket: error line, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$(field 1 '.error|startswith("could not read")')" = true ]; echo $?)"
