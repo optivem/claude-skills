@@ -5,7 +5,7 @@ argument-hint: "[--repo <name>... | --workspace] [--unattended]"
 disable-model-invocation: true
 ---
 
-Sort the backlog: triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then ask before closing each done, obsolete or duplicate one (with the evidence and a recommended answer) and set priorities (a default). Triage never closes a ticket without the user's approval. Its own command: a full pass costs about 1k tokens per open issue and runs weekly (or unattended); a pass in between re-reads only what changed since the last pass, so it is cheap and fine to run before each `/optivem:refine`. Triage never moves a ticket to the ready queue: only `/optivem:refine` does, taking the top-priority backlog tickets this sets.
+Sort the backlog: triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then ask before closing each done, obsolete or duplicate one (with the evidence and a recommended answer) and set priorities (a default). Triage never closes a ticket without the user's approval. Its own command: a full pass costs about 1k tokens per open issue and runs weekly (or unattended); a pass in between re-reads only what changed since the last pass, so it is cheap and fine to run before each `/optivem:refine`. Triage never moves a ticket to the ready queue: only `/optivem:refine` does, taking the top-priority backlog tickets this sets. The one exception is a stale in-progress ticket (Process step 14), which goes back where it came from.
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Settings: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys). Questions follow `/optivem:refine`'s rules (`${CLAUDE_SKILL_DIR}/../refine/SKILL.md`: **Always surface a recommended answer**, **Ask one by one**); the report, defaults and plugin gaps follow the [shared rules](../shared-rules.md) (**Report format**, **Stage prefix and Next line**, **Defaults, not questions**, **Discussion tickets**, **Human tickets**, **Plugin gaps**).
 
@@ -69,6 +69,7 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
     A blocker you cannot read (no access, outside account's issue) is reported, never guessed.
 12. **Parked in the ready queue**: an open issue that carries `parked` and sits in `statuses.ready` (board mode: `board.sh list ready --json`; label mode: `status: ready`) is asked about, one question per issue under Questions, never moved or unlabelled by default, because `/optivem:implement` takes ready tickets unattended. A `parked` issue in the backlog is normal and not asked.
 13. **Parked in the backlog stay quiet**: an open issue labelled `parked` (the label's current name) that is not in the ready queue is deferred on purpose. It is still classified, within the triage set only, so one found done, obsolete or a duplicate is proposed for closing like any other. Otherwise it is not shown: no Still-valid bullet, no priority, label, drift or stale-blocker proposal, no question (not even an unclear one or a stale `P3`), no Discussion or Human label. The report carries one count line, `Parked (not shown): N`. Once the user answers step 12 with *move back to backlog*, the issue is a parked backlog issue and drops out of every later report.
+14. **Stale in progress**: `bash "$S/in-progress.sh" -C <target clone dir> --tracking <tracking repo>` (read-only; board or label mode, exit 3, 4 or 5: skip and say so once with the drift check) prints one line per open ticket marked in progress. `stale <ref> <ready|backlog>`: no running implement run holds it (not unticked in an open `Implement run` tracking issue, its ref in no uncommitted diff, no commit naming it and no claim or update in the last 12 hours): it goes back to ready (its body has a Done when) or to the backlog (not refined), unassigned, a default listed under FYI. `live` lines are in flight and `other` lines (assigned to someone else) are left alone. One call for the list, plus one body read per stale ticket.
 
 ## Output
 
@@ -104,6 +105,9 @@ A single markdown report with these sections:
 ## Parked in the ready queue (ask)
 - #NN — <title> — labelled `parked` but in `statuses.ready`: ask, recommended: move it back to backlog (`parked` is an explicit choice and the board position is more often stale); or remove `parked`. One sentence of why
 
+## In progress, stale (returned by default)
+- #NN — <title> — back to ready | backlog — <reason>
+
 ## Stale blockers (re-pointed or unlinked by default)
 - #NN waits on #OLD (closed: <evidence>) → #NEW | link removed (completed) | ask: <question>
 
@@ -130,7 +134,7 @@ Keep each bullet to one line. Do not pad. Every bullet names its ticket with its
 
 ## Apply
 
-**Defaults** (not asked, listed in the report): the live-check splits (creating the `human` child, not closing the code ticket), the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), re-pointing or removing stale blockers, and deleting leftover plans (listed under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for `/optivem:discuss`. **Closes are never defaults**: triage closes a ticket only after the user's yes to its question.
+**Defaults** (not asked, listed in the report): the live-check splits (creating the `human` child, not closing the code ticket), the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), re-pointing or removing stale blockers, returning stale in-progress tickets, and deleting leftover plans (listed under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for `/optivem:discuss`. **Closes are never defaults**: triage closes a ticket only after the user's yes to its question.
 
 Apply the defaults and the approved rest (a close only with its yes; none in `--unattended`):
 
@@ -143,6 +147,7 @@ Close = write the comment to a file, then `bash "$S/close.sh" <repo>#<N> <commen
 - **Stale blocker** (the one exception to "triage never edits issue text"): with a replacement #R, add the new link first (`bash "$S/link.sh" blocked-by <repo>#<N> <repo-of-R>#<R>`), then remove the old (`bash "$S/link.sh" unblock <repo>#<N> <blocker-ref>`); rewrite only the line of the body naming the old blocker (`waits on #OLD` becomes `waits on #R`; `gh api -X PATCH repos/<repo>/issues/<N> -F body=@<file>`, the rest of the body unchanged) and comment `Blocker <old> was closed (<evidence>); now waits on <new>`. Without a replacement (closed as completed): `unblock` only, with the same comment. List each under FYI with the evidence. Keep the text and the link in agreement: if either call fails, report it under Needs your attention.
 - **Discussion** and **human**: `gh api -X POST repos/<repo>/issues/<N>/labels -f 'labels[]=<discussion|human>'` for each issue in the report's Labelled discussion and Labelled human sections.
 - **Priority**: create the missing labels (`bash "$PRI" -C <target clone dir> create`), then for each issue whose label changes, `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (it removes the old priority label).
+- **Stale in progress**: `bash "$S/in-progress.sh" -C <target clone dir> --tracking <tracking repo> --apply` (unassigns you and moves each stale ticket to ready or backlog; its `moved` lines go under FYI, a `failed` line under Needs your attention).
 - **Delete plan**: for each leftover plan (of an issue closed before, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths (via the `commitCommand` setting, or `scripts/commit.sh` when it is null) as `Remove plans of closed issues (<repo>#N, …)`.
 
 Closed issues move to the done status through the board's "Item closed" workflow.
@@ -150,12 +155,12 @@ Closed issues move to the done status through the board's "Item closed" workflow
 ## Rules
 
 - Never close a ticket without the user's approval; `--unattended` closes nothing.
-- Read-only until Apply. Then run only the approved closes (with their closing comment), duplicate merges, live-check splits (the `human` child and its sub-issue link), stale-blocker re-points, plan deletions, label creation and `discussion`, `human` and priority labels. Triage moves no Status. Never add other comments, edit other bodies (except the one blocker line of a stale blocker) or change other labels.
+- Read-only until Apply. Then run only the approved closes (with their closing comment), duplicate merges, live-check splits (the `human` child and its sub-issue link), stale-blocker re-points, plan deletions, label creation, `discussion`, `human` and priority labels, and the return of stale in-progress tickets. Triage moves no other Status. Never add other comments, edit other bodies (except the one blocker line of a stale blocker) or change other labels.
 - Never use `gh api` to read external repo file contents. Use local clones under the workspace root.
 - Do not create plan files or intermediate docs. Return the report inline.
 
 ## GitHub rate-limit discipline (strict)
 
 - **Fetch once, parse locally**: save the raw response of each list call (Process step 1) to a scratch file and parse that file. A parsing error (a bad `--jq`, malformed JSON) is fixed by re-parsing the saved file, never by repeating the call; the report states under FYI that a parse error happened and how it was recovered, never silently. Going over the budget below for any reason is a line in the report with its cause.
-- **Read:** one batched list call per 100 issues (Process step 1), zero `gh` calls per issue (evidence comes from local clones), and at most ~8 extra `gh` calls per run, the `triage-set.sh` anchor and record calls (the variable and the previous tracking issue), board queries, the one `link.sh blockers` call (step 11), `priority.sh missing` and `improve.sh count` included; state the count in the report footer. Never read issues one by one or file contents via `gh api`; if a repo isn't cloned, say so in the report (a question for the user).
-- **Apply** is the only exception: two calls per close, three per live-check split plus its close, up to three per priority change, no Status moves.
+- **Read:** one batched list call per 100 issues (Process step 1), zero `gh` calls per issue (evidence comes from local clones), and at most ~8 extra `gh` calls per run, the `triage-set.sh` anchor and record calls (the variable and the previous tracking issue), board queries, the one `link.sh blockers` call (step 11), the `in-progress.sh` list (step 14, plus one body read per stale ticket), `priority.sh missing` and `improve.sh count` included; state the count in the report footer. Never read issues one by one or file contents via `gh api`; if a repo isn't cloned, say so in the report (a question for the user).
+- **Apply** is the only exception: two calls per close, three per live-check split plus its close, up to three per priority change, two per returned stale in-progress ticket, no other Status moves.

@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Sorts a repo's open tickets marked in progress into live and stale (optivem/claude-skills#429, #430).
+#
+# Usage: in-progress.sh [-C <clone>] [--tracking <owner/repo|none>] [--ending <owner/repo#N>] [--recent <hours>]
+#                       [--me <login>] [--apply]
+#   -C <clone>          the clone whose board or status labels are read (default: the current directory)
+#   --tracking <repo>   where `Implement run` tracking issues live (default: the strategyRepo setting; null: the
+#                       clone's repo; none: no tracking issues)
+#   --ending <ref>      the tracking issue of the run that is handing back now: its unticked tickets are no longer
+#                       being worked, so they count as stale, not live
+#   --recent <hours>    how recent a commit naming the ticket, or a claim (the issue's last update), keeps it live
+#                       (default 12)
+#   --me <login>        the current account (default: gh api user)
+#   --apply             return each stale ticket: unassign the current account, move it to its target status
+# Reads the tickets with board.sh list inProgress --json (board or label mode) and prints one line each:
+#   live <ref> - <reason> - <title>            in flight, left to implement: unticked in an open tracking issue, its
+#                                             ref in the clone's uncommitted diff, or a commit or claim in --recent
+#   stale <ref> <ready|backlog> - <reason> - <title>
+#                                             no running run holds it: back to ready (its body has a Done when) or to
+#                                             backlog (not refined)
+#   other <ref> - assigned to <logins> - <title>
+#                                             someone else's ticket: left alone
+# With --apply each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
+#
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 3/4/5 as board.sh (opted out, no board, unreachable: nothing checked).
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/in-progress.test.sh
+
+usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+. "$here/lib.sh"
+
+dir="." tracking="" tracking_set="" ending="" recent=12 me="" apply=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
+    --tracking) [ $# -ge 2 ] || usage; tracking="$2"; tracking_set=1; shift 2 ;;
+    --ending) [ $# -ge 2 ] || usage; ending="$2"; shift 2 ;;
+    --recent) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; recent="$2"; shift 2 ;;
+    --me) [ $# -ge 2 ] || usage; me="$2"; shift 2 ;;
+    --apply) apply=1; shift ;;
+    *) usage ;;
+  esac
+done
+[ -z "$ending" ] || [[ "$ending" =~ ^[^/#[:space:]]+/[^/#[:space:]]+#[0-9]+$ ]] || usage
+top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: $dir is not a git clone" >&2; exit 1; }
+
+rc=0
+list="$(bash "$board_sh" -C "$top" list inProgress --json)" || rc=$?
+[ "$rc" -eq 0 ] || exit "$rc"
+list="$(tr -d '\r' <<<"$list")"
+[ -n "$list" ] || exit 0
+
+[ -n "$me" ] || me="$(ghs api user --jq .login)" || die "could not read the current account (gh api user)"
+if [ -z "$tracking_set" ]; then
+  tracking="$(bash "$here/config.sh" --get strategyRepo "$top" 2>/dev/null | tr -d '\r' || true)"
+  [ -n "$tracking" ] && [ "$tracking" != null ] || tracking="$(repo_of "$top")"
+fi
+
+# Unticked checklist refs of the open `Implement run` issues: `<tracking ref> <ticket ref>` per line.
+held=""
+if [ "$tracking" != none ]; then
+  issues="$(ghs api "repos/$tracking/issues?state=open&per_page=100" \
+    --jq '.[] | select(.pull_request|not) | select(.title|startswith("Implement run")) | {number, body: (.body // "")} | @json')" \
+    || die "could not list the tracking issues of $tracking"
+  re='^[[:space:]]*- \[ \] ([^/[:space:]]+/[^#[:space:]]+#[0-9]+)'
+  while IFS= read -r j; do
+    [ -n "$j" ] || continue
+    n="$(jqr .number <<<"$j")"
+    while IFS= read -r line; do
+      [[ "$line" =~ $re ]] && held+="$tracking#$n ${BASH_REMATCH[1]}"$'\n'
+    done < <(jqr .body <<<"$j")
+  done <<<"$(tr -d '\r' <<<"$issues")"
+fi
+if [ -n "$ending" ] && ! grep -q "^$ending " <<<"$held"; then
+  body="$(ghs api "repos/${ending%%#*}/issues/${ending#*#}" --jq '.body // ""')" || die "could not read $ending"
+  re='^[[:space:]]*- \[ \] ([^/[:space:]]+/[^#[:space:]]+#[0-9]+)'
+  while IFS= read -r line; do
+    [[ "$line" =~ $re ]] && held+="$ending ${BASH_REMATCH[1]}"$'\n'
+  done < <(tr -d '\r' <<<"$body")
+fi
+
+now="$(date +%s)" since="$(( recent * 3600 ))"
+log="$(git -C "$top" log --since="$recent hours ago" --format=%B 2>/dev/null | tr -d '\r' || true)"
+repo="$(repo_of "$top" 2>/dev/null || true)"
+err=0
+while IFS= read -r j; do
+  [ -n "$j" ] || continue
+  ref="$(jqr .ref <<<"$j")" title="$(jqr .title <<<"$j")"
+  who="$(jqr '.assignees // [] | join(",")' <<<"$j")" upd="$(jqr '.updated_at // ""' <<<"$j")"
+  if [ -n "$who" ] && [[ ",$who," != *",$me,"* ]]; then echo "other $ref - assigned to $who - $title"; continue; fi
+  n="${ref#*#}" reason=""
+  holders="$(awk -v r="$ref" '$2 == r { print $1 }' <<<"$held")"
+  if [ -n "$ending" ] && grep -qx "$ending" <<<"$holders"; then
+    reason="its implement run $ending is ending"
+  elif [ -n "$holders" ]; then
+    echo "live $ref - unticked in the open run $(head -n1 <<<"$holders") - $title"; continue
+  else
+    c="$(bash "$here/claimed.sh" "$ref" -C "$top" 2>/dev/null || true)"
+    if [[ "$c" == taken* ]]; then echo "live $ref - ${c#taken } - $title"; continue; fi
+    # The ref as a whole token: owner/repo#N, or a bare #N for the clone's own repo.
+    pat="${ref%%#*}#${n}([^0-9]|\$)"
+    [ "${ref%%#*}" != "$repo" ] || pat="$pat|(^|[^0-9A-Za-z/_.-])#${n}([^0-9]|\$)"
+    if grep -qE "$pat" <<<"$log"; then
+      echo "live $ref - a commit names it in the last $recent hours - $title"; continue
+    fi
+    t="$(date -d "$upd" +%s 2>/dev/null || echo 0)"
+    if [ "$t" -gt 0 ] && [ $(( now - t )) -lt "$since" ]; then
+      echo "live $ref - claimed or updated in the last $recent hours - $title"; continue
+    fi
+    reason="no running implement run holds it"
+  fi
+  body="$(ghs api "repos/${ref%%#*}/issues/$n" --jq '.body // ""')" || die "could not read $ref"
+  if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(tr -d '\r' <<<"$body")"; then to=ready; else to=backlog; fi
+  echo "stale $ref $to - $reason - $title"
+  [ -n "$apply" ] || continue
+  if [ -n "$who" ]; then
+    ghs api -X DELETE "repos/${ref%%#*}/issues/$n/assignees" -f "assignees[]=$me" >/dev/null \
+      || { echo "failed $ref could not unassign $me"; err=1; continue; }
+  fi
+  if out="$(bash "$board_sh" -C "$top" move "$ref" "$to" 2>&1)"; then echo "moved $ref $to"
+  else echo "failed $ref $(tr -d '\r' <<<"$out" | tail -n1)"; err=1; fi
+done <<<"$list"
+exit "$err"

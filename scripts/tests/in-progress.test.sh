@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Tests for scripts/in-progress.sh (optivem/claude-skills#429, #430) with `gh` and board.sh stubbed: in-progress tickets
+# sorted into live (in flight, left to implement), stale (back to ready or backlog) and other (someone else's).
+# Throwaway git clone, no network. Run: bash scripts/tests/in-progress.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export HOME="$tmp/home"; mkdir -p "$HOME"
+export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
+export PATH="$tmp/bin:$PATH"
+export OPTIVEM_BOARD_SH="$tmp/bin/board.sh"
+
+old="2020-01-01T00:00:00Z" new="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+line() { printf '{"ref":"o/r#%s","title":"T%s","assignees":%s,"updated_at":"%s"}\n' "$1" "$1" "$2" "$3"; }
+{ line 1 '["me"]' "$old"; line 2 '["me"]' "$old"; line 3 '[]' "$old"; line 4 '["bob"]' "$old"
+  line 5 '["me"]' "$old"; line 6 '["me"]' "$new"; } > "$STUB_DIR/list"
+
+# board.sh stub: list prints $STUB_DIR/list (or exits $STUB_DIR/rc); move is logged.
+cat > "$tmp/bin/board.sh" <<'SH'
+#!/usr/bin/env bash
+[ ! -f "$STUB_DIR/rc" ] || exit "$(cat "$STUB_DIR/rc")"
+while [ $# -gt 0 ]; do case "$1" in -C) shift 2 ;; *) break ;; esac; done
+case "$1" in
+  list) cat "$STUB_DIR/list" ;;
+  move) echo "$2 $3" >> "$STUB_DIR/moves" ;;
+  *) exit 1 ;;
+esac
+SH
+# gh stub: o/r#40 is an open run holding o/r#1 (unticked) and o/r#2 (ticked); bodies of #1 and #2 have a Done when.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+filter="" path="" method=GET
+while [ $# -gt 0 ]; do
+  case "$1" in --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;; -f|-F) shift 2 ;; api) shift ;; *) path="$1"; shift ;; esac
+done
+if [ "$method" = DELETE ]; then echo "$path" >> "$STUB_DIR/deletes"; echo '{}'; exit 0; fi
+case "$path" in
+  user) data='{"login":"me"}' ;;
+  repos/o/r/issues\?state=open*) data='[{"number":40,"title":"Implement run 2026-12-08","body":"Last audit: never\n- [ ] o/r#1 T1\n- [x] o/r#2 T2"},{"number":41,"title":"Other","body":"- [ ] o/r#3 T3"}]' ;;
+  repos/o/r/issues/40) data='{"body":"- [ ] o/r#1 T1"}' ;;
+  repos/o/r/issues/1|repos/o/r/issues/2) data='{"body":"## Why\nx\n\n## Done when\n- it works"}' ;;
+  repos/o/r/issues/*) data='{"body":"just an idea"}' ;;
+  *) echo "gh stub: unexpected: $path" >&2; exit 1 ;;
+esac
+jq -r "$filter" <<<"$data"
+SH
+chmod +x "$tmp/bin/gh" "$tmp/bin/board.sh"
+
+git init -q "$tmp/clone" && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
+git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Start on export (#5)"
+
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
+run() { out="$(bash "$scripts/in-progress.sh" -C "$tmp/clone" --tracking o/r "$@" 2>"$tmp/err" | tr -d '\r')"; rc=${PIPESTATUS[0]}; }
+has() { grep -qx -- "$1" <<<"$out"; echo $?; }
+
+case="live and stale"
+run
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "held by an open run: live" "$(has 'live o/r#1 - unticked in the open run o/r#40 - T1')"
+ok "not held, refined: stale to ready" "$(has 'stale o/r#2 ready - no running implement run holds it - T2')"
+ok "unassigned, not refined: stale to backlog" "$(has 'stale o/r#3 backlog - no running implement run holds it - T3')"
+ok "assigned to someone else: other" "$(has 'other o/r#4 - assigned to bob - T4')"
+ok "a recent commit names it: live" "$(has 'live o/r#5 - a commit names it in the last 12 hours - T5')"
+ok "a recent claim: live" "$(has 'live o/r#6 - claimed or updated in the last 12 hours - T6')"
+ok "nothing moved without --apply" "$([ ! -f "$STUB_DIR/moves" ]; echo $?)"
+
+case="the run handing back"
+run --ending o/r#40
+ok "its unticked ticket is stale" "$(has 'stale o/r#1 ready - its implement run o/r#40 is ending - T1')"
+ok "a recent claim still live" "$(has 'live o/r#6 - claimed or updated in the last 12 hours - T6')"
+
+case="apply"
+run --apply
+ok "exit 0" "$rc"
+ok "moves only the stale ones" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#2 ready' 'o/r#3 backlog')" ]; echo $?)"
+ok "prints moved lines" "$(has 'moved o/r#3 backlog')"
+ok "unassigns me only where assigned" "$([ "$(cat "$STUB_DIR/deletes")" = 'repos/o/r/issues/2/assignees' ]; echo $?)"
+
+case="no tracking issues"
+out="$(bash "$scripts/in-progress.sh" -C "$tmp/clone" --tracking none --me me 2>&1 | tr -d '\r')"
+ok "an unheld ticket is stale" "$(has 'stale o/r#1 ready - no running implement run holds it - T1')"
+
+case="no board"
+echo 4 > "$STUB_DIR/rc"; run
+ok "board exit passed on" "$([ "$rc" = 4 ]; echo $?)"
+rm -f "$STUB_DIR/rc"
+
+case="bad arguments"
+run --recent x
+ok "exit 2" "$([ "$rc" = 2 ]; echo $?)"
+
+echo "in-progress: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
