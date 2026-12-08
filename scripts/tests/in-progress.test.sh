@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/in-progress.sh (optivem/claude-skills#429, #430) with `gh` and board.sh stubbed: in-progress tickets
-# sorted into live (in flight, left to implement), stale (back to ready or backlog) and other (someone else's).
+# sorted into live (in flight, left to implement), shipped (a pushed commit names it, not verified), stale (back to
+# ready or backlog) and other (someone else's).
 # Throwaway git clone, no network. Run: bash scripts/tests/in-progress.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -14,7 +15,8 @@ export OPTIVEM_BOARD_SH="$tmp/bin/board.sh"
 old="2020-01-01T00:00:00Z" new="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
 line() { printf '{"ref":"o/r#%s","title":"T%s","assignees":%s,"updated_at":"%s"}\n' "$1" "$1" "$2" "$3"; }
 { line 1 '["me"]' "$old"; line 2 '["me"]' "$old"; line 3 '[]' "$old"; line 4 '["bob"]' "$old"
-  line 5 '["me"]' "$old"; line 6 '["me"]' "$new"; } > "$STUB_DIR/list"
+  line 5 '["me"]' "$old"; line 6 '["me"]' "$new"; line 7 '["me"]' "$old"; line 8 '["me"]' "$old"
+  line 9 '[]' "$old"; } > "$STUB_DIR/list"
 
 # board.sh stub: list prints $STUB_DIR/list (or exits $STUB_DIR/rc); move is logged.
 cat > "$tmp/bin/board.sh" <<'SH'
@@ -48,6 +50,12 @@ SH
 chmod +x "$tmp/bin/gh" "$tmp/bin/board.sh"
 
 git init -q "$tmp/clone" && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
+# Old pushed commits on origin/main: #7 named bare (shipped), #9 by full ref (shipped), #8 only by a WIP commit (stale).
+for m in "Fix export (#7)" "WIP: export (o/r#8)" "Fix import (o/r#9)"; do
+  GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty --date=2020-01-01T00:00:00Z -m "$m"
+done
+git -C "$tmp/clone" update-ref refs/remotes/origin/main HEAD
+s7="$(git -C "$tmp/clone" log --format=%h -n1 --grep='#7')" s9="$(git -C "$tmp/clone" log --format=%h -n1 --grep='#9')"
 git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Start on export (#5)"
 
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
@@ -65,6 +73,11 @@ ok "a recent commit names it: live" "$(has 'live o/r#5 - a commit names it in th
 ok "a recent claim: live" "$(has 'live o/r#6 - claimed or updated in the last 12 hours - T6')"
 ok "nothing moved without --apply" "$([ ! -f "$STUB_DIR/moves" ]; echo $?)"
 
+case="shipped, not verified (#436)"
+ok "a pushed commit names it: shipped" "$(has "shipped o/r#7 $s7 - no running implement run holds it, but commit $s7 on origin/main names it - T7")"
+ok "unassigned, full ref: shipped" "$(has "shipped o/r#9 $s9 - no running implement run holds it, but commit $s9 on origin/main names it - T9")"
+ok "only a WIP commit names it: stale" "$(has 'stale o/r#8 backlog - no running implement run holds it - T8')"
+
 case="in flight (#430)"
 ok "assigned to me, in progress, held: in flight, never stale" "$(grep -q '^stale o/r#1 ' <<<"$out"; [ $? = 1 ]; echo $?)"
 
@@ -76,9 +89,9 @@ ok "a recent claim still live" "$(has 'live o/r#6 - claimed or updated in the la
 case="apply"
 run --apply
 ok "exit 0" "$rc"
-ok "moves only the stale ones" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#2 ready' 'o/r#3 backlog')" ]; echo $?)"
+ok "moves only the stale ones, never a shipped one" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#2 ready' 'o/r#3 backlog' 'o/r#8 backlog')" ]; echo $?)"
 ok "prints moved lines" "$(has 'moved o/r#3 backlog')"
-ok "unassigns me only where assigned" "$([ "$(cat "$STUB_DIR/deletes")" = 'repos/o/r/issues/2/assignees' ]; echo $?)"
+ok "unassigns me only where assigned and moved" "$([ "$(cat "$STUB_DIR/deletes")" = "$(printf '%s\n' repos/o/r/issues/2/assignees repos/o/r/issues/8/assignees)" ]; echo $?)"
 
 case="no tracking issues"
 out="$(bash "$scripts/in-progress.sh" -C "$tmp/clone" --tracking none --me me 2>&1 | tr -d '\r')"

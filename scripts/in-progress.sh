@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sorts a repo's open tickets marked in progress into live and stale (optivem/claude-skills#429, #430).
+# Sorts a repo's open tickets marked in progress into live, shipped and stale (optivem/claude-skills#429, #430, #436).
 #
 # Usage: in-progress.sh [-C <clone>] [--tracking <owner/repo|none>] [--ending <owner/repo#N>] [--recent <hours>]
 #                       [--me <login>] [--apply]
@@ -11,10 +11,15 @@
 #   --recent <hours>    how recent a commit naming the ticket, or a claim (the issue's last update), keeps it live
 #                       (default 12)
 #   --me <login>        the current account (default: gh api user)
-#   --apply             return each stale ticket: unassign the current account, move it to its target status
+#   --apply             return each stale ticket: unassign the current account, move it to its target status (a
+#                       shipped one is left as it is: implement verifies and closes it)
 # Reads the tickets with board.sh list inProgress --json (board or label mode) and prints one line each:
 #   live <ref> - <reason> - <title>            in flight, left to implement: unticked in an open tracking issue, its
 #                                             ref in the clone's uncommitted diff, or a commit or claim in --recent
+#   shipped <ref> <sha> - <reason> - <title>
+#                                             no running run holds it, but a commit on the upstream default branch
+#                                             (origin/HEAD as last fetched) names it: shipped, not verified; a commit
+#                                             whose subject starts with WIP doesn't count
 #   stale <ref> <ready|backlog> - <reason> - <title>
 #                                             no running run holds it: back to ready (its body has a Done when) or to
 #                                             backlog (not refined)
@@ -82,6 +87,11 @@ fi
 
 now="$(date +%s)" since="$(( recent * 3600 ))"
 log="$(git -C "$top" log --since="$recent hours ago" --format=%B 2>/dev/null | tr -d '\r' || true)"
+# The upstream default branch as last fetched (no fetch here): origin/HEAD, else origin/main or origin/master.
+up=""
+for b in "$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master; do
+  [ -n "$b" ] && git -C "$top" rev-parse -q --verify "$b^{commit}" >/dev/null 2>&1 && { up="$b"; break; }
+done
 repo="$(repo_of "$top" 2>/dev/null || true)"
 err=0
 while IFS= read -r j; do
@@ -90,6 +100,9 @@ while IFS= read -r j; do
   who="$(jqr '.assignees // [] | join(",")' <<<"$j")" upd="$(jqr '.updated_at // ""' <<<"$j")"
   if [ -n "$who" ] && [[ ",$who," != *",$me,"* ]]; then echo "other $ref - assigned to $who - $title"; continue; fi
   n="${ref#*#}" reason=""
+  # The ref as a whole token: owner/repo#N, or a bare #N for the clone's own repo.
+  pat="${ref%%#*}#${n}([^0-9]|\$)"
+  [ "${ref%%#*}" != "$repo" ] || pat="$pat|(^|[^0-9A-Za-z/_.-])#${n}([^0-9]|\$)"
   holders="$(awk -v r="$ref" '$2 == r { print $1 }' <<<"$held")"
   if [ -n "$ending" ] && grep -qx "$ending" <<<"$holders"; then
     reason="its implement run $ending is ending"
@@ -98,9 +111,6 @@ while IFS= read -r j; do
   else
     c="$(bash "$here/claimed.sh" "$ref" -C "$top" 2>/dev/null || true)"
     if [[ "$c" == taken* ]]; then echo "live $ref - ${c#taken } - $title"; continue; fi
-    # The ref as a whole token: owner/repo#N, or a bare #N for the clone's own repo.
-    pat="${ref%%#*}#${n}([^0-9]|\$)"
-    [ "${ref%%#*}" != "$repo" ] || pat="$pat|(^|[^0-9A-Za-z/_.-])#${n}([^0-9]|\$)"
     if grep -qE "$pat" <<<"$log"; then
       echo "live $ref - a commit names it in the last $recent hours - $title"; continue
     fi
@@ -109,6 +119,11 @@ while IFS= read -r j; do
       echo "live $ref - claimed or updated in the last $recent hours - $title"; continue
     fi
     reason="no running implement run holds it"
+  fi
+  # Shipped, not verified (#436): a pushed commit names it, so it is never returned to ready; implement verifies and closes it.
+  if [ -n "$up" ]; then
+    sha="$(git -C "$top" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ WIP' | head -n1 | cut -d' ' -f1 || true)"
+    if [ -n "$sha" ]; then echo "shipped $ref $sha - $reason, but commit $sha on $up names it - $title"; continue; fi
   fi
   body="$(ghs api "repos/${ref%%#*}/issues/$n" --jq '.body // ""')" || die "could not read $ref"
   if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(tr -d '\r' <<<"$body")"; then to=ready; else to=backlog; fi
