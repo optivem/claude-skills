@@ -1,5 +1,5 @@
 ---
-name: run
+name: flow
 description: One session for the whole flow - triage the backlog, refine the top tickets with you, then implement them, without /clear between. Stage work stays out of this session. Takes --unattended, --repo (repeatable), --workspace or nothing.
 disable-model-invocation: true
 argument-hint: "[--unattended] [--repo <name>... | --workspace]"
@@ -9,7 +9,7 @@ Run triage, then refine, then implement in **one session**, so `/clear` is never
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Reports and hand-backs follow the [shared rules](../shared-rules.md) (**Report format**, **Stage prefix and Next line**).
 
-**Version first**: follow [version-first.md](../../maintenance/version/version-first.md); the new copy's file to follow is `<path>/skills/issues/run/SKILL.md`.
+**Version first**: follow [version-first.md](../../maintenance/version/version-first.md); the new copy's file to follow is `<path>/skills/issues/flow/SKILL.md`.
 
 ## Scope
 
@@ -17,7 +17,7 @@ The same as the stages: nothing (the current repo), a repeatable `--repo <name>`
 
 ## Unattended (`--unattended`)
 
-Only the explicit flag, never implied by a script start. It asks the user nothing (see **Unattended questions** in [shared-rules.md](../shared-rules.md)) and repeats cycles until done, so the user can walk away. In this session do none of **Run** steps 1 to 4: start `bash "$S/morning.sh" --unattended -C <clone dir> <scope args>` with `run_in_background: true`. `morning.sh` runs each cycle in a fresh `claude -p` session as `/optivem:run --unattended --cycle <scope args>` and loops on the `optivem-cycle:` line (`maxCycles` caps it), stopping on `done` or `no-progress`. When it ends, do **Run** step 5 and the hand-back; the last cycle's hand-back and the stop notice say why it stopped (`done`: nothing workable left; `no-progress`: a cycle closed nothing; `maxCycles`: work is left).
+Only the explicit flag, never implied by a script start. It asks the user nothing (see **Unattended questions** in [shared-rules.md](../shared-rules.md)) and repeats cycles until done, so the user can walk away. In this session do none of **Run** steps 1 to 4: start `bash "$S/morning.sh" --unattended -C <clone dir> <scope args>` with `run_in_background: true`. `morning.sh` runs each cycle in a fresh `claude -p` session as `/optivem:flow --unattended --cycle <scope args>` and loops on the `optivem-cycle:` line (`maxCycles` caps it), stopping on `done` or `no-progress`. When it ends, do **Run** step 5 and the hand-back; the last cycle's hand-back and the stop notice say why it stopped (`done`: nothing workable left; `no-progress`: a cycle closed nothing; `maxCycles`: work is left).
 
 **`--cycle`** (only `morning.sh` passes it; one cycle in this fresh session): triage, then refine, each with no questions (refine readies only backlog tickets with no open question), then implement the whole ready queue by following `${CLAUDE_SKILL_DIR}/../implement/SKILL.md` in this session (it prints the `optivem-cycle:` line, as `OPTIVEM_RUN=script` is set). The hand-back lists every ticket that waits on the user (open questions, parked, discussion tickets) with the command, mirrored in the tracking issue and in one `PushNotification` (the tool unavailable or failing: say so in the hand-back), and says why it is the last cycle when the line is `done` or `no-progress`.
 

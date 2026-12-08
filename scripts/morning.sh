@@ -9,7 +9,7 @@
 #   -C <clone-dir>       the repo to run in (default: the current directory)
 #   --once               run one cycle; without it, cycles repeat until a cycle's last line is
 #                        `optivem-cycle: done` or `no-progress` (or is missing), or the maxCycles setting (default 5)
-#   --unattended         each cycle runs `/optivem:run --unattended --cycle <args>` (triage, refine and implement, no
+#   --unattended         each cycle runs `/optivem:flow --unattended --cycle <args>` (triage, refine and implement, no
 #                        questions: they are left on the tickets) instead of `/optivem:implement <args>`; the same
 #                        cycle loop and stop notice (optivem/claude-skills#385)
 #   --max-turns N        per cycle: stop after N agentic turns (default 300)
@@ -82,7 +82,7 @@ export OPTIVEM_RUN=script   # tells implement a script started the run (optivem/
 # claude -p stops background lane subagents 10 minutes after the last turn, cutting a long lane off mid-ticket;
 # wait for them however long they take: --max-budget-usd and --max-turns bound the cycle (optivem/claude-skills#419)
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
-if $unattended; then prompt="/optivem:run --unattended --cycle${args[*]:+ ${args[*]}}"
+if $unattended; then prompt="/optivem:flow --unattended --cycle${args[*]:+ ${args[*]}}"
 else prompt="/optivem:implement${args[*]:+ ${args[*]}}"; fi
 cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget")
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One status line per ticket of an implement run's tracking issue (optivem/claude-skills#390), for /optivem:run.
+# One status line per ticket of an implement run's tracking issue (optivem/claude-skills#390), for /optivem:flow.
 #
 # Usage: tracking-status.sh <owner/repo#N>
 #   <owner/repo#N>   the tracking issue (#N or N: the current directory's repo)

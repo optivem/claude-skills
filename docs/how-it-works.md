@@ -24,7 +24,7 @@ A worker runs in the foreground unless the session has other work on separate fi
 
 ## Layout
 
-Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `status`, `discuss`, `walk`, `feedback`; `git/`: `commit`, `wrap-up`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/plan.md`, `commit/sync.md`), read only at that step, so it costs no context otherwise.
+Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `board`, `discuss`, `walk`, `plugin-feedback`; `git/`: `commit`, `wrap-up`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/plan.md`, `commit/sync.md`), read only at that step, so it costs no context otherwise.
 
 `evals/`: Skill eval suite for `claude plugin eval` (a prompt.md plus graders/*.md per case); runs in CI when the ANTHROPIC_API_KEY secret is set (optivem/claude-skills#87).
 
@@ -63,7 +63,7 @@ To check: `bash scripts/preflight.sh --allow-rules <repo>` (from the plugin fold
 
 When the loop stops at `maxCycles` (or on no-progress) with work left, `morning.sh` comments on the run's tracking issue (`--tracking owner/repo#N`, else the one the cycle named on its `optivem-tracking:` line, else the newest open `Implement run` issue in `strategyRepo` or the repo) with why it stopped and what is left, and sends a phone push through a short `claude -p` with the PushNotification tool where available.
 
-**`/optivem:run --unattended`** starts `morning.sh --unattended`, whose cycles run `/optivem:run --unattended --cycle` instead of `/optivem:implement`: triage, refine (readying only backlog tickets with no open question) and implement in one fresh session per cycle, with the same `optivem-cycle:` loop and stop notice. Nothing is asked: a question is written onto its ticket as an unticked `- [ ]` under `## Open questions` with a recommended answer (never taken for you), or filed as a `discussion` ticket, and the ticket is not readied. The hand-back, the tracking issue and a push notification list every ticket waiting on you with `/optivem:refine <refs>` or `/optivem:discuss`.
+**`/optivem:flow --unattended`** starts `morning.sh --unattended`, whose cycles run `/optivem:flow --unattended --cycle` instead of `/optivem:implement`: triage, refine (readying only backlog tickets with no open question) and implement in one fresh session per cycle, with the same `optivem-cycle:` loop and stop notice. Nothing is asked: a question is written onto its ticket as an unticked `- [ ]` under `## Open questions` with a recommended answer (never taken for you), or filed as a `discussion` ticket, and the ticket is not readied. The hand-back, the tracking issue and a push notification list every ticket waiting on you with `/optivem:refine <refs>` or `/optivem:discuss`.
 
 ```sh
 bash "$(claude plugin list --json | jq -r '.[] | select(.id == "optivem@claude-skills") | .installPath')/scripts/morning.sh" --install

@@ -47,11 +47,11 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:triage` | Sort the backlog: propose closing what is done, obsolete or duplicate with evidence (you approve each), give the rest a priority; `--repo`, `--workspace` |
 | `/optivem:refine` | With you present: a testable Done when, every open question asked once, big tickets split, ready tickets moved to the ready queue; changes no code |
 | `/optivem:implement` | Work the ready queue unattended, asking nothing: red pipelines first, then each ticket implemented, verified, committed and closed (in an `atdd: true` repo it stops at the push: gh-optivem moves and closes the ticket); parks what needs a decision; `--repo`, `--workspace`, `--top <N>`, refs |
-| `/optivem:run` | One session for the whole flow: triage, then refine with you, then implement in fresh background sessions while it refines the next batch; a ticket parked mid-run is reported in the chat and by push notification; `--unattended` asks nothing (each question is left on its ticket as an unticked open question with a recommended answer, or becomes a `discussion` ticket), repeats triage, refine and implement cycles in fresh sessions until `done` or `no-progress`, and lists every ticket waiting on you with the command; `--repo`, `--workspace` |
-| `/optivem:status` | Read-only: tickets per board status, red pipelines and what waits on you; `--audit` compares your setup with what Claude Code offers |
+| `/optivem:flow` | One session for the whole flow: triage, then refine with you, then implement in fresh background sessions while it refines the next batch; a ticket parked mid-run is reported in the chat and by push notification; `--unattended` asks nothing (each question is left on its ticket as an unticked open question with a recommended answer, or becomes a `discussion` ticket), repeats triage, refine and implement cycles in fresh sessions until `done` or `no-progress`, and lists every ticket waiting on you with the command; `--repo`, `--workspace` |
+| `/optivem:board` | Read-only: tickets per board status, red pipelines and what waits on you; `--audit` compares your setup with what Claude Code offers |
 | `/optivem:discuss` | Go through what waits on your judgment, one topic at a time, and write each answer on its ticket |
 | `/optivem:commit` | Commit, pull and push the current repo or every dirty repo (`--sync` pulls and pushes only) |
-| `/optivem:feedback` | File feedback on the plugin as a ticket from any repo |
+| `/optivem:plugin-feedback` | File feedback on the plugin as a ticket from any repo |
 | `/optivem:walk` | Go through the open `human` tickets one by one and close each you confirm |
 | `/optivem:wrap-up` | Wrap up safely: commit and push everything, leave resume notes, say whether it is safe to `/clear` |
 | `/optivem:setup` | Check, create or change your settings (safe to re-run); `/optivem:setup "<change>"` changes settings across the workspace |
@@ -76,7 +76,7 @@ Plus one agent, `implementer`, that implements one lane of tickets on behalf of 
 | all skills | `git`, [`jq`](https://jqlang.org/), and the [`gh` CLI](https://cli.github.com/) authenticated (`gh auth login`) with `repo` and `project` scopes (`gh auth refresh -s project`) |
 | `create`, `implement` (optional) | A repo board: a GitHub project linked to the repo, with a single-select `Status` field. Without one, these skills still work from issue refs and skip the board steps |
 | `create`, `implement` (optional) | Native issue types (Bug, Feature, Task) need a repo owned by an organization with issue types enabled (organization settings → Planning → Issue types). Without them, issues get no type, and no labels are used in their place |
-| `commit` (whole workspace), `commit --sync --all`, `status`, `--workspace` runs | Your repos are cloned side by side under one **workspace** folder |
+| `commit` (whole workspace), `commit --sync --all`, `board`, `--workspace` runs | Your repos are cloned side by side under one **workspace** folder |
 | `implement` with `sonar.enabled` | A SonarCloud project bound to the repo; a `SONAR_TOKEN` for private projects |
 
 ## Settings

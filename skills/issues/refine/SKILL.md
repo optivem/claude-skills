@@ -60,7 +60,7 @@ Return: the will-be-ready list with your recommendation, the skipped tickets wit
 
 ## Unattended
 
-In `/optivem:run --unattended` nobody answers: ask nothing and follow **Unattended questions** in [shared-rules.md](../shared-rules.md). A ticket with no open question is refined and moved to ready as usual; one with a question gets it written onto it (unticked, with the recommended answer) and stays in the backlog.
+In `/optivem:flow --unattended` nobody answers: ask nothing and follow **Unattended questions** in [shared-rules.md](../shared-rules.md). A ticket with no open question is refined and moved to ready as usual; one with a question gets it written onto it (unticked, with the recommended answer) and stays in the backlog.
 
 ## Hand back
 

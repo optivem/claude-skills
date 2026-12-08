@@ -1,5 +1,5 @@
 ---
-name: status
+name: board
 description: Show where the work stands, read-only - tickets per status, red pipelines, what waits on the user. --audit finds unused Claude Code features. --repo/--workspace.
 argument-hint: "[--repo <owner/repo|path>... | --workspace] [--audit]"
 ---
