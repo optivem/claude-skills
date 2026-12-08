@@ -13,10 +13,10 @@ git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://git
 # question, waits on release 9.0.0. #3: Done when and a ticked question, Not before 1.0.0 (released). #4: closed.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
-filter=""; path=""
-while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
+filter=""; path=""; gn=""
+while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; graphql) path=graphql; shift ;; n=*) gn="${1#n=}"; shift ;; *) shift ;; esac; done
 issue() { jq -nc --arg b "$2" --arg s "$3" --arg t "$4" --argjson a "$5" --argjson l "$6" \
-  '{number: $ARGS.positional[0]|tonumber, state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
+  '{number: $ARGS.positional[0]|tonumber, created_at: "2026-01-01T00:00:00Z", comments: (if ($ARGS.positional[0]|tonumber) >= 7 then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
     assignees: ($a | map({login: .})), labels: ($l | map({name: .}))}' --args "$1"; }
 case "$path" in
   repos/o/r/issues/1) issue 1 $'## Why\nx\n\n## Done when\n- it works\n' open Bug '["me"]' '["parked"]' ;;
@@ -43,6 +43,18 @@ case "$path" in
 **Steps**
 - [ ] not a question
 ' open "" '[]' '[]' ;;
+  repos/o/r/issues/7) issue 7 $'## Done when
+- ok
+' open "" '[]' '[]' ;;
+  repos/o/r/issues/8) issue 8 $'## Done when
+- ok
+' open "" '[]' '[]' ;;
+  repos/o/r/issues/9) issue 9 $'## Done when
+- ok
+' open "" '[]' '[]' ;;
+  repos/o/r/issues/7/comments|repos/o/r/issues/8/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-01T12:00:00Z","body":"Resume notes: x"},{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: big, not split."},{"author_association":"NONE","created_at":"2026-01-04T00:00:00Z","body":"outside noise"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/9/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: x"},{"author_association":"OWNER","created_at":"2026-01-03T00:00:00Z","body":"Resume notes: y"}]' | jq -c "$filter" ;;
+  graphql) if [ "$gn" = 8 ]; then echo '{"data":{"repository":{"issue":{"lastEditedAt":"2026-01-03T00:00:00Z"}}}}'; else echo '{"data":{"repository":{"issue":{"lastEditedAt":null}}}}'; fi | jq -r "$filter" ;;
   repos/o/r/issues/4) issue 4 'closed one' closed "" '[]' '[]' ;;
   repos/o/r/issues/1/dependencies/blocked_by) echo '[{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"closed","number":8,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
   repos/o/r/issues/*/dependencies/blocked_by) echo '[]' | jq -c "$filter" ;;
@@ -71,6 +83,11 @@ ok "#4 no blockers, outside false" "$([ "$(field 4 '[(.blockers|length),.outside
 run 5 6
 ok "bold headings: #5 done_when, 1 open question, decisions" "$([ "$(field 1 '[.done_when,.open_questions,.decisions,.refined]|join("|")')" = 'true|1|true|false' ]; echo $?)"
 ok "bold headings: #6 refined, Steps checkbox not counted" "$([ "$(field 2 '[.done_when,.open_questions,.refined]|join("|")')" = 'true|0|true' ]; echo $?)"
+
+run 7 8 9 1
+ok "reparked: #7 park comment, never edited" "$([ "$(field 1 .reparked)" = true ]; echo $?)"
+ok "not reparked: #8 body edited after the park comment" "$([ "$(field 2 .reparked)" = false ]; echo $?)"
+ok "not reparked: #9 latest comment is not a park; #1 has no comments" "$([ "$(field 3 .reparked)|$(field 4 .reparked)" = 'false|false' ]; echo $?)"
 
 run o/r#99
 ok "unreadable ticket: error line, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$(field 1 '.error|startswith("could not read")')" = true ]; echo $?)"
