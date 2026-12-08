@@ -25,7 +25,7 @@ This skill asks nothing. Every question is asked before the work, by `/optivem:r
 
 `$ARGUMENTS` (empty: none):
 
-- **Nothing**: scope: see [Scope flags](../shared-rules.md) (else the current repo, the clone this session runs in): every step below, working its **queue** (see Repo board) in board order.
+- **Nothing**: the repos in `scope.json` when it exists, in its file order, else the current repo ([Scope flags](../shared-rules.md)). Resolve it first with `bash "$S/scope.sh" -C <clone dir>` (with the run's `--workspace` / `--repo` flags), never by reading: its first line `scope <repo|workspace|scope.json|current> <count>[ <file>]` names the source (say it in the report), the rest are the repos. Several repos from scope.json run as `--workspace` does over exactly those repos, with `--scope` wherever a step says `--workspace`. Every step below, working each repo's **queue** (see Repo board) in board order.
 - **`--repo <name>`** (repeatable): another repo in the workspace (see [Scope flags](../shared-rules.md)). With `--label <label>`, only its open issues with that label (no pipelines); each must be refined. Several `--repo` work as `--workspace` does (the **Solve order** across them, a lane and worker per repo, in parallel).
 - **`--workspace`**: every repo, ordered by **Solve order**; what says `--workspace` also holds for several `--repo`.
 - **Issue refs**: `#12` (current repo), `api#12`, `my-org/api#12`, or an issue URL; several allowed. Skips steps 0 and 1: only those tickets, from the pre-work checks on; each must be refined (pre-work check 4).
@@ -33,7 +33,7 @@ This skill asks nothing. Every question is asked before the work, by `/optivem:r
 - **`--top <N>`**: take at most N ready tickets this run (overrides `queueLimit`), in board order, leaving the rest in the ready queue for the next cycle (in a script-started run the **Cycle line** is then `continue`). Without it (and with `queueLimit` null) the run takes every ready ticket and never picks a smaller batch on its own judgment, however long the queue.
 - **`--once`**: one **cycle**, which is what every run of this skill is (a manual run included); `scripts/morning.sh` loops cycles in fresh sessions unless given `--once`, reading each cycle's **Cycle line** (Hand back).
 
-In single-repo mode `<repo>` below is that repo's `owner/repo`. A transcript or an idea is not input here: `/optivem:create` turns it into tickets first.
+In single-repo mode (exactly one repo in scope) `<repo>` below is that repo's `owner/repo`. A transcript or an idea is not input here: `/optivem:create` turns it into tickets first.
 
 ### Repo board
 
@@ -61,7 +61,7 @@ Map each ticket's repo to its local clone with `bash "$S/workspace.sh"`. If ther
 
 **Pull first** (every mode, refs included): before step 0 and before any code is read (pre-flight's "already done" check included), bring each clone in scope up to date with `bash "$S/sync.sh" <clone dir>` (or the `syncCommand` setting, run with that clone as its argument). **Every sync and push of this run targets only its own clone**: never `sync.sh --all` or a `syncCommand` run without the clone argument, so another repo's uncommitted work never shows up as this run's failure; every `sync.sh <clone>` below means this. A clone with uncommitted changes is skipped by `sync.sh` and reported by its line: list it under **Needs your attention**, go on without pulling, and never stash by hand.
 
-0. **Environment** (not with refs): `bash "$S/preflight.sh" <clone dir>` (`--workspace`: `bash "$S/preflight.sh" --workspace`). It checks the settings files, gh login and scopes, repo access, board reachability, the commit/sync/close allow rules, the `parked` label, the tracking issue's repo, missing clones and an outdated installed plugin, one line each. Nothing is asked (`/optivem:refine` asks these lines while the user is present). By line:
+0. **Environment** (not with refs): `bash "$S/preflight.sh" <clone dir>` (`--workspace`: `bash "$S/preflight.sh" --workspace`; a scope.json scope: `bash "$S/preflight.sh" --scope`). It checks the settings files, gh login and scopes, repo access, board reachability, the commit/sync/close allow rules, the `parked` label, the tracking issue's repo, missing clones and an outdated installed plugin, one line each. Nothing is asked (`/optivem:refine` asks these lines while the user is present). By line:
    - `warn` and `fail`: under **Needs your attention** with the fix; a `fail` skips that repo.
    - `info`: handled by the run or not fixable from this session (e.g. a board unreachable from a cloud session); never asked, under FYI once.
    - `info toolchain:` saying the run installs a missing toolchain itself (its download hosts are reachable): run its install line in the session before the first gate, once per run, and list it under FYI; only an unreachable host keeps it a `warn`.

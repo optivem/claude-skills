@@ -2,7 +2,6 @@
 name: commit
 description: Commit, pull and push the current repo or every dirty repo in the workspace (--repo/--paths for a surgical commit). --sync pulls and pushes without committing.
 argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\" | --sync [--all]"
-disable-model-invocation: true
 ---
 
 Commit, pull and push. One other mode, in a file read only when its flag is given:

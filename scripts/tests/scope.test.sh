@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Tests for scripts/scope.sh: the Scope flags order (--repo, --workspace, the repos file, the current repo).
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export HOME="$tmp/home"; mkdir -p "$HOME"
+export OPTIVEM_REPOS_FILE=testrepos.json
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
+
+ws="$tmp/ws"; mkdir -p "$ws"
+for r in home alpha beta gamma; do mkdir -p "$ws/$r"; git -C "$ws/$r" init -q; git -C "$ws/$r" remote add origin "https://github.com/o/$r.git"; done
+echo '{"folders":[{"path":"beta"},{"path":"gamma"}]}' > "$ws/x.code-workspace"
+run() { out="$(bash "$scripts/scope.sh" -C "$ws/alpha" "$@" 2>"$tmp/err")"; rc=$?; }
+repos() { tail -n +2 <<<"$out" | awk '{print $1}' | paste -sd, -; }
+
+case=current; run
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "no repos file: the current repo" "$(head -1 <<<"$out" | grep -qx 'scope current 1'; echo $?)"
+ok "lists alpha" "$([ "$(repos)" = o/alpha ]; echo $?)"
+
+echo '{"repos": ["gamma", "home", "alpha"]}' > "$ws/home/testrepos.json"
+case=scope-json; run
+ok "exit 0 (got $rc)" "$rc"
+ok "repos file wins over the current repo" "$(head -1 <<<"$out" | grep -q '^scope scope.json 3 .*home/testrepos.json$'; echo $?)"
+ok "file order kept" "$([ "$(repos)" = o/gamma,o/home,o/alpha ]; echo $?)"
+
+case=workspace; run --workspace
+ok "--workspace: the .code-workspace folders, not the repos file" "$(head -1 <<<"$out" | grep -qx 'scope workspace 2' && [ "$(repos)" = o/beta,o/gamma ]; echo $?)"
+
+case=repo; run --repo beta --workspace
+ok "--repo wins over --workspace and the repos file" "$(head -1 <<<"$out" | grep -qx 'scope repo 1' && [ "$(repos)" = o/beta ]; echo $?)"
+
+case=unknown; run --repo nope
+ok "unknown --repo fails" "$([ "$rc" -eq 1 ] && grep -q "no repo 'nope'" "$tmp/err"; echo $?)"
+
+case=usage; run --bogus
+ok "bad flag: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+
+echo "scope.test.sh: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
