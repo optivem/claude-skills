@@ -2,6 +2,7 @@
 name: triage
 description: Sort the backlog - propose closing done, obsolete, duplicate issues (you approve each), set P0-P3, label discussion/human tickets. Run now and then or --unattended; /optivem:refine then readies the top ones. Takes --repo (several ok) or --workspace.
 argument-hint: "[--repo <name>... | --workspace] [--unattended]"
+disable-model-invocation: true
 ---
 
 Sort the backlog: triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then ask before closing each done, obsolete or duplicate one (with the evidence and a recommended answer) and set priorities (a default). Triage never closes a ticket without the user's approval. Its own command: a full pass costs about 1k tokens per open issue and runs weekly (or unattended); a pass in between re-reads only what changed since the last pass, so it is cheap and fine to run before each `/optivem:refine`. Triage never moves a ticket to the ready queue: only `/optivem:refine` does, taking the top-priority backlog tickets this sets.

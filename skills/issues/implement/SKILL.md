@@ -2,6 +2,7 @@
 name: implement
 description: Get work off the board - red pipelines first, then implement, verify and commit each ready ticket (lanes in parallel), asking nothing, and close what is done. /optivem:refine readies tickets. Takes refs, a filter, --workspace or nothing.
 argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--once] [--top <N>]"
+disable-model-invocation: true
 ---
 
 Get work off the board, end to end, in one run, **asking nothing**: keep the pipelines green, check each ready ticket can start, then implement, verify and commit each ticket on its own (in this session for one small ticket, via `optivem:implementer` agents in **lanes** otherwise), with a tracking issue and phone notifications, and close each finished ticket automatically. The run is unattended from the start: `/optivem:triage` sorts the backlog and `/optivem:refine` asks every question up front and moves refined tickets to the ready queue, which is the only work this skill takes. A big ticket arrives split into sub-issues, or with a recorded plan decision, and then gets an internal plan. The user works in issues and never runs or tracks a plan file.

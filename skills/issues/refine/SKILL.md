@@ -2,6 +2,7 @@
 name: refine
 description: Get work ready - check the top backlog tickets (Done when, size, open questions, splits), ask every question once, write the answers onto them and move them to the ready queue for /optivem:implement. Takes refs, --top, --repo (several), --workspace.
 argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--top <N>]"
+disable-model-invocation: true
 ---
 
 Get work ready, with the user present: check each ticket in scope, ask every question **once, up front**, write the answers onto the tickets and move each refined ticket from the backlog to the ready queue (Todo). No code changes: `/optivem:implement` then works the ready queue unattended and asks nothing. A ticket is ready when it has a testable **Done when**, no unanswered open question, and, when big, sub-issues or a recorded plan decision; the status is the only signal (no "refined" label). Refinement content left on a backlog ticket (a `## Decisions` section, a derived Done when) is recognised next time and not asked again.
