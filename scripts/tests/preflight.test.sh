@@ -17,8 +17,28 @@ unset CLAUDE_CONFIG_DIR CLAUDE_CODE_REMOTE
 export TMPDIR="$tmp" STUB_DIR="$tmp"
 # The plugin copy under test (not under plugins/cache, so its installed version comes from installed_plugins.json).
 plugin="$tmp/plugin"; mkdir -p "$plugin/.claude-plugin"
-cp -r "$src/scripts" "$src/config" "$plugin/"
+mkdir -p "$plugin/scripts"; cp "$src"/scripts/*.sh "$plugin/scripts/"; cp -r "$src/config" "$plugin/"  # not scripts/tests: copying it took ~20 s on Windows
 printf '{"version":"9.9.9","repository":"https://github.com/o/r"}\n' > "$plugin/.claude-plugin/plugin.json"
+# Speed (optivem/claude-skills#349): on Windows Git Bash each preflight.sh run costs seconds, mostly in spawning board.sh,
+# deny-rules.sh and version.sh. Sections that do not test them run with trivial stand-ins (fast); the sections that do
+# test them put the real scripts back (real <name>...).
+realdir="$tmp/real"; mkdir -p "$realdir"
+for s in board deny-rules version; do cp "$plugin/scripts/$s.sh" "$realdir/$s.sh"; done
+real() { local s; for s in "$@"; do cp "$realdir/$s.sh" "$plugin/scripts/$s.sh"; done; }
+fast() { local s; for s in "$@"; do
+  case "$s" in
+    board) printf '#!/usr/bin/env bash
+case "$*" in *" source") echo board ;; *" find") exit 4 ;; esac
+exit 0
+' ;;
+    deny-rules) printf '#!/usr/bin/env bash
+exit 0
+' ;;
+    version) printf '#!/usr/bin/env bash
+echo status=unknown
+' ;;
+  esac > "$plugin/scripts/$s.sh"
+done; }
 installed() { printf '{"plugins":{"optivem@claude-skills":[{"version":"%s"}]}}\n' "$1" > "$HOME/.claude/plugins/installed_plugins.json"; }
 
 cat > "$tmp/bin/curl" <<'SH'
@@ -39,6 +59,7 @@ chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH"
 
 repo="$tmp/repo"; git init -q -b main "$repo"; git -C "$repo" remote add origin https://github.com/a/b.git
+repo_m="$(git -C "$repo" rev-parse --show-toplevel)"  # the form git prints: C:/Users/... on Windows Git Bash where mktemp gave /tmp/...
 run() { out="$(bash "$plugin/scripts/preflight.sh" "$repo" 2>&1)"; plugin_line="$(grep ' plugin:' <<<"$out" | head -n1)"; }
 
 installed 2.0.0; rm -f "$tmp"/optivem-version-* "$tmp/curl.log"
@@ -58,17 +79,19 @@ installed 2.1.0; rm -f "$tmp"/optivem-version-*
 STUB_LATEST="" run
 check "offline: info line" 'grep -q "^info plugin: could not compare the installed version (2.1.0) with main" <<<"$plugin_line"'
 
+fast board deny-rules version
 # Branch line (optivem/claude-skills#150): a non-default branch in a trunk-based repo gets one warn line with the fix.
 STUB_LATEST=2.1.0 run
 check "on main: no branch line" '! grep -q " branch " <<<"$out"'
 git -C "$repo" symbolic-ref HEAD refs/heads/claude/session-x
 STUB_LATEST=2.1.0 run
 check "session branch, trunk-based: one warn line" '[ "$(grep -c "^warn branch " <<<"$out")" -eq 1 ]'
-check "session branch: names the branch and the fix" 'grep -q "on claude/session-x, but branchingStrategy is trunk-based (commits go to main); fix: git -C $repo switch main" <<<"$out"'
+check "session branch: names the branch and the fix" 'grep -q "on claude/session-x, but branchingStrategy is trunk-based (commits go to main); fix: git -C $repo_m switch main" <<<"$out"'
 mkdir -p "$repo/.claude"; printf '{"branchingStrategy":"scaled-trunk-based"}\n' > "$repo/.claude/optivem.json"
 STUB_LATEST=2.1.0 run
 check "PR strategy: no branch line" '! grep -q "^warn branch " <<<"$out"'
 
+real board
 # Label mode (optivem/claude-skills#173): an unreachable board falls back to the status labels, never the open list.
 git -C "$repo" symbolic-ref HEAD refs/heads/main; rm -f "$repo/.claude/optivem.json"
 cat > "$tmp/bin/gh" <<'SH'
@@ -92,6 +115,7 @@ STUB_ALL_LABELS=1 STUB_LATEST=2.1.0 run
 check "label mode, labels present: ok status line" 'grep -qx "ok status: labels (status: <role>) in a/b" <<<"$out"'
 check "label mode: no board line" '! grep -q "^[a-z]* board " <<<"$out"'
 
+fast board
 # Stray remote branches (optivem/claude-skills#278): trunk-based repo, each non-default branch gets one warn line.
 STUB_LATEST=2.1.0 run
 check "only main on the remote: no stray-branch line" '! grep -q "stray-branch" <<<"$out"'
@@ -119,13 +143,21 @@ check "implement-workflow.sh: leaves implement-issues.yml out of the names" 'gre
 rm -rf "$repo/.github"
 
 # Toolchains (optivem/claude-skills#185): only in a cloud session, inferred from the repo's files; PATH without them.
-nobin="$tmp/nobin"; mkdir -p "$nobin"
+# PATH without dotnet, java, node and docker. A PATH directory holding none of them is kept whole; one that does (/usr/bin on Linux)
+# is mirrored by symlinks minus those four. (Mirroring every directory took minutes on Windows, where PATH holds thousands of files.)
+nobin="$tmp/nobin"; mkdir -p "$nobin"; nopath="$nobin"
 IFS=: read -ra pdirs <<<"$PATH"
-for d in "${pdirs[@]}"; do for f in "$d"/*; do
-  b="${f##*/}"; case "$b" in dotnet|java|node|docker) continue ;; esac
-  [ -x "$f" ] && [ ! -e "$nobin/$b" ] && ln -s "$f" "$nobin/$b"
-done; done
-tc() { out="$(PATH="$nobin" bash "$plugin/scripts/preflight.sh" "$repo" 2>&1)"; }
+for d in "${pdirs[@]}"; do
+  [ -d "$d" ] || continue
+  has=false; for t in dotnet java node docker; do [ -e "$d/$t" ] || [ -e "$d/$t.exe" ] || [ -e "$d/$t.cmd" ] && has=true; done
+  if ! $has; then nopath="$nopath:$d"; continue; fi
+  for f in "$d"/*; do
+    b="${f##*/}"; case "$b" in dotnet|java|node|docker|dotnet.*|java.*|node.*|docker.*) continue ;; esac
+    [ -f "$f" ] && [ -x "$f" ] && [ ! -e "$nobin/$b" ] && ln -s "$f" "$nobin/$b"
+  done
+done
+for f in "$tmp/bin"/*; do ln -sf "$f" "$nobin/${f##*/}"; done  # the gh, curl and claude stubs stay first
+tc() { out="$(PATH="$nopath" bash "$plugin/scripts/preflight.sh" "$repo" 2>&1)"; }
 printf '<Project/>\n' > "$repo/App.csproj"; mkdir -p "$repo/system-test"; printf 'services: {}\n' > "$repo/system-test/docker-compose.yml"
 git -C "$repo" add App.csproj system-test/docker-compose.yml
 rm -f "$tmp/probe.log"; STUB_LATEST=2.1.0 tc
@@ -202,7 +234,7 @@ STUB_LATEST=2.1.0 tc
 check "desktop: no registry line" '! grep -q " registry:" <<<"$out"'
 # --needs (optivem/claude-skills#215): what the cloud environment needs, for /optivem:setup; same detection, any session.
 rm -f "$nobin/docker"; rm -f "$tmp/probe.log"
-out="$(PATH="$nobin" STUB_BLOCKED="quay.io api.nuget.org production.cloudflare.docker.com" bash "$plugin/scripts/preflight.sh" --needs "$repo" 2>&1)"; rc=$?
+out="$(PATH="$nopath" STUB_BLOCKED="quay.io api.nuget.org production.cloudflare.docker.com" bash "$plugin/scripts/preflight.sh" --needs "$repo" 2>&1)"; rc=$?
 check "--needs: exit 0, no check lines" '[ "$rc" -eq 0 ] && ! grep -qE "^(ok|warn|info|fail) " <<<"$out"'
 check "--needs: dotnet installed, with its install line" 'grep -qx "toolchain dotnet installed curl -fsSL https://dot.net/v1/dotnet-install.sh .*" <<<"$out"'
 check "--needs: docker missing, no install line" 'grep -qx "toolchain docker missing -" <<<"$out"'
@@ -217,7 +249,7 @@ check "--needs: no gh calls, no plugin line" '! grep -q " plugin:" <<<"$out"'
 printf '{"sdk":{"version":"9.0.100"}}\n' > "$repo/global.json"; printf 'v20.11.1\n' > "$repo/.nvmrc"
 printf '{"name":"x"}\n' > "$repo/package.json"; printf '3.12.1\n' > "$repo/.python-version"
 git -C "$repo" add global.json .nvmrc package.json .python-version
-needs() { out="$(PATH="$nobin" bash "$plugin/scripts/preflight.sh" --needs "$repo" 2>&1)"; }
+needs() { out="$(PATH="$nopath" bash "$plugin/scripts/preflight.sh" --needs "$repo" 2>&1)"; }
 needs
 check "--needs: pin lines for global.json, .nvmrc and .python-version" 'grep -qxF "pin dotnet 9.0.100 global.json a/b" <<<"$out" && grep -qxF "pin node v20.11.1 .nvmrc a/b" <<<"$out" && grep -qxF "pin python 3.12.1 .python-version a/b" <<<"$out"'
 check "--needs: installed dotnet older than global.json: outdated, install line for that version" 'grep -qxF "toolchain dotnet outdated curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --version 9.0.100 --install-dir /usr/local/dotnet && ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet" <<<"$out"'
@@ -259,6 +291,7 @@ STUB_LATEST=2.1.0 run
 check "all present: ok line" 'grep -q "^ok allow rules a/b: commits, syncs and closes are allowed" <<<"$out"'
 rm -f "$HOME/.claude/settings.json" "$repo/.claude/settings.json" "$repo/.claude/optivem.json"
 
+real deny-rules
 # Download-and-run deny list (optivem/claude-skills#279): once per computer; missing: info with the fix, never a warn.
 STUB_LATEST=2.1.0 run
 n_deny=$(jq length "$plugin/config/deny-rules.json" | tr -d '\r')
@@ -271,6 +304,7 @@ STUB_LATEST=2.1.0 run
 check "unreadable settings: a warn, not a silent ok" 'grep -q "^warn deny rules: can.t read" <<<"$out" && ! grep -q "^ok deny rules" <<<"$out"'
 rm -f "$HOME/.claude/settings.json"
 
+fast deny-rules
 # Unpushed commits (optivem/claude-skills#351): a clone ahead of its upstream gets one warn line, the oldest commit named.
 up="$tmp/up"; git init -q -b main "$up"; git -C "$up" remote add origin https://github.com/a/b.git
 git -C "$up" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "base"
