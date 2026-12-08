@@ -13,7 +13,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Scope
 
-- **Default**: the current repo.
+- **Default**: scope: see [Scope flags](../shared-rules.md).
 - **`--repo <owner/repo|path>`**: that repo; **`--workspace`**: every repo ([Scope flags](../shared-rules.md)).
 
 ## Steps

@@ -25,7 +25,7 @@ This skill asks nothing. Every question is asked before the work, by `/optivem:r
 
 `$ARGUMENTS` (empty: none):
 
-- **Nothing**: the current repo (the clone this session runs in): every step below, working its **queue** (see Repo board) in board order.
+- **Nothing**: scope: see [Scope flags](../shared-rules.md) (else the current repo, the clone this session runs in): every step below, working its **queue** (see Repo board) in board order.
 - **`--repo <name>`** (repeatable): another repo in the workspace (see [Scope flags](../shared-rules.md)). With `--label <label>`, only its open issues with that label (no pipelines); each must be refined. Several `--repo` work as `--workspace` does (the **Solve order** across them, a lane and worker per repo, in parallel).
 - **`--workspace`**: every repo, ordered by **Solve order**; what says `--workspace` also holds for several `--repo`.
 - **Issue refs**: `#12` (current repo), `api#12`, `my-org/api#12`, or an issue URL; several allowed. Skips steps 0 and 1: only those tickets, from the pre-work checks on; each must be refined (pre-work check 4).
@@ -173,7 +173,7 @@ Never reorder by your own judgment; apply these keys in this order. In single-re
 2. **Board position**: within each repo, its ready queue in board order (`bash "$BOARD" -C <clone dir> list ready`; board exit 3, 4 or 5: the open list). Priority labels never reorder a board queue. Refs keep the order given. Across repos, the order on the dependency board (`dependencyBoard` setting) when it is set.
 3. **`repoPriority`** setting (bare repo names, unlisted repos after listed ones, alphabetically) breaks the remaining ties between repos.
 
-Repo list (`--workspace`): `bash "$S/workspace.sh" --code-workspace`; settings per repo: `bash "$S/config.sh" --get <key> <clone dir>`.
+Repo list (`--workspace`): `bash "$S/workspace.sh" --code-workspace`; a default scope from scope.json: `bash "$S/workspace.sh" --scope` (the file order replaces key 3); settings per repo: `bash "$S/config.sh" --get <key> <clone dir>`.
 
 ## Unattended
 
@@ -194,7 +194,7 @@ Use the `PushNotification` tool at these milestones: **ticket done**, **failure*
 
 One issue per run, titled `Implement run <YYYY-MM-DD>`: the body's first line is `Last audit: <YYYY-MM-DD | never>`, carried over from the previous tracking issues (the newest one that has the line; none: `never`): `bash "$S/issue.sh" last-audit <tracking repo>`.
 
-`/optivem:board --audit` updates it to the audit's date in the newest tracking issue. Then the body is a checklist of the tickets in solve order (`- [ ] owner/repo#N title`), ticked with `bash "$S/issue.sh" set-body <owner/repo>#<N> <file>` (changing only the checkboxes and the table) as each ticket finishes; below the checklist it holds the current progress table, rewritten each time it is reprinted, so the run can be followed from a phone. Its creation is a default. **Where**: the `strategyRepo` setting; when it is null, the run's repo (`--workspace`: the first repo by `repoPriority`, else alphabetical; step 0's `tracking` line names it); `"none"`: no tracking issue. If that repo can't take issues (no access, issues turned off), the run has no tracking issue: say so once in the summary.
+`/optivem:board --audit` updates it to the audit's date in the newest tracking issue. Then the body is a checklist of the tickets in solve order (`- [ ] owner/repo#N title`), ticked with `bash "$S/issue.sh" set-body <owner/repo>#<N> <file>` (changing only the checkboxes and the table) as each ticket finishes; below the checklist it holds the current progress table, rewritten each time it is reprinted, so the run can be followed from a phone. Its creation is a default. **Where**: the `strategyRepo` setting; when it is null, the run's repo (`--workspace`: the first repo by `repoPriority`, else alphabetical (a scope.json scope: the first repo of its list); step 0's `tracking` line names it); `"none"`: no tracking issue. If that repo can't take issues (no access, issues turned off), the run has no tracking issue: say so once in the summary.
 
 ## Rules
 

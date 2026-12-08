@@ -4,9 +4,10 @@
 # from this session: report it once, ask nothing), `warn <check>: ...` (the run continues without it, and the user can
 # fix it now: ask) or `fail <check>: ...` (the run can't work).
 #
-# Usage: preflight.sh [--workspace] [clone-dir...] | preflight.sh --needs|--allow-rules [clone-dir...]
+# Usage: preflight.sh [--workspace | --scope] [clone-dir...] | preflight.sh --needs|--allow-rules [clone-dir...]
 #   clone-dir    the repos to check (default: the current directory's repo)
 #   --workspace  check every repo in `workspace.sh --code-workspace`, and list folders named there with no clone
+#   --scope      the same for the repos of `workspace.sh --scope` (the default scope: the repos file), in its order
 #   --needs      only print what a cloud environment needs for these repos (/optivem:setup), from the same detection, one per line:
 #                `toolchain <name> installed|missing <install line, or - for docker>`, `host <host> reachable|blocked
 #                toolchain:<name>|image:<image,...>` (each needed toolchain's download hosts, each image registry), `skip <image>`
@@ -38,7 +39,7 @@
 # commits the clone holds that are ahead of its upstream (one `warn unpushed` line naming the count and the oldest
 # commit: the run's first push would send them too, optivem/claude-skills#351),
 # that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
-# where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
+# where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority` (with --scope the first of the repos file),
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
 # installed plugin is older than the version on main (`version.sh --check --status`: the same cached answer as the
 # skills' Version first step, so the two never disagree and a run makes no second fetch, optivem/claude-skills#133),
@@ -52,10 +53,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { sed -n '7,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-ws=false needs_mode=false rules_mode=false write_allow="" dirs=()
+ws=false scope=false needs_mode=false rules_mode=false write_allow="" dirs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --workspace) ws=true; shift ;;
+    --scope) ws=true; scope=true; shift ;;
     --needs) needs_mode=true; shift ;;
     --allow-rules) rules_mode=true; shift ;;
     --write-allow-rules) [ $# -ge 2 ] || usage; write_allow="$2"; shift 2 ;;
@@ -312,11 +314,12 @@ fi
 
 if $ws; then
   [ ${#dirs[@]} -eq 0 ] || usage
-  list="$(bash "$here/workspace.sh" --code-workspace 2>/dev/null)" || { fail "workspace: workspace.sh failed; run it to see why"; list=; }
+  wflag=--code-workspace; $scope && wflag=--scope
+  list="$(bash "$here/workspace.sh" $wflag 2>/dev/null)" || { fail "workspace: workspace.sh failed; run it to see why"; list=; }
   while read -r _ d; do [ -n "$d" ] && dirs+=("$d"); done <<<"$list"
   while IFS= read -r m; do
-    [ -n "$m" ] && warn "clone: $m is named in the .code-workspace file but is not a git clone; clone it or remove it there"
-  done < <(bash "$here/workspace.sh" --missing 2>/dev/null)
+    [ -n "$m" ] && warn "clone: $m is named in the $($scope && echo repos || echo .code-workspace) file but is not a git clone; clone it or remove it there"
+  done < <(bash "$here/workspace.sh" --missing $($scope && echo --scope) 2>/dev/null)
 fi
 [ ${#dirs[@]} -gt 0 ] || dirs=(.)
 
@@ -575,12 +578,14 @@ if [ -n "$asc" ]; then
   fi
 fi
 
-# Tracking issue: strategyRepo wins; null = the one repo, or the first by repoPriority (else alphabetical); none = off.
+# Tracking issue: strategyRepo wins; null = the one repo, or the first by repoPriority (else alphabetical; with --scope the first of the repos file); none = off.
 strat="$(bash "$here/config.sh" --get strategyRepo "${dirs[0]}" 2>/dev/null || true)"
 if [ "$strat" = none ]; then
   ok "tracking: off (strategyRepo is \"none\")"
 else
-  if [ -z "$strat" ] && [ ${#slugs[@]} -gt 0 ]; then
+  if [ -z "$strat" ] && $scope && [ ${#slugs[@]} -gt 0 ]; then
+    strat="${slugs[0]}"; why="strategyRepo is null; first repo of the scope list"
+  elif [ -z "$strat" ] && [ ${#slugs[@]} -gt 0 ]; then
     prio="$(bash "$here/config.sh" --get repoPriority "${dirs[0]}" 2>/dev/null || true)"
     strat="$(printf '%s\n' "${slugs[@]}" | jq -Rnr --argjson p "${prio:-null}" \
       '[inputs] as $s | [($p // [])[] as $n | $s[] | select(split("/")[1] == $n)] + ($s | sort_by(split("/")[1])) | .[0] // empty' 2>/dev/null)" || strat=""

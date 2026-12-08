@@ -1,24 +1,34 @@
 #!/usr/bin/env bash
 # List the git repos in the workspace: the `workspaceRoot` setting, or (when null) the parent folder of the current repo.
-# Usage: workspace.sh [--root] [--code-workspace] [repo-dir]
+# Usage: workspace.sh [--root] [--code-workspace | --scope] [repo-dir]
 #   (default)  one line per direct subfolder that is a git repo: <owner/repo> <path>
 #              (<owner/repo> is from the origin remote on github.com, or - when there is none)
 #   --root     print only the workspace root
 #   --code-workspace  list only the git repos named in the workspace root's *.code-workspace `folders[].path`
 #              (relative paths resolve against the root; with no such file, all git subfolders, with a note on stderr)
 #   --missing  print only the folders named in that file that are not git clones, one path per line
+#   --scope    list the repos of the repos file (`{"repos": [<names>]}` in one direct git subfolder of the root, the home repo;
+#              REPOS_FILE below names it) in file order, <owner/repo> <path>; a listed repo with no clone is noted on stderr;
+#              fails (exit 1) when there is no repos file or there are two. With --missing: print the names with no clone
+#   --source   print `<repos file name> <path>` when the workspace has a repos file (the default scope's list), else nothing
+#   --generate-code-workspace  print a .code-workspace JSON generated from the repos file (fails when there is none)
 #   --repo <x>  (repeatable) list only the named repos, in the order of the listing: <x> is <owner/repo>, a bare repo name or a path;
 #              one that matches no repo fails with exit 1 (a several-repo run: `--repo a --repo b`)
 # repo-dir picks the repo whose settings are used (default: the current directory).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The one place that names the repos file (tests override it).
+REPOS_FILE="${OPTIVEM_REPOS_FILE:-scope.json}"
 
-usage() { echo "Usage: workspace.sh [--root] [--code-workspace | --missing] [--repo <x>]... [repo-dir]" >&2; exit 2; }
+usage() { echo "Usage: workspace.sh [--root] [--code-workspace | --missing | --source | --scope | --generate-code-workspace] [--repo <x>]... [repo-dir]" >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
-root_only=false cw=false missing=false want=()
+root_only=false cw=false missing=false source=false scope=false gen=false want=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --source) source=true; shift ;;
+    --scope) scope=true; shift ;;
+    --generate-code-workspace) gen=true; shift ;;
     --root) root_only=true; shift ;;
     --code-workspace) cw=true; shift ;;
     --missing) cw=true; missing=true; shift ;;
@@ -43,6 +53,30 @@ fi
 root="$(cd "$root" && { pwd -W 2>/dev/null || pwd; })"
 
 if $root_only; then echo "$root"; exit 0; fi
+
+# The repos file `{"repos": [<names>]}` sits in a direct git subfolder of the root (the home repo); exactly one may exist.
+wj=""
+wjs=()
+for d in "$root"/*/; do
+  d="${d%/}"
+  [ -e "$d/.git" ] && [ -f "$d/$REPOS_FILE" ] || continue
+  jq -e '(.repos | type) == "array"' "$d/$REPOS_FILE" >/dev/null 2>&1 || continue
+  wjs+=("$d/$REPOS_FILE")
+done
+if [ "${#wjs[@]}" -gt 1 ]; then
+  die "more than one $REPOS_FILE in $root (${wjs[*]}); keep it in the home repo only"
+fi
+[ "${#wjs[@]}" -eq 1 ] && wj="${wjs[0]}"
+
+if $gen; then
+  [ -n "$wj" ] || die "no $REPOS_FILE in $root; add one to the home repo ({\"repos\": [...]})"
+  jq -r '.repos[]' "$wj" | tr -d '\r' | jq -R -s '{folders: (split("\n") | map(select(length > 0) | sub("^.*/"; "") | {name: ., path: .})), settings: {}}'
+  exit 0
+fi
+if $source; then
+  [ -z "$wj" ] || echo "$REPOS_FILE $wj"
+  exit 0
+fi
 seen=()
 check_want() {
   local w
@@ -64,6 +98,20 @@ emit() {
   echo "${name:--} $d"
 }
 
+if $scope; then
+  [ -n "$wj" ] || die "no $REPOS_FILE in $root; add one to the home repo ({\"repos\": [...]}) or do not use --scope"
+  names="$(jq -r '.repos[]' "$wj" | tr -d '\r')" || die "cannot read $wj"
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    d="$root/${n##*/}"
+    if [ -e "$d/.git" ]; then
+      $missing || emit "$(cd "$d" && { pwd -W 2>/dev/null || pwd; })"
+    elif $missing; then echo "$n"
+    else echo "optivem: '$n' is listed in $wj but is not cloned in $root; clone it or remove it from the file" >&2
+    fi
+  done <<<"$names"
+  check_want; exit 0
+fi
 if $cw; then
   shopt -s nullglob
   files=("$root"/*.code-workspace)

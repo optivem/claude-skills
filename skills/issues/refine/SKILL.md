@@ -27,7 +27,7 @@ Each decision is its own standalone `AskUserQuestion` (a dialog hides the chat b
 
 `$ARGUMENTS` (empty: none):
 
-- **Nothing**: the current repo: refine its workable backlog tickets in priority order (`P0` first, then oldest), all of them unless limited (`--top`, `refineLimit`).
+- **Nothing**: scope: see [Scope flags](../shared-rules.md) (else the current repo): refine its workable backlog tickets in priority order (`P0` first, then oldest), all of them unless limited (`--top`, `refineLimit`).
 - **`--repo <name>`** (repeatable): another repo in the workspace (see [Scope flags](../shared-rules.md)). With `--label <label>`, only its open backlog issues with that label.
 - **`--workspace`**: every repo, ordered by `repoPriority`; what says `--workspace` also holds for several `--repo`.
 - **Issue refs**: `#12`, `api#12`, `my-org/api#12`, or an issue URL; several allowed: only those tickets. A ticket already in the ready queue is checked again and stays there. A ref to a topic (a discussion ticket, a parked decision) discusses just that topic (step 3).

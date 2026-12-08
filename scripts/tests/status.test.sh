@@ -154,5 +154,16 @@ mv "$STUB_DIR/issues.json" "$STUB_DIR/issues.off"
 run; ok "[$case] exit 0 (got $rc)" "$rc"
 has "error${tab}could not list the open issues"
 
+
+case="--scope"
+export OPTIVEM_REPOS_FILE=testscope.json
+bash "$scripts/status.sh" -C "$repo" --scope >/dev/null 2>"$tmp/err"; rc=$?
+ok "[$case] no scope file fails (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+echo '{"repos": ["repo3", "repo2"]}' > "$repo2/$OPTIVEM_REPOS_FILE"
+out="$(bash "$scripts/status.sh" -C "$repo" --scope 2>"$tmp/err")"; rc=$?
+ok "[$case] exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "[$case] the file order is kept (r3 before r2)" "$([ "$(grep -n "^o/r3${tab}" <<<"$out" | head -1 | cut -d: -f1)" -lt "$(grep -n "^o/r2${tab}" <<<"$out" | head -1 | cut -d: -f1)" ]; echo $?)"
+! grep -q "^o/r${tab}" <<<"$out"; ok "[$case] an unlisted repo is left out" $?
+unset OPTIVEM_REPOS_FILE
 echo "status: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

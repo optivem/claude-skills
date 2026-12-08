@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # The counting behind /optivem:board (read-only, REST apart from board.sh on a board): per repo the open tickets
 # per status, the pipelines and what waits on the user. The skill only formats and explains the output.
-# Usage: status.sh [-C <dir>] [--workspace | --repo <x>...]
+# Usage: status.sh [-C <dir>] [--workspace | --scope | --repo <x>...]
 #   (default)    the repo of the clone (-C, default: the current directory)
 #   --repo <x>   (repeatable) only the named repos (<owner/repo>, a folder name or a path, as workspace.sh --repo), same order as --workspace
 #   --workspace  every repo `workspace.sh --code-workspace` lists, in `repoPriority` order (then alphabetically)
+#   --scope      every repo `workspace.sh --scope` lists (the default scope: the repos file), in the file order; fails when there is none
 # Output, tab-separated, one fact per line, each starting with <owner/repo>:
 #   source  board | labels | priority <why: board.sh exit 3 opted out, 4 no board, 5 unreachable>
 #   status  <status name>  <role[,role]>  <count>    per status set in statuses.* (board or labels), board order
@@ -25,21 +26,23 @@ usage() { sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; 
 blocked_msg="the board can't be reached from this session; counting by priority label"
 . "$here/lib.sh"
 
-dir=. ws=false repos=()
+dir=. ws=false sc=false repos=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --workspace) ws=true; shift ;;
+    --scope) sc=true; shift ;;
     --repo) [ -n "${2:-}" ] || usage; repos+=(--repo "$2"); shift 2 ;;
     *) usage ;;
   esac
 done
 cfg_get() { bash "$here/config.sh" --get "$1" "$2" 2>/dev/null | tr -d '\r'; }
 
-# "<owner/repo> <path>" per repo, in repoPriority order.
+# "<owner/repo> <path>" per repo, in repoPriority order (--scope: in the repos file order).
 targets() {
   local prio list
   if [ "${#repos[@]}" -gt 0 ]; then ws=true; fi
+  if $sc && [ "${#repos[@]}" -eq 0 ]; then bash "$here/workspace.sh" --scope "$dir" || exit 1; return; fi
   if ! $ws; then echo "$(repo_of "$dir" || exit 1) $dir"; return; fi
   prio="$(cfg_get repoPriority "$dir")"; [ -n "$prio" ] || prio='[]'
   if [ "${#repos[@]}" -gt 0 ]; then list="$(bash "$here/workspace.sh" "${repos[@]}" "$dir")" || exit 1

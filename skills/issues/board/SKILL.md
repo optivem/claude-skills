@@ -12,8 +12,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Scope
 
-- **Default**: the current repo.
-- **`--repo <owner/repo|path>`** (repeatable): that repo, or just those repos (resolved by `status.sh --repo`, in `repoPriority` order like `--workspace`).
+- **Default**: scope: see [Scope flags](../shared-rules.md).
+- **`--repo <owner/repo|path>`** (repeatable): that repo, or just those repos (resolved by `status.sh --repo`, in the same order as `--workspace`).
 - **`--workspace`**: every repo ([Scope flags](../shared-rules.md); listed first, then alphabetically). A repo with no open issues and green pipelines gets one line.
 - **`--audit`**: only the audit of how Claude Code is used (features the workflow isn't using): read [audit.md](audit.md) and follow it instead of the steps below.
 
