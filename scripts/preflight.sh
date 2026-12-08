@@ -400,7 +400,7 @@ for d in "${dirs[@]}"; do
     if [ -n "$slug" ] && stray="$(gh api --paginate "repos/$slug/branches?per_page=100" --jq '.[].name' 2>/dev/null | tr -d '\r')"; then
       # Branches of open PRs (Dependabot or not) are work in review, not stray: folded into one info line (optivem/claude-skills#395).
       # An unreadable PR list leaves the list empty: every branch is then checked as before.
-      prb="$(gh api --paginate "repos/$slug/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$slug"'") | .head.ref' 2>/dev/null | tr -d '' || true)"
+      prb="$(gh api --paginate "repos/$slug/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$slug"'") | .head.ref' 2>/dev/null | tr -d '\r' || true)"
       pr_n=0
       while IFS= read -r sb; do
         [ -n "$sb" ] && [ "$sb" != "$main" ] || continue
