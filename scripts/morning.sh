@@ -2,13 +2,16 @@
 # Run unattended /optivem:implement cycles (e.g. from a morning cron job or Windows Task Scheduler), each in a
 # fresh `claude -p` session with stop conditions, and save each cycle's output to a log file.
 #
-# Usage: morning.sh [-C <clone-dir>] [--once] [--max-turns N] [--max-budget-usd X] [--log-dir D] [--tracking <owner/repo#N>]
+# Usage: morning.sh [-C <clone-dir>] [--once] [--unattended] [--max-turns N] [--max-budget-usd X] [--log-dir D] [--tracking <owner/repo#N>]
 #                   [--dry-run] [implement args...]
 #        morning.sh --install [bin-dir]   copy this script to <bin-dir>/optivem-morning (default ~/.local/bin): a
 #                                         launcher with a stable path for cron or Task Scheduler
 #   -C <clone-dir>       the repo to run in (default: the current directory)
 #   --once               run one cycle; without it, cycles repeat until a cycle's last line is
 #                        `optivem-cycle: done` or `no-progress` (or is missing), or the maxCycles setting (default 5)
+#   --unattended         each cycle runs `/optivem:run --unattended --cycle <args>` (triage, refine and implement, no
+#                        questions: they are left on the tickets) instead of `/optivem:implement <args>`; the same
+#                        cycle loop and stop notice (optivem/claude-skills#385)
 #   --max-turns N        per cycle: stop after N agentic turns (default 300)
 #   --max-budget-usd X   per cycle: stop once the estimated spend passes X dollars (default 25; a client-side
 #                        estimate that can overshoot; subagent spend counts)
@@ -38,7 +41,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 if [ "${1:-}" = --install ]; then
   bin="${2:-$HOME/.local/bin}"
@@ -56,7 +59,7 @@ if [ ! -f "$here/../.claude-plugin/plugin.json" ] && [ -z "${OPTIVEM_MORNING_RES
   OPTIVEM_MORNING_RESOLVED=1 exec bash "$plugin/scripts/morning.sh" "$@"
 fi
 
-dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false tracking="" tracking_given=false args=()
+dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false unattended=false tracking="" tracking_given=false args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
@@ -66,6 +69,7 @@ while [ $# -gt 0 ]; do
     --tracking) [[ "${2:-}" =~ ^[^/[:space:]]+/[^#[:space:]]+#[0-9]+$ ]] || usage; tracking="$2"; tracking_given=true; shift 2 ;;
     --dry-run) dry=true; shift ;;
     --once) once=true; shift ;;
+    --unattended) unattended=true; shift ;;
     -h|--help) usage ;;
     *) args+=("$1"); shift ;;
   esac
@@ -78,7 +82,8 @@ export OPTIVEM_RUN=script   # tells implement a script started the run (optivem/
 # claude -p stops background lane subagents 10 minutes after the last turn, cutting a long lane off mid-ticket;
 # wait for them however long they take: --max-budget-usd and --max-turns bound the cycle (optivem/claude-skills#419)
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
-prompt="/optivem:implement${args[*]:+ ${args[*]}}"
+if $unattended; then prompt="/optivem:run --unattended --cycle${args[*]:+ ${args[*]}}"
+else prompt="/optivem:implement${args[*]:+ ${args[*]}}"; fi
 cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget")
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
 

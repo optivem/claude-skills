@@ -16,7 +16,7 @@ cat > "$tmp/bin/claude" <<'SH'
 #!/usr/bin/env bash
 case "${1:-} ${2:-}" in
   "--help "*) echo "  --permission-prompts <target>" ;;
-  "-p /optivem:implement"*) printf '%s|%s
+  "-p /optivem:implement"*|"-p /optivem:run"*) printf '%s|%s
 ' "$2" "${OPTIVEM_RUN:-}" > "$STUB_DIR/prompt"; echo "summary"; [ -z "${STUB_TRACKING:-}" ] || echo "optivem-tracking: $STUB_TRACKING"; echo "optivem-cycle: $STUB_OUTCOME" ;;
   "-p "*) printf '%s\n' "$2" >> "$STUB_DIR/push" ;;
 esac
@@ -116,6 +116,12 @@ case="script-started run (optivem/claude-skills#328)"
 settings; run done --once
 ok "prompt has no --unattended" "$(! grep -q -- '--unattended' "$STUB_DIR/prompt"; echo $?)"
 ok "OPTIVEM_RUN=script is set" "$(grep -q '|script$' "$STUB_DIR/prompt"; echo $?)"
+
+case="--unattended (optivem/claude-skills#385)"
+settings; run done --once --unattended --workspace
+ok "prompt is the run cycle" "$(grep -q '^/optivem:run --unattended --cycle --workspace|script$' "$STUB_DIR/prompt"; echo $?)"
+settings; run continue --unattended
+ok "cycles repeat on continue" "$(grep -c 'cycle [12] of up to 2 finished' <<<"$out" | grep -qx 2; echo $?)"
 
 case="plugin version line (optivem/claude-skills#168)"
 settings; run done --once

@@ -63,6 +63,8 @@ To check: `bash scripts/preflight.sh --allow-rules <repo>` (from the plugin fold
 
 When the loop stops at `maxCycles` (or on no-progress) with work left, `morning.sh` comments on the run's tracking issue (`--tracking owner/repo#N`, else the one the cycle named on its `optivem-tracking:` line, else the newest open `Implement run` issue in `strategyRepo` or the repo) with why it stopped and what is left, and sends a phone push through a short `claude -p` with the PushNotification tool where available.
 
+**`/optivem:run --unattended`** starts `morning.sh --unattended`, whose cycles run `/optivem:run --unattended --cycle` instead of `/optivem:implement`: triage, refine (readying only backlog tickets with no open question) and implement in one fresh session per cycle, with the same `optivem-cycle:` loop and stop notice. Nothing is asked: a question is written onto its ticket as an unticked `- [ ]` under `## Open questions` with a recommended answer (never taken for you), or filed as a `discussion` ticket, and the ticket is not readied. The hand-back, the tracking issue and a push notification list every ticket waiting on you with `/optivem:refine <refs>` or `/optivem:discuss`.
+
 ```sh
 bash "$(claude plugin list --json | jq -r '.[] | select(.id == "optivem@claude-skills") | .installPath')/scripts/morning.sh" --install
 optivem-morning -C ~/code/api                 # one repo

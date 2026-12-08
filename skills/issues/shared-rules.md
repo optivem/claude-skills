@@ -29,6 +29,10 @@ Reversible actions are done without asking and listed in the final summary (CONT
 
 **Human tickets** (label `human`): a step only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye), found anywhere in a run, becomes its own `human` ticket (`create`, a default), never a line in prose; triage labels such existing tickets (a default). They close only on the user's yes (`/optivem:walk`).
 
+## Unattended questions
+
+`/optivem:run --unattended` (the explicit flag only; a script start does not imply it) asks the user **nothing**: a question that triage, refine or a parked implement ticket would ask is **left for the user's next sitting**, never answered by Claude, and a recommended answer is never taken on the user's behalf. A question about one ticket is written onto that ticket as an unticked `- [ ] <question>? - Recommended: <answer>, because <why>` under `## Open questions` (added if missing) and the ticket is not moved to ready; one that is not about one ticket is filed as a new `discussion` ticket (`create`, a default). The run goes on with what needs no answer. Every ticket waiting this way is listed under **Needs your attention**, in the tracking issue and in the push notification, with the command that goes through them: `/optivem:refine <refs>`, or `/optivem:discuss` for discussion tickets.
+
 ## Plugin gaps
 
 Note each plugin gap as it happens (a fallback, a script error, a refused command, an unclear step, a manual step, a user correction or extra instruction, avoidable token waste) and carry on. File each as an improvement ticket straight away, without asking, per [improvements.md](implement/improvements.md) (off with `improvementRepo: null`). Never save to (or read) Claude Code memory, not even on top of a ticket (the user works on several computers; a hook denies it): a user correction or preference becomes a ticket, and in the plugin's own repo a skill change in the same run (a rule for one repo: its `CLAUDE.md`).

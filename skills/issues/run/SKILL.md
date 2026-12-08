@@ -1,7 +1,7 @@
 ---
 name: run
-description: One session for the whole flow - triage the backlog, refine the top tickets with you, then implement them, without /clear between. Stage work stays out of this session. Takes --repo (repeatable), --workspace or nothing.
-argument-hint: "[--repo <name>... | --workspace]"
+description: One session for the whole flow - triage the backlog, refine the top tickets with you, then implement them, without /clear between. Stage work stays out of this session. Takes --unattended, --repo (repeatable), --workspace or nothing.
+argument-hint: "[--unattended] [--repo <name>... | --workspace]"
 ---
 
 Run triage, then refine, then implement in **one session**, so `/clear` is never needed between them. This skill only coordinates: each stage keeps its own rules, in its own skill, and none of them is restated here. The session talks to the user only where a person is needed (a stage's questions).
@@ -13,6 +13,12 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 ## Scope
 
 The same as the stages: nothing (the current repo), a repeatable `--repo <name>` (`--repo a --repo b`) or `--workspace`; pass it unchanged to every stage below. The run has no scope logic of its own: triage, refine and implement all take these arguments.
+
+## Unattended (`--unattended`)
+
+Only the explicit flag, never implied by a script start. It asks the user nothing (see **Unattended questions** in [shared-rules.md](../shared-rules.md)) and repeats cycles until done, so the user can walk away. In this session do none of **Run** steps 1 to 4: start `bash "$S/morning.sh" --unattended -C <clone dir> <scope args>` with `run_in_background: true`. `morning.sh` runs each cycle in a fresh `claude -p` session as `/optivem:run --unattended --cycle <scope args>` and loops on the `optivem-cycle:` line (`maxCycles` caps it), stopping on `done` or `no-progress`. When it ends, do **Run** step 5 and the hand-back; the last cycle's hand-back and the stop notice say why it stopped (`done`: nothing workable left; `no-progress`: a cycle closed nothing; `maxCycles`: work is left).
+
+**`--cycle`** (only `morning.sh` passes it; one cycle in this fresh session): triage, then refine, each with no questions (refine readies only backlog tickets with no open question), then implement the whole ready queue by following `${CLAUDE_SKILL_DIR}/../implement/SKILL.md` in this session (it prints the `optivem-cycle:` line, as `OPTIVEM_RUN=script` is set). The hand-back lists every ticket that waits on the user (open questions, parked, discussion tickets) with the command, mirrored in the tracking issue and in one `PushNotification` (the tool unavailable or failing: say so in the hand-back), and says why it is the last cycle when the line is `done` or `no-progress`.
 
 ## Run
 

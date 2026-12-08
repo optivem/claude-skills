@@ -58,6 +58,10 @@ Nothing is created, moved or closed before the step 4 answers, except read-only 
 
 Return: the will-be-ready list with your recommendation, the skipped tickets with reasons, any sub-issue table, every open question with a recommendation (effect-first, per **Ask one by one**; a reversible choice about something only the plugin's own skills or scripts consume is a default under FYI, not a question), each derived Done when and each drafted body.
 
+## Unattended
+
+In `/optivem:run --unattended` nobody answers: ask nothing and follow **Unattended questions** in [shared-rules.md](../shared-rules.md). A ticket with no open question is refined and moved to ready as usual; one with a question gets it written onto it (unticked, with the recommended answer) and stays in the backlog.
+
 ## Hand back
 
 In the **Report format** ([shared-rules.md](../shared-rules.md)): the Verdict; **Needs your attention** (the discussion warning with refs, suggesting `/optivem:discuss`; tickets left in the backlog with the reason; denied closes with their ready-to-run command); **FYI** (per ticket: moved to ready / left in backlog / skipped, with the reason; already-done closes; sub-issues created; decisions recorded; improvement tickets filed; the subagents' reported tokens and their sum, in plain terms). Then **Next**: the exact command for the tickets moved to the ready queue, in queue order, e.g. *"Next: `/optivem:implement owner/repo#12 owner/repo#15`"* (all of a repo's ready queue: `/optivem:implement`); none moved: say why.
