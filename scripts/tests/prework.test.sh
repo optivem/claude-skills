@@ -52,7 +52,13 @@ case "$path" in
   repos/o/r/issues/9) issue 9 $'## Done when
 - ok
 ' open "" '[]' '[]' ;;
-  repos/o/r/issues/7/comments|repos/o/r/issues/8/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-01T12:00:00Z","body":"Resume notes: x"},{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: big, not split."},{"author_association":"NONE","created_at":"2026-01-04T00:00:00Z","body":"outside noise"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/10|repos/o/r/issues/11) issue "${path##*/}" $'## Done when
+- ok
+' open "" '[]' '[]' ;;
+  repos/o/r/issues/10/events) echo '[{"event":"labeled","label":{"name":"parked"},"created_at":"2026-01-02T00:00:01Z"},{"event":"unlabeled","label":{"name":"parked"},"created_at":"2026-01-03T00:00:00Z"},{"event":"assigned","created_at":"2026-01-03T00:00:00Z"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/11/events) echo '[{"event":"unlabeled","label":{"name":"parked"},"created_at":"2026-01-01T13:00:00Z"},{"event":"labeled","label":{"name":"discussion"},"created_at":"2026-01-01T01:00:00Z"},{"event":"unlabeled","label":{"name":"discussion"},"created_at":"2026-01-01T02:00:00Z"},{"event":"unlabeled","label":{"name":"P1"},"created_at":"2026-01-01T02:00:00Z"},{"event":"labeled","label":{"name":"P1"},"created_at":"2026-01-01T03:00:00Z"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/*/events) echo '[]' | jq -c "$filter" ;;
+  repos/o/r/issues/7/comments|repos/o/r/issues/8/comments|repos/o/r/issues/10/comments|repos/o/r/issues/11/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-01T12:00:00Z","body":"Resume notes: x"},{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: big, not split."},{"author_association":"NONE","created_at":"2026-01-04T00:00:00Z","body":"outside noise"}]' | jq -c "$filter" ;;
   repos/o/r/issues/9/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: x"},{"author_association":"OWNER","created_at":"2026-01-03T00:00:00Z","body":"Resume notes: y"}]' | jq -c "$filter" ;;
   graphql) if [ "$gn" = 8 ]; then echo '{"data":{"repository":{"issue":{"lastEditedAt":"2026-01-03T00:00:00Z"}}}}'; else echo '{"data":{"repository":{"issue":{"lastEditedAt":null}}}}'; fi | jq -r "$filter" ;;
   repos/o/r/issues/4) issue 4 'closed one' closed "" '[]' '[]' ;;
@@ -88,6 +94,12 @@ run 7 8 9 1
 ok "reparked: #7 park comment, never edited" "$([ "$(field 1 .reparked)" = true ]; echo $?)"
 ok "not reparked: #8 body edited after the park comment" "$([ "$(field 2 .reparked)" = false ]; echo $?)"
 ok "not reparked: #9 latest comment is not a park; #1 has no comments" "$([ "$(field 3 .reparked)|$(field 4 .reparked)" = 'false|false' ]; echo $?)"
+
+run 10 11
+ok "unparked, not reparked: #10 parked label removed after the park comment (got $out)" "$([ "$(field 1 '[.unparked,.reparked]|join("|")')" = 'true|false' ]; echo $?)"
+ok "reparked: #11 parked label removed before the park comment" "$([ "$(field 2 '[.unparked,.reparked]|join("|")')" = 'false|true' ]; echo $?)"
+ok "removed_labels: #11 discussion and parked removed, P1 re-added" "$([ "$(field 2 '.removed_labels|join(",")')" = 'discussion,parked' ]; echo $?)"
+ok "removed_labels: #1 none" "$(run 1; [ "$(field 1 '.removed_labels|length')" = 0 ]; echo $?)"
 
 run o/r#99
 ok "unreadable ticket: error line, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$(field 1 '.error|startswith("could not read")')" = true ]; echo $?)"

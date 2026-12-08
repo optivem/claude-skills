@@ -11,10 +11,13 @@
 #    "done_when":bool (a `## Done when` heading or a bold `**Done when**` line), "open_questions":N (unticked `- [ ]` under
 #    `## Open questions` or a bold `**Open questions**` line), "decisions":bool (a `## Decisions` heading or bold `**Decisions**` line), "refined":bool (done_when and open_questions 0)}
 #    "reparked":bool (the latest own-people comment is a "Not refined"/"Parked" comment newer than the last body edit:
-#    the ticket came back to ready unchanged, so park it again without reading it)
+#    the ticket came back to ready unchanged, so park it again without reading it; false when unparked),
+#    "unparked":bool (an `unlabeled parked` event is newer than the latest own-people park comment: the user removed the
+#    label to have it worked, so it is never parked again), "removed_labels":[...] (labels whose latest event is
+#    `unlabeled` and that it lacks now: a label someone removed, never added back)
 # A ticket with open_questions > 0 and decisions true needs the judgment of whether its Decisions answer them.
 # What stays judgment (the caller's): already done, size, lanes, whether the Done when is testable. Comments are read here only for
-# `reparked` (own people, one call, only for a ticket with comments); anything else is comments.sh. A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
+# `reparked`/`unparked` (own people, one call, only for a ticket with comments), events for `unparked`/`removed_labels` (one call); anything else is comments.sh. A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
 #
 # Exit codes: 0 ok, 1 a ticket could not be read, 2 bad arguments, 5 a repo isn't attached to this session (cloud session).
 set -euo pipefail
@@ -65,14 +68,34 @@ for arg in "${refs[@]}"; do
   # reparked (optivem/claude-skills#384): the latest comment by the repo's own people is a "Not refined"/"Parked" park
   # comment newer than the last body edit, so the ticket came back to ready unchanged. One comments call, and only when
   # the ticket has comments; one GraphQL call (REST has no body-edit time), and only when that comment is a park.
-  reparked=false
+  # unparked (optivem/claude-skills#435): an `unlabeled parked` event newer than the latest own-people park comment: the
+  # user removed the label to have it worked (the user and Claude may share one account, so the actor tells nothing), and
+  # it is never reparked. removed_labels: the labels whose latest label event is `unlabeled` and that are not on it now,
+  # never added back. One events call per ticket.
+  reparked=false; unparked=false
+  if ! events="$(ghs api --paginate "repos/$repo/issues/$num/events" \
+      --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: (.label.name // ""), at: .created_at}' \
+      2>"$errf" | jq -sc '.')"; then
+    jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the events"}'; rc_all=1; continue
+  fi
+  [ -n "$events" ] || events='[]'
+  removed="$(jq -c --argjson cur "$(jq -c '[.labels[].name]' <<<"$issue")" \
+    'group_by(.label) | map(max_by(.at)) | map(select(.event == "unlabeled" and (.label as $l | $cur | index($l) | not)) | .label) | sort' <<<"$events")"
   if [ "$(jq '.comments // 0' <<<"$issue")" -gt 0 ]; then
-    if ! last="$(ghs api --paginate "repos/$repo/issues/$num/comments"         --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, body: (.body // "")}'         2>"$errf" | jq -sc 'last // empty')"; then
+    if ! own="$(ghs api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, body: (.body // "")}' \
+        2>"$errf" | jq -sc '.')"; then
       jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the comments"}'; rc_all=1; continue
     fi
-    if [ -n "$last" ] && jq -e '.body | test("^[[:space:]]*(Not refined|Parked)"; "i")' <<<"$last" >/dev/null; then
+    park_re='^[[:space:]]*(Not refined|Parked)'
+    lastpark="$(jq -r --arg re "$park_re" '[.[] | select(.body | test($re; "i")) | .at] | max // ""' <<<"$own")"
+    if [ -n "$lastpark" ] && jq -e --arg p "$lastpark" 'any(.[]; .event == "unlabeled" and .label == "parked" and .at > $p)' <<<"$events" >/dev/null; then
+      unparked=true
+    fi
+    last="$(jq -c 'last // empty' <<<"$own")"
+    if [ "$unparked" = false ] && [ -n "$last" ] && jq -e --arg re "$park_re" '.body | test($re; "i")' <<<"$last" >/dev/null; then
       owner="${repo%%/*}"; name="${repo#*/}"
-      if ! edited="$(ghs api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){lastEditedAt}}}'           -f o="$owner" -f r="$name" -F n="$num" --jq '.data.repository.issue.lastEditedAt // ""' 2>"$errf")"; then
+      if ! edited="$(ghs api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){lastEditedAt}}}' \
+          -f o="$owner" -f r="$name" -F n="$num" --jq '.data.repository.issue.lastEditedAt // ""' 2>"$errf")"; then
         jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the last body edit"}'; rc_all=1; continue
       fi
       base="$(printf %s "$edited" | tr -d '[:cntrl:]')"; [ -n "$base" ] || base="$(jq -r .created_at <<<"$issue")"
@@ -80,7 +103,7 @@ for arg in "${refs[@]}"; do
     fi
   fi
 
-  line="$(jq -c --arg ref "$ref" --argjson reparked "$reparked" --argjson blockers "$blockers" "$nb_jq"'
+  line="$(jq -c --arg ref "$ref" --argjson reparked "$reparked" --argjson unparked "$unparked" --argjson removed "$removed" --argjson blockers "$blockers" "$nb_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     (lines) as $l
@@ -95,7 +118,7 @@ for arg in "${refs[@]}"; do
        type: (.type.name // ""), outside: ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not),
        blockers: $blockers, nb: (.body | not_before),
        done_when: $dw, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
-       refined: ($dw and $nq == 0), reparked: $reparked}' <<<"$issue")"
+       refined: ($dw and $nq == 0), reparked: $reparked, unparked: $unparked, removed_labels: $removed}' <<<"$issue")"
 
   nb="$(jq -r '.nb // ""' <<<"$line")"
   verdict=none
