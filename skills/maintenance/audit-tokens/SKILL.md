@@ -43,7 +43,7 @@ Never count as waste: a rule that changes behaviour, a safety or approval gate, 
 ## Steps
 
 1. List the files in scope with their size (characters ÷ 4 ≈ tokens), split into always-loaded and on-run parts, with each file's included files and weight.
-2. Read each file once and note findings. Compare files against each other for duplication.
+2. Read each file once and note findings. Compare files against each other for duplication. Run `bash "${CLAUDE_SKILL_DIR}/../../../scripts/inline-commands.sh" <files in scope>` once: it lists every inline command (raw `gh`/`jq`/`git` spans, command chains, fenced bash blocks) as `file:line kind snippet`, with `count <file> N` lines and a total. Each line is a **Could be a script** finding: give it a proposed script or subcommand (an existing script's where one fits), or a one-line reason to keep it inline (e.g. a one-word call); report the counts per file and each `file:line`.
 3. Report a table, biggest saving first: file, finding, proposed edit, estimated tokens saved, and when it is paid (always / per run / runtime). Add totals.
 4. Flag any edit that could change behaviour, and say how.
 5. With `--apply`, or once the user approves, make the edits with small surgical replacements, not whole-file rewrites, and re-list the new sizes. Leave anything the user excluded. Never edit files outside the given scope.
