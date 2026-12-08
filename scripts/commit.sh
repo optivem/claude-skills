@@ -130,7 +130,14 @@ commit_one() {
       g add -A -- "${addv[@]:i:chunk}" || { why="failed: git add"; return 1; }
       i=$((i + chunk))
     done
-    if ! printf '%s\n' "${pathv[@]}" | git -C "$d" commit -q -m "$msg" --only --pathspec-from-file=- >&2; then
+    # A new file staged executable (git update-index --chmod=+x, core.filemode=false) would lose its mode in the
+    # working-tree commit below (--only rebuilds the entry from the file as 100644): commit it from the index instead
+    # (optivem/claude-skills#388). The staged-outside-the-list check in the fallback still applies.
+    local newx=false
+    for p in "${addv[@]}"; do
+      if git -C "$d" ls-files -s -- "$p" | grep -q '^100755' && ! git -C "$d" cat-file -e "HEAD:$p" 2>/dev/null; then newx=true; break; fi
+    done
+    if $newx || ! printf '%s\n' "${pathv[@]}" | git -C "$d" commit -q -m "$msg" --only --pathspec-from-file=- >&2; then
       # Nothing found in the working tree: a staged mode-only change (core.filemode=false) lives only in the index.
       # Commit the index when everything staged lies under the listed paths (optivem/claude-skills#292).
       local f q ok=true staged

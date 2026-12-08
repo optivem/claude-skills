@@ -83,5 +83,13 @@ check "--files-only refuses a directory" '[ "$rc" -eq 7 ] && [[ "$out" == *"is a
 out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --no-push --include-untracked --files-only --paths proj/a.txt "file" 2>&1)"; rc=$?
 check "--files-only commits only the listed file" '[ "$rc" -eq 0 ] && [ "$(git show --name-only --format= HEAD)" = proj/a.txt ]'
 
+# A new file staged executable keeps its mode with --paths under core.filemode=false (optivem/claude-skills#388).
+echo n >newx.sh; git add newx.sh; git update-index --chmod=+x newx.sh
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --no-push --paths newx.sh "new exec" 2>&1)"; rc=$?
+check "new executable file keeps 100755 with --paths" '[ "$rc" -eq 0 ] && [ "$(git log --format=%s -1)" = "new exec" ] && git ls-tree HEAD newx.sh | grep -q "^100755"'
+echo p >plain.sh; git add plain.sh
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --no-push --paths plain.sh "new plain" 2>&1)"; rc=$?
+check "new non-executable file stays 100644" '[ "$rc" -eq 0 ] && git ls-tree HEAD plain.sh | grep -q "^100644"'
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
