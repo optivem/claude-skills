@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for scripts/next-refine.sh (optivem/claude-skills#367) with board.sh and priority.sh stubbed
 # (OPTIVEM_BOARD_SH, OPTIVEM_PRIORITY_SH): workable only, priority then oldest, the --top and refineLimit cut, the
-# priority fallback on board exit 3/4/5, and a failing script is an error. No network. Run: bash scripts/tests/next-refine.test.sh
+# priority fallback on board exit 3/4/5, a failing script is an error, and the first pass that drops split parents and
+# blocked tickets (transitively) before the cut, with gh stubbed on PATH (optivem/claude-skills#437). No network. Run: bash scripts/tests/next-refine.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -23,7 +24,22 @@ cat > "$OPTIVEM_PRIORITY_SH" <<'SH'
 [ -z "${STUB_PRIORITY_RC:-}" ] || exit "$STUB_PRIORITY_RC"
 cat "$STUB_DIR/open-list.jsonl"
 SH
-chmod +x "$OPTIVEM_BOARD_SH" "$OPTIVEM_PRIORITY_SH"
+# gh stub: `api repos/<r>/issues/<N>` prints "<open sub-issues> <open blockers>" from $STUB_DIR/issue-<N> (default
+# "0 0"); `api --paginate repos/<r>/issues/<N>/dependencies/blocked_by` prints $STUB_DIR/blockers-<N> (one ref per line,
+# as the real --jq filter does); $STUB_DIR/gh-fail makes every call fail.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+[ ! -f "$STUB_DIR/gh-fail" ] || { echo "stub: failed" >&2; exit 1; }
+for a in "$@"; do
+  case "$a" in
+    repos/*/issues/*/dependencies/blocked_by) n="${a%/dependencies/blocked_by}"; n="${n##*/}"; cat "$STUB_DIR/blockers-$n" 2>/dev/null; exit 0 ;;
+    repos/*/issues/*) n="${a##*/}"; if [ -f "$STUB_DIR/issue-$n" ]; then cat "$STUB_DIR/issue-$n"; else echo "0 0"; fi; exit 0 ;;
+  esac
+done
+exit 1
+SH
+chmod +x "$OPTIVEM_BOARD_SH" "$OPTIVEM_PRIORITY_SH" "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH"
 
 repo="$tmp/repo"; mkdir -p "$repo/.claude"
 git -C "$repo" init -q; git -C "$repo" remote add origin https://github.com/o/r.git
@@ -66,6 +82,25 @@ STUB_BOARD_RC=1 run; rc_is 1 "board error"
 STUB_BOARD_RC=4 STUB_PRIORITY_RC=1 run; rc_is 1 "fallback error"
 run --top 0; rc_is 2 "--top 0"
 run --top x; rc_is 2 "--top x"
+# First pass: #2 is a split parent, #6 is blocked by an open issue outside the run, #1 by #6 (itself dropped), #5 by #4
+# (a candidate that stays), so #5 is kept.
+echo "2 0" > "$STUB_DIR/issue-2"
+echo "0 1" > "$STUB_DIR/issue-6"; echo "o/x#99" > "$STUB_DIR/blockers-6"
+echo "0 1" > "$STUB_DIR/issue-1"; echo "o/r#6" > "$STUB_DIR/blockers-1"
+echo "0 1" > "$STUB_DIR/issue-5"; echo "o/r#4" > "$STUB_DIR/blockers-5"
+run; rc_is 0 "first pass"; want "split parents and blocked tickets dropped" "o/r#4${tab}P0${tab}four
+o/r#5${tab}P2${tab}five"
+run --top 1; want "the cut comes after the drop" "o/r#4${tab}P0${tab}four"
+run --with-skipped; rc_is 0 "--with-skipped"
+want "--with-skipped lists the dropped ones with the reason" "o/r#4${tab}P0${tab}four
+o/r#5${tab}P2${tab}five
+o/r#2${tab}P0${tab}two${tab}skipped: split parent (2 open sub-issues)
+o/r#6${tab}P1${tab}six${tab}skipped: blocked by o/x#99
+o/r#1${tab}P2${tab}one${tab}skipped: blocked by o/r#6, itself skipped"
+echo "0 1" > "$STUB_DIR/issue-4"; : > "$STUB_DIR/blockers-4"
+run; want "a closed blocker (not in the open list) does not drop" "o/r#4${tab}P0${tab}four
+o/r#5${tab}P2${tab}five"
+touch "$STUB_DIR/gh-fail"; run; rc_is 1 "a failed first-pass read is an error"; rm -f "$STUB_DIR/gh-fail"
 : > "$STUB_DIR/board.jsonl"; run; rc_is 0 "empty backlog"; want "empty backlog prints nothing" ""
 
 printf '%s passed, %s failed\n' "$pass" "$fail"

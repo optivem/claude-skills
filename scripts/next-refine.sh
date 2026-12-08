@@ -1,28 +1,35 @@
 #!/usr/bin/env bash
 # The tickets /optivem:refine takes next (optivem/claude-skills#367): one rule for refine and triage, so the two can't
 # drift apart. The backlog's (and no-status board items') workable tickets, by priority label (P0 first, none counts as P2), then oldest, cut to
-# --top or the `refineLimit` setting (null: all).
-# Usage: next-refine.sh [-C <dir>] [--top <N>]
+# --top or the `refineLimit` setting (null: all). A cheap first pass (optivem/claude-skills#437) drops, before any full
+# read, the split parents (open sub-issues) and the tickets blocked by an open issue that is not a candidate of this run,
+# directly or through a candidate that is itself dropped: one REST read per candidate (its dependency and sub-issue
+# counts), plus its blocked-by list only when it has blockers. The cut comes after the drop.
+# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped]
 #   -C <dir>    the clone (default: the current directory)
 #   --top <N>   at most N tickets (overrides refineLimit)
+#   --with-skipped  also print the dropped tickets, after the others, with a 4th column: "skipped: <reason>"
 # Source: `board.sh list intake --json` (optivem/claude-skills#387: the Backlog items plus board items with no Status and
 # open issues not on the board; label mode: the backlog) (board or label mode); when it exits 3, 4 or 5 (no board: opted out, none,
 # unreachable), `priority.sh open-list` instead, which has no status, so tickets already refined are not dropped here.
-# Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title>. None: no output, exit 0.
+# Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title>. None: no output, exit 0. Reasons:
+# "split parent (N open sub-issues)", "blocked by <owner/repo#M>" (an open issue outside the run), "blocked by <ref>,
+# itself skipped" (a dropped candidate).
 # Exit codes: 0 ok, 1 error (a script failed: the message says which), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '5,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"          # stubs in scripts/tests/next-refine.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 
-dir=. top=""
+dir=. top="" skipped=false
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage ;;
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --top) [ -n "${2:-}" ] || usage; top="$2"; shift 2 ;;
+    --with-skipped) skipped=true; shift ;;
     *) usage ;;
   esac
 done
@@ -41,8 +48,40 @@ esac
 out="$(tr -d '\r' <<<"$out")"
 [ -n "$out" ] || exit 0
 repo="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its origin remote"
-jq -r -s --arg r "$repo" --arg top "$top" '
-  map(select(.workable == true)) | sort_by([.priority, .created_at])
-  | (if $top == "" then . else .[: ($top | tonumber)] end)[]
-  | [(.ref // "\($r)#\(.number)"), .priority, .title] | @tsv' <<<"$out" | tr -d '\r'
+cands="$(jq -c -s --arg r "$repo" 'map(select(.workable == true)) | sort_by([.priority, .created_at]) | .[]
+  | {ref: (.ref // "\($r)#\(.number)"), priority, title}' <<<"$out" | tr -d '\r')" \
+  || die "could not read the ticket list (jq failed)"
+[ -n "$cands" ] || exit 0
+
+# First pass, per candidate: its open sub-issues, and its open blockers (listed only when it has any).
+facts=""
+while IFS= read -r c; do
+  ref="$(jq -r .ref <<<"$c" | tr -d '\r')"; r="${ref%#*}"; n="${ref##*#}"
+  info="$(ghs api "repos/$r/issues/$n" --jq '"\((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)) \(.issue_dependencies_summary.blocked_by // 0)"')" \
+    || die "could not read $ref (its sub-issue and blocker counts)"
+  read -r subs nb <<<"$(tr -d '\r' <<<"$info")"
+  bl="[]"
+  if [ "${nb:-0}" -gt 0 ] 2>/dev/null; then
+    bl="$(ghs api --paginate "repos/$r/issues/$n/dependencies/blocked_by" \
+      --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)"' | tr -d '\r' | jq -Rsc 'split("\n") | map(select(. != ""))')" \
+      || die "could not read the blockers of $ref"
+  fi
+  facts+="$(jq -c --argjson b "$bl" --arg s "${subs:-0}" '. + {subs: ($s | tonumber), blockers: $b}' <<<"$c")"$'\n'
+done <<<"$cands"
+
+# Drop split parents and blocked tickets, transitively, then cut.
+jq -r -s --arg top "$top" --argjson sk "$skipped" '
+  . as $c | ($c | map(.ref)) as $all
+  | ($c | map({key: .ref, value: (if .subs > 0 then "split parent (\(.subs) open sub-issues)"
+        else ([.blockers[] | select(. as $b | any($all[]; . == $b) | not)] | if length > 0 then "blocked by \(.[0])" else null end) end)})
+      | from_entries) as $s0
+  | [$s0, true] | until((.[1] | not);
+      .[0] as $s
+      | ($c | map(select($s[.ref] == null) | . as $x | [.blockers[] | select($s[.] != null)]
+          | if length > 0 then {key: $x.ref, value: "blocked by \(.[0]), itself skipped"} else empty end) | from_entries) as $new
+      | [$s + $new, ($new | length > 0)])
+  | .[0] as $s
+  | ($c | map(select($s[.ref] == null)) | (if $top == "" then . else .[: ($top | tonumber)] end) | .[] | [.ref, .priority, .title] | @tsv),
+    (if $sk then $c[] | select($s[.ref] != null) | [.ref, .priority, .title, "skipped: \($s[.ref])"] | @tsv else empty end)
+' <<<"$facts" | tr -d '\r'
 [ "${PIPESTATUS[0]}" -eq 0 ] || die "could not read the ticket list (jq failed)"
