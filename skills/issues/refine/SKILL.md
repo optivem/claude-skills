@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 Get work ready, with the user present: check each ticket in scope, ask every question **once, up front**, write the answers onto the tickets and move each refined ticket from the backlog to the ready queue (Todo). No code changes: `/optivem:implement` then works the ready queue unattended and asks nothing. A ticket is ready when it has a testable **Done when**, no unanswered open question, and, when big, sub-issues or a recorded plan decision; the status is the only signal (no "refined" label). Refinement content left on a backlog ticket (a `## Decisions` section, a derived Done when) is recognised next time and not asked again.
 
-Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys). `IMPL` is `${CLAUDE_SKILL_DIR}/../implement`: the shared rules of [`shared-rules.md`](../shared-rules.md) (**Report format**, **Stage prefix and Next line**, **Defaults, not questions**, **Discussion tickets**, **Human tickets**, **Plugin gaps**) and of `$IMPL/SKILL.md` (**Repo board**, **Auto-close**) apply here as written there, read when first needed.
+Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys). `IMPL` is `${CLAUDE_SKILL_DIR}/../implement`: the shared rules of [`shared-rules.md`](../shared-rules.md) (**Report format**, **Stage prefix and Next line**, **Defaults, not questions**, **Discussion tickets**, **Human tickets**, **Plugin gaps**) and of `$IMPL/SKILL.md` (**Repo board**, **Auto-close**) apply here as written there, read when first needed.
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md); the new copy's file to follow is `<path>/skills/issues/refine/SKILL.md`.
 
@@ -28,8 +28,8 @@ Each decision is its own standalone `AskUserQuestion` (a dialog hides the chat b
 `$ARGUMENTS` (empty: none):
 
 - **Nothing**: the current repo: refine its workable backlog tickets in priority order (`P0` first, then oldest), all of them unless limited (`--top`, `refineLimit`).
-- **`--repo <name>`** (repeatable): another repo in the workspace (bare name or `owner/repo`, resolved with `bash "$S/workspace.sh" --repo <name> [--repo <name2>]`, which fails on a name it cannot find). With `--label <label>`, only its open backlog issues with that label. **Several `--repo`** (`--repo a --repo b`): exactly those repos are refined as `--workspace` refines all of them (one set of questions, repos in `repoPriority` order); `--label` then applies to each.
-- **`--workspace`**: every repo in `bash "$S/workspace.sh" --code-workspace`, ordered by `repoPriority`. Repos from several `--repo` flags are treated the same way, so what says `--workspace` below also holds for them.
+- **`--repo <name>`** (repeatable): another repo in the workspace (see [Scope flags](../shared-rules.md)). With `--label <label>`, only its open backlog issues with that label.
+- **`--workspace`**: every repo, ordered by `repoPriority`; what says `--workspace` also holds for several `--repo`.
 - **Issue refs**: `#12`, `api#12`, `my-org/api#12`, or an issue URL; several allowed: only those tickets. A ticket already in the ready queue is checked again and stays there.
 - **`--top <N>`**: refine at most N backlog tickets this run (overrides the `refineLimit` setting; `null`, the default: no limit).
 

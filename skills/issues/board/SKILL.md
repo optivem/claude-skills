@@ -6,7 +6,7 @@ argument-hint: "[--repo <owner/repo|path>... | --workspace] [--audit]"
 
 A short, read-only picture of where the work stands: open tickets per status, red pipelines, and what is waiting on the user. It changes nothing (no claims, moves, comments, labels or filed issues; `--audit` is the one exception, see Rules); to fix what it shows, run `/optivem:implement` (red pipelines first). Plugin gaps are filed as improvement tickets without asking (`implement` rules).
 
-Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Settings per repo (docs/settings.md): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`).
+Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings per repo (docs/settings.md): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`).
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
@@ -14,7 +14,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 
 - **Default**: the current repo.
 - **`--repo <owner/repo|path>`** (repeatable): that repo, or just those repos (resolved by `status.sh --repo`, in `repoPriority` order like `--workspace`).
-- **`--workspace`**: every repo in `bash "$S/workspace.sh" --code-workspace`, in `repoPriority` order (listed first, then alphabetically). A repo with no open issues and green pipelines gets one line.
+- **`--workspace`**: every repo ([Scope flags](../shared-rules.md); listed first, then alphabetically). A repo with no open issues and green pipelines gets one line.
 - **`--audit`**: only the audit of how Claude Code is used (features the workflow isn't using): read [audit.md](audit.md) and follow it instead of the steps below.
 
 ## 1. Count

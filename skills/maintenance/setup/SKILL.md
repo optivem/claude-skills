@@ -5,7 +5,7 @@ argument-hint: "[repo-dir] [--user-only | --repo-only] | \"<change>\""
 disable-model-invocation: true
 ---
 
-Set up the plugin's settings for this user and, optionally, for one repo. Setup is optional: every setting has a default and the runs create what they need, so it runs at most once per computer (or cloud environment) and once per repo, never per session; never end with "run setup, then a new session". Work out every value you can, recommend one answer per question, and write nothing until the user confirms. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`.
+Set up the plugin's settings for this user and, optionally, for one repo. Setup is optional: every setting has a default and the runs create what they need, so it runs at most once per computer (or cloud environment) and once per repo, never per session; never end with "run setup, then a new session". Work out every value you can, recommend one answer per question, and write nothing until the user confirms. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`.
 
 **Version first**: follow [version-first.md](../version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 

@@ -7,7 +7,7 @@ argument-hint: "[--unattended] [--repo <name>... | --workspace]"
 
 Run triage, then refine, then implement in **one session**, so `/clear` is never needed between them. This skill only coordinates: each stage keeps its own rules, in its own skill, and none of them is restated here. The session talks to the user only where a person is needed (a stage's questions).
 
-Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Reports and hand-backs follow the [shared rules](../shared-rules.md) (**Report format**, **Stage prefix and Next line**).
+Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Reports and hand-backs follow the [shared rules](../shared-rules.md) (**Report format**, **Stage prefix and Next line**).
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md); the new copy's file to follow is `<path>/skills/issues/flow/SKILL.md`.
 

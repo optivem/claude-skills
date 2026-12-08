@@ -8,7 +8,6 @@ disable-model-invocation: true
 Commit, pull and push. One other mode, in a file read only when its flag is given:
 
 - `--sync [--all]`: pull then push without committing, like an IDE's "Sync" button: follow [sync.md](sync.md).
-- `--stop` was renamed to `/optivem:wrap-up`: tell the user so, and stop.
 
 Otherwise `$ARGUMENTS` supports:
 
@@ -20,7 +19,7 @@ Otherwise `$ARGUMENTS` supports:
 
 A commit message is required whenever a repo has changes. If none is given, write one per repo from its diff (what changed and why, with any `owner/repo#N` the work belongs to), commit with it without asking, and show each message in the report; a wrong one is fixed by the user's next commit, never by rewriting pushed history.
 
-Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key>` (empty for null).
+Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key>` (empty for null).
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 

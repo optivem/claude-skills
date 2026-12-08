@@ -29,6 +29,14 @@ Reversible actions are done without asking and listed in the final summary (CONT
 
 **Human tickets** (label `human`): a step only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye), found anywhere in a run, becomes its own `human` ticket (`create`, a default), never a line in prose; triage labels such existing tickets (a default). They close only on the user's yes (`/optivem:walk`).
 
+## Scope flags
+
+`--repo <name|owner/repo|path>` (repeatable) names a repo (`bash "$S/workspace.sh" --repo <x> [--repo <y>]`: prints `<owner/repo> <path>` per line, an unknown name fails); `--workspace` is every repo in `bash "$S/workspace.sh" --code-workspace`, in `repoPriority` order. Several `--repo` flags behave as `--workspace` over exactly those repos (one set of questions, one tracking issue). Default: the current repo. `--label <label>` then applies to each repo.
+
+## Board exit 3, 4, 5
+
+`board.sh` exit 3 (opted out), 4 (no open board) or 5 (unreachable) means no usable board: use the status labels, else the open list, as the skill says.
+
 ## Token budgets
 
 Each stage states its expected cost per ticket: **triage** ~1k tokens per ticket in the triage set, **refine** ~2k per candidate, **implement** ~100k per ticket (an initial estimate, to calibrate from recorded cycle spend, optivem/claude-skills#412); work in a helper subagent adds ~30k of start-up. At hand-back, compare each measured count (an `Agent` result's tokens, a cycle log) with it: `bash "$S/token-budget.sh" <triage|refine|implement> <tokens> <tickets> [--subagent]` prints one plain-terms line (put it under FYI). Exit 1 means over 2x the budget: that is **avoidable token waste**, a plugin gap, proposed as an improvement ticket (filed on the user's yes, or straight away when the user chose auto filing, per **Plugin gaps** below). A stage with no measured count (work done in the session, a cycle whose spend is not reported) is said to have none, never guessed.

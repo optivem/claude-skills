@@ -1,6 +1,6 @@
 # implement: pipelines (step 1)
 
-Keep the pipelines green: red pipelines are worked before the queue. The read-only view of the same check is `/optivem:board`. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the shell resolves the `..`; shell state does not persist between calls), then call `bash "$S/<name>.sh"`; settings: `bash "$S/config.sh" --get <key>`.
+Keep the pipelines green: red pipelines are worked before the queue. The read-only view of the same check is `/optivem:board`. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`; settings: `bash "$S/config.sh" --get <key>`.
 
 ## Check
 
