@@ -1,6 +1,7 @@
 ---
 name: run
 description: One session for the whole flow - triage the backlog, refine the top tickets with you, then implement them, without /clear between. Stage work stays out of this session. Takes --unattended, --repo (repeatable), --workspace or nothing.
+disable-model-invocation: true
 argument-hint: "[--unattended] [--repo <name>... | --workspace]"
 ---
 
