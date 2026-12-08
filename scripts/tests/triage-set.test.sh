@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Tests for triage-set.sh (optivem/claude-skills#420) with `gh` stubbed: the anchor is the later of the last triage
+# pass and the last Implement run; a full pass when the last full pass is over 7 days old, never recorded, or the
+# variable is unreadable; `record` writes the variable (create, then update). No network.
+# Run: bash scripts/tests/triage-set.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export PATH="$tmp/bin:$PATH"; mkdir -p "$tmp/bin" "$tmp/clone"
+git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
+
+# gh stub: $STUB_VAR the variable's value (empty: 404; "ERR": HTTP 500), $STUB_IMPL the newest Implement run's
+# created_at (empty: none); writes are logged to $tmp/writes.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+args="$*"
+case "$args" in
+  *"actions/variables/OPTIVEM_LAST_TRIAGE"*"--jq"*)
+    [ "${STUB_VAR:-}" != ERR ] || { echo "gh: boom (HTTP 500)" >&2; exit 1; }
+    [ -n "${STUB_VAR:-}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    echo "$STUB_VAR" ;;
+  *"-X PATCH"*|*"-X POST"*) echo "$args" >> "$TMP_WRITES" ;;
+  *"search/issues"*) [ -z "${STUB_IMPL:-}" ] || echo "$STUB_IMPL" ;;
+  *) echo "gh stub: unexpected: $args" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"; export TMP_WRITES="$tmp/writes"
+
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi; }
+anchor() { out="$(bash "$scripts/triage-set.sh" anchor -C "$tmp/clone" --now 2026-12-08T12:00:00Z "$@" 2>"$tmp/err")"; rc=$?; }
+has() { grep -qxF "$1" <<<"$out"; }
+
+export STUB_VAR="" STUB_IMPL=""
+anchor; ok "never recorded: full ($out)" "$(has mode=full; echo $?)"
+export STUB_VAR=ERR
+anchor; ok "unreadable: full, exit 0 ($rc $out)" "$([ "$rc" -eq 0 ] && has mode=full; echo $?)"
+export STUB_VAR="garbage,x"
+anchor; ok "malformed: full" "$(has mode=full; echo $?)"
+export STUB_VAR="2026-12-08T09:00:00Z,"
+anchor; ok "no full pass recorded: full" "$(has mode=full; echo $?)"
+export STUB_VAR="2026-12-08T09:00:00Z,2026-11-20T09:00:00Z"
+anchor; ok "full pass over 7 days old: full" "$(has mode=full; echo $?)"
+export STUB_VAR="2026-12-08T09:00:00Z,2026-12-03T09:00:00Z" STUB_IMPL=""
+anchor; ok "recent full pass, no implement run: incremental since the last pass" "$(has mode=incremental && has 'anchor=last triage pass' && has since=2026-12-08T09:00:00Z; echo $?)"
+export STUB_IMPL="2026-12-08T06:00:00Z"
+anchor; ok "older implement run: the triage pass stays the anchor" "$(has 'anchor=last triage pass'; echo $?)"
+export STUB_IMPL="2026-12-08T10:30:00Z"
+anchor; ok "newer implement run: it is the anchor" "$(has 'anchor=last implement run' && has since=2026-12-08T10:30:00Z; echo $?)"
+anchor --tracking none; ok "tracking none: implement run ignored" "$(has 'anchor=last triage pass'; echo $?)"
+
+: > "$tmp/writes"; export STUB_VAR=""
+out="$(bash "$scripts/triage-set.sh" record -C "$tmp/clone" --full --now 2026-12-08T12:00:00Z 2>&1)"
+ok "record --full, none yet: POST with both times ($out)" "$(grep -q -- '-X POST' "$tmp/writes" && has recorded=2026-12-08T12:00:00Z,2026-12-08T12:00:00Z; echo $?)"
+: > "$tmp/writes"; export STUB_VAR="2026-12-08T09:00:00Z,2026-12-03T09:00:00Z"
+out="$(bash "$scripts/triage-set.sh" record -C "$tmp/clone" --pass --now 2026-12-08T12:00:00Z 2>&1)"
+ok "record --pass: PATCH, the full time kept ($out)" "$(grep -q -- '-X PATCH' "$tmp/writes" && has recorded=2026-12-08T12:00:00Z,2026-12-03T09:00:00Z; echo $?)"
+
+printf 'triage-set.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

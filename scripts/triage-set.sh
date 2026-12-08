@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Which issues does a triage pass re-read? The anchor is the later of this repo's last triage pass and the last
+# `Implement run` tracking issue; a full pass is due when the last full pass is over 7 days old (optivem/claude-skills#420).
+# Usage: triage-set.sh anchor -C <dir> [--tracking <owner/repo>] [--now <iso>]   print the mode and anchor
+#        triage-set.sh record -C <dir> --full|--pass [--now <iso>]               record that a pass ran
+# The last pass is the repo variable OPTIVEM_LAST_TRIAGE (`<last pass>,<last full pass>`, ISO UTC), so every
+# computer sees it. `--tracking`: the repo holding the `Implement run` issues (default: the clone's repo; `none`: no
+# such issues). `anchor` prints `mode=full|incremental`, `anchor=<what>`, `since=<iso>` (incremental only) and
+# `note=<why>`; an unreadable variable is a full pass, said in `note`, never an error. REST only.
+#
+# Exit codes: 0 ok, 1 failure (the variable could not be written), 2 bad arguments, 5 repo not attached to this session.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+usage() { sed -n '3,4p;5,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+. "$here/lib.sh"
+
+cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
+case "$cmd" in anchor|record) ;; *) usage ;; esac
+dir=.; tracking=""; now=""; kind=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
+    --tracking) [ $# -ge 2 ] || usage; tracking="$2"; shift 2 ;;
+    --now) [ $# -ge 2 ] || usage; now="$2"; shift 2 ;;
+    --full|--pass) kind="${1#--}"; shift ;;
+    *) usage ;;
+  esac
+done
+[ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+epoch() { date -u -d "$1" +%s 2>/dev/null; }
+repo="$(repo_of "$dir")"
+[ -n "$tracking" ] || tracking="$repo"
+
+var=""; varerr=0
+read_var() {
+  local out rc=0
+  out="$(gh api "repos/$repo/actions/variables/OPTIVEM_LAST_TRIAGE" --jq .value 2>"$errf")" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if grep -q "$unattached" "$errf"; then echo "optivem: $repo isn't attached to this session; attach it and retry" >&2; exit 5; fi
+    grep -q 'HTTP 404' "$errf" || varerr=1   # 404: never recorded; anything else: unreadable
+    return 0
+  fi
+  var="$(tr -d '\r' <<<"$out")"
+}
+read_var
+
+case "$cmd" in
+record)
+  [ -n "$kind" ] || usage
+  last_pass="$now"; last_full="${var#*,}"
+  [ "$var" != "${var#*,}" ] || last_full=""
+  [ "$kind" != full ] || last_full="$now"
+  [ "$varerr" -eq 0 ] || echo "optivem: OPTIVEM_LAST_TRIAGE could not be read; recording this pass over it" >&2
+  val="$last_pass,$last_full"
+  if [ -n "$var" ]; then m=PATCH; p="repos/$repo/actions/variables/OPTIVEM_LAST_TRIAGE"; else m=POST; p="repos/$repo/actions/variables"; fi
+  if [ "$m" = PATCH ]; then gh api -X PATCH "$p" -f name=OPTIVEM_LAST_TRIAGE -f value="$val" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write OPTIVEM_LAST_TRIAGE on $repo (needs repo admin)"; }
+  else gh api -X POST "$p" -f name=OPTIVEM_LAST_TRIAGE -f value="$val" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write OPTIVEM_LAST_TRIAGE on $repo (needs repo admin)"; }
+  fi
+  echo "recorded=$val"
+  ;;
+anchor)
+  last_pass=""; last_full=""
+  if [ -n "$var" ]; then last_pass="${var%%,*}"; last_full="${var#*,}"; [ "$var" != "$last_full" ] || last_full=""; fi
+  for v in "$last_pass" "$last_full"; do
+    [ -z "$v" ] || epoch "$v" >/dev/null || { varerr=1; last_pass=""; last_full=""; break; }
+  done
+  if [ "$varerr" -eq 1 ]; then
+    echo "mode=full"; echo "note=OPTIVEM_LAST_TRIAGE unreadable or malformed: full pass"; exit 0
+  fi
+  if [ -z "$last_full" ]; then
+    echo "mode=full"; echo "note=no full pass recorded yet: full pass"; exit 0
+  fi
+  if [ $(( $(epoch "$now") - $(epoch "$last_full") )) -gt $((7 * 86400)) ]; then
+    echo "mode=full"; echo "note=last full pass $last_full is over 7 days old: weekly full pass"; exit 0
+  fi
+  impl=""
+  if [ "$tracking" != none ]; then
+    impl="$(gh api -X GET search/issues -f q="repo:$tracking is:issue in:title \"Implement run\"" -f sort=created -f order=desc -f per_page=1 --jq '.items[0].created_at // empty' 2>/dev/null | tr -d '\r')" || impl=""
+  fi
+  since="$last_pass"; what="last triage pass"
+  if [ -n "$impl" ] && [ "$(epoch "$impl")" -gt "$(epoch "$since")" ]; then since="$impl"; what="last implement run"; fi
+  echo "mode=incremental"; echo "anchor=$what"; echo "since=$since"
+  echo "note=re-reads issues updated after the $what ($since)"
+  ;;
+esac
