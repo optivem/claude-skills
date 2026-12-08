@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/preflight.sh with `gh`, `claude` and `curl` stubbed on PATH (no network). Run: bash scripts/tests/preflight.test.sh
+# Covers: scripts/board.sh scripts/deny-rules.sh scripts/version.sh
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
 # Status line: label mode when the board can't be reached (optivem/claude-skills#173).
 # Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181).

@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Runs the script tests (scripts/tests/*.test.sh) in parallel and prints one line per test file with its time, the
+# output of each failing file, and a summary; exit 1 when any file failed (optivem/claude-skills#445).
+#
+#   run.sh [--jobs <N>]                       every test file (CI, or a full local run)
+#   run.sh [--jobs <N>] --changed [<base>]    only the tests for the files changed against <base> (default HEAD),
+#                                             untracked files included: the local gate of a ticket
+#   run.sh [--jobs <N>] --for <path>...       only the tests for these repo-relative paths
+#   --list (with any of the above)            print the selected test files and run nothing
+#
+# A test file is selected for a changed path when it is that test file (a new test runs too), when it is named after
+# the changed script (scripts/x.sh -> scripts/tests/x.test.sh), when its text names the changed file (its file name;
+# for a SKILL.md, `<skill>/SKILL.md`), or when a `# Covers: <prefix>...` header line names a prefix of the path (a
+# test that scans a whole folder). Nothing selected prints `no tests for the changed files` and exits 0.
+# --jobs defaults to the number of CPUs (at most 16). Each test file makes its own temp dir, so they run side by side.
+set -uo pipefail
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+tests_dir="$repo/scripts/tests"
+jobs="" mode=all base=HEAD paths=() list=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --jobs) [ $# -ge 2 ] || { echo "run.sh: --jobs needs a number" >&2; exit 2; }; jobs="$2"; shift 2 ;;
+    --changed) mode=changed; shift; if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then base="$1"; shift; fi ;;
+    --for) mode=for; shift; while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do paths+=("$1"); shift; done ;;
+    --list) list=true; shift ;;
+    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "run.sh: unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+if [ -z "$jobs" ]; then jobs="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"; [ "$jobs" -gt 16 ] && jobs=16; fi
+case "$jobs" in ''|*[!0-9]*) echo "run.sh: --jobs needs a positive number" >&2; exit 2 ;; esac
+jobs=$((10#$jobs)); [ "$jobs" -gt 0 ] || { echo "run.sh: --jobs needs a positive number" >&2; exit 2; }
+[ "$mode" != for ] || [ ${#paths[@]} -gt 0 ] || { echo "run.sh: --for needs at least one path" >&2; exit 2; }
+
+all_tests() { local f; for f in "$tests_dir"/*.test.sh; do [ -f "$f" ] && echo "scripts/tests/${f##*/}"; done; }
+
+# The tests for one repo-relative path, one per line.
+tests_for() {
+  local p="$1" name stem t pat prefix
+  name="${p##*/}"
+  case "$p" in scripts/tests/*.test.sh) [ -f "$repo/$p" ] && echo "$p" ;; esac
+  case "$p" in scripts/*.sh) stem="${name%.sh}"; [ -f "$tests_dir/$stem.test.sh" ] && echo "scripts/tests/$stem.test.sh" ;; esac
+  if [ "$name" = SKILL.md ]; then local d="${p%/SKILL.md}"; pat="${d##*/}/SKILL.md"; else pat="$name"; fi
+  pat="$(printf '%s' "$pat" | sed 's/[][\.*^$/]/\\&/g')"
+  for t in "$tests_dir"/*.test.sh; do
+    [ -f "$t" ] || continue
+    if grep -qE "(^|[^A-Za-z0-9_.-])$pat" "$t"; then echo "scripts/tests/${t##*/}"; continue; fi
+    while read -r prefix; do
+      case "$p" in "$prefix"*) echo "scripts/tests/${t##*/}"; break ;; esac
+    done < <(sed -n 's/^# Covers: //p' "$t" | tr ' ' '\n' | sed '/^$/d')
+  done
+}
+
+case "$mode" in
+  all) selected="$(all_tests)" ;;
+  changed)
+    git -C "$repo" rev-parse --verify -q "$base" >/dev/null || { echo "run.sh: unknown base: $base" >&2; exit 2; }
+    mapfile -t paths < <({ git -C "$repo" diff --name-only "$base" --; git -C "$repo" ls-files --others --exclude-standard; } | sort -u)
+    selected="$(for p in "${paths[@]}"; do tests_for "$p"; done | sort -u)" ;;
+  for) selected="$(for p in "${paths[@]}"; do tests_for "${p#./}"; done | sort -u)" ;;
+esac
+if [ -z "$selected" ]; then
+  [ "$mode" = all ] && { echo "run.sh: no test files in scripts/tests" >&2; exit 1; }
+  echo "no tests for the changed files"; exit 0
+fi
+if $list; then echo "$selected"; exit 0; fi
+# Largest files first: they are the slowest, so starting them first shortens the wall time.
+selected="$(while read -r f; do echo "$(wc -c <"$repo/$f") $f"; done <<<"$selected" | sort -rn | cut -d' ' -f2-)"
+
+out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
+ms() { date +%s%3N; }
+run_one() {  # $1 test file, $2 index
+  local s e rc
+  s="$(ms)"; bash "$repo/$1" >"$out/$2.log" 2>&1; rc=$?; e="$(ms)"
+  echo "$rc $((e - s))" >"$out/$2.rc"
+  if [ "$rc" -eq 0 ]; then st=pass; else st=FAIL; fi
+  LC_ALL=C printf '%s %6.1fs %s\n' "$st" "$(LC_ALL=C awk -v m=$((e - s)) 'BEGIN{print m/1000}')" "$1"
+}
+
+start="$(ms)"; i=0; files=()
+while read -r f; do
+  files+=("$f")
+  while [ "$(jobs -rp | wc -l)" -ge "$jobs" ]; do wait -n 2>/dev/null || true; done
+  run_one "$f" "$i" & i=$((i + 1))
+done <<<"$selected"
+wait
+
+failed=0
+for n in "${!files[@]}"; do
+  rc=""; [ -s "$out/$n.rc" ] && read -r rc _ <"$out/$n.rc"; rc="${rc:-died}"  # no result file: the job died
+  if [ "$rc" != 0 ]; then
+    failed=$((failed + 1))
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error file=${files[$n]}::${files[$n]} failed"; echo "::group::${files[$n]} (exit $rc)"; else echo "--- ${files[$n]} (exit $rc) ---"; fi
+    cat "$out/$n.log" 2>/dev/null; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::endgroup::"
+  fi
+done
+total=${#files[@]}
+LC_ALL=C printf '%d of %d test files passed, %d failed, %.1fs wall time, %s jobs\n' "$((total - failed))" "$total" "$failed" \
+  "$(LC_ALL=C awk -v m=$(( $(ms) - start )) 'BEGIN{print m/1000}')" "$jobs"
+[ "$failed" -eq 0 ]

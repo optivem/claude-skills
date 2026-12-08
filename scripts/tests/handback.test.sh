@@ -2,6 +2,7 @@
 # Setup is optional (optivem/claude-skills#189): no script or skill hands back "/optivem:setup, then ..." (a per-session
 # setup step), and in a cloud session version.sh's update hint names a new session (only when a newer version is out),
 # never setup. No network: curl is stubbed on PATH. Run: bash scripts/tests/handback.test.sh
+# Covers: scripts/ skills/
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT

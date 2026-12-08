@@ -4,6 +4,7 @@
 # and push, so an overlap would show) and both get pushed; a lock left by a dead process is taken over; a stale
 # rebase state holding only an autostash already in HEAD is reported with the fix, not cleaned up.
 # Local bare repo as origin, no network. Run: bash scripts/tests/commit-lock.test.sh
+# Covers: scripts/lock.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT

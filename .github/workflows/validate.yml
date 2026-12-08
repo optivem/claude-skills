@@ -31,15 +31,8 @@ jobs:
           for f in scripts/*.sh; do bash -n "$f" || status=1; done
           exit $status
       - name: Run script tests
-        # Every scripts/tests/*.test.sh; a non-zero exit fails the job (optivem/claude-skills#132).
-        run: |
-          status=0
-          for f in scripts/tests/*.test.sh; do
-            echo "::group::$f"
-            bash "$f" || { echo "::error file=$f::$f failed"; status=1; }
-            echo "::endgroup::"
-          done
-          exit $status
+        # Every scripts/tests/*.test.sh, in parallel; a failing file fails the job (optivem/claude-skills#132, #445).
+        run: bash scripts/tests/run.sh
       - name: Check JSON files
         run: |
           for f in .claude-plugin/*.json config/*.json hooks/*.json; do jq -e . "$f" >/dev/null; done
