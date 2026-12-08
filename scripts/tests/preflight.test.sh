@@ -98,6 +98,8 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
   *graphql*) echo "GraphQL is not available in this session" >&2; exit 1 ;;
+  *repos/a/b/pulls*) printf '%s
+' ${STUB_PRS:-} ;;
   *repos/a/b/branches*) printf '%s
 ' main ${STUB_STRAY:-} ;;
   *repos/a/b/compare/main...merged-x*) echo 0 ;;
@@ -124,6 +126,10 @@ check "stray: three warn lines" '[ "$(grep -c "^warn stray-branch " <<<"$out")" 
 check "stray 0 ahead: delete command as the fix" 'grep -qx "warn stray-branch a/b: origin has branch merged-x, 0 commits ahead of main (nothing unique); fix: gh api -X DELETE repos/a/b/git/refs/heads/merged-x" <<<"$out"'
 check "stray with unique commits: never deleted, no delete command" 'grep -q "origin has branch work/y, 3 commit(s) ahead of main (unique work); never deleted automatically" <<<"$out" && ! grep -q "DELETE.*work/y" <<<"$out"'
 check "stray, compare fails: says so" 'grep -q "origin has branch odd-z; could not compare it with main" <<<"$out"'
+# Branches of open PRs (optivem/claude-skills#395): folded into one info line, not warned about.
+STUB_PRS="dependabot/npm/a dependabot/npm/b" STUB_STRAY="dependabot/npm/a dependabot/npm/b work/y" STUB_LATEST=2.1.0 run
+check "open-PR branches: only the non-PR branch warns" '[ "$(grep -c "^warn stray-branch " <<<"$out")" -eq 1 ] && grep -q "origin has branch work/y" <<<"$out"'
+check "open-PR branches: one info line with the count" '[ "$(grep -c "^info stray-branch a/b: 2 branch(es) belong to open PRs" <<<"$out")" -eq 1 ]'
 mkdir -p "$repo/.claude"; printf '{"branchingStrategy":"scaled-trunk-based"}
 ' > "$repo/.claude/optivem.json"
 STUB_STRAY="merged-x" STUB_LATEST=2.1.0 run

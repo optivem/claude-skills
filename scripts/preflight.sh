@@ -31,7 +31,7 @@
 # blob hosts; blocked: `warn registry`),
 # the checked-out branch (on a branch other than the default one in a trunk-based repo, e.g. a cloud session's own
 # branch: one `warn branch` line with the fix, optivem/claude-skills#150), and each other branch on the remote in a
-# trunk-based repo (one `warn stray-branch` line: 0 commits ahead = delete command as the fix, else unique work, optivem/claude-skills#278),
+# trunk-based repo (one `warn stray-branch` line per branch, except branches of open PRs, which fold into one info line: 0 commits ahead = delete command as the fix, else unique work, optivem/claude-skills#278),
 # commits the clone holds that are ahead of its upstream (one `warn unpushed` line naming the count and the oldest
 # commit: the run's first push would send them too, optivem/claude-skills#351),
 # that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
@@ -398,8 +398,13 @@ for d in "${dirs[@]}"; do
     # Stray remote branches (optivem/claude-skills#278): trunk-based work lives on the default branch only. A branch with
     # no commits of its own is safe to delete (the fix names the command); one with unique commits is never deleted automatically.
     if [ -n "$slug" ] && stray="$(gh api --paginate "repos/$slug/branches?per_page=100" --jq '.[].name' 2>/dev/null | tr -d '\r')"; then
+      # Branches of open PRs (Dependabot or not) are work in review, not stray: folded into one info line (optivem/claude-skills#395).
+      # An unreadable PR list leaves the list empty: every branch is then checked as before.
+      prb="$(gh api --paginate "repos/$slug/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$slug"'") | .head.ref' 2>/dev/null | tr -d '' || true)"
+      pr_n=0
       while IFS= read -r sb; do
         [ -n "$sb" ] && [ "$sb" != "$main" ] || continue
+        if [ -n "$prb" ] && grep -qxF -- "$sb" <<<"$prb"; then pr_n=$((pr_n + 1)); continue; fi
         if ahead="$(gh api "repos/$slug/compare/$main...$sb" --jq .ahead_by 2>/dev/null | tr -d '\r')" && [[ "$ahead" =~ ^[0-9]+$ ]]; then
           if [ "$ahead" -eq 0 ]; then
             warn "stray-branch $name: origin has branch $sb, 0 commits ahead of $main (nothing unique); fix: gh api -X DELETE repos/$slug/git/refs/heads/$sb"
@@ -410,6 +415,7 @@ for d in "${dirs[@]}"; do
           warn "stray-branch $name: origin has branch $sb; could not compare it with $main (gh api repos/$slug/compare/$main...$sb failed)"
         fi
       done <<<"$stray"
+      [ "$pr_n" -eq 0 ] || info "stray-branch $name: $pr_n branch(es) belong to open PRs (e.g. Dependabot), not reported as stray"
     fi
   fi
 
