@@ -27,6 +27,9 @@ case "$path" in
   repos/o/r/issues/*/comments)
     n="${path#repos/o/r/issues/}"; n="${n%/comments}"
     data="$(cat "$STUB_DIR/comments-$n.json" 2>/dev/null || echo '[]')" ;;
+  repos/o/r/issues/*/dependencies/blocking)
+    n="${path#repos/o/r/issues/}"; n="${n%/dependencies/blocking}"
+    data="$(cat "$STUB_DIR/blocking-$n.json" 2>/dev/null || echo '[]')" ;;
   *) echo "gh stub: unexpected: $path" >&2; exit 1 ;;
 esac
 jq -cr "$filter" <<<"$data"
@@ -91,6 +94,9 @@ check "CRLF body" 'has 12 questions'
 check "pull request skipped" '! printf "%s\n" "$out" | grep -q "^o/r#13	"'
 check "spike ticket: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#15	"'
 check "several kinds on one ticket: one line" 'has 14 discussion,questions && [ "$(printf "%s\n" "$out" | grep -c "^o/r#14	")" = 1 ]'
+printf '[{"state":"open"},{"state":"closed"},{"state":"open"}]' > "$STUB_DIR/blocking-4.json"
+out="$(bash "$scripts/topics.sh" o/r 2>/dev/null)"
+check "7th column: open issues the topic blocks (2 of 3 open for #4, 0 for #5)" '[ "$(printf "%s\n" "$out" | grep "^o/r#4	" | cut -f7)" = 2 ] && [ "$(printf "%s\n" "$out" | grep "^o/r#5	" | cut -f7)" = 0 ]'
 check "oldest first" '[ "$(printf "%s\n" "$out" | cut -f1 | head -n1)" = "o/r#2" ]'
 check "only listed repo and comments of parked tickets are read" '! grep -q "issues/2/comments\|issues/4/comments" "$STUB_DIR/calls" && grep -q "issues/6/comments" "$STUB_DIR/calls"'
 

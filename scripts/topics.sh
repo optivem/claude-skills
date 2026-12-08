@@ -4,7 +4,8 @@
 # Usage: topics.sh [<owner/repo>] [-C <dir>]
 #   <owner/repo>   the repo (default: the origin remote of -C, default the current directory, via lib.sh repo_of)
 # Output, tab-separated, one line per topic (one per ticket, whatever number of kinds it matches), oldest first:
-#   <owner/repo>#<N>  <kind[,kind]>  <title>  <unticked questions>  <created_at>  <updated_at>
+#   <owner/repo>#<N>  <kind[,kind]>  <title>  <unticked questions>  <created_at>  <updated_at>  <open blocking>
+#   (<open blocking>: the open issues this ticket blocks, one dependencies/blocking call per topic)
 # Kinds: `discussion` (label `discussion`, or a `Decide:` / `Discussion:` title), `parked` (label `parked` whose latest
 # comment by the repo's own people, read with comments.sh, contains a `?`), `questions` (an unticked `- [ ]` item under
 # a `## Open questions` heading, up to the next heading; the 4th column counts them, 0 for the other kinds).
@@ -68,6 +69,8 @@ while IFS=$'\t' read -r n kinds title q created updated; do
         [ "$kinds" = parked ] && continue
       fi ;;
   esac
-  printf '%s#%s\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$n" "$kinds" "$title" "$q" "$created" "$updated"
+  blk="$(ghs api "repos/$repo/issues/$n/dependencies/blocking" --jq '[.[] | select(.state == "open")] | length' | tr -d '\r')" \
+    || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not read what $repo#$n blocks (gh api dependencies/blocking failed)"; }
+  printf '%s#%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$n" "$kinds" "$title" "$q" "$created" "$updated" "$blk"
 done <<<"$topics"
 exit 0
