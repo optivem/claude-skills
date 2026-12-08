@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The topic scan behind /optivem:discuss step 1 (optivem/claude-skills#257): the open tickets of a repo that wait on the
+# The topic scan behind /optivem:refine's discussion phase (optivem/claude-skills#257): the open tickets of a repo that wait on the
 # user's judgment, in one call, so the skill never hand-writes a jq regex. Read-only, REST only.
 # Usage: topics.sh [<owner/repo>] [-C <dir>]
 #   <owner/repo>   the repo (default: the origin remote of -C, default the current directory, via lib.sh repo_of)

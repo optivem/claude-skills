@@ -135,7 +135,7 @@ Keep each bullet to one line. Do not pad. Every bullet names its ticket with its
 
 ## Apply
 
-**Defaults** (not asked, listed in the report): the live-check splits (creating the `human` child, not closing the code ticket), the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), re-pointing or removing stale blockers, returning stale in-progress tickets, and deleting leftover plans (listed under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for `/optivem:discuss`. **Closes are never defaults**: triage closes a ticket only after the user's yes to its question.
+**Defaults** (not asked, listed in the report): the live-check splits (creating the `human` child, not closing the code ticket), the `discussion` and `human` labels, creating missing plugin labels, priority labels (drift included), re-pointing or removing stale blockers, returning stale in-progress tickets, and deleting leftover plans (listed under FYI). A discussion ticket (label `discussion` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for refine's discussion phase (`/optivem:refine`). **Closes are never defaults**: triage closes a ticket only after the user's yes to its question.
 
 Apply the defaults and the approved rest (a close only with its yes; none in `--unattended`):
 

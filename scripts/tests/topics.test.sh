@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/topics.sh with `gh` stubbed on PATH (optivem/claude-skills#257): the discuss topic scan finds the
+# Tests for scripts/topics.sh with `gh` stubbed on PATH (optivem/claude-skills#257): refine's discussion-phase topic scan finds the
 # discussion / parked / open-questions tickets, tells ticked from unticked questions and a missing section, and skips
 # `human` tickets and tickets assigned to someone else. No network. Run: bash scripts/tests/topics.test.sh
 set -uo pipefail

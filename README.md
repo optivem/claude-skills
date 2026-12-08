@@ -41,15 +41,16 @@ Don't type `/plugin update optivem@claude-skills` in a session: `/plugin` has no
 
 Four main commands carry the workflow: **create** tickets, **triage** the backlog now and then, **refine** the top tickets while you are there to answer, then **implement** them unattended. Utilities cover the rest. Details are in each skill's `SKILL.md`; how a run works is in [How it works](docs/how-it-works.md).
 
+**When to use which command**: triage → refine → implement: `/optivem:triage` now and then to sort the backlog, `/optivem:refine` while you are there to answer (open topics first, then the top tickets), then `/optivem:implement` unattended.
+
 | Command | What it does |
 |---|---|
 | `/optivem:create` | Turn an idea, bug, failure, hand-off, list or transcript into well-formed GitHub issues in the right repos; `--repo`, `--type`, `--priority` |
 | `/optivem:triage` | Sort the backlog: propose closing what is done, obsolete or duplicate with evidence (you approve each), give the rest a priority; `--repo`, `--workspace` |
-| `/optivem:refine` | With you present: a testable Done when, every open question asked once, big tickets split, ready tickets moved to the ready queue; changes no code |
+| `/optivem:refine` | With you present: first what waits on your judgment (discussion tickets, parked decisions), one topic at a time with each answer written on its ticket; then a testable Done when, every open question asked once, big tickets split, ready tickets moved to the ready queue; changes no code |
 | `/optivem:implement` | Work the ready queue unattended, asking nothing: red pipelines first, then each ticket implemented, verified, committed and closed (in an `atdd: true` repo it stops at the push: gh-optivem moves and closes the ticket); parks what needs a decision; `--repo`, `--workspace`, `--top <N>`, refs |
 | `/optivem:flow` | One session for the whole flow: triage, then refine with you, then implement in fresh background sessions while it refines the next batch; a ticket parked mid-run is reported in the chat and by push notification; `--unattended` asks nothing (each question is left on its ticket as an unticked open question with a recommended answer, or becomes a `discussion` ticket), repeats triage, refine and implement cycles in fresh sessions until `done` or `no-progress`, and lists every ticket waiting on you with the command; `--repo`, `--workspace` |
 | `/optivem:board` | Read-only: tickets per board status, red pipelines and what waits on you; `--audit` compares your setup with what Claude Code offers |
-| `/optivem:discuss` | Go through what waits on your judgment, one topic at a time, and write each answer on its ticket |
 | `/optivem:commit` | Commit, pull and push the current repo or every dirty repo (`--sync` pulls and pushes only) |
 | `/optivem:plugin-feedback` | File feedback on the plugin as a ticket from any repo |
 | `/optivem:walk` | Go through the open `human` tickets one by one and close each you confirm |
@@ -68,8 +69,8 @@ Plus one agent, `implementer`, that implements one lane of tickets on behalf of 
 ## Running sessions in parallel
 
 - **`/optivem:implement`, one repo per session**: safe. Each session has its own clone, claims and working tree.
-- **`/optivem:discuss` in several sessions with disjoint topics** (different refs, or different `--repo`): safe. A session re-reads each ticket before it asks, and a write re-reads the body before and after, so a lost line is detected and re-written (two writes in the same instant can still race), and one that finds its question already answered keeps the other answer ("already decided elsewhere").
-- **`/optivem:discuss` alongside `/optivem:implement`**: safe.
+- **`/optivem:refine` in several sessions with disjoint topics or tickets** (different refs, or different `--repo`): safe. A session re-reads each ticket before it asks, and a write re-reads the body before and after, so a lost line is detected and re-written (two writes in the same instant can still race), and one that finds its question already answered keeps the other answer ("already decided elsewhere").
+- **`/optivem:refine` alongside `/optivem:implement`**: safe.
 - **`/optivem:implement` in two sessions on the same repo**: not supported yet (the same login claims, one shared working tree, run-wide steps done twice). Run it once and let its lanes work in parallel.
 - **Several repos at once**: one session is enough, `/optivem:implement --repo a --repo b` (or `--workspace`).
 

@@ -3,7 +3,7 @@
 # apply the one-line change, PATCH, wait briefly (OPTIVEM_BODY_SETTLE seconds, default 2), re-read and check the change
 # is still there; if a racing write overwrote it, re-apply it (one retry). GitHub has no compare-and-swap on bodies, so
 # two writes in the very instant between one's read and its PATCH can still race; a lost line is detected and
-# re-written, not prevented. discuss, refine, implement and create use it wherever they write a `## Decisions` line or
+# re-written, not prevented. refine, implement and create use it wherever they write a `## Decisions` line or
 # tick an `## Open questions` checkbox, never a hand-made read-modify-write PATCH. The body is normalised to LF line endings.
 #
 # Usage: issue-body.sh <owner/repo#N> [--decision "<line>"] [--tick "<question text>"]...
