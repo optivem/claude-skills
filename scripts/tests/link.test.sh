@@ -11,6 +11,10 @@ export PATH="$tmp/bin:$PATH"; mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 args="$*"
+if [ "${1:-}" = api ] && [ "${2:-}" = graphql ]; then   # blockers: one call, canned answer
+  echo "$args" >>"$LOG"; [ "${STUB_FAIL:-}" != 1 ] || { echo "gh: boom" >&2; exit 1; }
+  cat "$STUB_GQL"; exit 0
+fi
 if [ "${1:-}" = api ] && [[ "$args" != *"-X "* ]]; then
   n="${2##*/}"; echo $((1000 + n)); exit 0
 fi
@@ -34,6 +38,27 @@ STUB_FAIL=1 run unblock o/r#5 o/b#7
 ok "a failing unblock exits 1 with the reason" "$([ $rc -eq 1 ] && [[ "$out" == *"could not remove the link"* ]]; echo $?)"
 run unblock o/r#5
 ok "missing argument exits 2" "$([ $rc -eq 2 ]; echo $?)"
+
+# blockers: several refs, ONE graphql call; a closed blocker with its reason, an open one, an issue with none.
+export STUB_GQL="$tmp/gql.json"
+cat > "$STUB_GQL" <<'J'
+{"data":{"i0":{"issue":{"number":5,"repository":{"nameWithOwner":"o/r"},"blockedBy":{"nodes":[
+  {"number":7,"state":"CLOSED","stateReason":"NOT_PLANNED","repository":{"nameWithOwner":"o/b"}},
+  {"number":8,"state":"OPEN","stateReason":null,"repository":{"nameWithOwner":"o/r"}}]}}},
+ "i1":{"issue":{"number":6,"repository":{"nameWithOwner":"o/r"},"blockedBy":{"nodes":[]}}},
+ "i2":{"issue":{"number":9,"repository":{"nameWithOwner":"o/c"},"blockedBy":{"nodes":[
+  {"number":2,"state":"CLOSED","stateReason":"COMPLETED","repository":{"nameWithOwner":"o/c"}}]}}}}}
+J
+run blockers o/r#5 o/r#6 o/c#9
+t1=$'	'
+ok "blockers: one graphql call for three refs" "$([ $rc -eq 0 ] && [ "$(grep -c graphql "$LOG")" -eq 1 ] && [ "$(wc -l <"$LOG")" -eq 1 ] && grep -q 'name: "c"' "$LOG" && grep -q 'issue(number: 6)' "$LOG"; echo $?)"
+ok "blockers: one line per link, with state and reason" "$([ "$out" = "o/r#5${t1}o/b#7${t1}closed${t1}not_planned
+o/r#5${t1}o/r#8${t1}open${t1}-
+o/c#9${t1}o/c#2${t1}closed${t1}completed" ]; echo $?)"
+STUB_FAIL=1 run blockers o/r#5 o/r#6
+ok "blockers: a failing call exits 1 with the reason" "$([ $rc -eq 1 ] && [[ "$out" == *"could not read the blockers"* ]]; echo $?)"
+run blockers
+ok "blockers without refs exits 2" "$([ $rc -eq 2 ]; echo $?)"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

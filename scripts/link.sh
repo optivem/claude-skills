@@ -4,13 +4,15 @@
 #        link.sh sub-issue <parent> <child>     <child> becomes a sub-issue of <parent>
 #        link.sh unblock <issue> <blocker>      remove that blocked-by link
 #        link.sh remove-sub-issue <parent> <child>   detach <child> from <parent>
+#        link.sh blockers <issue>...            read the blockers of many issues in ONE GraphQL call (optivem/claude-skills#393):
+#                                               one line per link: <issue> TAB <blocker owner/repo#N> TAB <open|closed> TAB <state_reason or ->
 # Issues are owner/repo#N (or #N / N for the current repo).
 #
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 a repo isn't attached to this session (cloud session): attach it.
+# Exit codes: 0 ok (blockers: no output when none are blocked), 1 error, 2 bad arguments, 5 a repo isn't attached to this session (cloud session): attach it.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 # Split an issue ref into "<owner/repo> <N>".
@@ -30,8 +32,25 @@ parse() {
 # The numeric REST id of an issue (the dependency and sub-issue APIs take it, not the number).
 issue_id() { ghs api "repos/$1/issues/$2" --jq .id || die "could not read issue $1#$2"; }
 
-[ $# -eq 3 ] || usage
+[ $# -ge 1 ] || usage
+[ "$1" = blockers ] || [ $# -eq 3 ] || usage
 case "$1" in
+  blockers)
+    [ $# -ge 2 ] || usage
+    shift
+    q=""; i=0
+    for a in "$@"; do
+      ref="$(parse "$a")"; read -r repo num <<<"$ref"
+      [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "'$a' has an unusable repo name '$repo'"
+      q+="i$i: repository(owner: \"${repo%%/*}\", name: \"${repo#*/}\") { issue(number: $num) { number repository { nameWithOwner } blockedBy(first: 50) { nodes { number state stateReason repository { nameWithOwner } } } } } "
+      i=$((i + 1))
+    done
+    blocked_msg="the session blocks the GraphQL call that reads the blockers"
+    res="$(ghs api graphql -f query="query { $q }")" || die "could not read the blockers (one GraphQL call for $i issues failed)"
+    jqr '[.data | to_entries | sort_by(.key | ltrimstr("i") | tonumber)[] | .value.issue // empty][]
+      | . as $is | $is.blockedBy.nodes[]
+      | ["\($is.repository.nameWithOwner)#\($is.number)", "\(.repository.nameWithOwner)#\(.number)", (.state | ascii_downcase), ((.stateReason // "-") | ascii_downcase)] | @tsv' <<<"$res"       || die "could not read the blockers (unexpected GraphQL response)"
+    ;;
   blocked-by)
     ref="$(parse "$2")"; read -r repo num <<<"$ref"
     ref="$(parse "$3")"; read -r brepo bnum <<<"$ref"
