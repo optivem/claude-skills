@@ -56,6 +56,13 @@ ok "not_before: the version of the body's 'Not before:' line (CRLF, bold, backti
 ok "outside accounts (NONE, and CONTRIBUTOR with a from-users label) are outside, not workable, not_before null; members are not outside"   "$(jq -e -s 'map(select(.number == 7 or .number == 8)) as $o | ($o | length == 2 and all(.outside and (.workable | not))) and (map(select(.number < 7)) | all(.outside | not)) and ($o[0].author_association == "NONE")' <<<"$out" >/dev/null; echo $?)"
 ok "the body itself is not carried" "$(jq -e -s 'all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
 
+# open-list --body --out <file> (optivem/claude-skills#454): bodies kept, an outside account's dropped, one summary line
+sum="$(bash "$scripts/priority.sh" -C "$tmp/clone" open-list --body --out "$tmp/list.jsonl" 2>"$tmp/err")"; rc=$?
+ok "--out: exit 0 and a one-line summary (got $rc: $sum)" "$([ "$rc" -eq 0 ] && [ "$sum" = "10 open issues -> $tmp/list.jsonl" ]; echo $?)"
+ok "--body: members' bodies kept, outside accounts' bodies absent" "$(jq -e -s 'all(.[]; if .outside then has("body") | not else true end) and (map(select(.number == 1))[0].body | startswith("Why")) and (map(select(.number == 7))[0] | has("body") | not)' "$tmp/list.jsonl" >/dev/null; echo $?)"
+bash "$scripts/priority.sh" -C "$tmp/clone" open-list --bogus >/dev/null 2>&1
+ok "open-list: unknown option exits 2" "$([ $? -eq 2 ]; echo $?)"
+
 # spike label (optivem/claude-skills#280): missing and create --dry-run name it, next to discussion
 miss="$(bash "$scripts/priority.sh" -C "$tmp/clone" missing 2>&1)"
 ok "missing: the spike label is among the missing labels" "$([ "$miss" = spike ]; echo $?)"

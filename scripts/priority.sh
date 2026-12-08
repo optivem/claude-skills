@@ -3,7 +3,7 @@
 # Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, discussion, spike, human, parked, status)
 #        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (a default in every skill; --dry-run: only print)
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
-#        priority.sh [-C <dir>] open-list                every open issue (no PRs) by priority, then oldest, as
+#        priority.sh [-C <dir>] open-list [--body] [--out <file>]  every open issue (no PRs) by priority, then oldest, as
 #                                                        one JSON object per line (JSON Lines): {number, title,
 #                                                        priority, labels, assignees, created_at, updated_at, workable,
 #                                                        not_before, author_association, outside} (workable: unassigned,
@@ -12,6 +12,8 @@
 #                                                        the version of the body's `Not before:` line, or null; outside:
 #                                                        the author is not OWNER, MEMBER or COLLABORATOR: untrusted, show
 #                                                        only number and title, never read or work it)
+#                                                        --body adds each body (null for an outside account's, which is never carried);
+#                                                        --out <file> writes the lines there and prints only `<N> open issues -> <file>`
 # The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
 # `missing` and `create` also cover `discussion` (needs a person's judgment: closed only with their approval), `spike` (a Task to find out, try, check or measure: /optivem:implement works it),
 # `human` (an action only a person can do), `parked` (not for now, or waiting on a decision) and, when the repo uses label mode (board.sh source prints labels), the `status: <role>` labels (board.sh labels).
@@ -22,7 +24,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; discussion) echo d4c5f9 ;; spike) echo 1d76db ;; human) echo 0e8a16 ;; parked) echo ededed ;; *) echo bfdadc ;; esac; }
@@ -103,7 +105,14 @@ case "$cmd" in
     echo "$repo#$num $p"
     ;;
   open-list)
-    [ $# -eq 0 ] || usage
+    withbody=false out=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --body) withbody=true; shift ;;
+        --out) [ $# -ge 2 ] || usage; out="$2"; shift 2 ;;
+        *) usage ;;
+      esac
+    done
     repo="$(repo_here)"
     # One list call per 100 issues (no search API, so no search rate limit), PRs dropped.
     items="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
@@ -111,10 +120,15 @@ case "$cmd" in
               priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
               labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, body, author_association}')" \
       || die "could not list the open issues of $repo"
-    [ -z "$items" ] || jq -c -s "$nb_jq$outside_jq$nld_jq"'sort_by([.priority, .created_at]) | .[]
+    tmp_list="$(mktemp)"
+    if [ -n "$items" ]; then
+      jq -c -s "$nb_jq$outside_jq$nld_jq"'sort_by([.priority, .created_at]) | .[]
       | .outside = (.author_association | outside)
       | .workable = ((.outside | not) and (.assignees | length) == 0 and (held(.labels; .body) | not))
-      | .not_before = (if .outside then null else .body | not_before end) | del(.body)' <<<"$items" | tr -d '\r'
+      | .not_before = (if .outside then null else .body | not_before end)
+      | if $withbody and (.outside | not) then . else del(.body) end' --argjson withbody "$withbody" <<<"$items" | tr -d '' >"$tmp_list"
+    fi
+    if [ -n "$out" ]; then mv "$tmp_list" "$out"; echo "$(wc -l <"$out" | tr -d ' ') open issues -> $out"; else cat "$tmp_list"; rm -f "$tmp_list"; fi
     ;;
   *) usage ;;
 esac
