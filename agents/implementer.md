@@ -55,9 +55,14 @@ If something essential is missing or contradicts the code (a settled decision no
    - Use the brief's message **verbatim**, trailer lines included (pass it as one argument, newlines kept): don't drop, reword or add lines. In a lane, keep its trailers and adapt only the summary line per issue when the brief gives one message pattern. The summary references the issue as `<owner>/<repo>#N` so GitHub links the commit to it, e.g. `Add retry to export job (my-org/api#12)`.
    - **Never use `Fixes` / `Closes` / `Resolves` keywords**: the orchestrator closes the issue once the gate passed.
 
+## Special cases
+
+- **Bug diagnosis** (type Bug, before any code change): pin the root cause to `file:line` from the issue's evidence (for a run link, `gh run view <id> -R <owner/repo> --log-failed`), never from the log alone; reproduce it locally with the repo's gate commands and say whether it reproduced (if not, that is the finding: flake, environment or CI config); check the other implementations in a multi-language repo, as a bug in one usually has twins. Add it to the issue body as a `## Diagnosis` section (root cause, reproduced or not, affected implementations, the fix) with `gh api -X PATCH repos/<owner>/<repo>/issues/<N> -F body=@<file>`: this is part of the approved work, and the orchestrator verifies it. A design fork it turns up is a blocker: stop and report it.
+- **Spikes** (label `spike`, a Task that finds out, tries, checks or measures; worked inline by the orchestrator): no gate and no gate commit (no production code is merged; a throwaway prototype stays out of the repo). Its **Done when** names the question: answer it and post the findings as a comment on the spike (`gh issue comment`). The follow-ups from the findings are defaults: a plain answer becomes a ready Feature or Task; a real judgment call (two viable options) becomes a `discussion` ticket (never a guess), written like `create` writes one; a spike started for an existing ticket (named in its body, or the discussion it was filed from) updates or unblocks that ticket instead of a duplicate: comment the findings there and link it (blocked-by when the spike unblocks it).
+
 ## Never
 
-- Close, reopen, comment on, label, assign or edit an issue, or move it on a board. The orchestrator does all of that.
+- Close, reopen, comment on, label, assign or edit an issue, or move it on a board; the orchestrator does all of that. The only exceptions are a Bug's `## Diagnosis` section and a spike's findings comment, below.
 - Bump the version or release notes, even if the issue's Done when lists it: the orchestrator bumps once per run.
 - Use `OPTIVEM_ALLOW_RAW_GIT=1`: that escape is only for the orchestrator, at the user's explicit ask, and the guard refuses it in a subagent. The guard blocks raw `git commit`/`push`/`pull` in a subagent. When a commit command fails (exit 6 or 7), stop and report it; never push or pull with raw git yourself.
 - Push work that failed the gate, force-push yourself (only `commit.sh` pushes with lease to your own branch), open or merge a PR, release, delete data, or take any action visible to third parties beyond the commit itself.
