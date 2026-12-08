@@ -307,5 +307,24 @@ STUB_LATEST=2.1.0 run
 check "PR strategy: no warn ruleset" '! grep -q "^warn ruleset" <<<"$out"'
 rm -f "$repo/.claude/optivem.json"
 
+# actionsStatusCommand must take --repo (optivem/claude-skills#378): a --help probe; a command that does not list it: one warn.
+mkdir -p "$repo/.claude"
+printf '#!/usr/bin/env bash
+echo "Flags: --repo string"
+' > "$tmp/bin/asc-ok"; printf '#!/usr/bin/env bash
+echo "Error: no such flag" >&2; exit 1
+' > "$tmp/bin/asc-bad"; chmod +x "$tmp/bin/asc-"*
+printf '{"actionsStatusCommand":"asc-ok"}
+' > "$repo/.claude/optivem.json"
+STUB_LATEST=2.1.0 run
+check "actionsStatusCommand lists --repo: ok line, no warn" 'grep -qx "ok actionsStatusCommand: accepts --repo" <<<"$out" && ! grep -q "^warn actionsStatusCommand" <<<"$out"'
+printf '{"actionsStatusCommand":"asc-bad"}
+' > "$repo/.claude/optivem.json"
+STUB_LATEST=2.1.0 run
+check "actionsStatusCommand without --repo: one warn with the fix" '[ "$(grep -c "^warn actionsStatusCommand: .asc-bad --help. does not list --repo" <<<"$out")" -eq 1 ] && grep -q "fix: add --repo" <<<"$out"'
+rm -f "$repo/.claude/optivem.json"
+STUB_LATEST=2.1.0 run
+check "no actionsStatusCommand: no line" '! grep -q "actionsStatusCommand" <<<"$out"'
+
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

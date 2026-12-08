@@ -3,7 +3,8 @@
 # a time limit, or scripts/actions.sh when it is null, times out or fails, so an unattended run never hangs on step 1.
 # Usage: actions-status.sh [--repo <owner/repo|path>] [--timeout <seconds, default 60>]
 #   --repo   single-repo mode: the custom command is run as `<command> --repo <repo>` so it does not scan the
-#            workspace (without --repo it is run as configured); actions.sh gets the same --repo
+#            workspace, so it must accept --repo (preflight.sh warns when its --help does not list it, optivem/claude-skills#378);
+#            without --repo it is run as configured; actions.sh gets the same --repo
 # Output: the custom command's output, or actions.sh's (see actions.sh). On a timeout or a non-zero exit it prints one
 # line on stderr saying so, then actions.sh's output for the same scope.
 # Exit codes: 0 ok, 2 bad arguments (actions.sh's own codes otherwise).

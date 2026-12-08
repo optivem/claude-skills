@@ -34,6 +34,7 @@
 # trunk-based repo (one `warn stray-branch` line: 0 commits ahead = delete command as the fix, else unique work, optivem/claude-skills#278),
 # commits the clone holds that are ahead of its upstream (one `warn unpushed` line naming the count and the oldest
 # commit: the run's first push would send them too, optivem/claude-skills#351),
+# that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority`,
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
 # installed plugin is older than the version on main (`version.sh --check --status`: the same cached answer as the
@@ -537,6 +538,18 @@ for p in "${pins[@]+"${pins[@]}"}"; do
   esac
   warn "toolchain: $t $have is installed in this cloud session, but $repo pins $spec ($src), so its gate may not run; fix: $fix"
 done
+
+# The custom actionsStatusCommand must take --repo (optivem/claude-skills#378): actions-status.sh runs it as `<command> --repo <repo>`
+# in single-repo mode, so one that rejects the flag fails every run and step 1 falls back on actions.sh. A cheap `--help` probe (10 s).
+asc="$(bash "$here/config.sh" --get actionsStatusCommand "${dirs[0]}" 2>/dev/null | tr -d '\r' || true)"
+if [ -n "$asc" ]; then
+  tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
+  if help="$(${tmo:+$tmo 10} bash -c "$asc --help" 2>&1 </dev/null)" && grep -q -- '--repo' <<<"$help"; then
+    ok "actionsStatusCommand: accepts --repo"
+  else
+    warn "actionsStatusCommand: \`$asc --help\` does not list --repo (or failed), but single-repo runs call it as \`$asc --repo <repo>\`, so every run falls back on actions.sh; fix: add --repo to that command, or set actionsStatusCommand to null"
+  fi
+fi
 
 # Tracking issue: strategyRepo wins; null = the one repo, or the first by repoPriority (else alphabetical); none = off.
 strat="$(bash "$here/config.sh" --get strategyRepo "${dirs[0]}" 2>/dev/null || true)"
