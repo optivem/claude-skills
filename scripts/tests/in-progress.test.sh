@@ -65,6 +65,9 @@ ok "a recent commit names it: live" "$(has 'live o/r#5 - a commit names it in th
 ok "a recent claim: live" "$(has 'live o/r#6 - claimed or updated in the last 12 hours - T6')"
 ok "nothing moved without --apply" "$([ ! -f "$STUB_DIR/moves" ]; echo $?)"
 
+case="in flight (#430)"
+ok "assigned to me, in progress, held: in flight, never stale" "$(grep -q '^stale o/r#1 ' <<<"$out"; [ $? = 1 ]; echo $?)"
+
 case="the run handing back"
 run --ending o/r#40
 ok "its unticked ticket is stale" "$(has 'stale o/r#1 ready - its implement run o/r#40 is ending - T1')"
