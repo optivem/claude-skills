@@ -59,8 +59,8 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
    - Set a priority for every issue you keep (still-valid or unclear; not a parked backlog issue, step 13), keeping its current label unless it is clearly wrong (a default). If `bash "$PRI" -C <target clone dir> missing` lists labels, they are created at Apply (`bash "$PRI" -C <target clone dir> create`, a default).
    - **Drift**: a queue item ranked above one of higher priority (e.g. a `P3` above `P1`s). The user's rank wins: raise the item's label to match its rank (a default, listed with the old label), never move the item.
    - **Guards**: warn when more than 2 `P0`s are open. For each `P3` untouched for 90 days (`updated_at`), propose closing it (not planned) or re-prioritising it.
-9. **Discussion label** (a default): every open issue without the `discussion` label whose title starts with `Decide:`, or whose body asks for a decision, research or an evaluation rather than a change (the `create` test), gets it, so the label alone marks discussion tickets. If the repo lacks the label (`priority.sh missing`), it is created at Apply with the others (a default).
-10. **Human label** (a default): every open issue without `human` that only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye; no code or repo change) gets it, so auto-close leaves it to the user and `/optivem:walk` walks them through it. A missing label is created with the others.
+9. **Discussion label** (a default): every open issue without the `discussion` label whose title starts with `Decide:`, or whose body asks for a decision, research or an evaluation rather than a change (the `create` test), gets it, so the label alone marks discussion tickets. If the repo lacks the label (`priority.sh missing`), it is created at Apply with the others (a default). Parked backlog issues (step 13) get no label.
+10. **Human label** (a default): every open issue without `human` that only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye; no code or repo change) gets it, so auto-close leaves it to the user and `/optivem:walk` walks them through it. A missing label is created with the others. Parked backlog issues (step 13) get no label.
 11. **Stale blockers**: for each issue you keep open, read its blockers: native links (`gh api repos/<repo>/issues/<N>/dependencies/blocked_by --jq '.[] | {number,state,state_reason,repo:.repository_url}'`) and `waits on #M` / `blocked by #M` lines in the body. A blocker that is **closed** is stale:
     - Its closing evidence (the closing comment via `bash "<plugin>/scripts/comments.sh" <ref>`, `state_reason`) names a **replacement** (`duplicate of`, `replaced by #R`, `superseded by #R`): re-point the dependency to #R (a default, Apply).
     - No replacement and `state_reason` is `completed`: the wait is over; remove the link (a default).
@@ -75,9 +75,9 @@ A single markdown report with these sections:
 
 ```
 ## Summary
-- Total open: N
+- Total open: N (every open issue, parked backlog ones included)
 - Parked (not shown): N
-- Done: N   Code done, live check left: N   Obsolete: N   Duplicate: N   Still-valid: N   Unclear: N
+- Done: N   Code done, live check left: N   Obsolete: N   Duplicate: N   Still-valid: N   Unclear: N (a parked backlog issue counts in "Total open" and "Parked (not shown)", never in Still-valid or Unclear: no double count; one found done, obsolete or duplicate counts in that bucket, not in "Parked (not shown)")
 
 ## Done (close: ask, with the evidence)
 - #NN — <title> — <evidence: file:line or brief explanation>

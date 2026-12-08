@@ -13,7 +13,7 @@ Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-
 ## When to use which command
 
 - `/optivem:create` (this one): you have an **idea, a bug, a failure, a hand-off or a transcript** and no issue yet. A failure (CI run, log, stack trace) is filed as a Bug straight away; root-causing it is part of solving it.
-- `/optivem:triage`: sort the backlog now and then (close done, obsolete and duplicate issues; set priorities).
+- `/optivem:triage`: sort the backlog now and then (propose closing done, obsolete and duplicate issues, closing only on your yes; set priorities).
 - `/optivem:refine`: issues **already exist**; get them ready: every question asked once, a big issue split into sub-issues, then moved to the ready queue.
 - `/optivem:implement`: ready issues, and you want them done, unattended. For a Bug it first pins the root cause to `file:line`; a big issue is split into sub-issues, or gets an internal plan when it can't be split.
 

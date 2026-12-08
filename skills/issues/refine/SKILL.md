@@ -10,7 +10,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"` (the sh
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md); the new copy's file to follow is `<path>/skills/issues/refine/SKILL.md`.
 
-Sorting the backlog (closes, priorities) is `/optivem:triage`, run on its own now and then: refine takes the priorities it set and never triages.
+Sorting the backlog (proposed closes, closed only on the user's yes; priorities) is `/optivem:triage`, run on its own now and then: refine takes the priorities it set and never triages.
 
 **Supporting files**: `$IMPL/improvements.md` (the first plugin gap).
 
