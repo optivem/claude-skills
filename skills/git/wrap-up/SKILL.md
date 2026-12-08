@@ -42,7 +42,7 @@ Afterwards each repo must be clean and not ahead of its upstream.
 
 ## 5. Resume notes and board status
 
-For each issue, post one comment (`gh api repos/<owner/repo>/issues/<N>/comments -F body=@<file>`):
+For each issue, post one comment (`bash "$S/issue.sh" comment <owner/repo>#<N> <file>`):
 
 ```
 **Resume notes** (<hostname>, <date -u +%Y-%m-%dT%H:%M:%SZ>)
@@ -53,7 +53,7 @@ For each issue, post one comment (`gh api repos/<owner/repo>/issues/<N>/comments
 Resume with `/optivem:implement <owner/repo>#<N>`.
 ```
 
-Then its board status: **partly done** stays `inProgress`; **nothing started** goes back to `ready` and is unassigned (`gh api -X DELETE repos/<owner/repo>/issues/<N>/assignees -f 'assignees[]=<login>'`); **done** (pushed, gate passed, every Done-when item verified) is closed per `implement` → Auto-close; one with an unverified item stays open, under Needs your attention with the gap. If a comment can't be posted, put the notes in the summary instead and give the "Not safe to /clear" verdict.
+Then its board status: **partly done** stays `inProgress`; **nothing started** goes back to `ready` and is unassigned (`bash "$S/issue.sh" unclaim <owner/repo>#<N>`); **done** (pushed, gate passed, every Done-when item verified) is closed per `implement` → Auto-close; one with an unverified item stays open, under Needs your attention with the gap. If a comment can't be posted, put the notes in the summary instead and give the "Not safe to /clear" verdict.
 
 ## 6. Summary
 

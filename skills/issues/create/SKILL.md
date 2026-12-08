@@ -49,14 +49,14 @@ Settings (docs/settings.md) for the target repo once it is picked: `bash "$S/con
 
 1. **Pick the target repo**: the `--repo` argument when given (see Input), else the repo whose code or content will change. Resolve the GitHub owner/repo from the local clone's `git remote get-url origin`.
    - If the `strategyRepo` setting is an `owner/repo`: strategy, product direction, positioning, naming, pricing, roadmap and client items go in that repo, never in a public repo.
-   - Before filing in a public repo (`gh api repos/<repo> --jq .visibility`), keep out anything sensitive: business strategy, client names, personal details, secrets, internal URLs.
+   - Before filing in a public repo (`bash "$S/issue.sh" visibility <repo>`), keep out anything sensitive: business strategy, client names, personal details, secrets, internal URLs.
    - If two repos must change, file in the repo that must change first and name the other in **Steps**. Use two issues only when the work can ship independently.
-2. **Check for duplicates**: `gh api -X GET search/issues -f q='repo:<repo> is:issue <2-4 keywords>' -f per_page=10 --jq '.items[] | "#\(.number) \(.state) \(.title)"'`. If an open issue already covers it, propose a comment on that issue instead of a new one. If a closed one covers it, say so and ask whether to reopen.
+2. **Check for duplicates**: `bash "$S/issue.sh" search <repo> <2-4 keywords>`. If an open issue already covers it, propose a comment on that issue instead of a new one. If a closed one covers it, say so and ask whether to reopen.
 3. **Check it isn't already done**: for a concrete change, a quick grep of the code or `git log --oneline -i --grep` on the target repo. Don't file work that already shipped.
 4. **Draft the issue**:
    - **Type**: the `--type` value when given (see Input: `story` = Feature, `spike` = Task plus the `spike` label, `discussion` = Task plus the `discussion` label), else work it out from the input and show it in the draft: **Bug** (something that worked, or should work, is broken), **Feature** (new behaviour for users), **Task** (other work: chores, docs, refactors, decisions). It becomes the issue's native type in Phase 3; never a `bug` or `enhancement` label.
    - **Title**: imperative or outcome-shaped, specific, under ~80 characters. Prefix `Decide:` for decision-only issues.
-   - **Labels**: only labels that exist in the repo (`gh api "repos/<repo>/labels?per_page=100" --jq '.[].name'`). Add `parked` when the user says it's not for now or it waits on a trigger (if the label exists). Add `discussion` to every `Decide:` title, and whenever the ticket needs the user's judgment (a design question, a trade-off) rather than a change. Add `spike` (a Task) to a ticket that asks to find out, try, check or measure something Claude can do unattended: its **Done when** names the question to answer (no time box), and a spike for an existing ticket links it (blocked-by when the spike unblocks it) instead of duplicating it. Add `human` (a default) to a ticket only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye): such a step is its own `human` ticket, with what to do and how to prove it as Steps and Done when, never a line in another ticket's prose; `/optivem:walk` takes the user through them. If the repo lacks `spike` or `human`, `priority.sh create` (see Priority) creates it.
+   - **Labels**: only labels that exist in the repo (`bash "$S/issue.sh" labels <repo>`). Add `parked` when the user says it's not for now or it waits on a trigger (if the label exists). Add `discussion` to every `Decide:` title, and whenever the ticket needs the user's judgment (a design question, a trade-off) rather than a change. Add `spike` (a Task) to a ticket that asks to find out, try, check or measure something Claude can do unattended: its **Done when** names the question to answer (no time box), and a spike for an existing ticket links it (blocked-by when the spike unblocks it) instead of duplicating it. Add `human` (a default) to a ticket only a person can do (a secret, an account, a purchase, a setting in a web UI, a check by eye): such a step is its own `human` ticket, with what to do and how to prove it as Steps and Done when, never a line in another ticket's prose; `/optivem:walk` takes the user through them. If the repo lacks `spike` or `human`, `priority.sh create` (see Priority) creates it.
    - **Priority**: the `--priority` label when given, else propose one label: `P0` (drop everything), `P1`, `P2` (the default) or `P3` (someday), with one sentence of why. It informs the rank the user sets on the board; it doesn't place the issue. If the repo lacks the labels (`bash "$S/priority.sh" -C <target clone dir> missing`), create them before filing (`priority.sh -C <target clone dir> create`, a default; it also creates `discussion`, `human` and `parked`), listed under FYI.
    - **Body** for a Bug:
 
@@ -109,13 +109,7 @@ Show the draft in chat compactly: repo, type, priority, title, labels, blocked b
 
 Once the ticket-shaping questions are answered (none: straight after the draft), create without asking; the report lists what was created and, per ticket, how many open questions wait for the `implement` batch:
 
-```bash
-gh api repos/<owner/repo>/issues -f title="<title>" -f 'labels[]=<a>' -F body=@- --jq '"\(.number) \(.html_url)"' <<'EOF'
-<body>
-EOF
-```
-
-(One `-f 'labels[]=<x>'` per label, the priority label included; none for no labels.) Then set its native type: `bash "$S/issue-type.sh" <owner/repo>#<N> <Bug|Feature|Task>`. Exit **3** (owner has no issue types) or **5** (blocked from this session): say so once and go on without a type, never a label instead. Any other failure: pass the script's message on.
+Write the body to a file, then `bash "$S/issue.sh" create <owner/repo> "<title>" <body-file> <label>...` (the priority label included; none for no labels); it prints `<N> <url>`. Then set its native type: `bash "$S/issue-type.sh" <owner/repo>#<N> <Bug|Feature|Task>`. Exit **3** (owner has no issue types) or **5** (blocked from this session): say so once and go on without a type, never a label instead. Any other failure: pass the script's message on.
 
 Create issues one at a time in a stable order, so references between them can use the real numbers. Then run Phase 4 for each one.
 
@@ -124,7 +118,7 @@ Create issues one at a time in a stable order, so references between them can us
 A failing CI run, a log or a stack trace is filed as a **Bug** straight away, without Phase 2's questions, so it outlives the session. No diagnosis here: `/optivem:implement` pins the root cause when it solves the issue.
 
 1. **Evidence**: for a run link or id, `gh run view <run-id> -R <owner/repo>` (failing job and step), then `gh run view <run-id> -R <owner/repo> --log-failed` for the first real error, not the noise after it. If `gh` fails (auth, not found), pass its error on and stop. Read a log path; parse pasted text as-is.
-2. **Duplicates**: `gh api -X GET search/issues -f q='repo:<owner/repo> is:issue is:open <error keywords>' -f per_page=10 --jq '.items[] | "#\(.number) \(.title)"'`. If an open issue covers it, add the run link and error tail as a comment there instead.
+2. **Duplicates**: `bash "$S/issue.sh" search <owner/repo> --open <error keywords>`. If an open issue covers it, add the run link and error tail as a comment there instead.
 3. **File it** with the Bug body (run link, failing job and step, error tail), then set the type and run Phase 4.
 4. Report the URL and ask: *"Filed <owner/repo>#<N>. Solve it now? (yes, recommended: the failure is fresh / no)"*. Yes → `/optivem:implement <owner/repo>#<N>`.
 

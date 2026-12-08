@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Tests for scripts/issue.sh with `gh` stubbed: every subcommand issues the REST call the skills used to spell out.
+# No network. Run: bash scripts/tests/issue.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
+export PATH="$tmp/bin:$PATH" HOME="$tmp/home"; mkdir -p "$HOME"
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_DIR/calls"
+case "$*" in
+  "api -X DELETE repos/o/r/issues/9/labels/nope") echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  "api user --jq .login") echo me ;;
+  *) echo "ok" ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"
+printf 'text\n' > "$tmp/f.md"; : > "$tmp/empty.md"
+case=""
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
+run() { rm -f "$STUB_DIR/calls"; out="$(bash "$scripts/issue.sh" "$@" 2>"$tmp/err")"; rc=$?; }
+called() { grep -qF -- "$1" "$STUB_DIR/calls"; echo $?; }
+
+case="body";    run body o/r#1;            ok "rc0" "$rc"; ok "call" "$(called 'api repos/o/r/issues/1 --jq .body')"
+case="set-body"; run set-body o/r#1 "$tmp/f.md"; ok "rc0" "$rc"; ok "PATCH" "$(called 'api -X PATCH repos/o/r/issues/1 -F body=@')"
+case="set-body empty"; run set-body o/r#1 "$tmp/empty.md"; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
+case="comment"; run comment o/r#1 "$tmp/f.md"; ok "call" "$(called 'api repos/o/r/issues/1/comments -F body=@')"
+case="title";   run title o/r#1 "New t"; ok "call" "$(called 'api -X PATCH repos/o/r/issues/1 -f title=New t')"
+case="claim";   run claim o/r#1; ok "POST login" "$(called 'api -X POST repos/o/r/issues/1/assignees -f assignees[]=me')"
+case="unclaim"; run unclaim o/r#1; ok "DELETE login" "$(called 'api -X DELETE repos/o/r/issues/1/assignees -f assignees[]=me')"
+case="label";   run label o/r#1 a b; ok "both" "$(called 'api -X POST repos/o/r/issues/1/labels -f labels[]=a -f labels[]=b')"
+case="unlabel"; run unlabel o/r#1 "status: x"; ok "encoded" "$(called 'labels/status%3A%20x')"
+case="unlabel absent"; run unlabel o/r#9 nope; ok "rc0 (got $rc)" "$rc"; ok "says not labelled" "$([ "$out" = 'not labelled o/r#9' ]; echo $?)"
+case="open-blockers"; run open-blockers o/r#1; ok "call" "$(called 'dependencies/blocked_by')"
+case="search";  run search o/r --open kw1 kw2; ok "query" "$(called 'q=repo:o/r is:issue is:open kw1 kw2')"
+case="search label full"; run search o/r --label human --full; ok "label+100" "$(called 'q=repo:o/r is:issue label:human -f per_page=100')"
+case="visibility"; run visibility o/r; ok "call" "$(called 'api repos/o/r --jq .visibility')"
+case="labels";  run labels o/r; ok "call" "$(called 'repos/o/r/labels?per_page=100')"
+case="create";  run create o/r "T" "$tmp/f.md" human P1; ok "call" "$(called 'api repos/o/r/issues -f title=T -f labels[]=human -f labels[]=P1 -F body=@')"
+case="bad ref"; run body nope; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
+case="unknown"; run frob x; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
+case="last-audit"; run last-audit o/t; ok "query" "$(called 'in:title "Implement run"')"
+case="was-unlabeled"; run was-unlabeled o/r#1 discussion; ok "yes (stub prints a line)" "$([ "$out" = yes ]; echo $?)"; ok "events call" "$(called 'issues/1/events')"
+printf '%d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
