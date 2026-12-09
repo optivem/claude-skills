@@ -10,7 +10,7 @@ One call per repo in scope: `bash "$S/topics.sh" <owner/repo>`. It prints one ta
 - **Parked decision**: label `parked` whose latest comment asks a question (one read per parked issue, through `bash "$S/comments.sh" <owner/repo>#<N>`, never a raw `gh api .../comments`: it keeps only the repo's own people, optivem/claude-skills#279).
 - **Open questions**: an unticked `- [ ]` item under `## Open questions` (written by `create`, each with its recommendation). One topic per issue, covering all of its open questions. A refine candidate's open questions are asked with the candidate instead, so they are not a topic here unless the ticket is also a discussion or parked.
 
-Skip `human` tickets (`/optivem:walk` does those) and issues assigned to someone else. A `discussion`-labelled ticket whose `## Decisions` already say *No longer a discussion* is a work ticket with a stale label: not a topic; remove the label (`bash "$S/issue.sh" unlabel <repo>#<N> discussion`) and any `Decide:` / `Discussion:` title prefix, and say so under FYI.
+Skip `human` tickets (`/optivem:unblock` does those) and issues assigned to someone else. A `discussion`-labelled ticket whose `## Decisions` already say *No longer a discussion* is a work ticket with a stale label: not a topic; remove the label (`bash "$S/issue.sh" unlabel <repo>#<N> discussion`) and any `Decide:` / `Discussion:` title prefix, and say so under FYI.
 
 ## 2. Order them (yours, explained)
 

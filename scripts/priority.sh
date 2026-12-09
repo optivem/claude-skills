@@ -35,7 +35,7 @@ desc() {
     P2) echo "Priority: normal (the default when unlabelled)" ;; P3) echo "Priority: someday" ;;
     discussion) echo "Needs a person's judgment: closed only with their approval" ;;
     spike) echo "Find out, try, check or measure: worked by /optivem:implement, findings posted, then closed" ;;
-    human) echo "An action only a person can do: closed when they confirm it (/optivem:walk)" ;;
+    human) echo "An action only a person can do: closed when they confirm it (/optivem:unblock)" ;;
     parked) echo "Not for now, or waiting on a decision: skipped by /optivem:implement" ;;
   esac
 }

@@ -83,7 +83,7 @@ Which one when:
   Do the work (unattended)                 /optivem:implement
   All three in one session                 /optivem:flow
   Where things stand                       /optivem:board
-  Things only you can do                   /optivem:walk
+  Questions and things only you can do     /optivem:unblock
   Save work / end the session              /optivem:commit, /optivem:wrap-up
   A problem with the plugin                /optivem:plugin-feedback
   Settings, version, update                /optivem:setup, /optivem:version, /optivem:update
