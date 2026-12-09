@@ -91,6 +91,8 @@ Blocked until 2.1.0 is released.
 Not before: 2.1.0
 ' open "" '[]' '[]' ;;
   repos/o/r/issues/1/dependencies/blocked_by) echo '[{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"closed","number":8,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/18) issue 18 $'## Done when\n- ok\n\n## Decisions\n- No longer waits on #254 (the user, 2026-12-09)\n- Not blocked by `o/other#7`; still blocked by #300\n- See o/r#3010 for the history\n- (draft) no longer waits on #301\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/18/dependencies/blocked_by) echo '[{"state":"open","number":254,"repository_url":"https://api.github.com/repos/o/r"},{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"open","number":300,"repository_url":"https://api.github.com/repos/o/r"},{"state":"open","number":301,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
   repos/o/r/issues/14) issue 14 $'## Done when\n- ok\n\nNot before: x/y 1.7.0\n' open "" '[]' '[]' ;;
   repos/o/r/issues/15) issue 15 $'## Done when\n- ok\n\n- **Not before:** `x/y 1.8.0`\n' open "" '[]' '[]' ;;
   repos/o/r/issues/16|repos/o/r/issues/17) n="${path##*/}"; jq -nc --argjson n "$n" '{number: $n, title: "Pipeline failed", created_at: "2026-01-01T00:00:00Z", comments: 0, state: "open",
@@ -156,6 +158,12 @@ ok "#2 own repo's version: repo null" "$([ "$(field 3 '.not_before.repo == null'
 run 16 17
 ok "#16 pipeline Bug: outside false, refined true (got $(field 1 '[.outside,.refined]|join("|")'))" "$([ "$(field 1 '[.outside,.refined]|join("|")')" = 'false|true' ]; echo $?)"
 ok "#17 the marker from another account: outside, not refined" "$([ "$(field 2 '[.outside,.refined]|join("|")')" = 'true|false' ]; echo $?)"
+
+# Stale blockers (optivem/claude-skills#613): a Decisions line that says the ticket no longer waits on an open blocker.
+run 18 1
+ok "#18 stale_blockers: #254 (own repo, #M) and o/other#7 (full ref, backticks), clause after ; not counted (got $(field 1 -c .stale_blockers))" "$([ "$(field 1 '[.stale_blockers[].blocker]|join(",")')" = 'o/r#254,o/other#7' ] && [ "$(field 1 '.stale_blockers[0].line')" = 'No longer waits on #254 (the user, 2026-12-09)' ]; echo $?)"
+ok "#18 unclear_blockers: #300 named without saying so; #301 only in a draft line and not #3010: nothing (got $(field 1 -c .unclear_blockers))" "$([ "$(field 1 '[.unclear_blockers[].blocker]|join(",")')" = 'o/r#300' ]; echo $?)"
+ok "#1 no Decisions: both empty" "$([ "$(field 2 '[(.stale_blockers|length),(.unclear_blockers|length)]|join("|")')" = '0|0' ]; echo $?)"
 
 run o/r#99
 ok "unreadable ticket: error line, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$(field 1 '.error|startswith("could not read")')" = true ]; echo $?)"

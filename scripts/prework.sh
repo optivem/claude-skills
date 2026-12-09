@@ -25,6 +25,12 @@
 #    `unlabeled` and that it lacks now: a label someone removed, never added back)
 #    "touches":null|"<text>" (the body's `Touches:` line written by /optivem:refine, optivem/claude-skills#543: the
 #    likely files / build unit, which implement forms lanes from; a bold `**Touches**:` too; null when absent)
+#    "stale_blockers":[{"blocker","line"}] (optivem/claude-skills#613: an open blocker a `## Decisions` line says the
+#    ticket no longer waits on: "no longer waits on / wait on / blocked by / depends on", "not blocked by", "doesn't
+#    wait on", "does not wait on" followed in the same clause by the blocker (`#M` for the ticket's own repo, or
+#    owner/repo#M, or its URL): remove the link with `link.sh unblock`, commenting that line),
+#    "unclear_blockers":[{"blocker","line"}] (a Decisions line that names an open blocker without saying so: ask, never
+#    remove); both [] for an outside account's ticket
 # A ticket with open_questions > 0 and decisions true needs the judgment of whether its Decisions answer them in other words.
 # What stays judgment (the caller's): already done, size, lanes, whether the Done when is testable. Comments are read here only for
 # `redeferred`/`undeferred` (own people, one call, only for a ticket with comments), events for `undeferred`/`removed_labels` (one call); anything else is comments.sh. A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
@@ -148,6 +154,20 @@ one() {
     | ([$l[] | select(test("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:"; "i"))
         | sub("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:([*][*])?[[:space:]]*"; ""; "i") | sub("[[:space:]]+$"; "")
         | select(length > 0)] | .[0]) as $touches
+    | ($ref | sub("#[0-9]+$"; "")) as $own
+    | ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not) as $ext
+    | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | gsub("`"; "") | sub("[[:space:]]+$"; "")
+        | select(ascii_downcase | gsub("[*]"; "") | startswith("(draft)") | not))) as $dl
+    | def esc: gsub("(?<c>[^A-Za-z0-9])"; "\\\(.c)");
+      def refre($b): ($b | sub("#.*"; "")) as $br | ($b | sub(".*#"; "")) as $bn
+        | "(\\b" + ($br | esc) + "#" + $bn + "|github\\.com/" + ($br | esc) + "/issues/" + $bn
+          + (if $br == $own then "|(?<![A-Za-z0-9_./-])#" + $bn else "" end) + ")(?![0-9])";
+      def dropped: "(no longer (waits?|waiting|blocked|depends?|depending)|not blocked|(doesn.t|does not|don.t|do not) wait|not waiting)[[:space:]]+(on|for|by)\\b((?!;|\\. | but | still ).){0,80}?";
+    ([$blockers[] as $b | refre($b) as $re
+        | ([$dl[] | select(test(dropped + $re; "i"))] | .[0]) as $s
+        | ([$dl[] | select(test($re; "i"))] | .[0]) as $m
+        | if $s != null then {k: "stale", blocker: $b, line: ($s | .[0:300])}
+          elif $m != null then {k: "unclear", blocker: $b, line: ($m | .[0:300])} else empty end]) as $bl
     | pipeline_bug as $pb
     | {ref: $ref, title: (.title // ""), state: .state, assignees: [.assignees[].login], labels: [.labels[].name],
        type: (.type.name // ""), pipeline_bug: $pb,
@@ -155,7 +175,10 @@ one() {
        blockers: $blockers, nb: (.body | not_before), nbr: (.body | not_before_repo),
        done_when: $dw, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($pb or ($dw and $nq == 0)), redeferred: $redeferred, undeferred: $undeferred, removed_labels: $removed,
-       touches: $touches, prose_wait: (if (.body | not_before) == null then $pw else null end)}' <<<"$issue")"
+       touches: $touches,
+       stale_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "stale") | del(.k)] end),
+       unclear_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "unclear") | del(.k)] end),
+       prose_wait: (if (.body | not_before) == null then $pw else null end)}' <<<"$issue")"
 
   nb="$(jq -r '.nb // ""' <<<"$line")"; nbr="$(jq -r '.nbr // ""' <<<"$line")"
   verdict=none

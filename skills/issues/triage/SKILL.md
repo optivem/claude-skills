@@ -68,6 +68,10 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
     - Its closing evidence (the closing comment via `bash "<plugin>/scripts/comments.sh" <ref>`, `state_reason`) names a **replacement** (`duplicate of`, `replaced by #R`, `superseded by #R`): re-point the dependency to #R (a default, Apply).
     - No replacement and `state_reason` is `completed`: the wait is over; remove the link (a default).
     - No replacement and any other reason (`not_planned`, or none): ask under Questions, with a recommendation (remove the link, or keep it and say why).
+
+    A blocker that is still **open** is stale when the blocked ticket's own `## Decisions` say it no longer waits on it (optivem/claude-skills#613): run `bash "$S/prework.sh" -C <clone dir> <ref>...` once for the kept issues with an open blocker and read `stale_blockers` and `unclear_blockers` (`{blocker, line}` each):
+    - In `stale_blockers` (a Decisions line says "no longer waits on", "not blocked by", "doesn't wait on" the blocker): remove the link, `bash "$S/link.sh" unblock <repo>#<N> <blocker>`, and comment on the ticket quoting that Decisions line (*"Removed the blocked-by link to <blocker>: its `## Decisions` say: > <line>"*) (a default, Apply).
+    - In `unclear_blockers` (a Decisions line names the blocker but doesn't clearly say the ticket no longer waits on it): ask under Questions, with a recommendation; never remove it on your own reading.
     A blocker you cannot read (no access, outside account's issue) is reported, never guessed.
     A **prose release wait** (a body line like *waits on the X 1.1.10 release* with no `Not before: <version>` line and no blocked-by link; `bash "$S/prework.sh" -C <clone dir> <ref>...` prints it as `prose_wait`) is flagged under Needs your attention with its fix: a `Not before: <version>` line, or a blocked-by link to the ticket that tracks the release, because `implement` pre-flight reads only those (optivem/claude-skills#538).
 12. **Deferred in the ready queue**: an open issue that carries `deferred` and sits in `statuses.ready` (board mode: `board.sh list ready --json`; label mode: `status: ready`) is asked about, one question per issue under Questions, never moved or unlabelled by default, because `/optivem:implement` takes ready tickets unattended. A ready ticket the user un-deferred (removed `deferred`) is not asked about: `/optivem:implement` never defers it again (its `prework.sh` `undeferred`), so it is no longer deferred in the ready queue. A `deferred` issue in the backlog is normal and not asked.
@@ -117,6 +121,7 @@ A single markdown report with these sections:
 
 ## Stale blockers (re-pointed or unlinked by default)
 - #NN waits on #OLD (closed: <evidence>) → #NEW | link removed (completed) | ask: <question>
+- #NN waits on #M (open; its Decisions: "<line>") → link removed | ask: <question>
 
 ## Unclear (need user input)
 - #NN — <title> — <question>
