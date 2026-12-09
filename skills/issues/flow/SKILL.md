@@ -9,7 +9,7 @@ Run triage, then refine, then implement in **one session**, so `/clear` is never
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Reports and hand-backs follow the [shared rules](../shared-rules.md) (**Report format**, **Stage prefix and Next line**).
 
-**Version first**: follow [version-first.md](../../maintenance/version/version-first.md); the new copy's file to follow is `<path>/skills/issues/flow/SKILL.md`.
+**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is named once at the top of the output and this skill goes on with the loaded copy).
 
 ## Scope
 

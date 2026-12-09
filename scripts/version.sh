@@ -3,7 +3,8 @@
 # The installed version is this copy's .claude-plugin/plugin.json (the plugin cache, when run as a skill).
 # The latest version is the same file at the current commit of main in the manifest's `repository` (read by SHA, so a CDN-cached copy is never used).
 # Usage: version.sh           print installed=<v>, latest=<v>, status=up-to-date|update-available
-#        version.sh update    update the plugin, print old=<v>, installed=<v>, path=<install path>, new_settings=<keys>
+#        version.sh update    update the plugin, print old=<v>, running=<v> (only when the copy this session runs is
+#                             not <old>), installed=<v>, path=<install path>, new_settings=<keys>
 #                             (if any) and a `gh-optivem: ...` line (gh-optivem installed or upgraded, see below); then
 #                             run /reload-plugins, or follow <install path>'s skill files in this session
 #        version.sh gh-optivem   install gh-optivem (`gh optivem`) when missing, upgrade it when stale; prints one
@@ -12,7 +13,8 @@
 #        version.sh --check   cheap stale check for the SessionStart hook and each skill's first step: one curl (3s) of
 #                             plugin.json on main, cached in ${TMPDIR:-/tmp}/optivem-version-<installed> for 5 minutes
 #                             (short, so a release made during a session is seen by the next skill run, optivem/claude-skills#157);
-#                             prints one warning line only when the installed version is older; silent when current or
+#                             prints one warning line only when the installed version is older (naming a newer copy
+#                             already installed but not loaded, then only /reload-plugins is missing); silent when current or
 #                             offline; always exits 0. --check --hook prints it as SessionStart hook JSON (user + model).
 #        version.sh --check --status   the same cached answer as installed=<v>, latest=<v> (empty when offline) and
 #                             status=up-to-date|update-available|unknown, for preflight.sh (optivem/claude-skills#133)
@@ -152,6 +154,16 @@ quick_check() {
   # (optivem/claude-skills#189); setup is never part of it there.
   local how="Update: /optivem:update, then /reload-plugins."
   [ "${CLAUDE_CODE_REMOTE:-}" = true ] && how="Update: claude plugin update optivem@claude-skills, then a new session (it loads the new version)."
+  # A newer copy already installed but not loaded (updated after this session started): only a reload is missing
+  # (optivem/claude-skills#476).
+  if [ "$hook" != "--hook" ]; then
+    local disk; disk="$(registry_version)"
+    if [ -n "$disk" ] && [ "$disk" != "$installed" ] && [ "$(printf '%s
+%s
+' "$installed" "$disk" | sort -V | tail -n1)" = "$disk" ]; then
+      how="$disk is already installed but this session still runs $installed: run /reload-plugins to load it$([ "$disk" = "$latest" ] || echo ", and /optivem:update first for $latest")."
+    fi
+  fi
   line="optivem plugin $installed: a newer version is out, the latest is $latest on main. $how"
   if [ "$hook" = "--hook" ] && [ "$(bash "$here/config.sh" --get pluginAutoUpdate 2>/dev/null | tr -d '\r')" = false ]; then
     line="$line Not updated automatically: the pluginAutoUpdate setting is false (pins the installed version)."
@@ -243,6 +255,10 @@ update() {
   new="$(printf '%s' "$list" | jq -er --arg id "$id" '.[] | select(.id == $id) | .version')" || { echo "optivem: $id is not in 'claude plugin list'" >&2; exit 1; }
   path="$(printf '%s' "$list" | jq -r --arg id "$id" '.[] | select(.id == $id) | .installPath' | tr '\\' '/')"
   echo "old=${old:-unknown}"
+  # The copy this session runs, when it is not the one the update started from (a newer copy was already installed
+  # but not loaded, optivem/claude-skills#476): the session stays on it until /reload-plugins.
+  local running; running="$(jqr '.version' "$manifest" 2>/dev/null)" || running=""
+  case "$here" in */plugins/cache/*) [ -n "$running" ] && [ "$running" != "${old:-}" ] && echo "running=$running" ;; esac
   echo "installed=$new"
   [ -n "$path" ] && echo "path=$path"
   settings_keys() { jq -r '[paths(type != "object" and type != "array") | map(tostring) | join(".")] | .[]' "$1" | tr -d '\r' | sort; }
