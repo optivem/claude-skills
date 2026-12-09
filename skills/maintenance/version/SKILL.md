@@ -10,7 +10,7 @@ Run `S="${CLAUDE_SKILL_DIR}/../../../scripts"; bash "$S/version.sh"`. It prints 
 
 Reply with the plugin line, then the gh-optivem line, nothing else. The plugin line:
 
-- Up to date: `optivem <installed>: the latest version (main is <latest>).`
+- Up to date: `optivem <installed>: the latest version.`
 - `on_disk` set: `optivem <installed> is loaded; <on_disk> is installed - run /reload-plugins (cloud session: start a new session).`
 - Update available: `optivem <installed>: a newer version is out, the latest is <latest> on main - /optivem:update, then /reload-plugins (cloud session: a new session updates it).`
 
