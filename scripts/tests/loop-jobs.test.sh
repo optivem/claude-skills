@@ -117,6 +117,11 @@ ok "schtasks: runs the launcher in the clone" 'grep -q "optivem-loop'"'"' refine
 ok "schtasks --print: nothing registered" '[ ! -f "$STUB_DIR/schtasks.calls" ]'
 run install -C "$repo"; rc_is 0 "schtasks install"
 ok "three tasks created with /F" '[ "$(grep -c "^/Create /F /TN optivem.[a-z]*-api /SC" "$STUB_DIR/schtasks.calls")" -eq 3 ]'
+: > "$STUB_DIR/schtasks.calls"
+mkdir -p "$repo/.claude"; echo '{"loopMinutes":{"implement":45}}' > "$repo/.claude/optivem.json"
+run install -C "$repo"; rc_is 1 "schtasks: a bad last interval fails"
+ok "a bad last interval: nothing registered (no partial install)" '! grep -q "^/Create" "$STUB_DIR/schtasks.calls"'
+rm -rf "$repo/.claude"
 run list; rc_is 0 "schtasks list"
 ok "list: only the optivem tasks" 'grep -q "optivem.refine-api  next run: 12/9/2026" <<<"$out" && ! grep -q Other <<<"$out"'
 : > "$STUB_DIR/schtasks.calls"

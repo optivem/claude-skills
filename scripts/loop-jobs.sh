@@ -118,12 +118,17 @@ case "$os:$cmd" in
     bash_exe="${OPTIVEM_BASH_EXE:-$(cygpath -w "$(command -v bash)" 2>/dev/null)}"
     [ -n "$bash_exe" ] || fail "could not find bash.exe (run this from Git Bash)"
     launcher="$(winpath "$bin/optivem-loop")"
+    # Check every loop's interval and command before the first /Create, so a bad setting never leaves a partial install.
+    declare -A mins trs
+    for l in "${loops[@]}"; do
+      mins[$l]="$(minutes "$l")" || exit 1
+      trs[$l]="conhost.exe --headless \"$bash_exe\" -lc \"$(sq "$launcher") $l -C $(sq "$clone")\""
+      [ "${#trs[$l]}" -le 261 ] || fail "the task command for $l is ${#trs[$l]} characters, over the 261 Task Scheduler allows: move the clone to a shorter path"
+    done
     ensure_launcher
     for l in "${loops[@]}"; do
-      m="$(minutes "$l")" || exit 1
+      m="${mins[$l]}"; tr="${trs[$l]}"
       tn="optivem\\$l-$name"
-      tr="conhost.exe --headless \"$bash_exe\" -lc \"$(sq "$launcher") $l -C $(sq "$clone")\""
-      [ "${#tr}" -le 261 ] || fail "the task command for $l is ${#tr} characters, over the 261 Task Scheduler allows: move the clone to a shorter path"
       # shellcheck disable=SC2046
       if $print; then
         printf 'schtasks /Create /F /TN "%s" %s /TR %s\n' "$tn" "$(sch_when "$m")" "$tr"
