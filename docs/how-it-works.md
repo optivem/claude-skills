@@ -48,12 +48,12 @@ A `PermissionDenied` hook (`scripts/record-denial.sh`) records each call that au
 
 A `PostToolUseFailure` hook (`scripts/record-error.sh`) logs each failed Bash or PowerShell call that ran a plugin script to `~/.claude/optivem-errors.log`, cleaned of home paths, so a skill can offer to file it (see [Continuous improvement](#continuous-improvement)). It never blocks anything; `"improvementFiling": "off"` turns it off.
 
-## Allow the commit, sync and close scripts
+## Allow the commit, sync, close and issue scripts
 
 In auto mode Claude Code judges each shell call on its own, and it has refused unattended commits (even through `scripts/commit.sh`) and closing a finished or approved ticket while letting the same command through elsewhere. An explicit allow rule is resolved before that check, so commits and closes stop being refused (closes go through `scripts/close.sh`, which comments, then closes). `/optivem:setup` checks for them and, on one yes per computer, adds them to your `~/.claude/settings.json`, so they cover every repo on that computer and survive plugin updates:
 
 ```json
-{ "permissions": { "allow": ["Bash(bash */scripts/commit.sh*)", "Bash(bash */scripts/sync.sh*)", "Bash(bash */scripts/close.sh*)"] } }
+{ "permissions": { "allow": ["Bash(bash */scripts/commit.sh*)", "Bash(bash */scripts/sync.sh*)", "Bash(bash */scripts/close.sh*)", "Bash(bash */scripts/issue.sh*)"] } }
 ```
 
 With a custom `commitCommand` or `syncCommand` (e.g. a gh extension's `commit` and `sync`), the run commits and syncs through it, so setup adds a rule for each too, e.g. `"Bash(gh optivem commit*)"`. In a cloud session your user file isn't kept: the rules go in the environment's setup script, or in the repo's committed `.claude/settings.json`. `/optivem:implement` never asks about them: when some are missing it says so once under FYI, with this fix.

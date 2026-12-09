@@ -288,7 +288,7 @@ fi
 # Allow rules (optivem/claude-skills#57, #234): the plugin's commit, sync and close scripts, and a custom commitCommand or
 # syncCommand, which commits and syncs in their place.
 need_rules() { # <clone top>: every allow rule its runs need, one per line
-  printf '%s\n' 'Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/close.sh*)'
+  printf '%s\n' 'Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/close.sh*)' 'Bash(bash */scripts/issue.sh*)'
   local k c
   for k in commitCommand syncCommand; do
     c="$(bash "$here/config.sh" --get "$k" "$1" 2>/dev/null | tr -d '\r' || true)"
@@ -499,7 +499,7 @@ for d in "${dirs[@]}"; do
   if [ -z "$missing_rules" ]; then
     ok "allow rules $name: commits, syncs and closes are allowed"
   else
-    info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then parks that ticket, or leaves it open with the close command); fix: /optivem:setup adds them to ~/.claude/settings.json once per computer (docs/how-it-works.md: Allow the commit, sync and close scripts)"
+    info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then parks that ticket, or leaves it open with the close command); fix: /optivem:setup adds them to ~/.claude/settings.json once per computer (docs/how-it-works.md: Allow the commit, sync, close and issue scripts)"
   fi
 done
 
