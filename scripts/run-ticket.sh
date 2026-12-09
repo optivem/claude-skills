@@ -58,7 +58,7 @@ ensure_label() {
   local have
   have="$(ghs api --paginate "repos/$1/labels?per_page=100" --jq '.[].name')" || die "could not list the labels of $1"
   grep -qixF run <<<"$have" && return 0
-  ghs api -X POST "repos/$1/labels" -f name=run -f color=bfdadc \
+  ghs api -X POST "repos/$1/labels" -f name=run -f color=bfd4f2 \
     -f description="A skill run's ticket: lists the tickets it works; left out of triage, refine and the counts" \
     >/dev/null || die "could not create the run label in $1 (no write access?)"
 }
