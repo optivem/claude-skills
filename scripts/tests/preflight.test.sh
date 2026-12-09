@@ -389,5 +389,9 @@ check "--write-allow-rules: other keys kept" '[ "$(jq -r .model "$sf" | tr -d "\
 printf 'not json' > "$sf"; out="$(echo A | bash "$plugin/scripts/preflight.sh" --write-allow-rules "$sf" 2>&1)"; rc=$?
 check "--write-allow-rules: invalid JSON left as it is, exit 1" '[ "$rc" = 1 ] && [ "$(cat "$sf")" = "not json" ]'
 
+# A clone dir with --scope/--workspace (optivem/claude-skills#494): one line naming the right order, not the usage text.
+out="$(bash "$plugin/scripts/preflight.sh" "$repo" --scope 2>&1)"; rc=$?
+check "clone dir before --scope: one-line message, exit 2" '[ "$rc" = 2 ] && [ "$(wc -l <<<"$out")" -eq 1 ] && grep -q "take no clone dir" <<<"$out"'
+
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

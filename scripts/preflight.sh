@@ -314,7 +314,9 @@ if $rules_mode; then
 fi
 
 if $ws; then
-  [ ${#dirs[@]} -eq 0 ] || usage
+  if [ ${#dirs[@]} -gt 0 ]; then
+    echo "preflight.sh: --workspace and --scope check the whole list and take no clone dir; run \`preflight.sh --scope\` (or \`--workspace\`) alone, or \`preflight.sh <clone dir>\` for one repo" >&2; exit 2
+  fi
   wflag=--code-workspace; $scope && wflag=--scope
   list="$(bash "$here/workspace.sh" $wflag 2>/dev/null)" || { fail "workspace: workspace.sh failed; run it to see why"; list=; }
   while read -r _ d; do [ -n "$d" ] && dirs+=("$d"); done <<<"$list"
