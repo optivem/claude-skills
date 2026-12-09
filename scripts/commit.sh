@@ -122,12 +122,22 @@ commit_one() {
   if [ ${#pathv[@]} -gt 0 ]; then
     # Stage only paths git can still match (on disk or in the index): a path already removed with `git rm`
     # is staged and would make `git add` fail with "pathspec did not match" (optivem/claude-skills#82).
-    local addv=() p i=0
+    local addv=() p i=0 before after ours
+    before="$(git -C "$d" diff --cached --name-only | sed 's/[[:cntrl:]]//g')"   # what another lane already staged (optivem/claude-skills#603)
+    # A refused or failed run unstages exactly what it staged itself, never what was staged before, so another
+    # lane's next commit does not sweep the files in.
+    unstage_ours() {
+      after="$(git -C "$d" diff --cached --name-only | sed 's/[[:cntrl:]]//g')"
+      ours="$(comm -13 <(sort <<<"$before") <(sort <<<"$after"))"
+      [ -n "$ours" ] || return 0
+      printf '%s
+' "$ours" | git -C "$d" restore --staged --pathspec-from-file=- >&2 2>/dev/null         && why="$why; unstaged the $(grep -c . <<<"$ours") path(s) it had staged"
+    }
     for p in "${pathv[@]}"; do
       if [ -e "$d/$p" ] || [ -n "$(git -C "$d" ls-files -- "$p")" ]; then addv+=("$p"); fi
     done
     while [ "$i" -lt ${#addv[@]} ]; do
-      g add -A -- "${addv[@]:i:chunk}" || { why="failed: git add"; return 1; }
+      g add -A -- "${addv[@]:i:chunk}" || { why="failed: git add"; unstage_ours; return 1; }
       i=$((i + chunk))
     done
     # A new file staged executable (git update-index --chmod=+x, core.filemode=false) would lose its mode in the
@@ -142,14 +152,14 @@ commit_one() {
       # Commit the index when everything staged lies under the listed paths (optivem/claude-skills#292).
       local f q ok=true staged
       staged="$(git -C "$d" diff --cached --name-only)"
-      [ -n "$staged" ] || { why="failed: git commit"; return 1; }
+      [ -n "$staged" ] || { why="failed: git commit"; unstage_ours; return 1; }
       while IFS= read -r f; do
         f="${f%$'\r'}"; q=false
         for p in "${pathv[@]}"; do p="${p%/}"; if [ "$f" = "$p" ] || [[ "$f" == "$p"/* ]]; then q=true; break; fi; done
         $q || { ok=false; break; }
       done <<<"$staged"
-      $ok || { why="failed: git commit (the index holds staged changes outside the listed paths, e.g. $f; unstage them with git restore --staged <file>)"; return 1; }
-      git -C "$d" commit -q -m "$msg" >&2 || { why="failed: git commit"; return 1; }
+      $ok || { why="failed: git commit (the index holds staged changes outside the listed paths, e.g. $f; unstage them with git restore --staged <file>)"; unstage_ours; return 1; }
+      git -C "$d" commit -q -m "$msg" >&2 || { why="failed: git commit"; unstage_ours; return 1; }
     fi
   else
     if $untracked; then g add -A; else g add -u; fi || { why="failed: git add"; return 1; }

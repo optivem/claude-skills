@@ -104,5 +104,20 @@ check "held: a plain sync doesn't push either" '[ "$rc" -eq 0 ] && [ "$(git rev-
 out="$(bash "$scripts/sync.sh" --release "$tmp/w" 2>&1)"; rc=$?
 check "--release lifts the hold and pushes" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] && [ ! -e .git/optivem-push-hold ] || { echo "$out"; false; }'
 
+# A refused or failed run unstages exactly the paths it staged itself, never another lane's (optivem/claude-skills#603):
+# another lane has other2.txt staged, a failing pre-commit hook makes our commit fail.
+echo other >other2.txt; git add other2.txt
+echo mine >mine.txt
+printf '#!/bin/sh
+exit 1
+' >.git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+head_before="$(git rev-parse HEAD)"
+out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo "$tmp/w" --no-push --include-untracked --files-only --paths mine.txt "refused" 2>&1)"; rc=$?
+rm -f .git/hooks/pre-commit
+check "a failed commit exits 1 without a commit" '[ "$rc" -eq 1 ] && [ "$(git rev-parse HEAD)" = "$head_before" ]'
+check "its own staged path is unstaged and the run says so" '! git diff --cached --name-only | grep -qx mine.txt && [[ "$out" == *"unstaged"* ]]'
+check "the other lane's staged file stays staged" 'git diff --cached --name-only | grep -qx other2.txt'
+git restore --staged other2.txt
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
