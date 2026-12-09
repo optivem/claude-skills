@@ -36,7 +36,7 @@ The plugin's `PostToolUseFailure` hook (`scripts/record-error.sh`) logs each fai
 
 ## Draft
 
-Title `<skill>: <the gap, in a few words>`. Body in the plugin's issue format: **Why** (the gap and its effect), **Steps to reproduce** (generic), **Done when** (the suggested fix), plus the skill, the plugin version (`bash "$S/improve.sh" version`) and the fallback taken.
+Title `<skill>: <the gap, in a few words>`. Body in the plugin's issue format: **Why** (the gap and its effect), **Steps to reproduce** (generic), **Done when** (the suggested fix), plus the skill, the plugin version (`bash "$S/improve.sh" version`) and the fallback taken. Add one line naming the failing layer, so the fix lands in the right place (optivem/claude-skills#513): `Layer: skill text | context | script | loop | setting - <short reason>` (skill text: the prompt or skill text; context: what the brief or session was given; script: a plugin script; loop: the run's order, retries or hand-offs; setting: a setting or its default).
 
 **Privacy**: no repo names, file paths, issue text, code or settings values from the user's work; write `<repo>`, `<path>`, `<issue>`, `<value>` instead. Never put the user's details back unasked.
 

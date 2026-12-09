@@ -24,5 +24,9 @@ has "Gate runs protected-paths.sh" 'bash "$S/protected-paths.sh"' "$impl/SKILL.m
 has "worker brief names the protected paths" "its globs as \`Protected paths:\`" "$impl/SKILL.md"
 has "implementer leaves protected paths alone" "**Protected paths**" "$src/agents/implementer.md"
 
+# optivem/claude-skills#513: park comments and plugin-gap drafts name the failing layer.
+has "park comment names the layer" "Layer: skill text | context | script | loop | setting" "$impl/SKILL.md"
+has "plugin-gap draft names the layer" "Layer: skill text | context | script | loop | setting" "$impl/improvements.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
