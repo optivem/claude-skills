@@ -28,5 +28,11 @@ has "implementer leaves protected paths alone" "**Protected paths**" "$src/agent
 has "park comment names the layer" "Layer: skill text | context | script | loop | setting" "$impl/SKILL.md"
 has "plugin-gap draft names the layer" "Layer: skill text | context | script | loop | setting" "$impl/improvements.md"
 
+# optivem/claude-skills#405: a background run keeps its progress in the tracking issue body; it pushes only on a park
+# or a stop, never per ticket or per cycle.
+has "background run: progress in the tracking issue body" "routine progress lives in the **tracking issue body** only" "$impl/SKILL.md"
+has "background run: no per-cycle print or push" "Nothing is printed or pushed per ticket or per cycle" "$impl/SKILL.md"
+has "background run: push only on a park or a stop" "only when **a ticket is parked** (at that ticket's end" "$impl/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

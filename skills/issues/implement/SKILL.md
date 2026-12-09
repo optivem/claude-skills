@@ -192,6 +192,8 @@ To park: unassign yourself, set its board Status back to ready (a hard-to-undo q
 
 Use the `PushNotification` tool at these milestones: **ticket done**, **failure** (a blocked ticket or a red pipeline), **all done**. Keep each to one line with the issue ref. If the tool is not available in the session, skip silently; the tracking issue carries the progress.
 
+**A background run** (a script started it, `OPTIVEM_RUN=script`, e.g. `/optivem:flow` starting implement in the background; optivem/claude-skills#405): routine progress lives in the **tracking issue body** only, its first line `N of M (x%) done, <tokens>, ~<time left> left` rewritten at each ticket's end (**Progress table**), so the user follows it on GitHub or a phone and no session is woken for it. Nothing is printed or pushed per ticket or per cycle: no *ticket done* push. A push (one line, the ref and the reason) goes out only when **a ticket is parked** (at that ticket's end, not at the end of the run) or **the run stops** (all done, or a failure that ends it); the session that started the run reports those two events in chat too.
+
 ## Tracking issue
 
 One issue per run, titled `Implement run <YYYY-MM-DD>`: the body's first line is `Last audit: <YYYY-MM-DD | never>`, carried over from the previous tracking issues (the newest one that has the line; none: `never`): `bash "$S/issue.sh" last-audit <tracking repo>`.
