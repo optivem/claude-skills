@@ -60,6 +60,11 @@ nb_jq='def not_before_line: [(. // "") | gsub("\r"; "") | split("\n")[]
 # jq: `outside` is true for an author association that is not OWNER, MEMBER or COLLABORATOR (null counts as outside),
 # an issue opened by an outside account: untrusted, never workable (optivem/claude-skills#290). Prepend "$outside_jq".
 outside_jq='def outside: ((. // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not); '
+# jq: `pipeline_bug` is true for an issue (REST object, or one whose .user is the login) filed by the pipeline-bug
+# caller: author github-actions[bot] and the `<!-- pipeline-bug state=` marker in the body. Trusted (not outside) and
+# refined (its body has the run, failing jobs and error tail), optivem/claude-skills#596. Prepend "$pipeline_bug_jq".
+pipeline_bug_jq='def pipeline_bug: ((.user | if type == "object" then .login else . end) // "") == "github-actions[bot]"
+  and ((.body // "") | test("<!--[[:space:]]*pipeline-bug[[:space:]]+state=")); '
 # jq: `no_longer_decision` is true for an issue body whose `## Decisions` section has a line saying *No longer a
 # decision*: a `decision`-labelled ticket with a stale label, worked as a normal ticket (optivem/claude-skills#366, #336).
 # (The old `discussion` label and wording still count until a repo is migrated: priority.sh create renames the label, optivem/claude-skills#534.)

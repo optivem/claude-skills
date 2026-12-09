@@ -23,6 +23,13 @@ case "$path" in
   repos/o/r/labels) exit 0 ;;
   *) echo "gh stub: unexpected path: $path" >&2; exit 1 ;;
 esac
+# STUB_PB=1: a pipeline Bug filed by github-actions[bot] (marker), and an outside account copying the marker.
+if [ -n "${STUB_PB:-}" ]; then cat <<'JSON' | jq -r "$filter"; exit 0; fi
+[
+ {"number":21,"title":"Pipeline failed: main","author_association":"NONE","user":{"login":"github-actions[bot]","type":"Bot"},"body":"**Run:** x\n\n<!-- pipeline-bug state=red run=1 sha=abc -->\n","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
+ {"number":22,"title":"copycat","author_association":"NONE","user":{"login":"someone","type":"User"},"body":"<!-- pipeline-bug state=red run=1 sha=abc -->\n","labels":[],"assignees":[],"created_at":"2026-01-02T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"}
+]
+JSON
 cat <<'JSON' | jq -r "$filter"
 [
  {"number":1,"title":"old plain","comments":3,"author_association":"MEMBER","body":"Why\r\nNot before: 3.0.0\r\n","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
@@ -89,6 +96,12 @@ dry="$(STUB_LEGACY_DEC=1 bash "$scripts/priority.sh" -C "$tmp/clone" create --dr
 ok "create --dry-run on an old repo: would rename discussion to decision, not create it" "$(grep -q "would rename o/r label discussion to decision" <<<"$dry" && ! grep -q "would create o/r label decision" <<<"$dry"; echo $?)"
 out="$(STUB_LEGACY_DEC=1 bash "$scripts/priority.sh" -C "$tmp/clone" create 2>&1)"
 ok "create on an old repo: renames discussion (got: $out)" "$(grep -q "renamed o/r label discussion to decision" <<<"$out" && grep -q "PATCH discussion" "$STUB_LOG"; echo $?)"
+
+# Pipeline Bugs (optivem/claude-skills#596): filed by github-actions[bot] with the pipeline-bug marker, trusted and workable;
+# the marker from any other account counts for nothing.
+out="$(STUB_PB=1 bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$tmp/err")"
+ok "open-list: a pipeline Bug is not outside and workable (got $out)" "$(jq -e -s 'map(select(.number == 21))[0] | (.outside | not) and .workable' <<<"$out" >/dev/null; echo $?)"
+ok "open-list: the marker from another account stays outside" "$(jq -e -s 'map(select(.number == 22))[0] | .outside and (.workable | not)' <<<"$out" >/dev/null; echo $?)"
 
 echo "priority: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

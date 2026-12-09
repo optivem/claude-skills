@@ -6,6 +6,8 @@
 #   -C <dir>     the clone of the current repo; other repos' clones come from workspace.sh (not-before needs one)
 # Prints one JSON line per ticket:
 #   {"ref","title","state","assignees":[...],"labels":[...],"type":"" when none (the native issue type),"outside":bool (author not OWNER/MEMBER/COLLABORATOR),
+#    "pipeline_bug":bool (filed by the pipeline-bug caller: github-actions[bot] and the `<!-- pipeline-bug state=` marker;
+#    trusted, so outside false, and refined true, optivem/claude-skills#596),
 #    "blockers":["owner/repo#M",...] (open blocked-by links),
 #    "not_before":{"version":null|"x.y.z","repo":null|"owner/repo" (a `Not before: <owner/repo> <version>` line: that repo's
 #    release, optivem/claude-skills#595),"verdict":"none"|"released"|"waiting"|"unknown"},
@@ -119,7 +121,7 @@ one() {
     fi
   fi
 
-  line="$(jq -c --arg ref "$ref" --argjson redeferred "$redeferred" --argjson undeferred "$undeferred" --argjson removed "$removed" --argjson blockers "$blockers" "$nb_jq"'
+  line="$(jq -c --arg ref "$ref" --argjson redeferred "$redeferred" --argjson undeferred "$undeferred" --argjson removed "$removed" --argjson blockers "$blockers" "$nb_jq$pipeline_bug_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     # The lines under heading t, up to the next heading.
@@ -146,11 +148,13 @@ one() {
     | ([$l[] | select(test("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:"; "i"))
         | sub("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:([*][*])?[[:space:]]*"; ""; "i") | sub("[[:space:]]+$"; "")
         | select(length > 0)] | .[0]) as $touches
+    | pipeline_bug as $pb
     | {ref: $ref, title: (.title // ""), state: .state, assignees: [.assignees[].login], labels: [.labels[].name],
-       type: (.type.name // ""), outside: ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not),
+       type: (.type.name // ""), pipeline_bug: $pb,
+       outside: (($pb | not) and ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not)),
        blockers: $blockers, nb: (.body | not_before), nbr: (.body | not_before_repo),
        done_when: $dw, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
-       refined: ($dw and $nq == 0), redeferred: $redeferred, undeferred: $undeferred, removed_labels: $removed,
+       refined: ($pb or ($dw and $nq == 0)), redeferred: $redeferred, undeferred: $undeferred, removed_labels: $removed,
        touches: $touches, prose_wait: (if (.body | not_before) == null then $pw else null end)}' <<<"$issue")"
 
   nb="$(jq -r '.nb // ""' <<<"$line")"; nbr="$(jq -r '.nbr // ""' <<<"$line")"
