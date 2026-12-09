@@ -1,17 +1,21 @@
 ---
 name: setup
 description: Check the optivem plugin's prerequisites and create or update its settings files (user and repo), working out values from the board and workspace; apply a one-sentence settings change.
-argument-hint: "[repo-dir] [--user-only | --repo-only] | \"<change>\""
+argument-hint: "[repo-dir | --repo <name>... | --workspace] [--user-only | --repo-only] | \"<change>\""
 disable-model-invocation: true
 ---
 
-Set up the plugin's settings for this user and, optionally, for one repo. Setup is optional: every setting has a default and the runs create what they need, so it runs at most once per computer (or cloud environment) and once per repo, never per session; never end with "run setup, then a new session". Work out every value you can, recommend one answer per question, and write nothing until the user confirms. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`.
+Set up the plugin's settings for this user and for the repos in scope (by default the scope.json repos, like triage, refine and implement). Setup is optional: every setting has a default and the runs create what they need, so it runs at most once per computer (or cloud environment) and once per repo, never per session; never end with "run setup, then a new session". Work out every value you can, recommend one answer per question, and write nothing until the user confirms. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`.
 
 **Version first**: follow [version-first.md](../version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
-`$ARGUMENTS`: an optional repo folder (default: the current repo), and `--user-only` or `--repo-only` to limit what gets written. An argument that is a sentence rather than a folder or flag is a **change** (e.g. `"turn off In Review, except shop"`): skip to [Change on request](#change-on-request).
+`$ARGUMENTS`: the repos, as the other skills take them ([Scope flags](../../issues/shared-rules.md)): a repo folder (that one repo), `--repo <name|owner/repo|path>` (repeatable), `--workspace`, or nothing: the repos in scope.json when it exists, in its order, else the current repo (optivem/claude-skills#540). Resolve them first with `bash "$S/scope.sh" -C <current repo> [--workspace] [--repo <x>]...` (a folder argument: just that folder, no scope.sh) and name the scope and its source in the report. Several repos: follow [Several repos](#several-repos). `--user-only` or `--repo-only` limit what gets written. An argument that is a sentence rather than a folder or flag is a **change** (e.g. `"turn off In Review, except shop"`): skip to [Change on request](#change-on-request).
 
 Validate any settings file before writing it: write its proposed content to a temp file and run `bash "$S/config.sh" --validate <file>` (exit 1 lists each key or type that breaks `config/schema.json`). Fix the proposal; never write a file that fails.
+
+## Several repos
+
+When the scope holds more than one repo, the **user-level** parts run once: prerequisites (step 1), `~/.claude/optivem.json`, the allow and deny rules, the self-update hook, the status line and the cloud environment. The **repo-level** parts run for each repo, in scope order, with `<repo-dir>` its path: its current state (step 2), its repo settings file, board, statuses, branching strategy, labels, ATDD, review gate, SonarCloud, workflow templates and branch ruleset (steps 3 and 5). Look at the repos' boards and settings side by side once, so a value shared by every repo is proposed for the user file, not repeated in each repo file. A repo whose files exist and need nothing is one `<owner/repo>: nothing to change` line. Step 4 is **one confirm** for every repo: the user-level part first, then one block per repo that changes (its files, diffs, labels and workflows), so one yes covers them all (`change <repo> …` adjusts one). In step 5, write and commit each repo on its own (one commit per repo, staging only its files) and report a repo that fails, then carry on with the others. A scope.json repo with no clone on this computer (`bash "$S/workspace.sh" --scope --missing` prints its name) is listed under **Needs your attention**: clone it, then run setup again.
 
 ## 1. Prerequisites
 
@@ -113,4 +117,4 @@ For a `"<change>"` argument. Prerequisites and detection (steps 1 and 3) are ski
 
 Plugin gaps setup hits are proposed as improvement tickets and filed on the user's yes ([shared-rules.md](../../issues/shared-rules.md), **Plugin gaps**).
 
-In the Report format ([shared-rules.md](../../issues/shared-rules.md)): **Needs your attention** is the prerequisites still missing, **FYI** (the files written, the effective settings), and the next step (e.g. `/optivem:implement` once the board is set up).
+In the Report format ([shared-rules.md](../../issues/shared-rules.md)): **Needs your attention** is the prerequisites still missing, **FYI** (the scope: the repos covered and, for the default scope, that they came from scope.json; the files written, per repo; the effective settings), and the next step (e.g. `/optivem:implement` once the board is set up).

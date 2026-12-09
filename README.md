@@ -11,7 +11,7 @@ Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, t
 /plugin install optivem@claude-skills
 ```
 
-Skills then run as `/optivem:<skill>`, e.g. `/optivem:implement`, straight away: **setup is optional**. Every setting has a default, a run creates the labels it needs, and a run with no `~/.claude/optivem.json` works in full. Run `/optivem:setup` **once per computer** (cloud sessions: once per cloud environment, through its [setup script](docs/how-it-works.md#phone-and-web-sessions)) and **once per repo** (its settings are committed). It is safe to run again: it changes nothing unless something is missing or out of date, and writes only after you confirm a diff. It checks prerequisites, creates your settings and installs the **self-update hook**, so a stale plugin updates itself whenever a session starts. To pin the installed version, set `"pluginAutoUpdate": false` in `~/.claude/optivem.json` (see [Settings](docs/settings.md)): the hook then only warns.
+Skills then run as `/optivem:<skill>`, e.g. `/optivem:implement`, straight away: **setup is optional**. Every setting has a default, a run creates the labels it needs, and a run with no `~/.claude/optivem.json` works in full. Run `/optivem:setup` **once per computer** (cloud sessions: once per cloud environment, through its [setup script](docs/how-it-works.md#phone-and-web-sessions)) and **once per repo** (its settings are committed); with no repo given it covers every repo in your `scope.json`, as triage, refine and implement do, with one confirm for them all (`--repo <name>` or a folder: just those). It is safe to run again: it changes nothing unless something is missing or out of date, and writes only after you confirm a diff. It checks prerequisites, creates your settings and installs the **self-update hook**, so a stale plugin updates itself whenever a session starts. To pin the installed version, set `"pluginAutoUpdate": false` in `~/.claude/optivem.json` (see [Settings](docs/settings.md)): the hook then only warns.
 
 To try a local clone instead: `/plugin marketplace add <path-to-clone>`, then the same install command.
 
@@ -68,7 +68,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:wrap-up` | Wrap up work safely |
 | `/optivem:audit-tokens` | Review skills, agents, commands and CLAUDE.md files for token waste and propose edits that keep their behaviour but cost fewer tokens; `--apply`, `--dry-run` |
 | `/optivem:help` | List the optivem commands |
-| `/optivem:setup` | Check the optivem plugin's prerequisites and create or update its settings files (user and repo), working out values from the board and workspace; apply a one-sentence settings change; `--user-only`, `--repo-only` |
+| `/optivem:setup` | Check the optivem plugin's prerequisites and create or update its settings files (user and repo), working out values from the board and workspace; apply a one-sentence settings change; `--repo`, `--workspace`, `--user-only`, `--repo-only` |
 | `/optivem:update` | Update the optivem plugin to the latest version on main and confirm the new version |
 | `/optivem:version` | Print the optivem plugin version this session runs, the version on main, whether an update is waiting, and the installed and latest gh-optivem |
 
