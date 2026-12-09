@@ -61,5 +61,15 @@ for f in "$impl/SKILL.md" "$shared" "$src/skills/issues/create/SKILL.md" "$src/d
   else pass=$((pass + 1)); fi
 done
 
+# optivem/claude-skills#407: implement keeps looping, picking up tickets refine readies, and names the stop it hit.
+has "implement has a Keep looping section" "## Keep looping" "$impl/SKILL.md"
+has "the loop waits with await-ready.sh" 'bash "$S/await-ready.sh" -C <clone dir> --closed' "$impl/SKILL.md"
+has "the wait runs in the background" "run_in_background: true\` (it may wait up to 30 minutes" "$impl/SKILL.md"
+has "stop: no progress" "\`stop no-progress: <why>\`" "$impl/SKILL.md"
+has "stop: budget" "\`stop budget: <why>\`" "$impl/SKILL.md"
+has "stop: idle 30 minutes" "\`stop idle: <why>\`: no new ready ticket for 30 minutes" "$impl/SKILL.md"
+has "the hand-back names the stop" "Loop stopped: idle 30 min | no progress | budget used up" "$impl/SKILL.md"
+has "a script-started run is one cycle" "a script-started run (\`OPTIVEM_RUN=script\`) is always one cycle" "$impl/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

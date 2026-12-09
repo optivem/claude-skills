@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Tests for scripts/await-ready.sh (optivem/claude-skills#407) with gate.sh (OPTIVEM_GATE_SH) and sleep (OPTIVEM_SLEEP)
+# stubbed: the three stops of a looping implement (no progress, budget, idle timeout), a ready ticket arriving while
+# it waits, and a gate error never read as "no work". No network. Run: bash scripts/tests/await-ready.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export STUB_DIR="$tmp"
+export OPTIVEM_GATE_SH="$tmp/gate.sh" OPTIVEM_SLEEP="$tmp/sleep.sh"
+# The gate stub answers "no work" until call number STUB_WORK_AT (0: never), then "work"; STUB_GATE_RC forces an exit.
+cat > "$OPTIVEM_GATE_SH" <<'SH'
+#!/usr/bin/env bash
+n=$(( $(cat "$STUB_DIR/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB_DIR/calls"
+echo "$*" > "$STUB_DIR/gate.args"
+[ -n "${STUB_GATE_RC:-}" ] && { echo "boom" >&2; exit "$STUB_GATE_RC"; }
+if [ "${STUB_WORK_AT:-0}" -gt 0 ] && [ "$n" -ge "$STUB_WORK_AT" ]; then echo "work: 1 workable tickets in the ready queue"; exit 0; fi
+echo "no work: no workable ticket in the ready queue"; exit 1
+SH
+printf '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/slept"\n' > "$OPTIVEM_SLEEP"
+chmod +x "$OPTIVEM_GATE_SH" "$OPTIVEM_SLEEP"
+
+run() { rm -f "$tmp/calls" "$tmp/slept" "$tmp/gate.args"; out="$(bash "$scripts/await-ready.sh" -C "$tmp" "$@" 2>"$tmp/err")"; rc=$?; }
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s (exit %s, out: %s, err: %s)\n' "$1" "$rc" "$out" "$(cat "$tmp/err")"; fi; }
+calls() { cat "$tmp/calls" 2>/dev/null || echo 0; }
+
+# Work at once: next round, no sleep.
+STUB_WORK_AT=1 run
+ok "ready ticket: exit 0, work line" "$([ "$rc" -eq 0 ] && [[ "$out" == work:* ]]; echo $?)"
+ok "reads the implement queue of the clone" "$([ "$(cat "$tmp/gate.args")" = "implement -C $tmp" ]; echo $?)"
+ok "no sleep when work is there" "$([ ! -f "$tmp/slept" ]; echo $?)"
+
+# A ticket arrives while it waits: polls every interval until then.
+STUB_WORK_AT=3 run --interval 7 --idle-seconds 1800
+ok "picks up a ticket readied meanwhile" "$([ "$rc" -eq 0 ] && [ "$(calls)" -eq 3 ]; echo $?)"
+ok "sleeps the interval between reads" "$([ "$(tr '\n' ' ' <"$tmp/slept")" = "7 7 " ]; echo $?)"
+
+# Idle timeout.
+STUB_WORK_AT=0 run --idle-seconds 0
+ok "idle: stop idle, exit 1" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop idle:"* ]]; echo $?)"
+ok "idle: no sleep once the timeout is reached" "$([ ! -f "$tmp/slept" ] && [ "$(calls)" -eq 1 ]; echo $?)"
+STUB_WORK_AT=0 run --idle-seconds 100 --interval 60
+ok "idle: never sleeps past the timeout (100 s, 60 s interval: one sleep)" "$([ "$rc" -eq 1 ] && [ "$(calls)" -eq 2 ]; echo $?)"
+ok "idle default is 30 minutes" "$(grep -q '^dir=. .* idle=1800 ' "$scripts/await-ready.sh"; echo $?)"
+
+# No progress: a round that closed nothing while tickets were left stops before reading the queue.
+STUB_WORK_AT=1 run --closed 0 --left 2
+ok "no progress: stop no-progress, exit 1" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop no-progress:"* ]]; echo $?)"
+ok "no progress: the queue is not read" "$([ "$(calls)" -eq 0 ]; echo $?)"
+STUB_WORK_AT=1 run --closed 0 --left 0
+ok "nothing left over is not no-progress" "$([ "$rc" -eq 0 ]; echo $?)"
+STUB_WORK_AT=1 run --closed 1 --left 3
+ok "a round that closed one is progress" "$([ "$rc" -eq 0 ]; echo $?)"
+
+# Budget: over the run's token budget (token-budget.sh implement, over 2x) stops.
+STUB_WORK_AT=1 run --tokens 450k --tickets 2
+ok "budget used up: stop budget, exit 1" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop budget:"* ]] && [ "$(calls)" -eq 0 ]; echo $?)"
+STUB_WORK_AT=1 run --tokens 150k --tickets 2
+ok "within budget: goes on" "$([ "$rc" -eq 0 ]; echo $?)"
+STUB_WORK_AT=1 run --closed 0 --left 1 --tokens 900k --tickets 1
+ok "no progress is checked before budget" "$([[ "$out" == "stop no-progress:"* ]]; echo $?)"
+
+# Errors.
+STUB_GATE_RC=3 run
+ok "gate error: exit 3, never no work" "$([ "$rc" -eq 3 ] && [ -z "$out" ]; echo $?)"
+run --closed 1
+ok "--closed without --left: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+run --tokens 5k
+ok "--tokens without --tickets: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+run --interval 0
+ok "interval 0: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+run --interval x
+ok "bad number: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+
+echo "await-ready: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
