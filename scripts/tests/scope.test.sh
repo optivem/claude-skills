@@ -31,6 +31,12 @@ ok "--workspace: the .code-workspace folders, not the repos file" "$(head -1 <<<
 case=repo; run --repo beta --workspace
 ok "--repo wins over --workspace and the repos file" "$(head -1 <<<"$out" | grep -qx 'scope repo 1' && [ "$(repos)" = o/beta ]; echo $?)"
 
+ok "--repo with --workspace: one FYI line on stderr" "$([ "$(grep -c 'FYI: --repo and --workspace both given; the --repo list wins' "$tmp/err")" -eq 1 ]; echo $?)"
+
+case=comma; run --repo gamma,beta
+ok "--repo a,b: both repos, listing order (got $out)" "$(head -1 <<<"$out" | grep -qx 'scope repo 2' && [ "$(repos)" = o/beta,o/gamma ]; echo $?)"
+ok "no FYI without --workspace" "$([ ! -s "$tmp/err" ]; echo $?)"
+
 case=unknown; run --repo nope
 ok "unknown --repo fails" "$([ "$rc" -eq 1 ] && grep -q "no repo 'nope'" "$tmp/err"; echo $?)"
 

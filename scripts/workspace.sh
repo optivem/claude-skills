@@ -12,8 +12,9 @@
 #              fails (exit 1) when there is no repos file or there are two. With --missing: print the names with no clone
 #   --source   print `<repos file name> <path>` when the workspace has a repos file (the default scope's list), else nothing
 #   --generate-code-workspace  print a .code-workspace JSON generated from the repos file (fails when there is none)
-#   --repo <x>  (repeatable) list only the named repos, in the order of the listing: <x> is <owner/repo>, a bare repo name or a path;
-#              one that matches no repo fails with exit 1 (a several-repo run: `--repo a --repo b`)
+#   --repo <x>  (repeatable) list only the named repos, in the order of the listing: <x> is <owner/repo>, a bare repo name or a path,
+#              or a comma-separated list of them; one that matches no repo fails with exit 1 (a several-repo run: `--repo a,b`,
+#              the same as `--repo a --repo b`, optivem/claude-skills#470)
 # repo-dir picks the repo whose settings are used (default: the current directory).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,7 +33,10 @@ while [ $# -gt 0 ]; do
     --root) root_only=true; shift ;;
     --code-workspace) cw=true; shift ;;
     --missing) cw=true; missing=true; shift ;;
-    --repo) [ -n "${2:-}" ] || usage; want+=("$2"); shift 2 ;;
+    --repo) [ -n "${2:-}" ] || usage
+      IFS=, read -ra parts <<<"$2"
+      for p in ${parts[@]+"${parts[@]}"}; do [ -z "$p" ] || want+=("$p"); done
+      shift 2 ;;
     *) break ;;
   esac
 done

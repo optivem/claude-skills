@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Resolve a skill's repo scope from its flags, so the Scope flags order (shared-rules.md) is applied by code, not by reading.
 # Usage: scope.sh [-C <dir>] [--workspace] [--repo <x>]...
-#   First match wins: --repo (repeatable): those repos; --workspace: the .code-workspace folders (workspace.sh --code-workspace);
+#   First match wins: --repo (repeatable, or a comma list `--repo a,b`): those repos; with --workspace too, --repo wins and one
+#   FYI line on stderr says so (optivem/claude-skills#470); --workspace: the .code-workspace folders (workspace.sh --code-workspace);
 #   nothing: the repos of the repos file (scope.json) when the workspace has one, in its order; else the current repo.
 #   (Issue refs come before all of these; the skill handles them and does not call this script.)
 # Prints a first line `scope <repo|workspace|scope.json|current> <count>[ <repos file path>]`, then one `<owner/repo> <path>` line per repo.
@@ -21,6 +22,9 @@ while [ $# -gt 0 ]; do
 done
 
 extra=""
+if [ "${#repos[@]}" -gt 0 ] && $ws; then
+  echo "optivem: FYI: --repo and --workspace both given; the --repo list wins" >&2
+fi
 if [ "${#repos[@]}" -gt 0 ]; then
   kind=repo; list="$(bash "$here/workspace.sh" "${repos[@]}" "$dir")"
 elif $ws; then

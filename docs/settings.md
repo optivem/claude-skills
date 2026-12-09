@@ -25,6 +25,8 @@ Example `~/.claude/optivem.json` for an Inbox / Next / Now / In Review / Done bo
 }
 ```
 
+**Which repos a run covers** is not a setting: with no flag, the repos of the home repo's `scope.json`, else the current repo; `--repo a,b` (or `--repo a --repo b`) names them; `--workspace` takes every repo of the workspace, and `--repo` wins when both are given. To keep a repo out of runs (e.g. a review queue that `/optivem:implement` must never work), leave it out of `scope.json`; see [Scope flags](../skills/issues/shared-rules.md#scope-flags).
+
 `/optivem:setup` writes these files for you. When the repo has no linked board, it offers to create one: you keep or drop each proposed status (Backlog, Ready, In Progress and Done, plus the optional In Review, In Acceptance and In QA; it recommends what your other repos' boards use). It then creates the project, sets its Status options, links it to the repo, puts the open issues in Backlog (and on the `dependencyBoard`, if set) and writes any statuses that differ from your own file into the repo's file. Switch on the project's "Item closed" → Done workflow yourself, at `<project url>/workflows`: GitHub has no API for it. The other choices are [status labels](how-it-works.md#status-labels) (no board and no token: it creates the `status:` labels), no statuses: triage still classifies and proposes closes (it closes only on your yes), and issues are solved straight from the open list (`repoBoard: "none"` with `statusSource: "board"`), or skip for now.
 
 Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue that the skills must not touch:

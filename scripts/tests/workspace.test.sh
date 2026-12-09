@@ -21,6 +21,13 @@ ok "alpha first (listing order)" "$(head -1 <<<"$out" | grep -q '^o/alpha '; ech
 ok "gamma second" "$(tail -1 <<<"$out" | grep -q '^o/gamma '; echo $?)"
 ok "beta left out" "$(! grep -q beta <<<"$out"; echo $?)"
 
+case=comma-list; run --repo gamma,o/alpha
+ok "comma list: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "comma list: the same as two --repo flags" "$([ "$(awk '{print $1}' <<<"$out" | paste -sd, -)" = o/alpha,o/gamma ]; echo $?)"
+
+case=comma-unknown; run --repo beta,nope
+ok "comma list with an unknown repo: exit 1, names it" "$([ "$rc" -eq 1 ] && grep -q "no repo 'nope'" "$tmp/err"; echo $?)"
+
 case=path; run --repo "$(cd "$ws/beta" && { pwd -W 2>/dev/null || pwd; })"
 ok "a path picks the repo" "$(grep -q '^o/beta ' <<<"$out"; echo $?)"
 
