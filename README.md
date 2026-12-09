@@ -96,7 +96,7 @@ Plus one agent, `implementer`, that implements one lane of tickets on behalf of 
 | all skills | `git`, [`jq`](https://jqlang.org/), and the [`gh` CLI](https://cli.github.com/) authenticated (`gh auth login`) with `repo` and `project` scopes (`gh auth refresh -s project`) |
 | `create`, `implement` (optional) | A repo board: a GitHub project linked to the repo, with a single-select `Status` field. Without one, these skills still work from issue refs and skip the board steps |
 | `create`, `implement` (optional) | Native issue types (Bug, Feature, Task) need a repo owned by an organization with issue types enabled (organization settings → Planning → Issue types). Without them, issues get no type, and no labels are used in their place |
-| `commit` (whole workspace), `commit --sync --all`, `board`, `--workspace` runs | Your repos are cloned side by side under one **workspace** folder |
+| `commit` (whole workspace), `sync --all`, `board`, `--workspace` runs | Your repos are cloned side by side under one **workspace** folder |
 | `implement` with `sonar.enabled` | A SonarCloud project bound to the repo; a `SONAR_TOKEN` for private projects |
 
 ## Settings

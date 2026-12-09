@@ -1,12 +1,12 @@
 ---
 name: commit
-description: Commit, pull and push one repo or all dirty ones - the current repo or every dirty repo in scope (scope.json) (--repo/--paths for a surgical commit). --sync pulls and pushes without committing.
+description: Commit, pull and push one repo or all dirty ones - the current repo or every dirty repo in scope (scope.json) (--repo/--paths for a surgical commit). To pull and push without committing, use /optivem:sync (--sync is kept as its alias).
 argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\" | --sync [--all]"
 ---
 
-Commit, pull and push. One other mode, in a file read only when its flag is given:
+Commit, pull and push. To pull and push without committing, use `/optivem:sync`. One alias, in a file read only when its flag is given:
 
-- `--sync [--all]`: pull then push without committing, like an IDE's "Sync" button: follow [sync.md](sync.md).
+- `--sync [--all]`: an alias of `/optivem:sync` (optivem/claude-skills#557): follow [sync.md](sync.md).
 
 Otherwise `$ARGUMENTS` supports:
 

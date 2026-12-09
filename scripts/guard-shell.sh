@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook for the Bash and PowerShell tools. Reads the hook JSON on stdin and blocks (exit 2,
 # reason on stderr) when the command line runs:
-#   - raw `git commit` / `git push` / `git pull`  -> use /optivem:commit or /optivem:commit --sync
+#   - raw `git commit` / `git push` / `git pull`  -> use /optivem:commit or /optivem:sync
 #   - `gh api` on a `/contents/` path             -> clone the repo locally instead
 # A command line that starts with OPTIVEM_ALLOW_RAW_GIT=1 (bash) or $env:OPTIVEM_ALLOW_RAW_GIT=1
 # (PowerShell) is allowed raw git for the whole line; otherwise each git command is allowed on its own
@@ -282,7 +282,7 @@ check() {
         case "${w[$i]//[\"\']/}" in
           commit|push|pull)
             [ -z "$agent_id" ] || block "raw \`git ${w[$i]//[\"\']/}\` is blocked, and a subagent may not use OPTIVEM_ALLOW_RAW_GIT=1. Commit with the commit command your brief names; if it fails (exit 6 or 7), stop and report it."
-            block "raw \`git ${w[$i]//[\"\']/}\` is blocked. Use /optivem:commit (commit + pull + push) or /optivem:commit --sync (pull + push). Only if the user explicitly asked for this single git operation, prefix the command line with OPTIVEM_ALLOW_RAW_GIT=1." ;;
+            block "raw \`git ${w[$i]//[\"\']/}\` is blocked. Use /optivem:commit (commit + pull + push) or /optivem:sync (pull + push). Only if the user explicitly asked for this single git operation, prefix the command line with OPTIVEM_ALLOW_RAW_GIT=1." ;;
         esac
         ;;
       gh:gh)

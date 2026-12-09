@@ -26,7 +26,7 @@ A worker runs in the foreground unless the session has other work on separate fi
 
 ## Layout
 
-Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `board`, `unblock`, `plugin-feedback`, `kickoff`, `characterize`; `git/`: `commit`, `wrap-up`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/pipelines.md`, `commit/sync.md`), read only at that step, so it costs no context otherwise.
+Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `board`, `unblock`, `plugin-feedback`, `kickoff`, `characterize`; `git/`: `commit`, `sync`, `wrap-up`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/pipelines.md`, `implement/sonar.md`), read only at that step, so it costs no context otherwise.
 
 `evals/`: Skill eval suite for `claude plugin eval` (a prompt.md plus graders/*.md per case); runs in CI when the ANTHROPIC_API_KEY secret is set (optivem/claude-skills#87).
 
@@ -36,7 +36,7 @@ The plugin's hooks (`hooks/hooks.json`) handle four events: `SessionStart` (the 
 
 | Blocks | Instead |
 |---|---|
-| Raw `git commit`, `git push`, `git pull` (Bash and PowerShell tools, also `git -C <dir> ...`) | `/optivem:commit` or `/optivem:commit --sync` |
+| Raw `git commit`, `git push`, `git pull` (Bash and PowerShell tools, also `git -C <dir> ...`) | `/optivem:commit` or `/optivem:sync` |
 | `Agent` calls with `isolation: "worktree"` | Run the agent without worktree isolation |
 | `gh api` calls on a `/contents/` path | Clone the repo locally and read the files there |
 | `git checkout -b`, `git switch -c`, `git branch <name>` and `git push` to a branch other than the default one, in a repo whose `branchingStrategy` is `trunk-based` (`guard-branch.sh`; allowed under the other strategies; reading commands like `git branch -a` and `git switch main` pass) | Work on the default branch (optivem/claude-skills#277) |
