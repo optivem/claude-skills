@@ -31,6 +31,11 @@ ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
 ok "says removed and how to fix" "$(grep -q '^\$\.statuses\.selected: removed in 2\.7\.0.*delete it' <<<"$err"; echo $?)"
 ok "not reported as unknown" "$(grep -q 'unknown key' <<<"$err"; [ $? -ne 0 ]; echo $?)"
 
+case=improvementFiling-default
+mkdir -p "$tmp/home/.claude" "$tmp/repo"; git -C "$tmp/repo" init -q
+v="$(HOME="$tmp/home" bash "$scripts/config.sh" --get improvementFiling "$tmp/repo" | tr -d '[:space:]')"
+ok "improvementFiling defaults to auto (optivem/claude-skills#532)" "$([ "$v" = auto ]; echo $?)"
+
 case=refineLimit-min
 run '{"refineLimit":0}'
 ok "below minimum fails" "$([ "$rc" -eq 1 ]; echo $?)"

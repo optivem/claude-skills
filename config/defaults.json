@@ -26,7 +26,7 @@
   "syncCommand": null,
   "actionsStatusCommand": null,
   "improvementRepo": "optivem/claude-skills",
-  "improvementFiling": "ask",
+  "improvementFiling": "auto",
   "pluginAutoUpdate": true,
   "atdd": false,
   "acceptanceTestPaths": [],

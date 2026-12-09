@@ -20,10 +20,10 @@ Never save to Claude Code memory (no `memory_write`, `memory_append`, `memory_st
 
 ## Propose, file on yes
 
-The `improvementFiling` setting (`bash "$S/config.sh" --get improvementFiling`, default `ask`) decides when a draft (below) is filed:
+The `improvementFiling` setting (`bash "$S/config.sh" --get improvementFiling`, default `auto`) decides when a draft (below) is filed:
 
-- **`ask`**: draft each gap as it is noted and carry on; propose the drafts together in the next question batch, or under **Needs your attention** in the hand-back (one line each: title, one line of why, recommended yes), and file each only on the user's yes. In an `--unattended` run (nobody answers) they stay under **Needs your attention** (and in the tracking issue) for the user's yes; none is filed. The first time a run proposes tickets and `~/.claude/optivem.json` has no `improvementFiling` key, it also asks once: *"File plugin improvement tickets without asking from now on? (`auto`; keep `ask` recommended, because each ticket is public)"*, and writes the answer to that file (`ask`, `auto` or `off`); the user can change it there at any time (docs/settings.md).
-- **`auto`**: file each gap as soon as it is noted, without asking, and carry on.
+- **`ask`**: draft each gap as it is noted and carry on; propose the drafts known by then inside the run's one sitting of questions, and the ones found after its last question under **Needs your attention** in the hand-back (one line each: title, one line of why, recommended yes), never in a second dialog; file each only on the user's yes. In an `--unattended` run (nobody answers) they stay under **Needs your attention** (and in the tracking issue) for the user's yes; none is filed. The user opts in to `ask` in their settings or with `/optivem:setup` (docs/settings.md).
+- **`auto`** (the default): file each gap as soon as it is noted, without asking, and carry on.
 - **`off`**: nothing is drafted, proposed or filed.
 
 **Always asked, whatever the setting**: an improvement that needs the user's decision (a design fork, a behaviour change they may not want) or an action only they can do joins the next question batch with a recommended answer, and is filed or done only after their yes. The hand-back lists the filed tickets under FYI. Workers, read-only subagents and skills called with `--defer-questions` return their drafts to the caller, which proposes or files them.
