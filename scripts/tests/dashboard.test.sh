@@ -60,6 +60,22 @@ OPTIVEM_STATUS_SH="$tmp/status-stub.sh" bash "$scripts/dashboard.sh" -C "$tmp/re
 ok $? "status.sh failure still writes the page"
 has "$tmp/f.html" 'status.sh failed (exit 1): boom'; has "$tmp/ferr" 'status.sh failed'
 
+# actionsStatusCommand set: status.sh prints `pipeline custom`; never green unchecked (optivem/claude-skills#615).
+printf 'o/c\tsource\tboard\no/c\tpipeline\tcustom\tgh optivem actions status\n' > "$tmp/c.tsv"
+bash "$scripts/dashboard.sh" --from-tsv "$tmp/c.tsv" --scope-text s --generated g -o "$tmp/c.html" 2>/dev/null
+hasnt "$tmp/c.html" 'class="dot pass"'; has "$tmp/c.html" 'class="dot error"'
+has "$tmp/c.html" 'pipeline: not checked (actionsStatusCommand: gh optivem actions status)'
+# Live: the dashboard resolves `custom` with actions.sh (stubbed) for that repo.
+printf '#!/usr/bin/env bash\nprintf "o/r\\tsource\\tboard\\no/r\\tpipeline\\tcustom\\tgh optivem actions status\\n"\n' > "$tmp/status-custom.sh"
+printf '#!/usr/bin/env bash\n[ "$1 $2" = "--repo o/r" ] || { echo "bad args: $*" >&2; exit 2; }\nprintf "o/r\\tnone\\n"\n' > "$tmp/actions-stub.sh"
+OPTIVEM_STATUS_SH="$tmp/status-custom.sh" OPTIVEM_ACTIONS_SH="$tmp/actions-stub.sh" \
+  bash "$scripts/dashboard.sh" -C "$tmp/repo" -o "$tmp/l.html" 2>/dev/null >/dev/null
+has "$tmp/l.html" 'class="dot none"'; hasnt "$tmp/l.html" 'class="dot pass"'
+printf '#!/usr/bin/env bash\nprintf "o/r\\tfail\\tCI\\tabc1234\\t1\\thttps://github.com/o/r/actions/runs/1\\tuntracked\\n"\n' > "$tmp/actions-red.sh"
+OPTIVEM_STATUS_SH="$tmp/status-custom.sh" OPTIVEM_ACTIONS_SH="$tmp/actions-red.sh" \
+  bash "$scripts/dashboard.sh" -C "$tmp/repo" -o "$tmp/r.html" 2>/dev/null >/dev/null
+has "$tmp/r.html" 'class="dot fail"'
+
 # Bad arguments.
 bash "$scripts/dashboard.sh" --bogus 2>/dev/null; [ $? -eq 2 ]; ok $? "bad argument exits 2"
 

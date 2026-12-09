@@ -20,6 +20,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 status_sh="${OPTIVEM_STATUS_SH:-$here/status.sh}"   # a stub in scripts/tests/dashboard.test.sh
+actions_sh="${OPTIVEM_ACTIONS_SH:-$here/actions.sh}" # the same
 usage() { sed -n '3,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 dir=. out=dashboard.html ws=false json=false repos=() parked="" tsv="" scope_text="" generated=""
@@ -61,6 +62,23 @@ else
     echo "optivem: dashboard: status.sh failed (exit $rc): $err" >&2
     raw="$(printf '(scope)\terror\tstatus.sh failed (exit %s): %s' "$rc" "$err")"
   fi
+  # A repo with `actionsStatusCommand` set gets `pipeline custom <command>` from status.sh, which the page can't read:
+  # ask actions.sh for its fixed fields instead (optivem/claude-skills#615). On failure the `custom` line stays and the
+  # collector shows it as an error, never as green.
+  resolved=""
+  while IFS= read -r line; do
+    IFS=$'\t' read -r r k v _ <<<"$line"
+    if [ "$k" = pipeline ] && [ "$v" = custom ]; then
+      a="$(cd "$dir" && bash "$actions_sh" --repo "$r" 2>/dev/null | tr -d '\r')"
+      if [ $? -eq 0 ] && [ -n "$a" ] && ! grep -qv "^$r"$'\t' <<<"$a"; then
+        line="$(sed "s#^$r"$'\t'"#$r"$'\tpipeline\t'"#" <<<"$a")"
+      else
+        echo "optivem: dashboard: $r: actions.sh could not read the pipelines" >&2
+      fi
+    fi
+    resolved+="$line"$'\n'
+  done <<<"$raw"
+  raw="$resolved"
 fi
 
 # Collector: status.sh's tab-separated facts -> one JSON document.
@@ -82,11 +100,14 @@ def n: (try tonumber catch null);
         source: ([$x[] | select(.[1] == "source") | .[2]] | first // ""),
         errors: ([$x[] | select(.[1] == "error") | .[2]]
                  + [$st[] | select((.[4] | n) == null) | "status \(.[2]): \(.[4])"]
-                 + [$x[] | select(.[1] == "pipeline" and .[2] == "error") | "pipeline: \(.[3:] | join(" "))"]),
+                 + [$x[] | select(.[1] == "pipeline" and .[2] == "error") | "pipeline: \(.[3:] | join(" "))"]
+                 + [$x[] | select(.[1] == "pipeline" and .[2] == "custom") | "pipeline: not checked (actionsStatusCommand: \(.[3:] | join(" ")))"]
+                 + [$x[] | select(.[1] == "pipeline" and (.[2] | IN("pass", "none", "fail", "error", "waiting", "custom") | not)) | "pipeline: unknown state \(.[2])"]),
         buckets: ( [$st[] | select((.[4] | n) != null) | {k: (if .[2] == "(intake)" then "intake" else bucket(.[3]) end), name: .[2], roles: .[3], n: (.[4] | n)}]
                    + (if ($st | length) == 0 and ($pr | length) > 0 then [{k: "backlog", name: "open (priority only)", roles: "backlog", n: ([$pr[] | .[3] | n] | add)}] else [] end)
                    | group_by(.k) | map({key: .[0].k, value: {n: (map(.n) | add), name: .[0].name, roles: .[0].roles}}) | from_entries ),
-        pipeline: (if any($pl[]; . == "fail") then "fail" elif any($pl[]; . == "error") or ($pl | length) == 0 then "error"
+        pipeline: (if any($pl[]; . == "fail") then "fail"
+                   elif any($pl[]; IN("pass", "none", "waiting") | not) or ($pl | length) == 0 then "error"
                    elif all($pl[]; . == "none") then "none" else "pass" end),
         waiting: ([$x[] | select(.[1] == "waiting") | {k: .[2], ref: .[3], title: (.[4] // "")}]),
         failing: ([$x[] | select(.[1] == "pipeline" and .[2] == "fail") | .[3]])
