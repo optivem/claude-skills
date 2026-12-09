@@ -38,4 +38,7 @@ skills="$scripts/../skills/issues"
 grep -q "Script output for the user goes in the message text" "$skills/shared-rules.md"
 check "shared-rules.md Report format: script output for the user goes in the message text" '[ $? -eq 0 ]'
 
+grep -q "verbatim as markdown into your own message" "$skills/implement/SKILL.md"
+check "implement/SKILL.md Progress table: the output is copied into the message" '[ $? -eq 0 ]'
+
 echo "progress.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
