@@ -1,7 +1,7 @@
 ---
 name: refine
-description: Get work ready - research what waits on your judgment and check the top backlog tickets (Done when, size, open questions, splits) first, then ask every question in one sitting, apply the answers and move the tickets to the ready queue for /optivem:implement. Takes refs, --top, --repo (several), --workspace.
-argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--top <N>]"
+description: Get work ready - research what waits on your judgment and check the top backlog tickets (Done when, size, open questions, splits) first, then ask every question in one sitting, apply the answers and move the tickets to the ready queue for /optivem:implement. Takes refs, --top, --repo (several), --workspace, --unattended (keeps the ready queue topped up to readyTarget).
+argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--top <N>] [--unattended]"
 disable-model-invocation: true
 ---
 
@@ -32,6 +32,7 @@ Each decision is its own standalone `AskUserQuestion` (a dialog hides the chat b
 - **`--workspace`**: every repo, ordered by `repoPriority`; what says `--workspace` also holds for several `--repo`.
 - **Issue refs**: `#12`, `api#12`, `my-org/api#12`, or an issue URL; several allowed: only those tickets. A ticket already in the ready queue is checked again and stays there. A ref to a topic (a discussion ticket, a parked decision) discusses just that topic (step 3).
 - **`--top <N>`**: refine at most N backlog tickets this run (overrides the `refineLimit` setting; `null`, the default: no limit).
+- **`--unattended`**: nobody is there; refine just in time, only up to the `readyTarget` setting (see **Unattended** below).
 
 ## Steps
 
@@ -62,7 +63,12 @@ Return: the will-be-ready list with your recommendation, the skipped tickets wit
 
 ## Unattended
 
-In `/optivem:flow --unattended` nobody answers: ask nothing and follow [unattended.md](../unattended.md). A ticket with no open question is refined and moved to ready as usual; one with a question gets it written onto it (unticked, with the recommended answer) and stays in the backlog.
+`/optivem:refine --unattended` (and the refine stage of `/optivem:flow --unattended`) runs with nobody there: ask nothing and follow [unattended.md](../unattended.md). It refines **just in time**, like a team that refines only the next sprint: tickets further down the backlog get reprioritised or closed, so refining them early wastes tokens.
+
+1. **Room in the ready queue**, per repo, before anything else: count the ready queue (`bash "$S/board.sh" -C <clone dir> list ready`, one line per ticket) against `readyTarget` (`bash "$S/config.sh" --get readyTarget <clone dir>`, default 5). At or above it: that repo is **full**: read no ticket, run no pre-flight, and report one line, *"Ready queue full (N of target): nothing to refine"*. Every repo full: hand back that line and stop.
+2. **Candidates**: as step 2, cut to the room left (`readyTarget` minus the ready count; a smaller `--top` or `refineLimit` wins), in priority order. Refs are not taken with `--unattended`.
+3. Skip step 3 (topics need the user: list the open ones under **Needs your attention**) and ask nothing in step 5. The environment's `warn` and `fail` lines go under **Needs your attention** with their fix.
+4. **Per candidate**: a ticket with no open question (a testable Done when already in its body, nothing unanswered) is refined and moved to ready in step 6 as usual; the defaults (already-done closes, refined bodies, sub-issue splits) still apply. A ticket with a question (an open question, a derived Done when, ATDD scenarios to approve) gets each written onto it as an unticked `- [ ]` line with the recommended answer, for `/optivem:unblock` ([unattended.md](../unattended.md)), and stays in the backlog.
 
 ## Hand back
 
