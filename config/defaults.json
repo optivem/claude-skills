@@ -29,6 +29,7 @@
   "improvementRepo": "optivem/claude-skills",
   "improvementFiling": "auto",
   "pluginAutoUpdate": true,
+  "triggerWorkflows": true,
   "atdd": false,
   "acceptanceTestPaths": [],
   "protectedPaths": [],

@@ -36,6 +36,12 @@ mkdir -p "$tmp/home/.claude" "$tmp/repo"; git -C "$tmp/repo" init -q
 v="$(HOME="$tmp/home" bash "$scripts/config.sh" --get improvementFiling "$tmp/repo" | tr -d '[:space:]')"
 ok "improvementFiling defaults to auto (optivem/claude-skills#532)" "$([ "$v" = auto ]; echo $?)"
 
+case=triggerWorkflows-default
+v="$(HOME="$tmp/home" bash "$scripts/config.sh" --get triggerWorkflows "$tmp/repo" | tr -d '[:space:]')"
+ok "triggerWorkflows defaults to true (optivem/claude-skills#607)" "$([ "$v" = true ]; echo $?)"
+run '{"triggerWorkflows":"yes"}'
+ok "triggerWorkflows must be a boolean" "$([ "$rc" -eq 1 ]; echo $?)"
+
 case=refineLimit-min
 run '{"refineLimit":0}'
 ok "below minimum fails" "$([ "$rc" -eq 1 ]; echo $?)"

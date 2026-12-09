@@ -125,6 +125,11 @@
       "default": 5,
       "description": "Fewer tickets than this: /optivem:triage classifies and /optivem:refine pre-flights directly in the session, with no helper subagent (its start-up cost is not worth it for a small set). At or above it, a read-only subagent keeps the evidence reads out of the session. 0 = always a subagent."
     },
+    "triggerWorkflows": {
+      "type": "boolean",
+      "default": true,
+      "description": "true = /optivem:implement may trigger or re-run any GitHub Actions workflow (gh workflow run, gh run rerun), production stages included, as a default when it is the fix for a red pipeline or ticket, and /optivem:setup adds the allow rules for both. false = a prod stage or release workflow run is a hard-to-undo choice: the ticket is deferred with the question."
+    },
     "pluginAutoUpdate": {
       "type": "boolean",
       "default": true,

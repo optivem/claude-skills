@@ -161,6 +161,8 @@ Repo list (`--workspace`): `bash "$S/workspace.sh" --code-workspace`; a default 
 
 The run never asks a question: the user may be away from the start. Mid-run input, recording each decision on its ticket, the two cases that **defer** a ticket (a hard-to-undo choice, a blocked tool call) and how to defer (with its `Layer:` line): read [defer.md](defer.md) at the first decision, mid-run message, deferral or blocked tool call, and follow it.
 
+**Workflow runs are a default** (optivem/claude-skills#607, the `triggerWorkflows` setting, default `true`): triggering or re-running a GitHub Actions workflow (`gh workflow run <workflow> -R <owner/repo>` with its inputs, `gh run rerun <id>`, production stages included) is never a hard-to-undo choice and never defers a ticket. When it is the fix for a red pipeline or a ticket (e.g. re-dispatching a prod stage with an RC tag that exists), run it, list it under **Defaults taken**, and report the run URL (`gh run list -R <owner/repo> --workflow <workflow> --limit 1 --json url`); never wait for CI. With `triggerWorkflows: false` a prod stage or release workflow run is a hard-to-undo choice again (defer.md).
+
 **Denial log**: the plugin's `PermissionDenied` hook appends each call auto mode denied to a log (path: `bash "$S/record-denial.sh" --log <clone dir>`; one JSON line: time, tool_name, summary, reason). After each worker or inline ticket, read it; any line means that ticket hit a blocked tool call: defer it as above, quote the summary and reason in its comment, its progress-table status and **Needs your attention**, then empty the log (`: > <log>`).
 
 ## Tracking issue and notifications
