@@ -418,5 +418,15 @@ check "--write-allow-rules: invalid JSON left as it is, exit 1" '[ "$rc" = 1 ] &
 out="$(bash "$plugin/scripts/preflight.sh" "$repo" --scope 2>&1)"; rc=$?
 check "clone dir before --scope: one-line message, exit 2" '[ "$rc" = 2 ] && [ "$(wc -l <<<"$out")" -eq 1 ] && grep -q "take no clone dir" <<<"$out"'
 
+# Gate commands (optivem/claude-skills#516): a script or tool the gate source names that is gone is a warn line.
+printf 'Gate: `bash scripts/tests/run.sh --changed` and `make test`.\n' > "$repo/CLAUDE.md"
+run
+check "gate: missing script is a warn line naming the file and command" 'grep -q "^warn gate .*: CLAUDE.md: \`bash scripts/tests/run.sh --changed\`: scripts/tests/run.sh not found" <<<"$out"'
+mkdir -p "$repo/scripts/tests"; : > "$repo/scripts/tests/run.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/bin/make"; chmod +x "$tmp/bin/make"
+run
+check "gate: all commands found: ok line, no warn" 'grep -q "^ok gate .*CLAUDE.md: 2 commands found" <<<"$out" && ! grep -q "^warn gate" <<<"$out"'
+rm -f "$tmp/bin/make" "$repo/CLAUDE.md"; rm -rf "$repo/scripts"
+
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

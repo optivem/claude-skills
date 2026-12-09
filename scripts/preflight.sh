@@ -39,6 +39,7 @@
 # trunk-based repo (one `warn stray-branch` line per branch, except branches of open PRs, which fold into one info line: 0 commits ahead = delete command as the fix, else unique work, optivem/claude-skills#278),
 # commits the clone holds that are ahead of its upstream (one `warn unpushed` line naming the count and the oldest
 # commit: the run's first push would send them too, optivem/claude-skills#351),
+# the commands the repo's gate source names (`repo-rules.sh --check-gate`: a missing script or tool is `warn gate`, optivem/claude-skills#516),
 # that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority` (with --scope the first of the repos file),
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
@@ -383,6 +384,19 @@ for d in "${dirs[@]}"; do
   slug="$(slug_of "$top")"
   name="${slug:-$top}"
   check_settings "$top/.claude/optivem.json"
+
+  # Gate commands (optivem/claude-skills#516): a script or tool the gate source names that no longer exists would burn a
+  # worker's retries on a broken gate. repo-rules.sh --check-gate checks them without running anything.
+  if gates="$(bash "$here/repo-rules.sh" --check-gate "$top" 2>&1)"; then
+    while IFS= read -r g; do
+      case "$g" in
+        "warn gate "*) warn "gate $name: ${g#warn gate }; fix: update the gate in that file, or restore the command" ;;
+        "ok gate"*) ok "gate $name:${g#ok gate}" ;;
+      esac
+    done <<<"${gates//$'\r'/}"
+  else
+    info "gate $name: could not check the gate commands (${gates:-no output}); fix: bash scripts/repo-rules.sh --check-gate $top"
+  fi
 
   if $gh_ok && [ -n "$slug" ]; then
     if push="$(gh api "repos/$slug" --jq '.permissions.push // false' 2>/dev/null)"; then

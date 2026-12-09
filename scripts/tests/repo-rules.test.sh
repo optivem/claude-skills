@@ -35,5 +35,19 @@ check "neither: the CI workflows" "source ci .github/workflows/ci.yml .github/wo
 check "nothing at all" "source none" 0 "$tmp/d"
 check "missing directory" "" 2 "$tmp/nope"
 
+# --check-gate (optivem/claude-skills#516): the commands the gate file names exist, nothing is run.
+gd="$tmp/gate"; mkdir -p "$gd/scripts" "$gd/app"; git init -q "$gd"
+printf 'Run `bash scripts/t.sh --all`, `nosuchtoolxyz build`, `./gradlew build` and `go test ./...`.\nAlso `bash scripts/gone.sh test` and `x.sh --check`.\n' > "$gd/CLAUDE.md"
+: > "$gd/scripts/t.sh"; : > "$gd/app/gradlew"; git -C "$gd" add -A 2>/dev/null
+out="$(bash "$scripts/repo-rules.sh" --check-gate "$gd")"; rc=$?
+gc() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n%s\n' "$1" "$out"; fi; }
+gc "check-gate: exit 0" '[ "$rc" -eq 0 ]'
+gc "check-gate: a missing script is a warn line" 'grep -qx "warn gate CLAUDE.md: \`bash scripts/gone.sh test\`: scripts/gone.sh not found" <<<"$out"'
+gc "check-gate: existing scripts and a subfolder's ./gradlew are not flagged" '! grep -q "t.sh\|gradlew" <<<"$out"'
+gc "check-gate: an unknown bare word is not a tool" '! grep -q nosuchtoolxyz <<<"$out"'
+gc "check-gate: a bare file name is skipped" '! grep -q "x.sh" <<<"$out"'
+out="$(bash "$scripts/repo-rules.sh" --check-gate "$tmp/c")"
+gc "check-gate: a ci source has no gate file" '[ "$out" = "ok gate: no gate file to check" ]'
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
