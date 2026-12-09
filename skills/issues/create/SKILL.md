@@ -8,7 +8,7 @@ Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is updated without asking and this skill continues on the new copy).
 
-**Pull first**: before reading any code, bring the target clone up to date with `bash "$S/sync.sh" <clone dir>` (or the `syncCommand` setting, run with that clone as its argument), never a raw `git pull` (the guard blocks it). A clone with uncommitted changes is reported, never stashed by hand.
+**Pull first**: before reading any code, bring the target clone up to date with `bash "$S/sync.sh" <clone dir>` (or the `syncCommand` setting, run inside that clone with no argument: `cd <clone dir> && <syncCommand>`), never a raw `git pull` (the guard blocks it). A clone with uncommitted changes is reported, never stashed by hand.
 
 A failure (CI run, log, stack trace) is filed as a Bug straight away; root-causing it is part of solving it.
 

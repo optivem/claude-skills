@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The implement rules that live only in skill text (implement/SKILL.md, reviewer.md, improvements.md, the implementer
 # agent; refine, triage and the shared rules where they feed implement) are still stated, so an edit can't drop one silently. No network. Run: bash scripts/tests/implement-rules.test.sh
-# Covers: skills/issues/implement/ agents/implementer.md skills/issues/refine/ skills/issues/triage/ skills/issues/shared-rules.md
+# Covers: skills/issues/implement/ agents/implementer.md skills/issues/refine/ skills/issues/triage/ skills/issues/shared-rules.md skills/issues/create/SKILL.md docs/settings.md
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 impl="$src/skills/issues/implement"
@@ -53,6 +53,13 @@ has "implement points to the shared Pull first" "[shared-rules.md](../shared-rul
 
 has "refine points to the shared Pull first" "[shared-rules.md](../shared-rules.md) → **Pull first**): before step 1" "$refine/SKILL.md"
 has "triage points to the shared Pull first" "[shared-rules.md](../shared-rules.md) → **Pull first**): before step 1" "$src/skills/issues/triage/SKILL.md"
+
+has "syncCommand runs inside the clone" "run **inside** that clone with no argument" "$shared"
+for f in "$impl/SKILL.md" "$shared" "$src/skills/issues/create/SKILL.md" "$src/docs/settings.md"; do
+  if grep -qE "syncCommand[^.]*(with (that|the) clone as its argument|path as its argument)" "$f"; then
+    fail=$((fail + 1)); echo "FAIL: ${f#"$src"/} still passes the clone to syncCommand as an argument"
+  else pass=$((pass + 1)); fi
+done
 
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
