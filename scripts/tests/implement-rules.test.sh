@@ -26,14 +26,14 @@ has "worker brief names the protected paths" "its globs as \`Protected paths:\`"
 has "implementer leaves protected paths alone" "**Protected paths**" "$src/agents/implementer.md"
 
 # optivem/claude-skills#513: deferral comments and plugin-gap drafts name the failing layer.
-has "deferral comment names the layer" "Layer: skill text | context | script | loop | setting" "$impl/SKILL.md"
+has "deferral comment names the layer" "Layer: skill text | context | script | loop | setting" "$impl/defer.md"
 has "plugin-gap draft names the layer" "Layer: skill text | context | script | loop | setting" "$impl/improvements.md"
 
 # optivem/claude-skills#405: a background run keeps its progress in the tracking issue body; it pushes only on a deferral
 # or a stop, never per ticket or per cycle.
-has "background run: progress in the tracking issue body" "routine progress lives in the **tracking issue body** only" "$impl/SKILL.md"
-has "background run: no per-cycle print or push" "Nothing is printed or pushed per ticket or per cycle" "$impl/SKILL.md"
-has "background run: push only on a deferral or a stop" "only when **a ticket is deferred** (at that ticket's end" "$impl/SKILL.md"
+has "background run: progress in the tracking issue body" "routine progress lives in the **tracking issue body** only" "$impl/tracking.md"
+has "background run: no per-cycle print or push" "Nothing is printed or pushed per ticket or per cycle" "$impl/tracking.md"
+has "background run: push only on a deferral or a stop" "only when **a ticket is deferred** (at that ticket's end" "$impl/tracking.md"
 
 # optivem/claude-skills#543: refine writes a Touches: line; prework.sh exposes it; implement forms lanes from it.
 has "refine pre-flight drafts the Touches: line" "draft one \`Touches: <likely files / build unit>\` line" "$refine/SKILL.md"
@@ -62,14 +62,14 @@ for f in "$impl/SKILL.md" "$shared" "$src/skills/issues/create/SKILL.md" "$src/d
 done
 
 # optivem/claude-skills#407: implement keeps looping, picking up tickets refine readies, and names the stop it hit.
-has "implement has a Keep looping section" "## Keep looping" "$impl/SKILL.md"
-has "the loop waits with await-ready.sh" 'bash "$S/await-ready.sh" -C <clone dir> --closed' "$impl/SKILL.md"
-has "the wait runs in the background" "run_in_background: true\` (it may wait up to 30 minutes" "$impl/SKILL.md"
-has "stop: no progress" "\`stop no-progress: <why>\`" "$impl/SKILL.md"
-has "stop: budget" "\`stop budget: <why>\`" "$impl/SKILL.md"
-has "stop: idle 30 minutes" "\`stop idle: <why>\`: no new ready ticket for 30 minutes" "$impl/SKILL.md"
-has "the hand-back names the stop" "Loop stopped: idle 30 min | no progress | budget used up" "$impl/SKILL.md"
-has "a script-started run is one cycle" "a script-started run (\`OPTIVEM_RUN=script\`) is always one cycle" "$impl/SKILL.md"
+has "implement has a Keep looping section" "## Keep looping" "$impl/end-of-run.md"
+has "the loop waits with await-ready.sh" 'bash "$S/await-ready.sh" -C <clone dir> --closed' "$impl/end-of-run.md"
+has "the wait runs in the background" "run_in_background: true\` (it may wait up to 30 minutes" "$impl/end-of-run.md"
+has "stop: no progress" "\`stop no-progress: <why>\`" "$impl/end-of-run.md"
+has "stop: budget" "\`stop budget: <why>\`" "$impl/end-of-run.md"
+has "stop: idle 30 minutes" "\`stop idle: <why>\`: no new ready ticket for 30 minutes" "$impl/end-of-run.md"
+has "the hand-back names the stop" "Loop stopped: idle 30 min | no progress | budget used up" "$impl/end-of-run.md"
+has "a script-started run is one cycle" "a script-started run (\`OPTIVEM_RUN=script\`) is always one cycle" "$impl/end-of-run.md"
 
 # optivem/claude-skills#522: refine orders its questions by theme, asks a shared decision once, checks each theme.
 has "refine list is ordered by theme" "**ordered by theme**" "$refine/SKILL.md"
