@@ -63,7 +63,8 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket in optivem/claude-skills, from any repo, with the session's context (skill used, plugin version, quoted output) added for you |
 | `/optivem:refine` | Get work ready; `--repo`, `--label`, `--workspace`, `--top` |
 | `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--unattended` |
-| `/optivem:walk` | Walk through the open human tickets (actions only you can do) one by one; `--repo`, `--workspace` |
+| `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--repo`, `--workspace` |
+| `/optivem:walk` | Renamed to /optivem:unblock; `--repo`, `--workspace` |
 | `/optivem:commit` | Commit, pull and push the current repo or every dirty repo in the workspace (--repo/--paths for a surgical commit); `--repo`, `--paths`, `--yes`, `--sync`, `--all` |
 | `/optivem:wrap-up` | Wrap up work safely |
 | `/optivem:audit-tokens` | Review skills, agents, commands and CLAUDE.md files for token waste and propose edits that keep their behaviour but cost fewer tokens; `--apply`, `--dry-run` |
