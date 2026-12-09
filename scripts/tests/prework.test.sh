@@ -19,7 +19,7 @@ issue() { jq -nc --arg b "$2" --arg s "$3" --arg t "$4" --argjson a "$5" --argjs
   '{number: $ARGS.positional[0]|tonumber, created_at: "2026-01-01T00:00:00Z", comments: (if ($ARGS.positional[0]|tonumber) >= 7 then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
     assignees: ($a | map({login: .})), labels: ($l | map({name: .}))}' --args "$1"; }
 case "$path" in
-  repos/o/r/issues/1) issue 1 $'## Why\nx\n\n## Done when\n- it works\n' open Bug '["me"]' '["parked"]' ;;
+  repos/o/r/issues/1) issue 1 $'## Why\nx\n\nTouches: scripts/a.sh, skills/b/SKILL.md \n\n## Done when\n- it works\n' open Bug '["me"]' '["parked"]' ;;
   repos/o/r/issues/2) issue 2 $'## Why\nx\n\n## Open questions\n- [ ] which one?\n- [x] other\n\n## Decisions\n- a\n\nNot before: 9.0.0\n' open "" '[]' '[]' ;;
   repos/o/r/issues/3) issue 3 $'## Done when\r\n- ok\r\n\r\n## Open questions\r\n- [x] answered\r\n\r\nNot before: 1.0.0\r\n' open Task '[]' '[]' ;;
   repos/o/r/issues/5) issue 5 $'**Why**: x
@@ -34,6 +34,8 @@ case "$path" in
 - a
 ' open "" '[]' '[]' ;;
   repos/o/r/issues/6) issue 6 $'**Why**: x
+
+**Touches**: lib/ (one Go package)
 
 **Done when**: it works
 
@@ -83,11 +85,14 @@ ok "#1 refined, no marker" "$([ "$(field 1 '[.done_when,.refined,.not_before.ver
 ok "#2 not refined: no Done when, one unticked question, Decisions present" "$([ "$(field 2 '[.done_when,.open_questions,.decisions,.refined]|join("|")')" = 'false|1|true|false' ]; echo $?)"
 ok "#2 waiting on 9.0.0" "$([ "$(field 2 '[.not_before.version,.not_before.verdict]|join("|")')" = '9.0.0|waiting' ]; echo $?)"
 ok "#3 CRLF body: refined, released marker, no type issue" "$([ "$(field 3 '[.refined,.not_before.verdict,.type]|join("|")')" = 'true|released|Task' ]; echo $?)"
+ok "#1 touches: the Touches: line, trimmed" "$([ "$(field 1 .touches)" = 'scripts/a.sh, skills/b/SKILL.md' ]; echo $?)"
+ok "#2 no Touches: line: null" "$([ "$(field 2 '.touches == null')" = true ]; echo $?)"
 ok "#4 closed" "$([ "$(field 4 .state)" = closed ]; echo $?)"
 ok "#4 no blockers, outside false" "$([ "$(field 4 '[(.blockers|length),.outside]|join("|")')" = '0|false' ]; echo $?)"
 
 run 5 6
 ok "bold headings: #5 done_when, 1 open question, decisions" "$([ "$(field 1 '[.done_when,.open_questions,.decisions,.refined]|join("|")')" = 'true|1|true|false' ]; echo $?)"
+ok "bold headings: #6 **Touches**: line" "$([ "$(field 2 .touches)" = 'lib/ (one Go package)' ]; echo $?)"
 ok "bold headings: #6 refined, Steps checkbox not counted" "$([ "$(field 2 '[.done_when,.open_questions,.refined]|join("|")')" = 'true|0|true' ]; echo $?)"
 
 run 7 8 9 1

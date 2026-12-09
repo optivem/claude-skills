@@ -15,6 +15,8 @@
 #    "unparked":bool (an `unlabeled parked` event is newer than the latest own-people park comment: the user removed the
 #    label to have it worked, so it is never parked again), "removed_labels":[...] (labels whose latest event is
 #    `unlabeled` and that it lacks now: a label someone removed, never added back)
+#    "touches":null|"<text>" (the body's `Touches:` line written by /optivem:refine, optivem/claude-skills#543: the
+#    likely files / build unit, which implement forms lanes from; a bold `**Touches**:` too; null when absent)
 # A ticket with open_questions > 0 and decisions true needs the judgment of whether its Decisions answer them.
 # What stays judgment (the caller's): already done, size, lanes, whether the Done when is testable. Comments are read here only for
 # `reparked`/`unparked` (own people, one call, only for a ticket with comments), events for `unparked`/`removed_labels` (one call); anything else is comments.sh. A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
@@ -114,11 +116,15 @@ for arg in "${refs[@]}"; do
             | (if $stop == null then $rest else $rest[:$stop] end)
             | map(select(test("^[[:space:]]*[-*][[:space:]]+\\[ \\]"))) | length end) as $nq
     | ([$l[] | select(heading("done when"))] | length > 0) as $dw
+    | ([$l[] | select(test("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:"; "i"))
+        | sub("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:([*][*])?[[:space:]]*"; ""; "i") | sub("[[:space:]]+$"; "")
+        | select(length > 0)] | .[0]) as $touches
     | {ref: $ref, state: .state, assignees: [.assignees[].login], labels: [.labels[].name],
        type: (.type.name // ""), outside: ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not),
        blockers: $blockers, nb: (.body | not_before),
        done_when: $dw, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
-       refined: ($dw and $nq == 0), reparked: $reparked, unparked: $unparked, removed_labels: $removed}' <<<"$issue")"
+       refined: ($dw and $nq == 0), reparked: $reparked, unparked: $unparked, removed_labels: $removed,
+       touches: $touches}' <<<"$issue")"
 
   nb="$(jq -r '.nb // ""' <<<"$line")"
   verdict=none
