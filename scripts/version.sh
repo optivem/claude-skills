@@ -10,6 +10,8 @@
 #        version.sh gh-optivem   install gh-optivem (`gh optivem`) when missing, upgrade it when stale; prints one
 #                             `gh-optivem: installed <v> | <old> → <new> | up to date (<v>) | warning: ...` line; exits 0
 #                             (the --check --hook form does this too, at most once an hour, unless pluginAutoUpdate is false)
+#        version.sh gh-optivem --check   read-only: gh_optivem=<v|none>, gh_optivem_latest=<v> and
+#                             gh_optivem_status=missing|stale|current|unknown (also part of the plain version.sh output)
 #        version.sh --check   cheap stale check for the SessionStart hook and each skill's first step: one curl (3s) of
 #                             plugin.json on main, cached in ${TMPDIR:-/tmp}/optivem-version-<installed> for 5 minutes
 #                             (short, so a release made during a session is seen by the next skill run, optivem/claude-skills#157);
@@ -22,7 +24,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest="$here/../.claude-plugin/plugin.json"
 
-usage() { echo "Usage: version.sh [update | gh-optivem | --check [--hook | --status]]" >&2; exit 2; }
+usage() { echo "Usage: version.sh [update | gh-optivem [--check] | --check [--hook | --status]]" >&2; exit 2; }
 
 # jq on Windows ends lines with CRLF; strip the CR so values compare and build URLs cleanly.
 jqr() { jq -er "$@" | tr -d '\r'; }
@@ -61,6 +63,17 @@ gh_optivem_versions() {
   fi
   echo "gh_optivem=$inst"
   echo "gh_optivem_latest=$latest"
+  # missing | stale (older than the latest release) | current | unknown (gh missing or a read failed), for
+  # /optivem:setup's prerequisites (optivem/claude-skills#449).
+  local st=unknown
+  if [ "$inst" = none ]; then st=missing
+  elif [ -n "$inst" ] && [ -n "$latest" ]; then
+    if [ "${inst#v}" = "${latest#v}" ] || [ "$(printf '%s
+%s
+' "${inst#v}" "${latest#v}" | sort -V | tail -n1)" = "${inst#v}" ]; then st=current
+    else st=stale; fi
+  fi
+  echo "gh_optivem_status=$st"
 }
 
 # The installed version: this copy's manifest when it is the plugin cache; run from a clone (the plugin's own
@@ -274,6 +287,7 @@ case "$#:${1:-}" in
   0:) check ;;
   1:update) update ;;
   1:gh-optivem) gh_optivem ;;
+  2:gh-optivem) [ "$2" = --check ] || usage; gh_optivem_versions ;;
   1:--check) quick_check ;;
   2:--check) case "$2" in --hook|--status) quick_check "$2" ;; *) usage ;; esac ;;
   *) usage ;;

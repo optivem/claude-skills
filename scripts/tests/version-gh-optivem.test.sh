@@ -2,7 +2,8 @@
 # Tests for version.sh keeping gh-optivem current (optivem/claude-skills#501) with a stubbed `gh` and `curl` (on PATH):
 # `version.sh gh-optivem` installs it when missing, upgrades it when stale, says when it is current, and turns a failure
 # (or no gh at all) into a warning line with exit 0; the session-start hook does the same at most once an hour, stays
-# silent when gh-optivem is current, and does nothing when pluginAutoUpdate is false. No network.
+# silent when gh-optivem is current, and does nothing when pluginAutoUpdate is false; `version.sh gh-optivem --check`
+# says missing, stale, current or unknown without changing anything. No network.
 # Run: bash scripts/tests/version-gh-optivem.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -97,6 +98,20 @@ check "version: gh-optivem not installed" 'grep -qx "gh_optivem=none" <<<"$out"'
 reset; installed v1.7.1; : > "$STUB_DIR/api-fail"
 out="$(bash "$scripts/version.sh")"; rc=$?
 check "version: latest release unreadable is empty, not an error" 'grep -qx "gh_optivem_latest=" <<<"$out" && [ $rc -eq 0 ]'
+
+# version.sh gh-optivem --check (read-only, /optivem:setup, optivem/claude-skills#449): missing, stale, current, unknown.
+reset
+out="$(bash "$scripts/version.sh" gh-optivem --check)"
+check "gh-optivem --check: missing" 'grep -qx "gh_optivem_status=missing" <<<"$out" && [ ! -f "$STUB_DIR/calls" ]'
+reset; installed v1.7.1
+out="$(bash "$scripts/version.sh" gh-optivem --check)"
+check "gh-optivem --check: stale (v1.7.1 < v1.7.2)" 'grep -qx "gh_optivem_status=stale" <<<"$out" && [ ! -f "$STUB_DIR/calls" ]'
+reset; installed v1.7.2
+out="$(bash "$scripts/version.sh" gh-optivem --check)"
+check "gh-optivem --check: current" 'grep -qx "gh_optivem_status=current" <<<"$out"'
+reset; installed v1.7.1; : > "$STUB_DIR/api-fail"
+out="$(bash "$scripts/version.sh" gh-optivem --check)"
+check "gh-optivem --check: latest unreadable is unknown" 'grep -qx "gh_optivem_status=unknown" <<<"$out"'
 
 echo "version-gh-optivem: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
