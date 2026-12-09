@@ -1,6 +1,6 @@
 ---
 name: create
-description: Create tickets - get work onto the board by turning an idea, bug, failure (CI run, log, stack trace), hand-off, list, transcript, or a question worth discussing (a discussion ticket) into GitHub issues in the repos that will do the work.
+description: Turn an idea, bug or failure into tickets - get work onto the board from an idea, bug, failure (CI run, log, stack trace), hand-off, list, transcript, or a question worth discussing (a discussion ticket), as issues in the repos that do the work.
 argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list | transcript or path to one] [--repo <owner/repo|name|path>] [--type bug|feature|story|task|spike|discussion] [--priority P0|P1|P2|P3] [--defer-questions]"
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Check the optivem plugin's prerequisites and create or update its settings files (user and repo), working out values from the board and workspace; apply a one-sentence settings change.
+description: Check prerequisites and set up the plugin settings - checks the optivem plugin's prerequisites and writes its settings files (user and repo), working out values from the board and workspace; applies a one-sentence settings change.
 argument-hint: "[repo-dir | --repo <name>... | --workspace] [--user-only | --repo-only] | \"<change>\""
 disable-model-invocation: true
 ---

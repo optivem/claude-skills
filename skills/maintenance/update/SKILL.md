@@ -1,6 +1,6 @@
 ---
 name: update
-description: Update the optivem plugin to the latest version on main and confirm the new version.
+description: Update the optivem plugin to the latest version - from main, then confirm the new version.
 disable-model-invocation: true
 ---
 

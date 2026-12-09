@@ -1,6 +1,6 @@
 ---
 name: plugin-feedback
-description: File feedback on the optivem plugin as a ticket in optivem/claude-skills, from any repo, with the session's context (skill used, plugin version, quoted output) added for you. No approval step.
+description: File feedback on the optivem plugin as a ticket - from any repo, with the session's context (skill used, plugin version, quoted output) added for you. Files it in optivem/claude-skills, no approval step.
 argument-hint: "<what was wrong or what you want>"
 disable-model-invocation: true
 ---

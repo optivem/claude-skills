@@ -1,6 +1,6 @@
 ---
 name: audit-tokens
-description: Review skills, agents, commands and CLAUDE.md files for token waste and propose edits that keep their behaviour but cost fewer tokens. Works from any repo: audits the current repo and `~/.claude/`; accepts paths and an optional load-frequency weight.
+description: Find token waste in skills, agents and CLAUDE.md files - review them and propose edits that keep behaviour but cost fewer tokens. Works from any repo: audits the current repo and `~/.claude/`; accepts paths and an optional load-frequency weight.
 argument-hint: "[paths or globs] [--apply] [--dry-run] [\"<file> runs ~N× per ticket\"]"
 disable-model-invocation: true
 ---

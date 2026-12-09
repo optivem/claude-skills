@@ -1,6 +1,6 @@
 ---
 name: wrap-up
-description: Wrap up work safely - stop background tasks, commit and push everything, leave Resume notes on each touched ticket, and say whether it is safe to /clear.
+description: Wrap up work safely before you stop - stop background tasks, commit and push everything, leave Resume notes on each touched ticket, and say whether it is safe to /clear.
 disable-model-invocation: true
 ---
 

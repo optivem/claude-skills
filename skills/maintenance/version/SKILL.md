@@ -1,6 +1,6 @@
 ---
 name: version
-description: Print the optivem plugin version this session runs, the version on main, whether an update is waiting, and the installed and latest gh-optivem.
+description: Show the optivem plugin version and whether an update waits - prints the version this session runs, the version on main, and the installed and latest gh-optivem.
 disable-model-invocation: true
 ---
 
