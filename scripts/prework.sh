@@ -53,7 +53,10 @@ clone_of() {
   bash "$here/workspace.sh" "$dir" 2>/dev/null | awk -v r="$1" '$1 == r { print $2; exit }' || true
 }
 
-rc_all=0
+# Resolve every ref first (a bad one is exit 2 before any call), then read the tickets in parallel (at most $jobs at a time,
+# optivem/claude-skills#574) and print their lines in the order of the arguments.
+jobs="${PREWORK_JOBS:-6}"
+repos=(); nums=()
 for arg in "${refs[@]}"; do
   case "$arg" in
     https://github.com/*/*/issues/*) a="${arg#https://github.com/}"; repo="${a%%/issues/*}"; num="${a##*/issues/}"; num="${num%%[/?#]*}" ;;
@@ -62,11 +65,16 @@ for arg in "${refs[@]}"; do
     *) echo "optivem: '$arg' is not an issue ref (owner/repo#N, an issue URL, or #N)" >&2; exit 2 ;;
   esac
   [[ "$num" =~ ^[0-9]+$ ]] || { echo "optivem: '$arg' is not an issue ref (owner/repo#N, an issue URL, or #N)" >&2; exit 2; }
-  ref="$repo#$num"
+  repos+=("$repo"); nums+=("$num")
+done
 
+# One ticket: prints its JSON line, returns 1 when it could not be read. Runs in its own subshell (own errf).
+one() {
+  local repo="$1" num="$2" ref="$1#$2" errf
+  errf="$(mktemp)"; trap 'rm -f "$errf"' EXIT
   if ! issue="$(ghs api "repos/$repo/issues/$num" 2>"$errf")"; then
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the issue: " + $e)}'
-    rc_all=1; continue
+    return 1
   fi
   blockers="$(ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --paginate \
     --jq '[.[] | select(.state == "open") | ((.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring))]' 2>/dev/null | jq -sc 'add // []')" || blockers='[]'
@@ -83,7 +91,7 @@ for arg in "${refs[@]}"; do
   if ! events="$(ghs api --paginate "repos/$repo/issues/$num/events" \
       --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: (.label.name // ""), at: .created_at}' \
       2>"$errf" | jq -sc '.')"; then
-    jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the events"}'; rc_all=1; continue
+    jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the events"}'; return 1
   fi
   [ -n "$events" ] || events='[]'
   removed="$(jq -c --argjson cur "$(jq -c '[.labels[].name]' <<<"$issue")" \
@@ -91,7 +99,7 @@ for arg in "${refs[@]}"; do
   if [ "$(jq '.comments // 0' <<<"$issue")" -gt 0 ]; then
     if ! own="$(ghs api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, body: (.body // "")}' \
         2>"$errf" | jq -sc '.')"; then
-      jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the comments"}'; rc_all=1; continue
+      jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the comments"}'; return 1
     fi
     defer_re='^[[:space:]]*(Not refined|Deferred|Parked)'
     lastdefer="$(jq -r --arg re "$defer_re" '[.[] | select(.body | test($re; "i")) | .at] | max // ""' <<<"$own")"
@@ -103,7 +111,7 @@ for arg in "${refs[@]}"; do
       owner="${repo%%/*}"; name="${repo#*/}"
       if ! edited="$(ghs api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){lastEditedAt}}}' \
           -f o="$owner" -f r="$name" -F n="$num" --jq '.data.repository.issue.lastEditedAt // ""' 2>"$errf")"; then
-        jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the last body edit"}'; rc_all=1; continue
+        jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the last body edit"}'; return 1
       fi
       base="$(printf %s "$edited" | tr -d '[:cntrl:]')"; [ -n "$base" ] || base="$(jq -r .created_at <<<"$issue")"
       jq -e --arg base "$base" '.at > $base' <<<"$last" >/dev/null && redeferred=true
@@ -155,5 +163,20 @@ for arg in "${refs[@]}"; do
     fi
   fi
   jq -c --arg v "$verdict" '(.nb) as $nb | del(.nb) | .not_before = {version: $nb, verdict: $v}' <<<"$line"
+  return 0
+}
+
+work="$(mktemp -d)"; trap 'rm -rf "$work"; rm -f "$errf"' EXIT
+pids=()
+for i in "${!refs[@]}"; do
+  if [ "$i" -ge "$jobs" ]; then wait "${pids[$((i - jobs))]}" || true; fi
+  ( one "${repos[$i]}" "${nums[$i]}" ) >"$work/$i.out" 2>"$work/$i.err" & pids[$i]=$!
+done
+rc_all=0
+for i in "${!refs[@]}"; do
+  rc=0; wait "${pids[$i]}" || rc=$?
+  cat "$work/$i.out"; cat "$work/$i.err" >&2
+  [ "$rc" -ne 5 ] || exit 5
+  [ "$rc" -eq 0 ] || rc_all=1
 done
 exit "$rc_all"

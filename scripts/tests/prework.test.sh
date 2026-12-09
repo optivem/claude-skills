@@ -18,6 +18,7 @@ while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path=
 issue() { jq -nc --arg b "$2" --arg s "$3" --arg t "$4" --argjson a "$5" --argjson l "$6" \
   '{number: $ARGS.positional[0]|tonumber, title: ("T" + $ARGS.positional[0]), created_at: "2026-01-01T00:00:00Z", comments: (($ARGS.positional[0]|tonumber) as $n | if $n >= 7 and $n <= 11 then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
     assignees: ($a | map({login: .})), labels: ($l | map({name: .}))}' --args "$1"; }
+[ "$path" = repos/o/r/issues/1 ] && sleep 1  # the first ticket is the slowest: order must not follow finishing time
 case "$path" in
   repos/o/r/issues/1) issue 1 $'## Why\nx\n\nTouches: scripts/a.sh, skills/b/SKILL.md \n\n## Done when\n- it works\n' open Bug '["me"]' '["deferred"]' ;;
   repos/o/r/issues/2) issue 2 $'## Why\nx\n\n## Open questions\n- [ ] which one?\n- [x] other\n\n## Decisions\n- a\n\nNot before: 9.0.0\n' open "" '[]' '[]' ;;
@@ -145,6 +146,13 @@ run
 ok "no refs: exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 run nonsense
 ok "bad ref: exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
+
+run 1 2 3 4 5 6 7 8
+ok "parallel read keeps the argument order though #1 is slowest (got $(jq -r .ref <<<"$out" | tr -d '\r' | tr '\n' ' '))" "$([ "$(jq -r .ref <<<"$out" | tr -d '\r' | tr '\n' ' ')" = 'o/r#1 o/r#2 o/r#3 o/r#4 o/r#5 o/r#6 o/r#7 o/r#8 ' ]; echo $?)"
+PREWORK_JOBS=2 run 1 2 3 4 5
+ok "bounded to 2 jobs: five lines in order (got $rc)" "$([ "$rc" -eq 0 ] && [ "$(jq -r .ref <<<"$out" | tr -d '\r' | tr '\n' ' ')" = 'o/r#1 o/r#2 o/r#3 o/r#4 o/r#5 ' ]; echo $?)"
+run 2 o/r#99 3
+ok "an unreadable ticket in the middle keeps its place, exit 1 (got $rc)" "$([ "$rc" -eq 1 ] && [ "$(field 2 .ref)" = 'o/r#99' ] && [ "$(field 3 .ref)" = 'o/r#3' ]; echo $?)"
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
