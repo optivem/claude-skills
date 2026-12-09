@@ -26,7 +26,7 @@ A worker runs in the foreground unless the session has other work on separate fi
 
 ## Layout
 
-Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `board`, `unblock`, `plugin-feedback`; `git/`: `commit`, `wrap-up`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/pipelines.md`, `commit/sync.md`), read only at that step, so it costs no context otherwise.
+Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `board`, `unblock`, `plugin-feedback`, `kickoff`; `git/`: `commit`, `wrap-up`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/pipelines.md`, `commit/sync.md`), read only at that step, so it costs no context otherwise.
 
 `evals/`: Skill eval suite for `claude plugin eval` (a prompt.md plus graders/*.md per case); runs in CI when the ANTHROPIC_API_KEY secret is set (optivem/claude-skills#87).
 
