@@ -15,6 +15,7 @@ export OPTIVEM_BOARD_SH="$tmp/bin/board.sh" OPTIVEM_PRIORITY_SH="$tmp/bin/priori
 cat > "$OPTIVEM_BOARD_SH" <<'SH'
 #!/usr/bin/env bash
 [ "${1:-}" = -C ] && shift 2
+if [ "$*" = "list ready" ]; then [ -z "${STUB_READY_RC:-}" ] || exit "$STUB_READY_RC"; cat "$STUB_DIR/ready.txt" 2>/dev/null; exit 0; fi
 [ -z "${STUB_BOARD_RC:-}" ] || exit "$STUB_BOARD_RC"
 echo "$*" > "$STUB_DIR/board.args"
 cat "$STUB_DIR/board.jsonl"
@@ -101,6 +102,23 @@ echo "0 1" > "$STUB_DIR/issue-4"; : > "$STUB_DIR/blockers-4"
 run; want "a closed blocker (not in the open list) does not drop" "o/r#4${tab}P0${tab}four
 o/r#5${tab}P2${tab}five"
 touch "$STUB_DIR/gh-fail"; run; rc_is 1 "a failed first-pass read is an error"; rm -f "$STUB_DIR/gh-fail"
+# --to-target (optivem/claude-skills#489): the cut is readyTarget minus the ready count; a full queue reads nothing.
+printf 'PVTI_a #10 a\nPVTI_b #11 b\nPVTI_c #12 c\nPVTI_d #13 d\n' > "$STUB_DIR/ready.txt"
+run --to-target; rc_is 0 "--to-target with room 1"; want "default readyTarget 5, 4 ready: 1 needed" "o/r#4${tab}P0${tab}four"
+echo '{"readyTarget": 6}' > "$repo/.claude/optivem.json"
+run --to-target; want "readyTarget 6, 4 ready: 2 needed" "o/r#4${tab}P0${tab}four
+o/r#5${tab}P2${tab}five"
+run --to-target --top 1; want "a smaller --top wins" "o/r#4${tab}P0${tab}four"
+echo '{"readyTarget": 4}' > "$repo/.claude/optivem.json"
+rm -f "$STUB_DIR/board.args"; touch "$STUB_DIR/gh-fail"
+run --to-target; rc_is 0 "full queue"; want "full queue prints nothing" ""
+grep -q "ready queue full (4 of 4)" "$tmp/err" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: full queue says so on stderr, got: $(cat "$tmp/err")"; }
+[ ! -f "$STUB_DIR/board.args" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: full queue must not list the backlog"; }
+rm -f "$STUB_DIR/gh-fail" "$repo/.claude/optivem.json"
+STUB_READY_RC=4 run --to-target; rc_is 0 "--to-target with no board"; want "no board: the cut is readyTarget" "o/r#4${tab}P0${tab}four
+o/r#5${tab}P2${tab}five"
+STUB_READY_RC=1 run --to-target; rc_is 1 "a failed ready count is an error"
+echo '{"readyTarget": 0}' > "$repo/.claude/optivem.json"; run --to-target; rc_is 1 "readyTarget 0 is an error"; rm "$repo/.claude/optivem.json"
 : > "$STUB_DIR/board.jsonl"; run; rc_is 0 "empty backlog"; want "empty backlog prints nothing" ""
 
 printf '%s passed, %s failed\n' "$pass" "$fail"

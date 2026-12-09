@@ -5,10 +5,14 @@
 # read, the split parents (open sub-issues) and the tickets blocked by an open issue that is not a candidate of this run,
 # directly or through a candidate that is itself dropped: one REST read per candidate (its dependency and sub-issue
 # counts), plus its blocked-by list only when it has blockers. The cut comes after the drop.
-# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped]
+# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped] [--to-target]
 #   -C <dir>    the clone (default: the current directory)
 #   --top <N>   at most N tickets (overrides refineLimit)
 #   --with-skipped  also print the dropped tickets, after the others, with a 4th column: "skipped: <reason>"
+#   --to-target only what is needed to fill the ready queue to the `readyTarget` setting (optivem/claude-skills#489):
+#               the cut is readyTarget minus the ready count (`board.sh list ready`; a smaller --top or refineLimit
+#               wins). A full queue prints nothing and reads no ticket (stderr: "ready queue full (N of T)"). With
+#               no board (exit 3, 4 or 5) the ready queue can't be counted: the cut is readyTarget.
 # Source: `board.sh list intake --json` (optivem/claude-skills#387: the Backlog items plus board items with no Status and
 # open issues not on the board; label mode: the backlog) (board or label mode); when it exits 3, 4 or 5 (no board: opted out, none,
 # unreachable), `priority.sh open-list` instead, which has no status, so tickets already refined are not dropped here.
@@ -18,18 +22,19 @@
 # Exit codes: 0 ok, 1 error (a script failed: the message says which), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '8,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"          # stubs in scripts/tests/next-refine.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 
-dir=. top="" skipped=false
+dir=. top="" skipped=false totarget=false
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage ;;
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --top) [ -n "${2:-}" ] || usage; top="$2"; shift 2 ;;
     --with-skipped) skipped=true; shift ;;
+    --to-target) totarget=true; shift ;;
     *) usage ;;
   esac
 done
@@ -38,6 +43,21 @@ if [ -z "$top" ]; then
   [ "$top" != null ] || top=""
 fi
 [ -z "$top" ] || [[ "$top" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: '$top' is not a count of tickets (a whole number, 1 or more)" >&2; exit 2; }
+
+# --to-target: the room left in the ready queue caps the cut; a full queue stops here, before any ticket is read.
+if $totarget; then
+  target="$(bash "$here/config.sh" --get readyTarget "$dir" | tr -d '\r')" || die "could not read the readyTarget setting (config.sh failed)"
+  [[ "$target" =~ ^[1-9][0-9]*$ ]] || die "the readyTarget setting '$target' is not a count of tickets (a whole number, 1 or more)"
+  ready="$(bash "$board_sh" -C "$dir" list ready)"; rc=$?
+  case "$rc" in
+    0) n="$(tr -d '\r' <<<"$ready" | grep -c .)" ;;
+    3|4|5) n=0 ;;
+    *) die "could not count the ready queue (board.sh exit $rc)" ;;
+  esac
+  room=$((target - n))
+  if [ "$room" -le 0 ]; then echo "ready queue full ($n of $target)" >&2; exit 0; fi
+  [ -n "$top" ] && [ "$top" -le "$room" ] || top="$room"
+fi
 
 out="$(bash "$board_sh" -C "$dir" list intake --json)"; rc=$?
 case "$rc" in
