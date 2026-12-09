@@ -40,12 +40,14 @@ Weigh each finding by how often its cost is paid:
 
 Never count as waste: a rule that changes behaviour, a safety or approval gate, or a guard against a known past mistake. Shorten its wording, but keep it.
 
+**Prove a no-op before removing it** (optivem/claude-skills#512): a line you suspect changes nothing is proposed for removal only with a before/after check as its evidence, never on judgment alone. Run the same scenario with and without the line: a case from `evals/` that covers the step, or one run of the step itself. The outputs match: propose removing it, naming the check and its result. They differ: it is a rule, keep it. No check you can run: report it as **unproven**, not as waste, and don't remove it.
+
 ## Steps
 
 1. List the files in scope with their size (characters ÷ 4 ≈ tokens), split into always-loaded and on-run parts, with each file's included files and weight.
 2. Read each file once and note findings. Compare files against each other for duplication. Run `bash "${CLAUDE_SKILL_DIR}/../../../scripts/inline-commands.sh" <files in scope>` once: it lists every inline command (raw `gh`/`jq`/`git` spans, command chains, fenced bash blocks) as `file:line kind snippet`, with `count <file> N` lines and a total. Each line is a **Could be a script** finding: give it a proposed script or subcommand (an existing script's where one fits), or a one-line reason to keep it inline (e.g. a one-word call); report the counts per file and each `file:line`.
 3. Report a table, biggest saving first: file, finding, proposed edit, estimated tokens saved, and when it is paid (always / per run / runtime). Add totals.
-4. Flag any edit that could change behaviour, and say how.
+4. Flag any edit that could change behaviour, and say how. A removal of a suspected no-op line carries its before/after check (see above) in the table's finding.
 5. With `--apply`, or once the user approves, make the edits with small surgical replacements, not whole-file rewrites, and re-list the new sizes. Leave anything the user excluded. Never edit files outside the given scope.
 6. **File** every finding not applied in this run (none with `--dry-run`), so it outlives the session: one ticket per repo that owns the files, its findings as a `- [ ]` checklist (finding, proposed edit, tokens saved, when paid). Findings flagged in step 4 go in a separate ticket per repo, labelled `discussion`, each with its recommendation, and are listed under **Needs your attention**. Route by owner:
    - the plugin's files (when run in its repo): per `skills/issues/implement/improvements.md` (Draft and File), as `/audit-goal` does: `bash "$S/improve.sh" search` first and `plus-one` a match, otherwise `improve.sh file --type Task "audit-tokens: <summary>" <body-file>` (`$S`: `"${CLAUDE_SKILL_DIR}/../../../scripts"`, the plugin's scripts; add the `discussion` label afterwards with `bash "$S/issue.sh" label <repo>#<N> discussion`);
