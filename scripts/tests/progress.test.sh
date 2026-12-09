@@ -20,6 +20,8 @@ check "overall line: 1 of 4 (25%), tokens, pace-based time left" 'head -1 <<<"$o
 check "lane written on first row only" 'grep -q "^| docs | o/r#1 " <<<"$out" && grep -q "^|  | o/r#2 " <<<"$out" && grep -q "^| scripts | o/r#4 " <<<"$out"'
 check "finished row: elapsed 10m and sha" 'grep -q "o/r#1 | First | sonnet | 10m | done | 10m | 5000 | abc1234 |" <<<"$out"'
 check "running row: elapsed to now (1m)" 'grep -q "o/r#2 | Second | sonnet | 30m | running | 1m |" <<<"$out"'
+out="$(bash "$scripts/progress.sh" "$tmp/s1" --now 1700 --summary)"
+check "--summary: only the overall line (optivem/claude-skills#544)" '[ "$out" = "1 of 4 (25%) done, 5000 tokens, ~30m left" ]'
 
 { row "a" o/r#1 "One" sonnet small queued "" "" - ""
   row "a" o/r#2 "Two" sonnet big queued "" "" - ""
