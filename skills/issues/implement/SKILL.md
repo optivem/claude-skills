@@ -217,7 +217,7 @@ Use the `PushNotification` tool at these milestones: **ticket done**, **failure*
 
 ## Tracking issue
 
-One issue per run, titled `Implement run <YYYY-MM-DD>`: the body's first line is `Last audit: <YYYY-MM-DD | never>`, carried over from the previous tracking issues (the newest one that has the line; none: `never`): `bash "$S/issue.sh" last-audit <tracking repo>`.
+One issue per run, titled `Implement run <YYYY-MM-DD>`: the body's first line is `Last audit: <YYYY-MM-DD | never> (/optivem:board --audit, which looks for Claude Code features the workflow doesn't use yet; offered monthly)` (the explanation answers what the line means; `issue.sh last-audit` reads only the `Last audit: <date | never>` prefix, optivem/claude-skills#519), carried over from the previous tracking issues (the newest one that has the line; none: `never`): `bash "$S/issue.sh" last-audit <tracking repo>`.
 
 `/optivem:board --audit` updates it to the audit's date in the newest tracking issue. Then the body is a checklist of the tickets in solve order (`- [ ] owner/repo#N title`), ticked with `bash "$S/issue.sh" set-body <owner/repo>#<N> <file>` (changing only the checkboxes and the table) as each ticket finishes; below the checklist it holds the current progress table, rewritten each time it is reprinted, so the run can be followed from a phone. Its creation is a default. **Where**: the `strategyRepo` setting; when it is null, the run's repo (`--workspace`: the first repo by `repoPriority`, else alphabetical (a scope.json scope: the first repo of its list); step 0's `tracking` line names it); `"none"`: no tracking issue. If that repo can't take issues (no access, issues turned off), the run has no tracking issue: say so once in the summary.
 

@@ -10,6 +10,9 @@ export PATH="$tmp/bin:$PATH" HOME="$tmp/home"; mkdir -p "$HOME"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
+if [ -n "${STUB_SEARCH:-}" ] && [[ "$*" == *search/issues* ]]; then
+  while [ $# -gt 0 ]; do [ "$1" = --jq ] && { jq -r "$2" "$STUB_SEARCH"; exit; }; shift; done
+fi
 case "$*" in
   "api -X DELETE repos/o/r/issues/9/labels/nope") echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   "api user --jq .login") echo me ;;
@@ -42,6 +45,13 @@ case="create";  run create o/r "T" "$tmp/f.md" human P1; ok "call" "$(called 'ap
 case="bad ref"; run body nope; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 case="unknown"; run frob x; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 case="last-audit"; run last-audit o/t; ok "query" "$(called 'in:title "Implement run"')"
+# optivem/claude-skills#519: the date is read from the old bare line and from the explained one.
+printf '%s' '{"items":[{"body":"Last audit: 2026-11-30 (/optivem:board --audit, which looks for Claude Code features the workflow does not use yet; offered monthly)\n- [ ] o/t#1"},{"body":"Last audit: 2026-10-01"}]}' >"$tmp/s1.json"
+printf '%s' '{"items":[{"body":"no line"},{"body":"Last audit: 2026-10-01\r\n- [x] o/t#2"}]}' >"$tmp/s2.json"
+printf '%s' '{"items":[{"body":"Last audit: never (/optivem:board --audit, which looks for Claude Code features the workflow does not use yet; offered monthly)"}]}' >"$tmp/s3.json"
+case="last-audit explained"; STUB_SEARCH="$tmp/s1.json" run last-audit o/t; ok "date from the explained line (got $out)" "$([ "$out" = 2026-11-30 ]; echo $?)"
+case="last-audit old form"; STUB_SEARCH="$tmp/s2.json" run last-audit o/t; ok "date from the bare line (got $out)" "$([ "$out" = 2026-10-01 ]; echo $?)"
+case="last-audit never explained"; STUB_SEARCH="$tmp/s3.json" run last-audit o/t; ok "never (got $out)" "$([ "$out" = never ]; echo $?)"
 case="was-unlabeled"; run was-unlabeled o/r#1 discussion; ok "yes (stub prints a line)" "$([ "$out" = yes ]; echo $?)"; ok "events call" "$(called 'issues/1/events')"
 case="view";    run view o/r#1; ok "call" "$(called 'api repos/o/r/issues/1 --jq .title')"
 case="open";    run open o/r; ok "paginated" "$(called 'api --paginate repos/o/r/issues?state=open&per_page=100')"; ok "no PRs" "$(called 'select(.pull_request | not)')"
