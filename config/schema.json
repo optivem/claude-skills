@@ -249,7 +249,8 @@
       "additionalProperties": false,
       "description": "Limits of /optivem:implement",
       "properties": {
-        "maxRetries": { "type": "integer", "minimum": 0, "description": "Fixes of a confirmed review finding (retries) before the ticket is deferred" }
+        "maxRetries": { "type": "integer", "minimum": 0, "description": "Fixes of a confirmed review finding (retries) before the ticket is deferred" },
+        "maxTickets": { "type": "integer", "minimum": 1, "description": "Most tickets one session's run finishes (closed or deferred) before it hands off to a fresh session at the next clean boundary" }
       }
     },
     "largeContextTokens": {

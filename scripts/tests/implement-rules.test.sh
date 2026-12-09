@@ -115,5 +115,19 @@ has "hand-back: a gating human ticket is linked blocked-by" 'bash "$S/link.sh" b
 has "setup: an unanswered confirm becomes a human ticket" "**An unanswered confirm** (optivem/claude-skills#572)" "$src/skills/maintenance/setup/SKILL.md"
 has "unblock walks the human tickets" "--label human" "$src/skills/issues/unblock/SKILL.md"
 
+# optivem/claude-skills#558: one session's run is bounded (implement.maxTickets, default 30): it stops at the next clean boundary and hands off.
+has "implement: the session bound is a setting" '**Session bound** (`implement.maxTickets`, default 30; optivem/claude-skills#558)' "$impl/SKILL.md"
+has "session bound: stops between tickets, never mid-ticket" "never mid-ticket" "$impl/SKILL.md"
+has "session bound: an interactive run prints the bare /clear line" "the bare \`/clear\`, then \`/optivem:implement\` line" "$impl/SKILL.md"
+has "session bound: a script-started run ends its cycle with continue" "\`optivem-cycle: continue\`" "$impl/SKILL.md"
+has "settings doc names implement.maxTickets" '"maxTickets": 30' "$src/docs/settings.md"
+tmpc="$(mktemp -d)"; git -C "$tmpc" init -q; mkdir -p "$tmpc/.claude" "$tmpc/home"
+got="$(HOME="$tmpc/home" bash "$src/scripts/config.sh" --get implement.maxTickets "$tmpc" | tr -d '\r')"
+if [ "$got" = 30 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: implement.maxTickets defaults to 30 (got '$got')"; fi
+echo '{"implement":{"maxTickets":12}}' > "$tmpc/.claude/optivem.json"
+got="$(HOME="$tmpc/home" bash "$src/scripts/config.sh" --get implement.maxTickets "$tmpc" | tr -d '\r')"; kept="$(HOME="$tmpc/home" bash "$src/scripts/config.sh" --get implement.maxRetries "$tmpc" | tr -d '\r')"
+if [ "$got" = 12 ] && [ "$kept" = 2 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: the repo setting changes maxTickets (got '$got') and keeps the other implement keys (maxRetries '$kept')"; fi
+rm -rf "$tmpc"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
