@@ -5,7 +5,8 @@
 # Usage: version.sh           print installed=<v>, latest=<v>, status=up-to-date|update-available
 #        version.sh update    update the plugin, print old=<v>, running=<v> (only when the copy this session runs is
 #                             not <old>), installed=<v>, path=<install path>, new_settings=<keys>
-#                             (if any) and a `gh-optivem: ...` line (gh-optivem installed or upgraded, see below); then
+#                             (if any), `drift <kind> <repo>: <what>` lines (read-only setup drift check of the new copy over
+#                             the repos in scope; none when nothing is needed, optivem/claude-skills#582) and a `gh-optivem: ...` line (gh-optivem installed or upgraded, see below); then
 #                             run /reload-plugins, or follow <install path>'s skill files in this session
 #        version.sh gh-optivem   install gh-optivem (`gh optivem`) when missing, upgrade it when stale; prints one
 #                             `gh-optivem: installed <v> | <old> → <new> | up to date (<v>) | warning: ...` line; exits 0
@@ -193,7 +194,7 @@ quick_check() {
     done
     [ "$waited" -lt 100 ] && { trap "rm -rf '$lock'" EXIT; }
     [ "$(registry_version)" = "$latest" ] && return 0
-    local new="" where="on this computer"
+    local drift="" new="" where="on this computer"
     [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && where="in this container"
     if out="$(update 2>&1)"; then
       new="$(printf '%s\n' "$out" | sed -n 's/^installed=//p')"; path="$(printf '%s\n' "$out" | sed -n 's/^path=//p')"
@@ -205,6 +206,9 @@ quick_check() {
       # update() also installed or upgraded gh-optivem: say so unless it was already current.
       gh_note="$(printf '%s\n' "$out" | grep '^gh-optivem: ' | grep -v '^gh-optivem: up to date' | tail -n1)" || gh_note=""
       [ -z "$gh_note" ] || line="$line $gh_note."
+      # Unattended: the drift items are only reported, nothing is written (optivem/claude-skills#582).
+      drift="$(printf '%s\n' "$out" | grep '^drift ' | sed 's/^drift //' | paste -sd';' - | sed 's/;/; /g')" || drift=""
+      [ -z "$drift" ] || line="$line Needs your attention after the update (nothing was changed; /optivem:update or /optivem:setup applies them): $drift."
     else
       out="$(printf '%s\n' "$out" | grep '^optivem:' | tail -n1)"
       line="optivem plugin $installed: a newer version is out, the latest is $latest on main, but the automatic update failed${out:+ ($out)}. $how"
@@ -279,6 +283,9 @@ update() {
     added="$(comm -13 <(settings_keys "$here/../config/defaults.json") <(settings_keys "$path/config/defaults.json") | paste -sd, -)"
     [ -n "$added" ] && echo "new_settings=$added"
   fi
+  # The read-only setup drift check of the new copy over the repos in scope (optivem/claude-skills#582): one
+  # `drift <kind> <repo>: <what>` line per step the new version needs; nothing printed when none. Writes nothing.
+  [ -f "$path/scripts/preflight.sh" ] && bash "$path/scripts/preflight.sh" --drift --scope 2>/dev/null | tr -d '\r' | grep '^drift ' || true
   gh_optivem
   echo "Run /reload-plugins to load the new version."
 }

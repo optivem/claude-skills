@@ -448,5 +448,26 @@ run
 check "gate: all commands found: ok line, no warn" 'grep -q "^ok gate .*CLAUDE.md: 2 commands found" <<<"$out" && ! grep -q "^warn gate" <<<"$out"'
 rm -f "$tmp/bin/make" "$repo/CLAUDE.md"; rm -rf "$repo/scripts"
 
+# --drift (optivem/claude-skills#582): read-only; silent when nothing is needed, one line per needed step otherwise.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *repos/a/b/labels/deferred*) [ -z "${STUB_PARKED:-}" ] ;;
+  *repos/a/b/labels/parked*) [ -n "${STUB_PARKED:-}" ] ;;
+  *) exit 1 ;;
+esac
+SH
+printf '{"permissions":{"allow":["Bash(bash */scripts/commit.sh*)","Bash(bash */scripts/sync.sh*)","Bash(bash */scripts/close.sh*)","Bash(bash */scripts/issue.sh*)"]}}
+' > "$HOME/.claude/settings.json"
+drift() { out="$(bash "$plugin/scripts/preflight.sh" --drift "$repo" 2>&1)"; }
+drift
+check "--drift, nothing needed: prints nothing" '[ -z "$out" ]'
+STUB_PARKED=1 drift
+check "--drift, parked but no deferred: one label-rename line" '[ "$(wc -l <<<"$out")" -eq 1 ] && grep -q "^drift label-rename repo: the .parked. label should be .deferred." <<<"$out"'
+rm -f "$HOME/.claude/settings.json"
+drift
+check "--drift, allow rules missing: one allow-rules line" 'grep -q "^drift allow-rules repo: missing allow rules: Bash(bash \*/scripts/commit.sh\*)" <<<"$out"'
+check "--drift writes nothing" '[ ! -e "$HOME/.claude/settings.json" ]'
+
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

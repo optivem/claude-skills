@@ -4,7 +4,7 @@
 # from this session: report it once, ask nothing), `warn <check>: ...` (the run continues without it, and the user can
 # fix it now: ask) or `fail <check>: ...` (the run can't work).
 #
-# Usage: preflight.sh [--workspace | --scope] [clone-dir...] | preflight.sh --needs|--allow-rules [clone-dir...]
+# Usage: preflight.sh [--workspace | --scope] [clone-dir...] | preflight.sh --needs|--allow-rules [clone-dir...] | preflight.sh --drift [--scope] [clone-dir...]
 #   clone-dir    the repos to check (default: the current directory's repo)
 #   --workspace  check every repo in `workspace.sh --code-workspace`, and list folders named there with no clone
 #   --scope      the same for the repos of `workspace.sh --scope` (the default scope: the repos file), in its order
@@ -15,6 +15,9 @@
 #   --allow-rules  only print the allow rules these repos' commits, syncs and closes need that no settings file has yet, one
 #                per line (the plugin's commit, sync and close scripts, plus `Bash(<command>*)` for a custom commitCommand or
 #                syncCommand), for /optivem:setup to write into ~/.claude/settings.json; nothing printed: all there; exit 0
+#   --drift      read-only setup drift check after a plugin update (optivem/claude-skills#582): one `drift <kind> <repo>: <what>` line per
+#                step the repos still need (`allow-rules`, `label-rename` parked -> deferred, `pipeline-bug` stale), nothing printed when
+#                none is needed; writes nothing; exit 0
 #   --write-allow-rules <settings.json>  merge the rules read from stdin (one per line, e.g. --allow-rules' output) into
 #                permissions.allow of that file (created when missing; de-duplicated; every other key kept; written through a
 #                temp file); exit 1: the file is not valid JSON (left as it is)
@@ -56,13 +59,14 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { sed -n '7,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-ws=false scope=false needs_mode=false rules_mode=false write_allow="" dirs=()
+ws=false scope=false needs_mode=false rules_mode=false drift_mode=false write_allow="" dirs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --workspace) ws=true; shift ;;
     --scope) ws=true; scope=true; shift ;;
     --needs) needs_mode=true; shift ;;
     --allow-rules) rules_mode=true; shift ;;
+    --drift) drift_mode=true; shift ;;
     --write-allow-rules) [ $# -ge 2 ] || usage; write_allow="$2"; shift 2 ;;
     -h|--help) usage ;;
     -*) usage ;;
@@ -327,6 +331,22 @@ if $ws; then
   done < <(bash "$here/workspace.sh" --missing $($scope && echo --scope) 2>/dev/null)
 fi
 [ ${#dirs[@]} -gt 0 ] || dirs=(.)
+
+# --drift (optivem/claude-skills#582): what the repos still need after a plugin update, read-only and silent when nothing is.
+if $drift_mode; then
+  for d in "${dirs[@]}"; do
+    top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || continue
+    name="$(basename "$top")"; slug="$(slug_of "$top")"
+    r="$(lacks_rules "$top" | paste -sd, - | sed 's/,/, /g')"
+    [ -z "$r" ] || echo "drift allow-rules $name: missing allow rules: $r"
+    if [ -n "$slug" ] && ! gh api "repos/$slug/labels/deferred" >/dev/null 2>&1 && gh api "repos/$slug/labels/parked" >/dev/null 2>&1; then
+      echo "drift label-rename $name: the 'parked' label should be 'deferred' (gh label edit parked --name deferred -R $slug; its tickets keep it)"
+    fi
+    pb="$(bash "$here/pipeline-bug-workflow.sh" --check "$top" 2>/dev/null)"
+    case "$pb" in stale\ *) echo "drift pipeline-bug $name: the pipeline-bug caller is stale (${pb#stale })" ;; esac
+  done
+  exit 0
+fi
 
 plugin_slug="$(jq -r '.repository // empty' "$here/../.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' \
   | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')"
