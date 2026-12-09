@@ -25,7 +25,7 @@ case "$path" in
 esac
 cat <<'JSON' | jq -r "$filter"
 [
- {"number":1,"title":"old plain","author_association":"MEMBER","body":"Why\r\nNot before: 3.0.0\r\n","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
+ {"number":1,"title":"old plain","comments":3,"author_association":"MEMBER","body":"Why\r\nNot before: 3.0.0\r\n","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
  {"number":2,"title":"urgent","author_association":"MEMBER","body":"- **Not before:** `v2.6.0` (the release)","labels":[{"name":"P0"},{"name":"human"}],"assignees":[],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
  {"number":3,"title":"a PR","author_association":"MEMBER","labels":[],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
  {"number":4,"title":"taken","author_association":"MEMBER","body":"mentions Not before: 9.0.0 mid-line","labels":[{"name":"P1"}],"assignees":[{"login":"someone"}],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
@@ -57,6 +57,7 @@ ok "workable: false for human and decision issues (#2, #6, #10: the line is outs
 ok "not_before: the version of the body's 'Not before:' line (CRLF, bold, backtick, v prefix), null without one or mid-line" \
   "$(jq -e -s 'map([.number, .not_before]) == [[2, "2.6.0"], [4, null], [1, "3.0.0"], [6, null], [7, null], [8, null], [9, null], [10, null], [11, null], [5, null]]' <<<"$out" >/dev/null; echo $?)"
 ok "outside accounts (NONE, and CONTRIBUTOR with a from-users label) are outside, not workable, not_before null; members are not outside"   "$(jq -e -s 'map(select(.number == 7 or .number == 8)) as $o | ($o | length == 2 and all(.outside and (.workable | not))) and (map(select(.number < 7)) | all(.outside | not)) and ($o[0].author_association == "NONE")' <<<"$out" >/dev/null; echo $?)"
+ok "comments: the comment count is carried (3 on #1, 0 where the list has none)" "$(jq -e -s '(map(select(.number == 1))[0].comments == 3) and (map(select(.number == 2))[0].comments == 0)' <<<"$out" >/dev/null; echo $?)"
 ok "the body itself is not carried" "$(jq -e -s 'all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
 
 # open-list --body --out <file> (optivem/claude-skills#454): bodies kept, an outside account's dropped, one summary line

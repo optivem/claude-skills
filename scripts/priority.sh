@@ -5,7 +5,7 @@
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list [--body] [--out <file>]  every open issue (no PRs) by priority, then oldest, as
 #                                                        one JSON object per line (JSON Lines): {number, title,
-#                                                        priority, labels, assignees, created_at, updated_at, workable,
+#                                                        priority, labels, assignees, created_at, updated_at, comments (the count), workable,
 #                                                        not_before, author_association, outside} (workable: unassigned,
 #                                                        not labelled deferred, human or decision (a decision whose ## Decisions say No longer a decision is workable), and not opened by an
 #                                                        outside account: a ticket a worker may take; not_before:
@@ -125,7 +125,7 @@ case "$cmd" in
     items="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
       --jq '.[] | select(.pull_request | not) | {number, title,
               priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
-              labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, body, author_association}')" \
+              labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, comments: (.comments // 0), body, author_association}')" \
       || die "could not list the open issues of $repo"
     tmp_list="$(mktemp)"
     if [ -n "$items" ]; then
