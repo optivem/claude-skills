@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/status.sh with a stubbed `gh` (on PATH) and board.sh (OPTIVEM_BOARD_SH): the board, label and
-# priority sources, the waiting list and the last implement run. No network. Run: bash scripts/tests/status.test.sh
+# priority sources, the waiting list, the post-close stability line and the last implement run. No network. Run: bash scripts/tests/status.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -25,6 +25,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$path" in
+  repos/*/issues/events\?*) f="$STUB_DIR/events.json" ;;
+  repos/*/issues\?state=all*) f="$STUB_DIR/all.json" ;;
   repos/*/issues\?*) f="$STUB_DIR/issues.json" ;;
   search/issues*) f="$STUB_DIR/search.json" ;;
   *) echo "gh stub: unexpected path $path" >&2; exit 1 ;;
@@ -165,5 +167,38 @@ ok "[$case] exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "[$case] the file order is kept (r3 before r2)" "$([ "$(grep -n "^o/r3${tab}" <<<"$out" | head -1 | cut -d: -f1)" -lt "$(grep -n "^o/r2${tab}" <<<"$out" | head -1 | cut -d: -f1)" ]; echo $?)"
 ! grep -q "^o/r${tab}" <<<"$out"; ok "[$case] an unlisted repo is left out" $?
 unset OPTIVEM_REPOS_FILE
+
+# Post-close stability (optivem/claude-skills#504): tickets closed in the last 7 days, reopened since, and pipeline
+# Bugs filed in those days naming one of them.
+case="stability"
+ago() { date -u -d "$1 days ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$1"d +%Y-%m-%dT%H:%M:%SZ; }
+mv "$STUB_DIR/issues.off" "$STUB_DIR/issues.json"
+cat > "$STUB_DIR/events.json" <<JSON
+[
+ {"event": "closed", "created_at": "$(ago 2)", "issue": {"number": 10}},
+ {"event": "reopened", "created_at": "$(ago 1)", "issue": {"number": 10}},
+ {"event": "closed", "created_at": "$(ago 3)", "issue": {"number": 11}},
+ {"event": "closed", "created_at": "$(ago 10)", "issue": {"number": 12}},
+ {"event": "reopened", "created_at": "$(ago 1)", "issue": {"number": 12}},
+ {"event": "closed", "created_at": "$(ago 1)", "issue": {"number": 13, "pull_request": {}}},
+ {"event": "labeled", "created_at": "$(ago 1)", "issue": {"number": 14}}
+]
+JSON
+cat > "$STUB_DIR/all.json" <<JSON
+[
+ {"number": 20, "title": "Pipeline red: ci on main", "created_at": "$(ago 1)", "body": "Commit abc1234 (o/r#11)"},
+ {"number": 21, "title": "Pipeline red: ci", "created_at": "$(ago 1)", "body": "Commit names #12"},
+ {"number": 22, "title": "Pipeline red: lint", "created_at": "$(ago 1)", "body": "Commit names #110"},
+ {"number": 23, "title": "Not a pipeline bug", "created_at": "$(ago 1)", "body": "names #11"},
+ {"number": 24, "title": "Pipeline red: e2e", "created_at": "$(ago 1)", "body": "names o/other#11"}
+]
+JSON
+run; ok "[$case] exit 0 (got $rc)" "$rc"
+has "stability${tab}2${tab}1${tab}1${tab}#10,#20"
+echo '[]' > "$STUB_DIR/events.json"; echo '[]' > "$STUB_DIR/all.json"
+run; has "stability${tab}0${tab}0${tab}0${tab}"
+rm -f "$STUB_DIR/events.json"
+run; has "stability${tab}error${tab}could not read the issue events"
+
 echo "status: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

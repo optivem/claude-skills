@@ -15,6 +15,10 @@
 #   pipeline  <actions.sh fields: pass | none | error <msg> | fail <workflow> <sha7> <run-id> <url> tracked <#N,..> <run|title|body-weak|error> | untracked [stale <N>d] | waiting <workflow> <sha7> <run-id> <url> <env> <N>h overdue|ok>
 #   pipeline  custom  <command>                      actionsStatusCommand is set: run it instead
 #   waiting  <decision|discussion|parked|human|review|qa>  #<N>  <title>
+#   stability  <closed>  <reopened>  <bugs>  <refs>  post-close stability (optivem/claude-skills#504): of the tickets closed
+#                in the last 7 days, how many were reopened after closing and how many pipeline Bugs ("Pipeline red: "
+#                titles) filed in those days name one of them (#N); <refs> the reopened tickets and the Bugs, comma-
+#                separated (empty when none). `stability error <message>` when the events can't be read
 #   last-run  #<N>  <open|closed>  <ticked>/<boxes>  <title>   in the tracking repo (strategyRepo; none: no line)
 #   error  <message>                                 the repo couldn't be read; the others are still checked
 # Exit codes: 0 ok (errors per repo are output lines), 1 no repo, 2 bad arguments.
@@ -108,6 +112,25 @@ one() {
   if [ -n "$cmd" ]; then say pipeline custom "$cmd"
   else bash "$here/actions.sh" --repo "$path" 2>/dev/null | awk -v r="$repo" 'BEGIN { FS = OFS = "\t" } $1 == r { $1 = r OFS "pipeline" } 1'
   fi
+
+  # Post-close stability: issue events (closed / reopened) and the issues touched in the last 7 days.
+  local cutoff ev bugs
+  cutoff="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-7d +%Y-%m-%dT%H:%M:%SZ)"
+  if ev="$(ghs api --paginate "repos/$repo/issues/events?per_page=100" --jq '.[] | select(.event == "closed" or .event == "reopened")
+        | select(.issue.pull_request | not) | {e: .event, n: .issue.number, t: .created_at}' 2>/dev/null)"      && bugs="$(ghs api --paginate "repos/$repo/issues?state=all&since=$cutoff&per_page=100" --jq '.[] | select(.pull_request | not)
+        | select(.title | startswith("Pipeline red: ")) | {n: .number, t: .created_at, text: (.title + "
+" + (.body // ""))}' 2>/dev/null)"; then
+    jqr -n --arg r "$repo" --arg c "$cutoff" --argjson ev "$(jq -s . <<<"$ev")" --argjson b "$(jq -s . <<<"$bugs")" '
+      ($ev | map(select(.e == "closed" and .t >= $c))) as $cl
+      | ($cl | map(.n) | unique) as $closed
+      | [$closed[] as $n | ([$cl[] | select(.n == $n) | .t] | min) as $at
+         | select(any($ev[]; .e == "reopened" and .n == $n and .t > $at)) | $n] as $reopened
+      | ($r | ascii_downcase | gsub("\\."; "\\.")) as $re
+      | [$b[] | select(.t >= $c) | . as $x | ($x.text | ascii_downcase) as $t
+         | select(any($closed[]; . as $n | $x.n != $n
+             and ($t | test("(^|[^0-9a-z_/])#\($n)([^0-9]|$)") or test("(^|[^0-9a-z_.-])\($re)#\($n)([^0-9]|$)"))))] as $bug
+      | "\($r)	stability	\($closed | length)	\($reopened | length)	\($bug | length)	\(($reopened | map("#\(.)")) + ($bug | map("#\(.n)")) | join(","))"'
+  else say stability error "could not read the issue events"; fi
 
   # Waiting on the user, from the same list.
   jqr -s --arg r "$repo" "$nld_jq"'.[] | . as $i
