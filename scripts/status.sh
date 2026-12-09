@@ -20,6 +20,9 @@
 #                titles) filed in those days name one of them (#N); <refs> the reopened tickets and the Bugs, comma-
 #                separated (empty when none). `stability error <message>` when the events can't be read
 #   last-run  #<N>  <open|closed>  <ticked>/<boxes>  <title>   in the tracking repo (strategyRepo; none: no line)
+#   run  <ref>  <ticked>/<total>  <stale|ok>  <kind>  <age>h  <title>   an open run ticket of the tracking repo (label `run`, run-ticket.sh runs, optivem/claude-skills#600); stale: no update for longer than the runStaleHours setting
+#   run-item  <run ref>  <done|open>  <ref>  <title and outcome>   a ticket on that run's checklist
+#   run  error  <message>                            the open runs couldn't be read
 #   error  <message>                                 the repo couldn't be read; the others are still checked
 # Exit codes: 0 ok (errors per repo are output lines), 1 no repo, 2 bad arguments.
 set -uo pipefail
@@ -155,6 +158,13 @@ done <<<"$list"
 track="$(cfg_get strategyRepo "$dir")"
 [ "$track" = none ] && exit 0
 [ -n "$track" ] || track="$first_repo"
+# The open runs (one query), then the last run.
+run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests/status.test.sh
+if runs="$(bash "$run_ticket_sh" -C "$dir" runs --repo "$track" 2>&1)"; then
+  [ -z "$runs" ] || tr -d '\r' <<<"$runs" | awk -v t="$track" 'BEGIN { FS = OFS = "\t" } { if ($1 == "item") $1 = "run-item"; print t, $0 }'
+else
+  printf '%s\trun\terror\t%s\n' "$track" "$(tr -d '\r' <<<"$runs" | head -n1)"
+fi
 gh api -X GET search/issues -f q="repo:$track is:issue in:title \"Implement run\"" -f sort=created -f per_page=1 \
   --jq '.items[] | [.number, .state, ((.body // "") | [scan("(?m)^\\s*- \\[[ xX]\\]")] | length),
          ((.body // "") | [scan("(?m)^\\s*- \\[[xX]\\]")] | length), .title]

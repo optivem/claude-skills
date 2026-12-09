@@ -8,19 +8,27 @@
 #        run-ticket.sh [-C <dir>] tick <run> <ticket> <outcome> tick the ticket's item, ending it with ` - <outcome>`
 #        run-ticket.sh [-C <dir>] close <run> --summary <text>  comment the summary, then close the run ticket
 #        run-ticket.sh [-C <dir>] close <run> --failed <what>   comment what failed or cut the run off, leave it open
+#        run-ticket.sh [-C <dir>] runs [--json] [--repo <owner/repo>] [--stale-hours <N>]
+#                                                               the open run tickets with their tickets (one query)
 # <kind> is implement, refine or unblock; the title is `<Kind> run <date>` and the body lists the run kind, session,
 # computer, start time and the checklist of tickets (`- [ ] <owner/repo#N> <title>`). <run> and <ticket> are owner/repo#N.
 # open prints the run's ref (<owner/repo>#N). The repo is --repo, else the homeRepo setting when it exists, else
 # strategyRepo, else the clone's own repo; strategyRepo `none` means no run tickets (exit 3). The `run` label is
 # created in that repo when missing. The session defaults to $CLAUDE_SESSION_ID (the body says `not known` without
 # one), the computer to the host name. A run that fails or is cut off is never closed as if finished: close --failed.
-# REST only (gh api). The links are a checklist and comments, not sub-issues.
+# runs lists the open `run` tickets of the run-record repo in one REST query, each with its checklist and a stale flag:
+# no update for more than --stale-hours (default: the runStaleHours setting, 6): a run that died without closing.
+# --json: one object per run {ref, title, kind, session, computer, started, updated_at, age_hours, stale, ticked,
+# total, items: [{ref, title, done, outcome}]}; the text form (the board's "In a run" section, optivem/claude-skills#600):
+#   run<TAB><run ref><TAB><ticked>/<total><TAB>stale|ok<TAB><kind><TAB><age>h<TAB><title>
+#   item<TAB><run ref><TAB>done|open<TAB><ticket ref><TAB><title and outcome>
+# (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api). The links are a checklist and comments, not sub-issues.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 run tickets are off (strategyRepo: none), 5 as lib.sh (session block).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 dir=.
@@ -145,6 +153,49 @@ case "$cmd" in
         ;;
       *) usage ;;
     esac
+    ;;
+  runs)
+    json=0 repo="" hours=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --json) json=1; shift ;;
+        --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
+        --stale-hours) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; hours="$2"; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    [ -n "$repo" ] || repo="$(run_repo)"
+    if [ -z "$hours" ]; then
+      hours="$(bash "$here/config.sh" --get runStaleHours "$dir" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
+      [[ "$hours" =~ ^[0-9]+$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours"
+    fi
+    raw="$(ghs api --paginate "repos/$repo/issues?state=open&labels=run&per_page=100" \
+      --jq '.[] | select(.pull_request | not) | {number, title, updated_at, body: (.body // "")}')" \
+      || die "could not list the open run tickets of $repo"
+    [ -n "$raw" ] || exit 0
+    out="$(jq -c -s --arg r "$repo" --argjson h "$hours" --argjson now "${RUN_TICKET_NOW:-0}" '
+      def epoch: capture("^(?<y>[0-9]+)-(?<m>[0-9]+)-(?<d>[0-9]+)T(?<H>[0-9]+):(?<M>[0-9]+):(?<S>[0-9]+)") | map_values(tonumber)
+        | (if .m <= 2 then .y - 1 else .y end) as $y | (if .m <= 2 then .m + 9 else .m - 3 end) as $mp
+        | (($y / 400) | floor) as $era | ($y - $era * 400) as $yoe
+        | ((((153 * $mp + 2) / 5) | floor) + .d - 1) as $doy
+        | ($yoe * 365 + (($yoe / 4) | floor) - (($yoe / 100) | floor) + $doy) as $doe
+        | ($era * 146097 + $doe - 719468) * 86400 + .H * 3600 + .M * 60 + .S;  # no strptime on every jq (Windows)
+      def field($b; $k): ([$b | split("\n")[] | capture("^" + $k + ": (?<v>.*)$") | .v] | .[0]);
+      ($now | if . == 0 then (now | floor) else . end) as $t
+      | .[] | (.body | gsub("\r"; "")) as $b
+      | [$b | split("\n")[] | capture("^[[:space:]]*- \\[(?<m>[ xX])\\] (?<ref>[^/[:space:]]+/[^#[:space:]]+#[0-9]+)(?: (?<rest>.*))?$")
+          | {ref, done: (.m != " "), rest: (.rest // "")}] as $i
+      | (($t - (.updated_at | epoch)) / 3600 | floor) as $age
+      | {ref: "\($r)#\(.number)", title, kind: field($b; "Run kind"), session: field($b; "Session"), computer: field($b; "Computer"),
+         started: field($b; "Started"), updated_at, age_hours: $age, stale: ($age > $h),
+         ticked: ($i | map(select(.done)) | length), total: ($i | length),
+         items: ($i | map({ref, done, title: (.rest | sub(" - [^-]*$"; "")),
+                           outcome: (if .done and (.rest | test(" - ")) then (.rest | sub("^.* - "; "")) else null end)}))}' <<<"$raw" | tr -d '\r')" \
+      || die "could not read the run tickets of $repo (jq failed)"
+    if [ "$json" -eq 1 ]; then printf '%s\n' "$out"; else
+      jq -r '"run\t\(.ref)\t\(.ticked)/\(.total)\t\(if .stale then "stale" else "ok" end)\t\(.kind // "?")\t\(.age_hours)h\t\(.title)",
+        (.ref as $r | .items[] | "item\t\($r)\t\(if .done then "done" else "open" end)\t\(.ref)\t\(.title)\(if .outcome then " - " + .outcome else "" end)")' <<<"$out" | tr -d '\r'
+    fi
     ;;
   *) usage ;;
 esac

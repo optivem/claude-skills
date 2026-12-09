@@ -17,6 +17,7 @@
   "queueLimit": null,
   "refineLimit": null,
   "readyTarget": 5,
+  "runStaleHours": 6,
   "directBelow": 5,
   "maxCycles": 5,
   "strategyRepo": null,

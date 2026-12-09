@@ -113,6 +113,12 @@
       "default": 5,
       "description": "How many tickets /optivem:refine --unattended keeps in the ready queue: it refines backlog tickets, highest priority first, only while the ready queue holds fewer than this, and exits without reading any ticket when it is full."
     },
+    "runStaleHours": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 6,
+      "description": "Hours without an update after which an open run ticket (label run, opened by implement, refine or unblock) counts as stale in /optivem:board: the run died without closing its ticket."
+    },
     "directBelow": {
       "type": "integer",
       "minimum": 0,

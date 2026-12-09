@@ -11,6 +11,13 @@ export HOME="$tmp/home"; mkdir -p "$HOME"   # no user settings
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
 export OPTIVEM_BOARD_SH="$tmp/bin/board.sh"
+export OPTIVEM_RUN_TICKET_SH="$tmp/bin/run-ticket.sh"
+# run-ticket.sh stub (its own tests: scripts/tests/run-ticket.test.sh): `runs` prints one stale run with one item.
+cat > "$tmp/bin/run-ticket.sh" <<'SH'
+#!/usr/bin/env bash
+[ -z "${STUB_RUNS_FAIL:-}" ] || { echo "optivem: could not list the open run tickets of o/r" >&2; exit 1; }
+printf 'run\to/r#50\t1/2\tstale\trefine\t9h\tRefine run\nitem\to/r#50\topen\to/r#6\tImport\n'
+SH
 
 # gh stub: answers `gh api [...] <path> [--jq <filter>]` from $STUB_DIR/issues.json and search.json.
 cat > "$tmp/bin/gh" <<'SH'
@@ -106,6 +113,10 @@ has "status${tab}In Review${tab}inReview${tab}1"
 has "waiting${tab}review${tab}o/other#9${tab}Other repo"
 has "status${tab}(intake)$tab-${tab}4"
 has "last-run$tab#40${tab}open${tab}2/3${tab}Implement run 2026-12-01"
+has "run${tab}o/r#50${tab}1/2${tab}stale${tab}refine${tab}9h${tab}Refine run"
+has "run-item${tab}o/r#50${tab}open${tab}o/r#6${tab}Import"
+STUB_RUNS_FAIL=1 run; has "run${tab}error${tab}optivem: could not list the open run tickets of o/r"
+run
 lacks "priority"
 waiting
 

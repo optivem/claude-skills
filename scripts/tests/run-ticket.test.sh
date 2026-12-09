@@ -27,6 +27,7 @@ for f in "${declare_f[@]}"; do
 done
 [ "$method" != GET ] || [ ${#declare_f[@]} -eq 0 ] || method=POST
 case "$method $path" in
+  "GET repos/"*/issues\?state=open*) jq -c "$filter" <<<"$(cat "$STUB_DIR/runs.json")" ;;
   "GET repos/"*/labels\?*) cat "$STUB_DIR/labels" ;;
   "POST repos/"*/labels) ;;
   "POST repos/"*/issues) echo 77 ;;
@@ -120,6 +121,38 @@ case="bad arguments"
 run close o/hq#77 --frob x; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 run tick nope o/r#1 x; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 run frob; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
+
+case="runs"
+body1='Run kind: refine
+Session: s
+Computer: pc
+Started: 2026-12-09T08:00:00Z
+
+## Tickets
+- [x] o/r#5 Export retry - moved to ready
+- [ ] o/r#6 Import'
+b2='Run kind: implement\n- [ ] o/r#1 One'
+jq -n --arg b1 "$(printf '%b' "$body1")" --arg b2 "$(printf '%b' "$b2")" '[{number:70,title:"Refine run 2026-12-09",updated_at:"2026-12-09T09:00:00Z",body:$b1},{number:71,title:"Implement run 2026-12-08",updated_at:"2026-12-09T01:00:00Z",body:$b2},{number:72,title:"a PR",pull_request:{},updated_at:"2026-12-09T01:00:00Z",body:""}]' > "$STUB_DIR/runs.json"
+export RUN_TICKET_NOW="$(date -u -d 2026-12-09T12:00:00Z +%s)"
+run runs --json
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "one query for the list" "$([ "$(grep -c 'state=open&labels=run' "$STUB_DIR/calls")" -eq 1 ]; echo $?)"
+ok "two runs, the PR dropped" "$([ "$(wc -l <<<"$out")" -eq 2 ]; echo $?)"
+ok "fresh run (3h, default 6h): not stale, with its checklist" "$(jq -e -s '.[0] | .ref == "o/r#70" and .kind == "refine" and .session == "s" and .computer == "pc" and .age_hours == 3 and .stale == false and .ticked == 1 and .total == 2 and .items[0].outcome == "moved to ready" and .items[0].done == true and .items[1].done == false' <<<"$out" >/dev/null; echo $?)"
+ok "run with no update for 11h: stale" "$(jq -e -s '.[1] | .ref == "o/r#71" and .stale == true and .age_hours == 11' <<<"$out" >/dev/null; echo $?)"
+run runs --json --stale-hours 2
+ok "--stale-hours 2: the 3h run is stale too" "$(jq -e -s 'all(.stale)' <<<"$out" >/dev/null; echo $?)"
+printf '{"runStaleHours":24}' > "$HOME/.claude/optivem.json"
+run runs --json
+ok "runStaleHours setting 24: none stale" "$(jq -e -s 'all(.stale | not)' <<<"$out" >/dev/null; echo $?)"
+rm -f "$HOME/.claude/optivem.json"
+run runs
+ok "text: run line" "$(grep -qP '^run	o/r#70	1/2	ok	refine	3h	Refine run' <<<"$out"; echo $?)"
+ok "text: stale flag" "$(grep -qP '^run	o/r#71	0/1	stale	implement	11h' <<<"$out"; echo $?)"
+ok "text: item lines" "$(grep -qP '^item	o/r#70	done	o/r#5	Export retry - moved to ready$' <<<"$out" && grep -qP '^item	o/r#70	open	o/r#6	Import$' <<<"$out"; echo $?)"
+printf '' > "$STUB_DIR/runs.json"
+run runs; ok "no open runs: empty, exit 0 (got $rc)" "$([ "$rc" -eq 0 ] && [ -z "$out" ]; echo $?)"
+unset RUN_TICKET_NOW
 
 echo "run-ticket: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
