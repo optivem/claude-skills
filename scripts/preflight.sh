@@ -41,6 +41,7 @@
 # commit: the run's first push would send them too, optivem/claude-skills#351),
 # the commands the repo's gate source names (`repo-rules.sh --check-gate`: a missing script or tool is `warn gate`, optivem/claude-skills#516),
 # that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
+# that a custom commitCommand lists --no-push and --files-only in its `--help` (`warn commitCommand`, optivem/claude-skills#573),
 # where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority` (with --scope the first of the repos file),
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
 # installed plugin is older than the version on main (`version.sh --check --status`: the same cached answer as the
@@ -624,6 +625,20 @@ if [ -n "$asc" ]; then
         fi ;;
     esac
     warn "actionsStatusCommand: \`$asc --help\` does not list --repo (or failed), but /optivem:board calls it as \`$asc --repo <repo>\` for one repo, so its pipeline view falls back on actions.sh; fix: $fixes"
+  fi
+fi
+
+# A custom commitCommand should take --no-push and --files-only (optivem/claude-skills#573): implement's brief needs them for a
+# review gate or 2+ lanes in one clone, and falls back on the plugin's commit.sh without them. The same `--help` probe (10 s).
+ccm="$(bash "$here/config.sh" --get commitCommand "${dirs[0]}" 2>/dev/null | tr -d '\r' || true)"
+if [ -n "$ccm" ]; then
+  tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
+  help="$(${tmo:+$tmo 10} bash -c "$ccm --help" 2>&1 </dev/null)" || true
+  miss=(); for f in --no-push --files-only; do grep -q -- "$f" <<<"$help" || miss+=("$f"); done
+  if [ ${#miss[@]} -eq 0 ]; then
+    ok "commitCommand: accepts --no-push and --files-only"
+  else
+    warn "commitCommand: \`$ccm --help\` does not list ${miss[*]} (or failed), so /optivem:implement commits with the plugin's commit.sh instead whenever it needs them (a review gate, or 2+ lanes in one clone); fix: add the flags to that command (for gh-optivem: \`gh extension upgrade optivem\`), or set commitCommand to null"
   fi
 fi
 

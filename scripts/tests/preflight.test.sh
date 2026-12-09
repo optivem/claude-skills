@@ -392,6 +392,19 @@ rm -f "$repo/.claude/optivem.json"
 STUB_LATEST=2.1.0 run
 check "no actionsStatusCommand: no line" '! grep -q "actionsStatusCommand" <<<"$out"'
 
+# commitCommand should list --no-push and --files-only (optivem/claude-skills#573): a --help probe; a command lacking one: one warn.
+printf '#!/usr/bin/env bash\necho "usage: cc [--no-push] [--files-only]"\n' > "$tmp/bin/cc-ok"
+printf '#!/usr/bin/env bash\necho "usage: cc [--repo r] [--yes]"\n' > "$tmp/bin/cc-bad"; chmod +x "$tmp/bin/cc-"*
+printf '{"commitCommand":"cc-ok"}\n' > "$repo/.claude/optivem.json"
+STUB_LATEST=2.1.0 run
+check "commitCommand lists both flags: ok line, no warn" 'grep -qx "ok commitCommand: accepts --no-push and --files-only" <<<"$out" && ! grep -q "^warn commitCommand" <<<"$out"'
+printf '{"commitCommand":"cc-bad"}\n' > "$repo/.claude/optivem.json"
+STUB_LATEST=2.1.0 run
+check "commitCommand without the flags: one warn naming them" '[ "$(grep -c "^warn commitCommand: .cc-bad --help. does not list --no-push --files-only" <<<"$out")" -eq 1 ]'
+rm -f "$repo/.claude/optivem.json"
+STUB_LATEST=2.1.0 run
+check "no commitCommand: no line" '! grep -q "commitCommand:" <<<"$out"'
+
 # gh-optivem older than its latest release (optivem/claude-skills#458): the upgrade is named first; current: today's two fixes.
 mv "$tmp/bin/gh" "$tmp/bin/gh.orig"
 cat > "$tmp/bin/gh" <<'SH'
