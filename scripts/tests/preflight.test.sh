@@ -3,7 +3,7 @@
 # Covers: scripts/board.sh scripts/deny-rules.sh scripts/version.sh
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
 # Status line: label mode when the board can't be reached (optivem/claude-skills#173).
-# Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181).
+# Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181). Pipeline-bug line: missing or stale caller (optivem/claude-skills#527).
 # Toolchain lines: only in a cloud session (optivem/claude-skills#185); a missing one's hosts probed (optivem/claude-skills#212);
 # install lines at the pinned version (optivem/claude-skills#221).
 # Registry lines: the compose files' image registries probed (optivem/claude-skills#213), built services skipped (#224), Docker Hub's auth and blob hosts too (#223). --needs for setup (optivem/claude-skills#215).
@@ -147,6 +147,20 @@ STUB_LATEST=2.1.0 run
 check "leftover workflow: one warn line naming the fix" '[ "$(grep -c "^warn workflow a/b: .github/workflows/implement-issues.yml is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup replaces it" <<<"$out")" -eq 1 ]'
 out="$(bash "$src/scripts/implement-workflow.sh" "$repo" 2>&1 >/dev/null)"
 check "implement-workflow.sh: leaves implement-issues.yml out of the names" 'grep -qx "workflows: \[\"Build\"\]" <<<"$out"'
+rm -rf "$repo/.github"
+
+# The pipeline-Bug caller (optivem/claude-skills#527): missing and stale (a renamed workflow) each warn with the fix.
+mkdir -p "$repo/.github/workflows"
+printf 'name: Build\non: push\n' > "$repo/.github/workflows/ci.yml"
+STUB_LATEST=2.1.0 run
+check "pipeline-bug: missing caller warns" '[ "$(grep -c "^warn pipeline-bug a/b: no .github/workflows/pipeline-bug.yml, .*fix: /optivem:setup adds it" <<<"$out")" -eq 1 ]'
+mkdir -p "$plugin/templates"; cp -r "$src/templates/workflows" "$plugin/templates/"
+bash "$plugin/scripts/pipeline-bug-workflow.sh" --write "$repo" 2>/dev/null
+STUB_LATEST=2.1.0 run
+check "pipeline-bug: current caller is ok" 'grep -q "^ok pipeline-bug a/b" <<<"$out" && ! grep -q "^warn pipeline-bug" <<<"$out"'
+printf 'name: Build and test\non: push\n' > "$repo/.github/workflows/ci.yml"
+STUB_LATEST=2.1.0 run
+check "pipeline-bug: renamed workflow warns stale" 'grep -q "^warn pipeline-bug a/b: the caller is stale (missing=\[\"Build\"\] unwatched=\[\"Build and test\"\];.*fix: /optivem:setup rewrites it" <<<"$out"'
 rm -rf "$repo/.github"
 
 # Toolchains (optivem/claude-skills#185): only in a cloud session, inferred from the repo's files; PATH without them.

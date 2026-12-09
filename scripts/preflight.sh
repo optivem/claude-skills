@@ -27,6 +27,7 @@
 # optivem/claude-skills#200, #234), the `parked` label per repo, the branch ruleset of a public trunk-based repo (`ruleset.sh --check`:
 # `warn ruleset` when missing, `info` for a private repo, optivem/claude-skills#357),
 # a leftover .github/workflows/implement-issues.yml (renamed implement.yml in 2.0.0, optivem/claude-skills#181),
+# the pipeline-Bug caller (`pipeline-bug-workflow.sh --check`: `warn pipeline-bug` when missing or stale, optivem/claude-skills#527),
 # in a cloud session (CLAUDE_CODE_REMOTE=true) the toolchains the repos' files ask for (dotnet, java, node, docker; a missing
 # one: its download hosts are probed, all reachable: `info toolchain` with the install line the run runs itself, a blocked
 # host: `warn toolchain` naming it, with a setup-script line; docker can't be installed there: `info`),
@@ -481,6 +482,17 @@ for d in "${dirs[@]}"; do
   for old in implement-issues.yml implement-issues.yaml; do
     [ -f "$top/.github/workflows/$old" ] && warn "workflow $name: .github/workflows/$old is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup replaces it with implement.yml (or delete it)"
   done
+
+  # The pipeline-Bug caller (optivem/claude-skills#527): implement reads the Bugs it files and scans no pipeline,
+  # so a repo without it, or with a watched workflow renamed, has red pipelines nobody hears about.
+  pb="$(bash "$here/pipeline-bug-workflow.sh" --check "$top" 2>/dev/null)"
+  case "$pb" in
+    ok) ok "pipeline-bug $name: the caller watches every pipeline workflow" ;;
+    none) ok "pipeline-bug $name: no pipeline workflow to watch" ;;
+    missing) warn "pipeline-bug $name: no .github/workflows/pipeline-bug.yml, so a red pipeline files no Bug and goes unwatched; fix: /optivem:setup adds it" ;;
+    stale\ *) warn "pipeline-bug $name: the caller is stale (${pb#stale }; a renamed or new workflow), so some red pipelines file no Bug; fix: /optivem:setup rewrites it" ;;
+    *) warn "pipeline-bug $name: pipeline-bug-workflow.sh --check failed; run it to see why" ;;
+  esac
 
   # Missing rules are info, never a question (optivem/claude-skills#200): setup writes them once per computer (#234).
   missing_rules="$(lacks_rules "$top" | paste -sd, - | sed 's/,/, /g')"
