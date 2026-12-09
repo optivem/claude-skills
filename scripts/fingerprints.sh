@@ -54,10 +54,10 @@ fi
 
 # number<TAB>hash for every issue of the list (title + body + comment count; an outside account's body is absent)
 hdir="$(mktemp -d)"; trap 'rm -rf "$hdir" "$errf"' EXIT
-jq -r '[.number, ([.title, (.body // ""), ((.comments // 0) | tostring)] | join("") | @base64 | gsub("
-"; ""))] | @tsv' "$list" | tr -d ''   | while IFS=$'	' read -r n b; do printf '%s' "$b" >"$hdir/$n"; done
+jq -r '[.number, ([.title, (.body // ""), ((.comments // 0) | tostring)] | join("\u0001") | @base64 | gsub("\n"; ""))] | @tsv' "$list" | tr -d '\r' \
+  | while IFS=$'\t' read -r n b; do printf '%s' "$b" >"$hdir/$n"; done
 # one sha1sum call for all of them (a process per ticket is slow)
-hashes="$(cd "$hdir" && { ls | grep . >/dev/null && sha1sum -- * || true; } | awk '{ sub(/^*/, "", $2); print $2 "	" substr($1, 1, 10) }')"
+hashes="$(cd "$hdir" && { ls | grep . >/dev/null && sha1sum -- * || true; } | awk '{ sub(/^[*]/, "", $2); print $2 "\t" substr($1, 1, 10) }')"
 
 case "$cmd" in
 unchanged)
