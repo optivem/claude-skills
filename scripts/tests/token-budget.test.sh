@@ -22,6 +22,11 @@ run implement 450000 2;    ok "implement 450000 for 2: over 2x" "$([ $rc -eq 1 ]
 run bogus 1k 1;            ok "unknown stage: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run triage abc 1;          ok "bad tokens: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run triage 1k 0;           ok "zero units: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+# --subagents <N> (optivem/claude-skills#610): each subagent's start-up is budgeted.
+run refine 230k 29 --subagents 4; ok "refine 230k for 29 in 4 subagents (budget 178k): over budget only ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~178k"*"over budget" ]]; echo $?)"
+run refine 230k 29 --subagent; ok "the same with one subagent (budget 88k): over 2x ($out)" "$([ $rc -eq 1 ] && [[ "$out" == *"budget of ~88k"* ]]; echo $?)"
+run refine 10k 5 --subagents; ok "--subagents without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run refine 10k 5 --subagents x; ok "--subagents with a bad count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 
 # tokenBudgets setting (optivem/claude-skills#548): a changed budget changes the verdict
 echo '{"tokenBudgets":{"triage":4000,"subagent":10000}}' > "$tmp/repo/.claude/optivem.json"

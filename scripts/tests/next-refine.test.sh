@@ -107,6 +107,26 @@ o/r#5${tab}P2${tab}five
 o/r#2${tab}P0${tab}two${tab}skipped: split parent (2 open sub-issues)
 o/r#6${tab}P1${tab}six${tab}skipped: blocked by o/x#99
 o/r#1${tab}P2${tab}one${tab}skipped: blocked by o/r#6, itself skipped"
+# Deferred tickets (optivem/claude-skills#610): never candidates, never read; --with-skipped lists them as
+# "skipped: deferred" (the old `parked` too), after the first pass's skips; an outside account's is left out.
+cp "$STUB_DIR/board.jsonl" "$STUB_DIR/board.keep"
+cat >> "$STUB_DIR/board.jsonl" <<'J'
+{"number":20,"title":"later","priority":"P1","created_at":"2026-01-01T00:00:00Z","ref":"o/r#20","workable":false,"labels":["Deferred"]}
+{"number":21,"title":"old label","priority":"P3","created_at":"2026-01-01T00:00:00Z","ref":"o/r#21","workable":false,"labels":["parked"]}
+{"number":22,"title":"outsider","priority":"P2","created_at":"2026-01-01T00:00:00Z","ref":"o/r#22","workable":false,"outside":true,"labels":["deferred"]}
+J
+echo "9 9" > "$STUB_DIR/issue-20"
+run --with-skipped; rc_is 0 "--with-skipped with deferred tickets"
+want "deferred tickets are skipped with the reason, never read" "o/r#4${tab}P0${tab}four
+o/r#5${tab}P2${tab}five
+o/r#2${tab}P0${tab}two${tab}skipped: split parent (2 open sub-issues)
+o/r#6${tab}P1${tab}six${tab}skipped: blocked by o/x#99
+o/r#1${tab}P2${tab}one${tab}skipped: blocked by o/r#6, itself skipped
+o/r#20${tab}P1${tab}later${tab}skipped: deferred
+o/r#21${tab}P3${tab}old label${tab}skipped: deferred"
+run; want "without --with-skipped deferred tickets are not printed" "o/r#4${tab}P0${tab}four
+o/r#5${tab}P2${tab}five"
+mv "$STUB_DIR/board.keep" "$STUB_DIR/board.jsonl"; rm -f "$STUB_DIR/issue-20"
 echo "0 1" > "$STUB_DIR/issue-4"; : > "$STUB_DIR/blockers-4"
 run; want "a closed blocker (not in the open list) does not drop" "o/r#4${tab}P0${tab}four
 o/r#5${tab}P2${tab}five"

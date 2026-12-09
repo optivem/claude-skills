@@ -24,7 +24,8 @@
 # unreachable), `priority.sh open-list` instead, which has no status, so tickets already refined are not dropped here.
 # Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title> (an unchanged one: + `unchanged` + its questions). None: no output, exit 0. Reasons:
 # "split parent (N open sub-issues)", "blocked by <owner/repo#M>" (an open issue outside the run), "blocked by <ref>,
-# itself skipped" (a dropped candidate).
+# itself skipped" (a dropped candidate), "deferred" (labelled `deferred` or the old `parked`: never a candidate, never
+# read, listed after the first pass's skips, optivem/claude-skills#610).
 # Exit codes: 0 ok, 1 error (a script failed: the message says which), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -79,7 +80,15 @@ repo="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its o
 cands="$(jq -c -s --arg r "$repo" 'map(select(.workable == true and ((.labels // []) | map(ascii_downcase) | index(["run"]) | not))) | sort_by([.priority, .created_at]) | .[]
   | {ref: (.ref // "\($r)#\(.number)"), priority, title}' <<<"$out" | tr -d '\r')" \
   || die "could not read the ticket list (jq failed)"
-[ -n "$cands" ] || exit 0
+# The deferred tickets: never candidates (not workable), listed with --with-skipped so refine can name them.
+deferred=""
+if $skipped; then
+  deferred="$(jq -r -s --arg r "$repo" 'sort_by([.priority, .created_at]) | .[]
+    | select(.workable != true and .outside != true and ((.labels // []) | map(ascii_downcase) | any(IN("deferred", "parked"))))
+    | [(.ref // "\($r)#\(.number)"), .priority, .title, "skipped: deferred"] | @tsv' <<<"$out" | tr -d '\r')" \
+    || die "could not read the ticket list (jq failed)"
+fi
+[ -n "$cands" ] || { [ -z "$deferred" ] || printf '%s\n' "$deferred"; exit 0; }
 
 # --skip-unchanged: set aside what refine already checked and nobody changed since (no call per ticket).
 unch=""
@@ -102,7 +111,7 @@ if $skipunch; then
   fi
   rm -f "$lst"
 fi
-[ -n "$cands" ] || { [ -z "$unch" ] || printf '%s\n' "$unch"; exit 0; }
+[ -n "$cands" ] || { [ -z "$deferred" ] || printf '%s\n' "$deferred"; [ -z "$unch" ] || printf '%s\n' "$unch"; exit 0; }
 
 # First pass, per candidate: its open sub-issues, and its open blockers (listed only when it has any).
 facts=""
@@ -136,4 +145,5 @@ jq -r -s --arg top "$top" --argjson sk "$skipped" '
     (if $sk then $c[] | select($s[.ref] != null) | [.ref, .priority, .title, "skipped: \($s[.ref])"] | @tsv else empty end)
 ' <<<"$facts" | tr -d '\r'
 [ "${PIPESTATUS[0]}" -eq 0 ] || die "could not read the ticket list (jq failed)"
+[ -z "$deferred" ] || printf '%s\n' "$deferred"
 [ -z "$unch" ] || printf '%s\n' "$unch"

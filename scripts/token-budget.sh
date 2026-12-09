@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # Compare a stage's measured tokens with its budget (optivem/claude-skills#403), for the hand-back.
-# Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent]
+# Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>]
 #   <tokens>: the measured tokens (an `Agent` result's count, a cycle log; `45k` and `45000` both work);
-#   <units>: tickets handled; `--subagent`: the work ran in a helper subagent, whose start-up cost is budgeted too.
-# Budget = units x per-ticket tokens (+ the start-up tokens with --subagent), from the `tokenBudgets` setting
+#   <units>: tickets handled; `--subagent`: the work ran in a helper subagent, whose start-up cost is budgeted too;
+#   `--subagents <N>`: it ran in N subagents, each start-up budgeted (optivem/claude-skills#610; --subagent is N=1).
+# Budget = units x per-ticket tokens (+ N x the start-up tokens), from the `tokenBudgets` setting
 #   (optivem/claude-skills#548; defaults: triage 1k per ticket in the triage set, refine 2k per ticket, implement
 #   100k per ticket (an initial estimate, to calibrate once cycle spend is recorded, optivem/claude-skills#412),
 #   subagent 30k), read in the current directory's repo.
 # Prints one plain-terms line ending in `within budget`, `over budget` (up to 2x) or `OVER 2x: file a plugin gap`.
 # Exit codes: 0 within 2x, 1 over 2x (the caller proposes or files a plugin-gap ticket), 2 bad arguments.
 set -euo pipefail
-usage() { sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [ $# -ge 3 ] || usage
 stage="$1"; tok="$2"; units="$3"; shift 3
 sub=0
-case "${1:-}" in --subagent) sub=1; shift ;; esac
+case "${1:-}" in
+  --subagent) sub=1; shift ;;
+  --subagents) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; sub="$2"; shift 2 ;;
+esac
 [ $# -eq 0 ] || usage
 case "$stage" in triage|refine|implement) ;; *) usage ;; esac
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
