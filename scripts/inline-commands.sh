@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lists every inline command in skill-like files, as script candidates for /optivem:audit-tokens (optivem/claude-skills#442).
+# Lists every inline command in skill-like files, as script candidates for /optivem:audit (its token audit) (optivem/claude-skills#442).
 # Usage: inline-commands.sh <file|dir>...      (a directory is searched for *.md; read-only, no network)
 # Prints one line per command: `<file>:<line> <kind> <snippet>`, then `count <file> <N>` per file with any, then `total <N>`.
 #   kind  gh | jq | git | curl: an inline `span` that starts with that raw tool (gh api, gh run, ...)

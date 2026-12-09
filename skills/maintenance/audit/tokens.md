@@ -1,9 +1,6 @@
----
-name: audit-tokens
-description: Find token waste in skills, agents and CLAUDE.md files - review them and propose edits that keep behaviour but cost fewer tokens. Works from any repo: audits the current repo and `~/.claude/`; accepts paths and an optional load-frequency weight.
-argument-hint: "[paths or globs] [--apply] [--dry-run] [\"<file> runs ~N× per ticket\"]"
-disable-model-invocation: true
----
+# /optivem:audit --tokens: token waste in skill-like files
+
+Read by [SKILL.md](SKILL.md) for the token audit (the default runs it after the feature audit; `--tokens` runs it alone). `$ARGUMENTS` below means the arguments left after `--features` / `--tokens`.
 
 Find token waste in skill-like files and propose behaviour-preserving edits.
 
@@ -50,7 +47,7 @@ Never count as waste: a rule that changes behaviour, a safety or approval gate, 
 4. Flag any edit that could change behaviour, and say how. A removal of a suspected no-op line carries its before/after check (see above) in the table's finding.
 5. With `--apply`, or once the user approves, make the edits with small surgical replacements, not whole-file rewrites, and re-list the new sizes. Leave anything the user excluded. Never edit files outside the given scope.
 6. **File** every finding not applied in this run (none with `--dry-run`), so it outlives the session: one ticket per repo that owns the files, its findings as a `- [ ]` checklist (finding, proposed edit, tokens saved, when paid). Findings flagged in step 4 go in a separate ticket per repo, labelled `discussion`, each with its recommendation, and are listed under **Needs your attention**. Route by owner:
-   - the plugin's files (when run in its repo): per `skills/issues/implement/improvements.md` (Draft and File), as `/audit-goal` does: `bash "$S/improve.sh" search` first and `plus-one` a match, otherwise `improve.sh file --type Task "audit-tokens: <summary>" <body-file>` (`$S`: `"${CLAUDE_SKILL_DIR}/../../../scripts"`, the plugin's scripts; add the `discussion` label afterwards with `bash "$S/issue.sh" label <repo>#<N> discussion`);
+   - the plugin's files (when run in its repo): per `skills/issues/implement/improvements.md` (Draft and File), as `/audit-goal` does: `bash "$S/improve.sh" search` first and `plus-one` a match, otherwise `improve.sh file --type Task "audit: <summary>" <body-file>` (`$S`: `"${CLAUDE_SKILL_DIR}/../../../scripts"`, the plugin's scripts; add the `discussion` label afterwards with `bash "$S/issue.sh" label <repo>#<N> discussion`);
    - a file in another repo (e.g. `~/claude-config/CLAUDE.md`, a repo's `.claude/`): `/optivem:create --defer-questions` in that repo (resolve it with `git -C <dir> remote get-url origin`);
    - a file in no repo (e.g. `~/.claude/commands/`): not filed; list it under **Needs your attention** with its proposed edit.
 
