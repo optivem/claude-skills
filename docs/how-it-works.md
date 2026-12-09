@@ -49,7 +49,7 @@ A second `SessionStart` hook (`scripts/session-rules.sh`) loads the plugin's gen
 
 A `PermissionDenied` hook (`scripts/record-denial.sh`) records each call that auto mode's classifier denies (not your own denials or deny rules) as one line in `<repo>/.git/optivem-denied.log` (outside a repo: `~/.claude/optivem-denied.log`): time, tool, the command or path, and the reason. It does not ask for a retry, so the denial stands; an unattended `/optivem:implement` run reads the log after each ticket, parks that ticket with the denial in its comment and **Needs your attention**, and carries on. Claude Code documents this event for hooks in general; plugin hooks use the same schema, but plugin support for it is not stated explicitly.
 
-A `PostToolUseFailure` hook (`scripts/record-error.sh`) logs each failed Bash or PowerShell call that ran a plugin script to `~/.claude/optivem-errors.log`, cleaned of home paths, so a skill can offer to file it (see [Continuous improvement](#continuous-improvement)). It never blocks anything; `"improvementFiling": "off"` turns it off.
+A `PostToolUseFailure` hook (`scripts/record-error.sh`) logs each failed Bash or PowerShell call that ran a plugin script and whose output has the script's own error line (not a `diff`/`git` in the same command, a usage error, or a GitHub 404/422; optivem/claude-skills#528) to `~/.claude/optivem-errors.log`, cleaned of home paths, so a skill can offer to file it (see [Continuous improvement](#continuous-improvement)). It never blocks anything; `"improvementFiling": "off"` turns it off.
 
 ## Allow the commit, sync, close and issue scripts
 
