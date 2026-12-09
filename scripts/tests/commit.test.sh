@@ -2,7 +2,8 @@
 # Tests for scripts/commit.sh with long path lists and a leftover index.lock (optivem/claude-skills#286): a list
 # of 300 paths is staged in chunks (a stubbed git logs how many paths each `add` got, none over the chunk size),
 # --paths-from reads the list from a file or stdin, a deleted path in the list still commits, and a stale
-# .git/index.lock fails the repo with the fix, is left in place, and leaves no optivem.lock behind.
+# .git/index.lock fails the repo with the fix, is left in place, and leaves no optivem.lock behind; a push hold
+# (sync.sh --hold, optivem/claude-skills#575) keeps a commit without --no-push local until --release.
 # Local bare repo as origin, no network. Run: bash scripts/tests/commit.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -90,6 +91,18 @@ check "new executable file keeps 100755 with --paths" '[ "$rc" -eq 0 ] && [ "$(g
 echo p >plain.sh; git add plain.sh
 out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --no-push --paths plain.sh "new plain" 2>&1)"; rc=$?
 check "new non-executable file stays 100644" '[ "$rc" -eq 0 ] && git ls-tree HEAD plain.sh | grep -q "^100644"'
+
+# A push hold (optivem/claude-skills#575): while an implement run holds the clone's pushes, a commit without --no-push
+# (a worker's fallback, another session's /optivem:commit) commits and pulls but never pushes; --release pushes them.
+bash "$scripts/sync.sh" --hold "implement run test" "$tmp/w" >/dev/null 2>&1
+echo held >held.txt
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --paths held.txt "held" 2>&1)"; rc=$?
+check "held: a commit without --no-push exits 0" '[ "$rc" -eq 0 ] || { echo "$out"; false; }'
+check "held: committed, not pushed, says so" '[ "$(git log --format=%s -1)" = held ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ] && [[ "$out" == *"push held by implement run test"* ]]'
+out="$(bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
+check "held: a plain sync doesn't push either" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ]'
+out="$(bash "$scripts/sync.sh" --release "$tmp/w" 2>&1)"; rc=$?
+check "--release lifts the hold and pushes" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] && [ ! -e .git/optivem-push-hold ] || { echo "$out"; false; }'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

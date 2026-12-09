@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Pull then push without committing, following each repo's `branchingStrategy` setting.
 #
-# Usage: sync.sh [--all] [--autostash] [repo-dir]
+# Usage: sync.sh [--all] [--autostash] [--hold "<who>" | --release] [repo-dir]
 #   (default)    the repo at repo-dir (default: the current directory)
 #   --all        every git repo in the workspace (workspace.sh)
 #   --autostash  integrate even with uncommitted changes, stashing them around the pull (commit.sh uses it);
 #                without it a repo with uncommitted changes to tracked files is skipped
+#   --hold "<who>"  hold the clone's pushes (optivem/claude-skills#575): write <who> to <git dir>/optivem-push-hold and
+#                exit; while it is there every sync (and commit.sh, which syncs) still pulls but never pushes, and its line
+#                says `push held by <who>`. /optivem:implement holds a clone while its workers commit with --no-push, so
+#                a worker that drops the flag, or another session's commit, can't push the run's unreviewed commits.
+#   --release    lift the hold (remove that file), then sync as usual (pull and push)
 #
 # Per strategy (the remote is origin, <main> is its default branch):
 #   trunk-based         pull --rebase; push, never force. A branch without an upstream is pushed with `push -u origin <branch>`.
@@ -26,13 +31,15 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '4,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-all=false autostash=false
+all=false autostash=false hold="" release=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --all) all=true; shift ;;
     --autostash) autostash=true; shift ;;
+    --hold) [ -n "${2:-}" ] || usage; hold="$2"; shift 2 ;;
+    --release) release=true; shift ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) break ;;
@@ -40,6 +47,7 @@ while [ $# -gt 0 ]; do
 done
 [ $# -le 1 ] || usage
 dir="${1:-.}"
+{ [ -n "$hold" ] && { $release || $all; }; } && usage
 
 # git in a repo, quiet on success; its output goes to stderr.
 g() { git -C "$d" "$@" >&2; }
@@ -71,6 +79,13 @@ default_branch() {
   b="$(git -C "$d" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" && { echo "${b#origin/}"; return; }
   for b in main master; do has_ref "refs/remotes/origin/$b" && { echo "$b"; return; }; done
   echo main
+}
+# A push hold (optivem/claude-skills#575): returns 0 and sets why when the clone's pushes are held.
+held() {
+  local f who
+  f="$(git_path optivem-push-hold)" && [ -f "$f" ] || return 1
+  who="$(head -n1 "$f" | tr -d '\r')"
+  why="pulled; $1 not pushed: push held by ${who:-another run} ($f; that run pushes them, or lift it: sync.sh --release)"
 }
 my_email() { git -C "$d" var GIT_AUTHOR_IDENT | sed -E 's/.*<([^>]*)>.*/\1/'; }
 
@@ -136,6 +151,7 @@ sync_one() {
     if [ -z "$up" ]; then
       # No upstream: trunk-based publishes the branch (push -u); a PR strategy never pushes <main>.
       [ "$strategy" = trunk-based ] || { why="skipped: $branch has no upstream"; return 0; }
+      ! held "$branch (no upstream)" || return 0
       g push -q -u origin "$branch" || { why="git push -u origin $branch failed"; return 1; }
       why="pushed $branch to origin/$branch, upstream set ($strategy)"; return 0
     fi
@@ -146,6 +162,7 @@ sync_one() {
       why="refused: $n local commit(s) on $main; with $strategy work goes into $main through a PR. Move them to a branch (git switch -c issue-<N>-<slug>)"
       return 7
     fi
+    ! held "$n local commit(s)" || return 0
     g push -q || { why="git push failed"; return 1; }
     why="pushed $n commit(s) to $up ($strategy)"; return 0
   fi
@@ -160,6 +177,7 @@ sync_one() {
       rebase_onto "origin/$branch" || return
     fi
     rebase_onto "origin/$main" || return
+    ! held "$branch" || return 0
     if has_ref "$remote"; then
       [ "$(git -C "$d" rev-parse HEAD)" != "$(git -C "$d" rev-parse "$remote")" ] || { why="up to date ($strategy, $branch)"; return 0; }
       if git -C "$d" merge-base --is-ancestor "$remote" HEAD; then
@@ -186,6 +204,7 @@ sync_one() {
   fi
   merge_in "origin/$main" || return
   if has_ref "$remote" && [ "$(ahead "$remote")" -eq 0 ]; then why="up to date ($strategy, $branch)"; return 0; fi
+  ! held "$branch" || return 0
   g push -q -u origin "$branch" || { why="git push failed"; return 1; }
   why="pushed $branch, merged origin/$main in ($strategy)"
 }
@@ -198,9 +217,15 @@ else
   dirs=("$top")
 fi
 
+if [ -n "$hold" ]; then
+  d="${dirs[0]}"; f="$(git_path optivem-push-hold)" || exit 1
+  printf '%s\n' "$hold" >"$f" || { echo "${d##*/}: failed: can't write $f"; exit 1; }
+  echo "${d##*/}: pushes held by $hold ($f); lift with sync.sh --release"; exit 0
+fi
 conflict=false refused=false failed=false
 for d in "${dirs[@]}"; do
   [ -n "$d" ] || continue
+  if $release; then f="$(git_path optivem-push-hold)" && rm -f "$f"; fi
   lock; sync_one; rc=$?; unlock
   echo "${d##*/}: ${why:-done}"
   case "$rc" in 0) ;; 6) conflict=true ;; 7) refused=true ;; *) failed=true ;; esac
