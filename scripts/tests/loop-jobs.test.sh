@@ -14,8 +14,10 @@ export OPTIVEM_CRONTAB="$tmp/bin/crontab"
 cat > "$OPTIVEM_CRONTAB" <<'SH'
 #!/usr/bin/env bash
 case "$1" in
-  -l) [ -f "$STUB_DIR/crontab" ] || { echo "no crontab for user" >&2; exit 1; }; cat "$STUB_DIR/crontab" ;;
-  -r) rm -f "$STUB_DIR/crontab" ;;
+  -l) [ -z "${STUB_CRONTAB_L_FAIL:-}" ] || { echo "crontab: cannot open the spool: Permission denied" >&2; exit 1; }
+    [ -f "$STUB_DIR/crontab" ] || { echo "no crontab for user" >&2; exit 1; }; cat "$STUB_DIR/crontab" ;;
+  -r) [ -z "${STUB_CRONTAB_R_FAIL:-}" ] || { echo "crontab: cannot remove: Permission denied" >&2; exit 1; }
+    rm -f "$STUB_DIR/crontab" ;;
   -) cat > "$STUB_DIR/crontab" ;;
 esac
 SH
@@ -24,7 +26,9 @@ cat > "$OPTIVEM_SCHTASKS" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/schtasks.calls"
 case "$1" in
-  /Query) [ "${2:-}" = /TN ] && exit "${STUB_QUERY_RC:-0}"
+  /Query) [ -z "${STUB_QUERY_FAIL:-}" ] || { echo "ERROR: Access is denied." >&2; exit 1; }
+    [ "${2:-}" = /TN ] && exit "${STUB_QUERY_RC:-0}"
+    [ -f "$STUB_DIR/tasks" ] && { cat "$STUB_DIR/tasks"; exit 0; }
     printf '"\\optivem\\refine-api","12/9/2026 10:00:00 AM","Ready"\r\n"\\Other\\x","N/A","Ready"\r\n' ;;
 esac
 SH
@@ -71,7 +75,36 @@ ok "implement every 5 minutes" 'grep -q "^\*/5 \* \* \* \* .* implement -C" <<<"
 echo '{"loopMinutes":{"implement":"often"}}' > "$repo/.claude/optivem.json"
 run install -C "$repo" --print; rc_is 1 "a bad interval fails"
 ok "a bad interval names the setting" 'grep -q "loopMinutes.implement" "$tmp/err"'
+for bad in "triage 1500" "refine 90" "implement 45"; do
+  loop="${bad% *}" mins="${bad#* }"
+  echo "{\"loopMinutes\":{\"$loop\":$mins}}" > "$repo/.claude/optivem.json"
+  run install -C "$repo" --print; rc_is 1 "interval $mins for $loop is not a schedule"
+  ok "interval $mins names loopMinutes.$loop and the valid forms" 'grep -q "loopMinutes.$loop is $mins" "$tmp/err" && grep -q "divides 60" "$tmp/err" && grep -q "multiple of 1440" "$tmp/err"'
+done
+echo '{"loopMinutes":{"triage":1380,"refine":30,"implement":1}}' > "$repo/.claude/optivem.json"
+run install -C "$repo" --print; rc_is 0 "23 hours, 30 and 1 minute are schedules"
+ok "triage every 23 hours" 'grep -q "^0 \*/23 \* \* \* .* triage -C" <<<"$out"'
+echo '{"loopMinutes":{' > "$repo/.claude/optivem.json"
+run install -C "$repo" --print; rc_is 1 "unreadable settings fail, no default"
+ok "unreadable settings: the error names the setting" 'grep -q "loopMinutes.triage" "$tmp/err"'
 rm -rf "$repo/.claude"
+
+# cron: a failing crontab is an error, never an empty crontab; only "no crontab for <user>" is empty
+printf '%s\n' "0 1 * * * backup" > "$STUB_DIR/crontab"
+STUB_CRONTAB_L_FAIL=1 run install -C "$repo"; rc_is 1 "crontab -l fails: install stops"
+ok "crontab -l fails: other entries kept" 'grep -qx "0 1 \* \* \* backup" "$STUB_DIR/crontab"'
+ok "crontab -l fails: the cause is named" 'grep -q "Permission denied" "$tmp/err"'
+STUB_CRONTAB_L_FAIL=1 run remove -C "$repo"; rc_is 1 "crontab -l fails: remove stops"
+STUB_CRONTAB_L_FAIL=1 run list; rc_is 1 "crontab -l fails: list stops"
+ok "list: the cause is named" 'grep -q "Permission denied" "$tmp/err"'
+rm -f "$STUB_DIR/crontab"
+run list; rc_is 0 "no crontab: list is empty"
+ok "no crontab: nothing installed" 'grep -q "no loop jobs are installed" <<<"$out"'
+run install -C "$repo"; rc_is 0 "no crontab: install"
+STUB_CRONTAB_R_FAIL=1 run remove -C "$repo"; rc_is 1 "crontab -r fails: remove stops"
+run remove -C "$repo"; rc_is 0 "remove the last jobs"
+ok "remove the last jobs: crontab removed" '[ ! -f "$STUB_DIR/crontab" ]'
+run remove -C "$repo"; rc_is 0 "remove with no crontab"
 
 # Task Scheduler
 export OPTIVEM_LOOP_OS=windows
@@ -87,11 +120,19 @@ ok "three tasks created with /F" '[ "$(grep -c "^/Create /F /TN optivem.[a-z]*-a
 run list; rc_is 0 "schtasks list"
 ok "list: only the optivem tasks" 'grep -q "optivem.refine-api  next run: 12/9/2026" <<<"$out" && ! grep -q Other <<<"$out"'
 : > "$STUB_DIR/schtasks.calls"
+printf '"\\optivem\\%s-api","N/A","Ready"\r\n' triage refine implement > "$STUB_DIR/tasks"
 run remove -C "$repo"; rc_is 0 "schtasks remove"
 ok "three tasks deleted" '[ "$(grep -c "^/Delete /F /TN optivem.[a-z]*-api$" "$STUB_DIR/schtasks.calls")" -eq 3 ]'
 : > "$STUB_DIR/schtasks.calls"
+printf '"\\Other\\x","N/A","Ready"\r\n' > "$STUB_DIR/tasks"
 STUB_QUERY_RC=1 run remove -C "$repo"; rc_is 0 "remove when not registered"
 ok "not registered: nothing deleted" '! grep -q "^/Delete" "$STUB_DIR/schtasks.calls" && grep -q "not registered" <<<"$out"'
+rm -f "$STUB_DIR/tasks"
+: > "$STUB_DIR/schtasks.calls"
+STUB_QUERY_FAIL=1 run remove -C "$repo"; rc_is 1 "schtasks query fails: remove stops"
+ok "query fails: nothing deleted, the cause named" '! grep -q "^/Delete" "$STUB_DIR/schtasks.calls" && grep -q "Access is denied" "$tmp/err"'
+STUB_QUERY_FAIL=1 run list; rc_is 1 "schtasks query fails: list stops"
+ok "list: the cause named" 'grep -q "Access is denied" "$tmp/err" && ! grep -q "no loop jobs" <<<"$out"'
 
 run; rc_is 2 "no command"
 run start; rc_is 2 "unknown command"

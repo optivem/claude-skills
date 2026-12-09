@@ -9,7 +9,8 @@
 #   -C <clone>   the repo the jobs run in (default: the current directory)
 #   --print      print the scheduler entries (and commands) instead of registering or removing them
 # Intervals: the loopMinutes setting (loopMinutes.triage, .refine, .implement; minutes; defaults 1440, 60, 15). A
-# multiple of 1440 runs daily at 06:00, a multiple of 60 hourly, anything else every N minutes.
+# multiple of 1440 runs daily at 06:00, a multiple of 60 (up to 23 hours) hourly, a divisor of 60 every N minutes;
+# any other value is refused. A failing crontab, schtasks or settings read stops with its cause (exit 1).
 # Windows (Git Bash): Task Scheduler tasks \optivem\<loop>-<repo>, run by conhost --headless so no window opens.
 # macOS/Linux: crontab lines ending in "# optivem-loop <loop> <clone>", with the PATH of the installing shell.
 # Installing again replaces the clone's jobs (schtasks /F; the cron lines are rewritten), so no job is doubled.
@@ -45,14 +46,50 @@ if [ "$cmd" != list ]; then
   name="$(basename "$clone")"
 fi
 
-# Minutes for a loop: the setting, else the default; a positive whole number.
+# Minutes for a loop: the setting, else (only when the key is absent or empty) the default. A settings file that
+# cannot be read is an error, never the default. The value must be a schedule: a number of minutes that divides 60
+# (below 60), a multiple of 60 up to 23 hours, or a multiple of 1440.
 minutes() {
-  local v d
+  local v d err
   case "$1" in triage) d=1440 ;; refine) d=60 ;; implement) d=15 ;; esac
-  v="$(bash "$here/config.sh" --get "loopMinutes.$1" "$clone" 2>/dev/null | tr -d '\r')" || v=""
+  err="$(mktemp)"
+  if ! v="$(bash "$here/config.sh" --get "loopMinutes.$1" "$clone" 2>"$err")"; then
+    v="$(tr -d '\r' <"$err" | grep -v '^$' | tail -n 1)"; rm -f "$err"
+    fail "could not read loopMinutes.$1 from the settings: ${v:-config.sh failed}"
+  fi
+  rm -f "$err"; v="$(tr -d '\r' <<<"$v")"
   [ -n "$v" ] || v="$d"
   [[ "$v" =~ ^[1-9][0-9]*$ ]] || fail "loopMinutes.$1 is \"$v\": set a whole number of minutes (e.g. $d)"
+  if ! { [ "$v" -lt 60 ] && [ $((60 % v)) -eq 0 ]; } && ! { [ $((v % 60)) -eq 0 ] && [ "$v" -le 1380 ]; } \
+     && [ $((v % 1440)) -ne 0 ]; then
+    fail "loopMinutes.$1 is $v, not a schedule: use a number of minutes that divides 60 (below 60), a multiple of 60 up to 23 hours (1380), or a multiple of 1440 (days)"
+  fi
   echo "$v"
+}
+
+# The user's crontab; "no crontab for <user>" is an empty one, any other failure stops with its cause.
+crontab_read() {
+  local out err rc
+  err="$(mktemp)"
+  out="$("$crontab_cmd" -l 2>"$err")"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if grep -qi 'no crontab for' "$err"; then rm -f "$err"; return 0; fi
+    out="$(tr -d '\r' <"$err" | grep -v '^$' | tail -n 1)"; rm -f "$err"
+    fail "crontab -l failed (exit $rc): ${out:-no message}"
+  fi
+  rm -f "$err"; printf '%s' "$out"
+}
+
+# Every Task Scheduler task as CSV; a failing query stops with its cause (never read as "no tasks").
+sch_tasks() {
+  local out err rc
+  err="$(mktemp)"
+  out="$(sch /Query /FO CSV /NH 2>"$err")"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    out="$(tr -d '\r' <"$err" | grep -v '^$' | tail -n 1)"; rm -f "$err"
+    fail "schtasks /Query failed (exit $rc): ${out:-no message}"
+  fi
+  rm -f "$err"; tr -d '\r' <<<"$out"
 }
 cron_when() {
   local m="$1"
@@ -96,10 +133,11 @@ case "$os:$cmd" in
       fi
     done ;;
   windows:remove)
+    $print || { tasks="$(sch_tasks)" || exit 1; }
     for l in "${loops[@]}"; do
       tn="optivem\\$l-$name"
       if $print; then printf 'schtasks /Delete /F /TN "%s"\n' "$tn"; continue; fi
-      if sch /Query /TN "$tn" >/dev/null 2>&1; then
+      if grep -qiF "\"\\$tn\"," <<<"$tasks"; then
         sch /Delete /F /TN "$tn" >/dev/null || fail "schtasks could not delete $tn"
         echo "optivem: removed $tn"
       else
@@ -107,12 +145,12 @@ case "$os:$cmd" in
       fi
     done ;;
   windows:list)
-    out="$(sch /Query /FO CSV /NH 2>/dev/null | tr -d '\r')" || out=""
+    out="$(sch_tasks)" || exit 1
     jobs="$(grep -i '^"\\optivem\\' <<<"$out" | awk -F'","' '!seen[$1]++ { sub(/^"/, "", $1); print $1 "  next run: " $2 }')"
     if [ -n "$jobs" ]; then echo "$jobs"; else echo "optivem: no loop jobs are registered"; fi ;;
   unix:install|unix:remove)
     launcher="$bin/optivem-loop"
-    current="$("$crontab_cmd" -l 2>/dev/null)" || current=""
+    current="$(crontab_read)" || exit 1
     keep="$(grep -vF " # optivem-loop " <<<"$current" | grep -v '^$')"
     others="$(grep -F " # optivem-loop " <<<"$current" | grep -vE " # optivem-loop (triage|refine|implement) $(printf '%s' "${clone//%/\\%}" | sed 's/[][\.*^$+?(){}|]/\\&/g')\$")"
     new="$keep"; [ -n "$others" ] && new="${new:+$new$'\n'}$others"
@@ -127,12 +165,14 @@ case "$os:$cmd" in
       $print || mkdir -p "$HOME/.claude/optivem-runs"
     fi
     if $print; then printf '%s\n' "$new"; exit 0; fi
-    if [ -z "$new" ]; then "$crontab_cmd" -r 2>/dev/null || true
+    if [ -z "$new" ]; then
+      [ -z "$current" ] || "$crontab_cmd" -r || fail "crontab -r could not remove the crontab"
     else printf '%s\n' "$new" | "$crontab_cmd" - || fail "crontab could not be written"; fi
     if [ "$cmd" = install ]; then echo "optivem: installed the triage, refine and implement jobs for $clone (crontab -l)"
     else echo "optivem: removed the loop jobs of $clone"; fi ;;
   unix:list)
-    jobs="$("$crontab_cmd" -l 2>/dev/null | grep -F " # optivem-loop ")"
+    current="$(crontab_read)" || exit 1
+    jobs="$(grep -F " # optivem-loop " <<<"$current")"
     if [ -n "$jobs" ]; then echo "$jobs"; else echo "optivem: no loop jobs are installed"; fi ;;
 esac
 exit 0
