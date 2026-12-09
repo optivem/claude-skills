@@ -104,5 +104,9 @@ has "reviewer covers a lane's tickets" "a lane's tickets together" "$impl/review
 
 has "pre-work inline for 5 or fewer tickets" "**Inline for 5 or fewer**" "$impl/SKILL.md"
 
+# optivem/claude-skills#515: the tracking issue's closing comment carries a sourced Retrospective.
+has "tracking close: a sourced Retrospective" "short **Retrospective** (optivem/claude-skills#515)" "$impl/auto-close.md"
+has "retrospective: nothing recurring is one line" "Retrospective: nothing recurred" "$impl/auto-close.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
