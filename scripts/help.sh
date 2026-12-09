@@ -86,6 +86,7 @@ Which one when:
   Where things stand                       /optivem:board
   Questions and things only you can do     /optivem:unblock
   Save work / end the session              /optivem:commit, /optivem:wrap-up
+  Add or remove a repo in the workspace    /optivem:workspace
   A problem with the plugin                /optivem:plugin-feedback
   Settings, version, update                /optivem:setup, /optivem:version, /optivem:update
   Start, list or stop the scheduled loops  /optivem:setup --loops [list | remove]

@@ -68,6 +68,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:walk` | Renamed to /optivem:unblock; `--repo`, `--workspace` |
 | `/optivem:commit` | Commit, pull and push one repo or all dirty ones; `--repo`, `--paths`, `--yes`, `--sync`, `--all` |
 | `/optivem:sync` | Pull and push without committing; `--all` |
+| `/optivem:workspace` | Add a repo to this workspace (clone it and add it to the VS Code .code-workspace file) or remove it from there |
 | `/optivem:wrap-up` | Wrap up work safely before you stop |
 | `/optivem:audit` | Find Claude Code features the workflow doesn't use yet and token waste in skills, agents and CLAUDE.md files; `--features`, `--tokens`, `--apply`, `--dry-run` |
 | `/optivem:help` | List the optivem commands and which to use when |
