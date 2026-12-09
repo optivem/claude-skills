@@ -119,6 +119,17 @@ echo 4 > "$STUB_DIR/rc"; run
 ok "board exit passed on" "$([ "$rc" = 4 ]; echo $?)"
 rm -f "$STUB_DIR/rc"
 
+case="staleInProgressHours setting (optivem/claude-skills#548)"
+mkdir -p "$tmp/clone/.claude"; echo '{"triage":{"staleInProgressHours":6}}' > "$tmp/clone/.claude/optivem.json"
+run
+ok "the setting is the window (6 hours)" "$(has 'live o/r#5 - a commit names it in the last 6 hours - T5')"
+run --recent 3
+ok "--recent wins over the setting" "$(has 'live o/r#5 - a commit names it in the last 3 hours - T5')"
+echo '{"triage":{"staleInProgressHours":"soon"}}' > "$tmp/clone/.claude/optivem.json"
+run
+ok "a bad setting is an error naming it (rc $rc)" "$([ "$rc" = 1 ] && grep -q 'staleInProgressHours' "$tmp/err"; echo $?)"
+rm "$tmp/clone/.claude/optivem.json"
+
 case="bad arguments"
 run --recent x
 ok "exit 2" "$([ "$rc" = 2 ]; echo $?)"

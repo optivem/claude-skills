@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Which issues does a triage pass re-read? The anchor is the later of this repo's last triage pass and the last
-# `Implement run` tracking issue; a full pass is due when the last full pass is over 7 days old (optivem/claude-skills#420).
+# `Implement run` tracking issue; a full pass is due when the last full pass is over `triage.fullPassDays` (default 7) days old (optivem/claude-skills#420, #548).
 # Usage: triage-set.sh anchor -C <dir> [--tracking <owner/repo>] [--now <iso>]   print the mode and anchor
 #        triage-set.sh record -C <dir> --full|--pass [--now <iso>]               record that a pass ran
 # The last pass is the repo variable OPTIVEM_LAST_TRIAGE (`<last pass>,<last full pass>`, ISO UTC), so every
@@ -29,6 +29,8 @@ done
 [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 epoch() { date -u -d "$1" +%s 2>/dev/null; }
 repo="$(repo_of "$dir")"
+full_days="$(bash "$here/config.sh" --get triage.fullPassDays "$dir" | tr -d '\r')" || die "could not read the triage.fullPassDays setting (config.sh failed)"
+[[ "$full_days" =~ ^[1-9][0-9]*$ ]] || die "the triage.fullPassDays setting '$full_days' is not a count of days (a whole number, 1 or more)"
 [ -n "$tracking" ] || tracking="$repo"
 
 var=""; varerr=0
@@ -70,8 +72,8 @@ anchor)
   if [ -z "$last_full" ]; then
     echo "mode=full"; echo "note=no full pass recorded yet: full pass"; exit 0
   fi
-  if [ $(( $(epoch "$now") - $(epoch "$last_full") )) -gt $((7 * 86400)) ]; then
-    echo "mode=full"; echo "note=last full pass $last_full is over 7 days old: weekly full pass"; exit 0
+  if [ $(( $(epoch "$now") - $(epoch "$last_full") )) -gt $((full_days * 86400)) ]; then
+    echo "mode=full"; echo "note=last full pass $last_full is over $full_days days old: full pass due"; exit 0
   fi
   impl=""
   if [ "$tracking" != none ]; then

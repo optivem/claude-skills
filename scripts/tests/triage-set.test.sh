@@ -8,6 +8,7 @@ scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 export PATH="$tmp/bin:$PATH"; mkdir -p "$tmp/bin" "$tmp/clone"
+export HOME="$tmp/home"; mkdir -p "$HOME"
 git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
 
 # gh stub: $STUB_VAR the variable's value (empty: 404; "ERR": HTTP 500), $STUB_IMPL the newest Implement run's
@@ -48,6 +49,18 @@ anchor; ok "older implement run: the triage pass stays the anchor" "$(has 'ancho
 export STUB_IMPL="2026-12-08T10:30:00Z"
 anchor; ok "newer implement run: it is the anchor" "$(has 'anchor=last implement run' && has since=2026-12-08T10:30:00Z; echo $?)"
 anchor --tracking none; ok "tracking none: implement run ignored" "$(has 'anchor=last triage pass'; echo $?)"
+
+# triage.fullPassDays (optivem/claude-skills#548): the setting moves the weekly full pass
+mkdir -p "$tmp/clone/.claude"
+export STUB_VAR="2026-12-08T09:00:00Z,2026-12-03T09:00:00Z" STUB_IMPL=""
+echo '{"triage":{"fullPassDays":3}}' > "$tmp/clone/.claude/optivem.json"
+anchor; ok "fullPassDays 3: a full pass 5 days old is due ($out)" "$(has mode=full && grep -q 'over 3 days old' <<<"$out"; echo $?)"
+echo '{"triage":{"fullPassDays":30}}' > "$tmp/clone/.claude/optivem.json"
+export STUB_VAR="2026-12-08T09:00:00Z,2026-11-20T09:00:00Z"
+anchor; ok "fullPassDays 30: a full pass 18 days old is not due yet" "$(has mode=incremental; echo $?)"
+echo '{"triage":{"fullPassDays":"often"}}' > "$tmp/clone/.claude/optivem.json"
+anchor; ok "a bad fullPassDays is an error naming the setting (rc $rc)" "$([ "$rc" -ne 0 ] && grep -q 'fullPassDays' "$tmp/err"; echo $?)"
+rm "$tmp/clone/.claude/optivem.json"
 
 : > "$tmp/writes"; export STUB_VAR=""
 out="$(bash "$scripts/triage-set.sh" record -C "$tmp/clone" --full --now 2026-12-08T12:00:00Z 2>&1)"

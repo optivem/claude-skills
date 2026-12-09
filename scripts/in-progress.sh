@@ -9,7 +9,7 @@
 #   --ending <ref>      the tracking issue of the run that is handing back now: its unticked tickets are no longer
 #                       being worked, so they count as stale, not live
 #   --recent <hours>    how recent a commit naming the ticket, or a claim (the issue's last update), keeps it live
-#                       (default 12)
+#                       (default: the triage.staleInProgressHours setting, 12)
 #   --me <login>        the current account (default: gh api user)
 #   --apply             return each stale ticket: unassign the current account, move it to its target status (a
 #                       shipped one is left as it is: implement verifies and closes it)
@@ -37,7 +37,7 @@ board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/in-pro
 usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
-dir="." tracking="" tracking_set="" ending="" recent=12 me="" apply=""
+dir="." tracking="" tracking_set="" ending="" recent="" me="" apply=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
@@ -49,6 +49,10 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+if [ -z "$recent" ]; then
+  recent="$(bash "$here/config.sh" --get triage.staleInProgressHours "$dir" | tr -d '\r')" || { echo "optivem: could not read the triage.staleInProgressHours setting (config.sh failed)" >&2; exit 1; }
+  [[ "$recent" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: the triage.staleInProgressHours setting '$recent' is not a count of hours (a whole number, 1 or more)" >&2; exit 1; }
+fi
 [ -z "$ending" ] || [[ "$ending" =~ ^[^/#[:space:]]+/[^/#[:space:]]+#[0-9]+$ ]] || usage
 top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: $dir is not a git clone" >&2; exit 1; }
 
