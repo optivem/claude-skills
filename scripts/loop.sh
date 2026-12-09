@@ -9,7 +9,7 @@
 #   -C <clone-dir>       the repo to run in (default: the current directory)
 #   --max-turns N        stop the Claude run after N agentic turns (default 300)
 #   --max-budget-usd X   stop once the estimated spend passes X dollars (default 25)
-#   --log-dir D          where the logs go (default ~/.claude/optivem-runs): <loop>-<time>.log per started run
+#   --log-dir D          where the logs go (default ~/.claude/optivem-runs): <loop>-<time>.log per started run, one line per wake-up in loops.log
 #   --dry-run            ask the gate, then print the claude command instead of running it
 # Runs: claude -p "/optivem:triage --unattended" | "/optivem:refine --unattended" | "/optivem:implement" (implement
 #       never asks anything) --permission-mode auto [--permission-prompts none] --max-turns N --max-budget-usd X,
@@ -20,6 +20,8 @@
 #   cron:              */5 * * * * optivem-loop implement -C ~/code/api >>~/.claude/optivem-runs/cron.log 2>&1
 #   Task Scheduler:    schtasks /Create /SC MINUTE /MO 30 /TN optivem-refine-api
 #                        /TR "\"C:\Program Files\Git\bin\bash.exe\" -lc 'optivem-loop refine -C ~/code/api'"
+# Cycle log: every wake-up appends one tab-separated line to <log-dir>/loops.log: time, clone, loop, outcome (run,
+# skipped, still-running or gate-error), exit code, duration in seconds, and the gate's reason (optivem/claude-skills#559).
 # Exit codes: 0 no work, still running, or the Claude run's own exit code; 2 bad arguments; gate.sh's error code
 # (3) when the gate could not tell; 1 another failure (claude missing, no clone).
 set -uo pipefail
@@ -59,13 +61,21 @@ while [ $# -gt 0 ]; do
 done
 cd "$dir" 2>/dev/null || { echo "optivem: cannot cd to $dir" >&2; exit 1; }
 gd="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd)" || { echo "optivem: $dir is not a git clone" >&2; exit 1; }
+mkdir -p "$logdir" || { echo "optivem: cannot create $logdir" >&2; exit 1; }
+start=$SECONDS
+# One line per wake-up, skipped or run, so an idle loop's history is visible without a Claude log (#559).
+cycle() {
+  printf '%s	%s	%s	%s	%s	%ss	%s
+' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$(pwd)" "$loop" "$1" "$2" "$((SECONDS - start))"     "$(tr -d '
+	' <<<"${3:-}")" >>"$logdir/loops.log" 2>/dev/null || echo "optivem: could not write $logdir/loops.log" >&2
+}
 
 # The lock: one run per loop and clone at a time.
 lockf="$gd/optivem-loop-$loop.pid"
 until (set -C; echo "$$" >"$lockf") 2>/dev/null; do
   pid="$(cat "$lockf" 2>/dev/null)" || pid=""
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    echo "optivem: $loop is still running (pid $pid, $lockf): not started"; exit 0
+    echo "optivem: $loop is still running (pid $pid, $lockf): not started"; cycle still-running 0 "pid $pid"; exit 0
   fi
   echo "optivem: taking over the stale $loop lock (pid ${pid:-none} is gone)" >&2
   rm -f "$lockf"
@@ -75,21 +85,21 @@ trap 'rm -f "$lockf"' EXIT
 msg="$(bash "$gate_sh" "$loop" -C .)"; rc=$?
 case "$rc" in
   0) echo "optivem: $loop: $msg" ;;
-  1) echo "optivem: $loop: $msg: Claude not started"; exit 0 ;;
-  *) echo "optivem: $loop: the gate failed (exit $rc): Claude not started" >&2; exit "$rc" ;;
+  1) echo "optivem: $loop: $msg: Claude not started"; cycle skipped 0 "$msg"; exit 0 ;;
+  *) echo "optivem: $loop: the gate failed (exit $rc): Claude not started" >&2; cycle gate-error "$rc" "$msg"; exit "$rc" ;;
 esac
 
 case "$loop" in implement) prompt="/optivem:implement" ;; *) prompt="/optivem:$loop --unattended" ;; esac
-command -v claude >/dev/null 2>&1 || { echo "optivem: claude is not on PATH (a scheduled task may have a shorter PATH; use its full path)" >&2; exit 1; }
+command -v claude >/dev/null 2>&1 || { echo "optivem: claude is not on PATH (a scheduled task may have a shorter PATH; use its full path)" >&2; cycle error 1 "claude is not on PATH"; exit 1; }
 cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget")
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
 if $dry; then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
 
 export OPTIVEM_RUN=script   # tells the skill a script started the run (optivem/claude-skills#328)
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0   # wait for background lane subagents; turns and budget bound the run
-mkdir -p "$logdir" || { echo "optivem: cannot create $logdir" >&2; exit 1; }
 log="$logdir/$loop-$(date +%Y%m%d-%H%M%S).log"
 echo "optivem: $loop: started, log $log"
 "${cmd[@]}" >"$log" 2>&1; rc=$?
 echo "optivem: $loop: ended (exit $rc), log $log"
+cycle run "$rc" "$msg; log $log"
 exit "$rc"

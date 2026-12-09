@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/loop.sh (optivem/claude-skills#491) with gate.sh (OPTIVEM_GATE_SH) and claude (on PATH) stubbed:
-# Claude starts only when the gate says work, a gate error is passed on, the prompt per loop, and the lock (a live
+# Claude starts only when the gate says work, a gate error is passed on, the prompt per loop, the cycle log
+# (optivem/claude-skills#559), and the lock (a live
 # run blocks the next start, a dead one's lock is taken over). No network. Run: bash scripts/tests/loop.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,14 +37,17 @@ ok "OPTIVEM_RUN=script" 'grep -qx "OPTIVEM_RUN=script" "$STUB_DIR/claude.args"'
 ok "gate asked for the loop" 'grep -q "^refine -C" "$STUB_DIR/gate.args"'
 ok "a log per run" '[ -n "$(ls "$tmp/logs"/refine-*.log 2>/dev/null)" ]'
 ok "lock released" '[ ! -f "$lockf" ]'
+ok "cycle log: a run line with exit code and duration" 'awk -F"\t" "\$3==\"refine\" && \$4==\"run\" && \$5==\"0\" && \$6 ~ /^[0-9]+s\$/ && \$7 ~ /^work: 2 tickets/" "$tmp/logs/loops.log" | grep -q .'
 run implement -C "$repo"; ok "implement prompt has no --unattended" 'grep -q -- "-p /optivem:implement --permission-mode" "$STUB_DIR/claude.args"'
 run triage -C "$repo"; ok "triage prompt" 'grep -q -- "-p /optivem:triage --unattended" "$STUB_DIR/claude.args"'
 STUB_CLAUDE_RC=4 run refine -C "$repo"; rc_is 4 "the claude exit code is passed on"
 STUB_GATE_RC=1 STUB_GATE_MSG="no work: ready queue full (5 of 5)" run refine -C "$repo"; rc_is 0 "no work: exit 0"
 ok "no work: claude not started" '[ ! -f "$STUB_DIR/claude.args" ]'
 ok "no work: says why" 'grep -q "ready queue full" <<<"$out"'
+ok "cycle log: a skipped line with the reason" 'tail -n 1 "$tmp/logs/loops.log" | awk -F"\t" "\$3==\"refine\" && \$4==\"skipped\" && \$5==\"0\" && \$7 ~ /ready queue full/" | grep -q .'
 STUB_GATE_RC=3 run refine -C "$repo"; rc_is 3 "gate error passed on"
 ok "gate error: claude not started" '[ ! -f "$STUB_DIR/claude.args" ]'
+ok "cycle log: a gate-error line" 'tail -n 1 "$tmp/logs/loops.log" | awk -F"\t" "\$4==\"gate-error\" && \$5==\"3\"" | grep -q .'
 run refine -C "$repo" --dry-run; rc_is 0 "--dry-run"
 ok "--dry-run prints, runs nothing" '[ ! -f "$STUB_DIR/claude.args" ] && grep -q "claude -p" <<<"$out"'
 
