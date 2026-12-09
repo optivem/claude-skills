@@ -86,6 +86,20 @@ To start it every morning, use a local scheduled task, since the session needs y
 - **cron** (Linux, macOS): `crontab -e`, then `0 7 * * 1-5 cd ~/code/api && PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin optivem-morning`. Cron has a short `PATH`; include the folders of `claude`, `gh`, `git` and `jq`.
 - **Task Scheduler** (Windows): a daily task whose action is `"C:\Program Files\Git\bin\bash.exe"` with arguments `-lc "cd ~/code/api && ~/.local/bin/optivem-morning"`, set to run only when you are logged on (it needs your Claude and `gh` logins).
 
+## Scheduled loops
+
+`scripts/loop.sh` is one wake-up of a loop (`triage`, `refine` or `implement`), run by the OS scheduler. It first asks `scripts/gate.sh`, a free check with `gh` only and no AI, whether the loop has work (exit 0 work, 1 none, 3 an error, never read as "no work"), and starts `claude -p` (`/optivem:triage --unattended`, `/optivem:refine --unattended` or `/optivem:implement`, with `--permission-mode auto`, `--max-turns` and `--max-budget-usd`) only when it does, so an empty wake-up costs no AI turn. A lock per loop and clone (in the clone's git dir) keeps a loop from starting while its previous run is still going: the wake-up prints `still running` and exits 0. Install the launcher once, then schedule it:
+
+```sh
+bash "<plugin>/scripts/loop.sh" --install     # copies it to ~/.local/bin/optivem-loop
+optivem-loop refine -C ~/code/api
+```
+
+- **cron**: `*/5 * * * * optivem-loop implement -C ~/code/api` (triage hourly, refine every 30 minutes, implement every few minutes; include the folders of `claude`, `gh`, `git` and `jq` in `PATH`).
+- **Task Scheduler**: `schtasks /Create /SC MINUTE /MO 30 /TN optivem-refine-api /TR "\"C:\Program Files\Git\bin\bash.exe\" -lc 'optivem-loop refine -C ~/code/api'"`.
+
+Each started run logs to `~/.claude/optivem-runs/<loop>-<time>.log`.
+
 ## Unattended runs on GitHub Actions
 
 Without your computer on, `templates/workflows/implement.yml` runs `/optivem:implement` on GitHub Actions (with `OPTIVEM_RUN=script`), through [`anthropics/claude-code-action`](https://github.com/anthropics/claude-code-action), which installs this plugin from its marketplace: every weekday at 05:00 UTC, on a manual dispatch, and when one of your pipelines fails on the default branch (`workflow_run`), so the Bug the pipeline-bug caller filed for the failure is worked first. `/optivem:setup` offers to add it to `.github/workflows/` with your pipelines' workflow names filled into `workflow_run.workflows`, linted with [actionlint](https://github.com/rhysd/actionlint) when it is installed (`scripts/implement-workflow.sh`; add a pipeline later: add its name there).
