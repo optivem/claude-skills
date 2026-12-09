@@ -1,6 +1,6 @@
 # implement: pipelines (step 1)
 
-Keep the pipelines green: red pipelines are worked before the queue. implement scans no pipeline and downloads no log (optivem/claude-skills#525): each repo's pipeline-bug caller (`.github/workflows/pipeline-bug.yml`, optivem/actions `file-pipeline-bug`, added by `/optivem:setup`) files a `P0` Bug titled `Pipeline red: <workflow>` on GitHub's side when a default-branch run fails, comments on a repeat and closes it on a green run with a commit referencing it. This step only picks those Bugs up. The read-only live status stays in `/optivem:board`. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`.
+Keep the pipelines green: red pipelines are worked before the queue. implement scans no pipeline and downloads no log (optivem/claude-skills#525): each repo's pipeline-bug caller (`.github/workflows/pipeline-bug.yml`, optivem/actions `file-pipeline-bug`, added by `/optivem:setup`) files a `P0` Bug titled `Pipeline red: <workflow>` on GitHub's side when a default-branch run fails, comments on a repeat and closes it on a green run with a commit referencing it. This step only picks those Bugs up. The read-only live status stays in `/optivem:board`; implement reports no pipeline run, and a single run's status is shown in the shared run-report format, `scripts/run-report.sh` (`/optivem:board --run`, optivem/claude-skills#467). Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`.
 
 ## List the open pipeline Bugs
 
