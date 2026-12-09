@@ -4,7 +4,7 @@ The prompt of implement's read-only review agent (**Review gate** and **Large-ch
 
 Start an `Agent` with `subagent_type: "general-purpose"` and `model: "sonnet"`, never the worker that wrote the change, never worktree isolation. Its prompt is this file's absolute path plus:
 
-- the clone path and the ticket ref, title and its written **Done when** (the spec), and its `## Decisions` lines;
+- the clone path and, for each ticket to review (a lane's tickets together, optivem/claude-skills#550), its ref, title, written **Done when** (the spec) and `## Decisions` lines;
 - how to read the change: a commit range (`git -C <clone> diff <sha>~1 <sha>`; a lane's ticket with several commits: `<first>~1..<last>`) or, inline before the commit, `git -C <clone> diff -- <files>` plus the new files;
 - the focus: `code`, or `code+security`.
 - the results directory: where it writes `<owner>-<repo>-<N>.review.md`.
@@ -26,6 +26,6 @@ Done when: <each line: met | not met | can't tell: <line>>
 Findings: none | one per line: important|minor <file>:<line> <what is wrong> - <why it matters>
 ```
 
-Then return only the **important** findings, so the orchestrator's context stays small (optivem/claude-skills#544): a first line `<owner/repo#N> review: <I> important, <M> minor, <file path>`, then one `important <file>:<line> <what> - <why>` line each. Minor findings stay in the file; the hand-back lists them by count with the path.
+Review each ticket against its own Done when and write one file per ticket. Then return only the **important** findings, so the orchestrator's context stays small (optivem/claude-skills#544): per ticket a first line `<owner/repo#N> review: <I> important, <M> minor, <file path>`, then one `important <file>:<line> <what> - <why>` line each. Minor findings stay in the file; the hand-back lists them by count with the path.
 
 **important**: a bug, an unmet Done-when line, data loss, a silent failure, or (with `code+security`) a security flaw. Everything else is **minor**.
