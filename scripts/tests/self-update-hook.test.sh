@@ -120,7 +120,8 @@ printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/
 hook() { rm -f "$tmp"/optivem-version-*; (unset CLAUDE_CODE_REMOTE; cd "$tmp" && STUB_LATEST=2.1.0 PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$cache/scripts/version.sh" --check --hook); }
 out="$(hook | jq -r .systemMessage)"
 check "computer, stale: one line with old, new and latest" 'printf "%s" "$out" | grep -q "^optivem plugin updated from 2.0.0 to 2.1.0 on this computer (the latest on main is 2.1.0)"'
-check "computer, stale: points at the new copy" 'printf "%s" "$out" | grep -q "$tmp/new/skills/\*/<name>/SKILL.md" && ! printf "%s" "$out" | grep -q reload-plugins'
+check "computer, stale: hooks keep the old copy until /reload-plugins (optivem/claude-skills#541)" 'printf "%s" "$out" | grep -q "hooks (the guards) keep running 2.0.0.s copy until /reload-plugins or a new session"'
+check "computer, stale: points at the new copy" 'printf "%s" "$out" | grep -q "$tmp/new/skills/\*/<name>/SKILL.md" && ! printf "%s" "${out%%Its hooks (the guards)*}" | grep -q reload-plugins'
 printf '#!/usr/bin/env bash\ncase "$*" in "plugin marketplace"*) echo "network down" >&2; exit 1 ;; esac\n' > "$tmp/bin/claude"
 out="$(hook | jq -r .systemMessage)"
 check "failed update: says so and how to update by hand" 'printf "%s" "$out" | grep -q "the automatic update failed (optivem: .claude plugin marketplace update claude-skills. failed)" && printf "%s" "$out" | grep -q "/reload-plugins"'

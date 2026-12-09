@@ -24,8 +24,9 @@
 # The delete-issue rule (optivem/claude-skills#354) blocks `gh issue delete` and a `gh api graphql` call whose command
 # line mentions `deleteIssue` (also in a heredoc body; a query read from a file is not seen), with NO override: an
 # issue is retired by closing it (close.sh). A quoted mention in a commit message or a `grep` is not matched.
-# It also warns once per session when this copy is older than the installed plugin (stale-hook.sh,
-# optivem/claude-skills#276): on an allow as a systemMessage, on a block appended to the reason.
+# It also warns when this copy is older than the installed plugin (stale-hook.sh, optivem/claude-skills#276, #541):
+# on every block appended to the reason, and on the first allow per session as a systemMessage (the user) plus a
+# PreToolUse additionalContext (the model).
 # Tests: scripts/tests/guard-shell.test.sh.
 set -euo pipefail
 set -f  # no globbing while splitting words
@@ -38,7 +39,9 @@ agent_id="$(jq -r '.agent_id // empty' <<<"$input" | tr -d '\r')"
 session_id="$(jq -r '.session_id // empty' <<<"$input" | tr -d '\r')"
 # Advisory only: stale-hook.sh always exits 0, and an unexpected failure must not stop the guard itself.
 bs='\'; here="$(dirname "${0//"$bs"//}")"  # ${CLAUDE_PLUGIN_ROOT} may expand with backslashes on Windows
-stale_note="$(bash "$here/stale-hook.sh" "$(cd "$here/.." && pwd)" "$session_id" 2>/dev/null || true)"
+stale="$(bash "$here/stale-hook.sh" "$(cd "$here/.." && pwd)" "$session_id" 2>/dev/null || true)"
+stale_note="" stale_first=0
+case "$stale" in first$'\t'*) stale_first=1; stale_note="${stale#*$'\t'}" ;; again$'\t'*) stale_note="${stale#*$'\t'}" ;; esac
 
 allow_git=0
 if [ -z "$agent_id" ] && printf '%s' "$cmd" | head -n 1 | grep -Eq '^[[:space:]]*(\$env:)?OPTIVEM_ALLOW_RAW_GIT=["'"'"']?1'; then
@@ -342,5 +345,5 @@ shopt -u nocasematch
 # If sanitizing fails, fall back to the raw text (fail closed).
 if text="$(keep_quotes=1; sanitize "$cmd")"; then check_download_run "$text"; check gh "$text"; else check_download_run "$cmd"; check gh "$cmd"; fi
 if code="$(sanitize "$cmd")"; then check git "$code"; else check git "$cmd"; fi
-[ -z "$stale_note" ] || jq -n --arg m "$stale_note" '{systemMessage: $m}'
+[ "$stale_first" = 0 ] || jq -n --arg m "$stale_note" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $m}}'
 exit 0

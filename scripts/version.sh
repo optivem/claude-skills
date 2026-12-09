@@ -199,7 +199,7 @@ quick_check() {
       new="$(printf '%s\n' "$out" | sed -n 's/^installed=//p')"; path="$(printf '%s\n' "$out" | sed -n 's/^path=//p')"
     fi
     if [ -n "$new" ] && [ "$new" != "$installed" ] && [ -n "$path" ]; then
-      line="optivem plugin updated from $installed to $new $where (the latest on main is $latest); this session still has $installed's /optivem commands loaded. For any /optivem:<name> command (also one reported as missing), read and follow $path/skills/*/<name>/SKILL.md instead, with \$S = $path/scripts; a new session loads the new version."
+      line="optivem plugin updated from $installed to $new $where (the latest on main is $latest); this session still has $installed's /optivem commands loaded. For any /optivem:<name> command (also one reported as missing), read and follow $path/skills/*/<name>/SKILL.md instead, with \$S = $path/scripts; a new session loads the new version. Its hooks (the guards) keep running $installed's copy until /reload-plugins or a new session."
       # The new copy's own list of rules: the update may have added a command that needs one.
       [ -f "$path/scripts/preflight.sh" ] && { note="$(rules_note "$path/scripts" "$new")"; [ -z "$note" ] || line="$line $note"; }
       # update() also installed or upgraded gh-optivem: say so unless it was already current.
