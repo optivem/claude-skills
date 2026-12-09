@@ -140,7 +140,7 @@ Report in the Report format ([shared-rules.md](../shared-rules.md)), **FYI**: fo
 
 ## Rules
 
-- **No code changes, no plan files.** Work that needs a working document gets its plan from `/optivem:implement` on the issue afterwards.
+- **No code changes, no plan files.** A ticket's technical steps go in its `## Steps` checklist.
 - **Create without approval** (a default) once the ticket-shaping questions are answered; never put sensitive content in a public repo, which is visible to everyone.
 - **The queue's order is set by `/optivem:refine`** (new ready items by priority, a default) or by the user dragging, never at creation.
 - **Self-contained bodies.** Name files, commands and constraints; never "as discussed". A fresh agent on another computer must be able to act on the issue alone.

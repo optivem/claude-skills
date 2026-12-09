@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Whether another session holds a ticket only locally (optivem/claude-skills#253): a plan's Picked-up marker or an
-# uncommitted diff that names the ticket leaves no trace on GitHub (no assignee, no comment).
+# Whether another session holds a ticket only locally (optivem/claude-skills#253): an uncommitted diff that names the
+# ticket leaves no trace on GitHub (no assignee, no comment).
 # Usage: claimed.sh <owner/repo#N> [-C <clone>]   (default clone: the current directory)
 # Prints one line, exit 0:
 #   taken <reason>   the ticket's own ref (`<owner/repo>#N` or `#N`, not `#N0`) appears in the clone's uncommitted
-#                    diff (with the changed files' age in minutes), or a `plans/<N>-*.md` has a `Picked up by agent` marker
+#                    diff (with the changed files' age in minutes)
 #   fyi <reason>     the clone has tracked changes but no diff names the ticket: not a claim, the run goes on (an untracked
 #                    file that does not name the ticket, e.g. a crash dump, is no change worth an FYI: `free`, #359)
 #   free             nothing local
@@ -26,14 +26,7 @@ top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem:
 # The ticket's ref as a whole token: `owner/repo#N` or `#N`, not followed by another digit.
 pat="(${slug}|[^0-9A-Za-z])?#${n}([^0-9]|\$)"
 
-# 1. A plan's Picked-up marker.
-for p in "$top"/plans/"$n"-*.md; do
-  [ -f "$p" ] || continue
-  m="$(grep -m1 'Picked up by agent' "$p" || true)"
-  if [ -n "$m" ]; then echo "taken plan ${p#"$top"/} has a marker: ${m#> }"; exit 0; fi
-done
-
-# 2. An uncommitted diff (tracked changes, and untracked files' contents) naming the ticket.
+# An uncommitted diff (tracked changes, and untracked files' contents) naming the ticket.
 now="$(date +%s)"
 files="$(git -C "$top" status --porcelain 2>/dev/null | sed 's/^...//' | sed 's/^"//; s/"$//; s/.* -> //')"
 if [ -z "$files" ]; then echo free; exit 0; fi

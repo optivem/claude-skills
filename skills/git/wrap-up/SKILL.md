@@ -1,10 +1,10 @@
 ---
 name: wrap-up
-description: Wrap up work safely - stop background tasks, commit and push everything, leave Resume notes on each touched ticket, update active plans, and say whether it is safe to /clear.
+description: Wrap up work safely - stop background tasks, commit and push everything, leave Resume notes on each touched ticket, and say whether it is safe to /clear.
 disable-model-invocation: true
 ---
 
-Wind the session down so the user can `/clear`, close the session or switch computers without losing anything: everything committed and pushed, every touched issue on the right board status with a **Resume notes** comment, every active plan current, and the command to resume. Run only when the user typed `/optivem:wrap-up` (never on your own). Running it is the user's consent for the comments and board moves below; everything else follows the `implement` rules.
+Wind the session down so the user can `/clear`, close the session or switch computers without losing anything: everything committed and pushed, every touched issue on the right board status with a **Resume notes** comment and its finished steps ticked, and the command to resume. Run only when the user typed `/optivem:wrap-up` (never on your own). Running it is the user's consent for the comments and board moves below; everything else follows the `implement` rules.
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Formerly `/optivem:commit --stop`. Settings per repo (docs/settings.md): `bash "$S/config.sh" --get <key> <clone dir>`. Board steps go through `bash "$S/board.sh" -C <clone dir> move <owner/repo#N> <role>`; exit **3**, **4** or **5** means skip board steps for that repo (say so once). Issue reads and writes use REST (`gh api repos/...`).
 
@@ -14,21 +14,19 @@ Before anything else, find the dirty repos (step 1) and run `bash "$S/wrap-up-ch
 
 On any block, print **"Not safe to wrap up: <reasons>"**, each reason with what would make it safe (for a worker: "wait for the worker on <owner/repo>#N to finish its ticket", with roughly how long it has left, judged from its brief and progress), and stop: no task stopped, no commit, no comment, no board move. When nothing blocks, go on; the rest is unchanged.
 
-## 1. Find the work in flight## 1. Find the work in flight
+## 1. Find the work in flight
 
 - **Background tasks** this session started: background shells, agents (e.g. `implementer`), workflows and monitors.
 - **Issues** worked this session: claimed, edited, committed against or named in a running worker's brief.
-- **Active plans**: `plans/*.md` this session executed or edited (the 🤖 pickup marker).
 - **Dirty repos**: every repo from `bash "$S/workspace.sh"` with `git -C <path> status --porcelain` output or commits ahead of its upstream.
 
 ## 2. Stop the background tasks
 
 `TaskStop` each running task, then wait until every one reports stopped or finished. Collect each stopped worker's last state (what it finished, what it was doing). A worker stopped mid-edit leaves dirty files: they go through step 4 like any other change.
 
-## 3. Update the issues and plans (before committing, so the edits ride along)
+## 3. Tick the finished steps
 
-- **Issue body**: tick the finished Steps checkboxes (`PATCH`, checkboxes only).
-- **Plan file**: refresh its `## ▶ Next executable step (resume here)` block to the real next unit, delete the items that are done, and remove the pickup marker line.
+Tick each finished step of the ticket's `## Steps` checklist (`bash "$S/issue-body.sh" <owner/repo>#<N> --tick "<step text>"`).
 
 ## 4. Commit and push every dirty repo
 
@@ -62,4 +60,4 @@ In the Report format ([shared-rules.md](../../issues/shared-rules.md)), **FYI**:
 1. **Verdict**: **"Safe to /clear"**, or **"Not safe to /clear: <reason>"** (uncommitted or unpushed work, a failed comment, a task that would not stop).
 2. **Needs your attention**: what the user must do before clearing (uncommitted files, a conflict), or *nothing*.
 3. **FYI**: per issue: status, commits, the next step.
-4. The resume command: `/optivem:implement <owner/repo>#<N> [...]`, issues only (an issue with a plan resumes through it).
+4. The resume command: `/optivem:implement <owner/repo>#<N> [...]`, issues only.

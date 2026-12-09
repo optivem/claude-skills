@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/claimed.sh (optivem/claude-skills#253) in throwaway git repos: a diff that names the ticket, a
-# plan's Picked-up marker, a dirty clone that does not name it (fyi), a clean clone, and a longer number
+# dirty clone that does not name it (fyi), a clean clone, and a longer number
 # (#2530) that must not match #253. No network.
 # Run: bash scripts/tests/claimed.test.sh
 set -uo pipefail
@@ -34,9 +34,7 @@ check "an untracked file naming the full ref is taken" '[[ "$out" == taken*new.t
 rm "$tmp/r/new.txt"; mkdir "$tmp/r/plans"
 printf '# Plan\n> Picked up by agent — host at 2026-12-07T10:00:00Z\n' >"$tmp/r/plans/9-thing.md"
 out="$(run o/r#9)"
-check "a plan's Picked-up marker is taken" '[[ "$out" == taken*plans/9-thing.md* ]]'
-out="$(run o/r#8)"
-check "a plan for another ticket is not a claim (only an untracked dir: free, no FYI)" '[ "$out" = free ]'
+check "a legacy plan's Picked-up marker is no claim (only an untracked file: free, optivem/claude-skills#487)" '[ "$out" = free ]'
 echo "crash dump" >"$tmp/r/bash.exe.stackdump"
 out="$(run o/r#8)"
 check "an untracked file that does not name the ticket: free, no FYI (optivem/claude-skills#359)" '[ "$out" = free ]'

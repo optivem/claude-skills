@@ -2,7 +2,7 @@
 
 Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, trunk-based development, packaged as an installable Claude Code plugin named `optivem`.
 
-**Goal:** get from idea to implementation with the least hassle and the least micromanaging of AI. You give Claude the goal and the big picture; it organises the work itself (tickets, order, splits, plans, fixes, commits) and comes back only for what truly needs you.
+**Goal:** get from idea to implementation with the least hassle and the least micromanaging of AI. You give Claude the goal and the big picture; it organises the work itself (tickets, order, splits, steps, fixes, commits) and comes back only for what truly needs you.
 
 ## Install
 
