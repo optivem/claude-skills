@@ -87,15 +87,29 @@ merge_in() {  # merge $1 into HEAD
   if in_merge; then g merge --abort; why="conflict merging $1 into $branch; aborted, nothing changed. Resolve it yourself"; return 6; fi
   why="git merge $1 failed"; return 1
 }
+# git pull, retried once after a short wait when it fails with `Cannot rebase onto multiple branches`: another process
+# (an editor's auto-fetch) rewrote FETCH_HEAD between the pull's fetch and its rebase; nothing is wrong with the clone
+# (optivem/claude-skills#473). Any other failure, or the retry failing too, is the pull's failure.
+pull_git() {
+  local e
+  e="$(git -C "$d" pull "$@" 2>&1 >/dev/null)" && return 0
+  if grep -q 'Cannot rebase onto multiple branches' <<<"$e" && ! in_rebase && ! in_merge; then
+    sleep "${OPTIVEM_SYNC_RETRY_WAIT:-2}"
+    e="$(git -C "$d" pull "$@" 2>&1 >/dev/null)" && return 0
+  fi
+  [ -z "$e" ] || printf '%s
+' "$e" >&2
+  return 1
+}
 pull_rebase() {
   local stash=(); $autostash && stash=(--autostash)
-  g pull -q --rebase "${stash[@]}" && return 0
+  pull_git -q --rebase "${stash[@]}" && return 0
   if in_rebase; then g rebase --abort; why="conflict pulling $branch (pull --rebase); aborted, nothing changed. Resolve it yourself"; return 6; fi
   why="git pull --rebase failed"; return 1
 }
 pull_merge() {
   local stash=(); $autostash && stash=(--autostash)
-  g pull -q --no-rebase --no-edit "${stash[@]}" && return 0
+  pull_git -q --no-rebase --no-edit "${stash[@]}" && return 0
   if in_merge; then g merge --abort; why="conflict pulling $branch (merge); aborted, nothing changed. Resolve it yourself"; return 6; fi
   why="git pull failed"; return 1
 }

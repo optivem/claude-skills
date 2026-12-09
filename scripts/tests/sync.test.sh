@@ -31,5 +31,28 @@ out="$(bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
 check "quiet: exit 0" '[ "$rc" -eq 0 ]'
 check "quiet: only the summary line" '[ "$(wc -l <<<"$out")" -eq 1 ] && [[ "$out" == "w: pushed 1 commit(s)"* ]]'
 
+# Transient `Cannot rebase onto multiple branches` (optivem/claude-skills#473): retried once; a second failure fails.
+realgit="$(command -v git)"; mkdir -p "$tmp/gbin"
+cat > "$tmp/gbin/git" <<SH
+#!/usr/bin/env bash
+for a in "\$@"; do
+  if [ "\$a" = pull ] && [ -f "$tmp/pullfails" ]; then
+    n=\$(cat "$tmp/pullfails"); if [ "\$n" -gt 0 ]; then echo \$((n - 1)) > "$tmp/pullfails"; echo "fatal: Cannot rebase onto multiple branches." >&2; exit 128; fi
+  fi
+done
+exec "$realgit" "\$@"
+SH
+chmod +x "$tmp/gbin/git"
+git commit -q --allow-empty -m retry-1
+echo 1 > "$tmp/pullfails"
+out="$(PATH="$tmp/gbin:$PATH" OPTIVEM_SYNC_RETRY_WAIT=0 bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
+check "transient multiple-branches failure: retried, exit 0" '[ "$rc" -eq 0 ] && [[ "$out" == "w: pushed 1 commit(s)"* ]]'
+check "transient failure: the retry used the failure" '[ "$(cat "$tmp/pullfails")" -eq 0 ]'
+git commit -q --allow-empty -m retry-2
+echo 2 > "$tmp/pullfails"
+out="$(PATH="$tmp/gbin:$PATH" OPTIVEM_SYNC_RETRY_WAIT=0 bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
+check "failing twice: the pull fails (exit 1)" '[ "$rc" -eq 1 ] && [[ "$out" == *"git pull --rebase failed"* ]]'
+rm -f "$tmp/pullfails"
+
 echo "sync: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
