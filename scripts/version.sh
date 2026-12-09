@@ -45,6 +45,20 @@ check() {
   [ -n "$on_disk" ] && [ "$on_disk" != "$installed" ] && echo "on_disk=$on_disk"
   echo "latest=$latest"
   if [ "$installed" = "$latest" ]; then echo "status=up-to-date"; else echo "status=update-available"; fi
+  gh_optivem_versions
+}
+
+# gh-optivem's installed version (`none` when it is not installed) and its latest release tag, read-only, for
+# /optivem:version (optivem/claude-skills#507). Either is empty when gh is missing or the read fails: never an error.
+gh_optivem_versions() {
+  local inst="" latest=""
+  if command -v gh >/dev/null 2>&1; then
+    inst="$(gh extension list 2>/dev/null | tr -d '\r' | awk -F'\t' '$2 == "optivem/gh-optivem" {print $3}')" || inst=""
+    [ -n "$inst" ] || { gh extension list >/dev/null 2>&1 && inst=none; }
+    latest="$(gh api repos/optivem/gh-optivem/releases/latest --jq .tag_name 2>/dev/null | tr -d '\r')" || latest=""
+  fi
+  echo "gh_optivem=$inst"
+  echo "gh_optivem_latest=$latest"
 }
 
 # The installed version: this copy's manifest when it is the plugin cache; run from a clone (the plugin's own

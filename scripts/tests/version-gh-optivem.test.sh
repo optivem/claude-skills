@@ -21,6 +21,7 @@ case "$1 $2" in
   "extension list") cat "$STUB_DIR/list" 2>/dev/null; exit 0 ;;
   "extension upgrade") echo upgrade >> "$STUB_DIR/calls"; cat "$STUB_DIR/upgrade"; [ ! -f "$STUB_DIR/upgrade-fail" ] ;;
   "extension install") echo "install $3" >> "$STUB_DIR/calls"; printf 'gh optivem\toptivem/gh-optivem\tv1.7.1\n' > "$STUB_DIR/list"; exit 0 ;;
+  "api repos/optivem/gh-optivem/releases/latest") [ ! -f "$STUB_DIR/api-fail" ] || exit 1; echo v1.7.2; exit 0 ;;
   *) echo "gh stub: unexpected $*" >&2; exit 1 ;;
 esac
 SH
@@ -81,6 +82,21 @@ echo '{"pluginAutoUpdate": false}' > "$HOME/.claude/optivem.json"
 out="$(cd "$tmp" && bash "$scripts/version.sh" --check --hook)"
 check "hook: pinned leaves gh-optivem alone" '[ ! -f "$STUB_DIR/calls" ] && [ -z "$out" ]'
 rm -f "$HOME/.claude/optivem.json"
+
+# version.sh (no arguments, /optivem:version) also prints gh-optivem's installed and latest version (optivem/claude-skills#507).
+# git and curl answer main's commit and manifest; the version check itself is not under test here.
+printf '#!/usr/bin/env bash\necho "0123456789012345678901234567890123456789\trefs/heads/main"\n' > "$tmp/bin/git"
+printf '#!/usr/bin/env bash\necho "{\\"version\\":\\"9.9.9\\"}"\n' > "$tmp/bin/curl"
+chmod +x "$tmp/bin/git" "$tmp/bin/curl"
+reset; installed v1.7.1
+out="$(bash "$scripts/version.sh")"
+check "version: gh-optivem installed and latest" 'grep -qx "gh_optivem=v1.7.1" <<<"$out" && grep -qx "gh_optivem_latest=v1.7.2" <<<"$out" && grep -qx "latest=9.9.9" <<<"$out"'
+reset
+out="$(bash "$scripts/version.sh")"
+check "version: gh-optivem not installed" 'grep -qx "gh_optivem=none" <<<"$out"'
+reset; installed v1.7.1; : > "$STUB_DIR/api-fail"
+out="$(bash "$scripts/version.sh")"; rc=$?
+check "version: latest release unreadable is empty, not an error" 'grep -qx "gh_optivem_latest=" <<<"$out" && [ $rc -eq 0 ]'
 
 echo "version-gh-optivem: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

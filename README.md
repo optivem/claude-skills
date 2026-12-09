@@ -46,7 +46,7 @@ Or `bash "<plugin>/scripts/version.sh" gh-optivem`, which does whichever is need
 
 ## Check the installed version
 
-`/optivem:version` prints the version this session runs, the version on `main` and whether an update is waiting (read-only). Without the skill: `/plugin`, then **Installed**, or `claude plugin list` in a terminal. The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
+`/optivem:version` prints the version this session runs, the version on `main`, whether an update is waiting, and the installed and latest gh-optivem (read-only). Without the skill: `/plugin`, then **Installed**, or `claude plugin list` in a terminal. The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
 
 ## Commands
 
@@ -70,7 +70,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:help` | List the optivem commands |
 | `/optivem:setup` | Check the optivem plugin's prerequisites and create or update its settings files (user and repo), working out values from the board and workspace; apply a one-sentence settings change; `--user-only`, `--repo-only` |
 | `/optivem:update` | Update the optivem plugin to the latest version on main and confirm the new version |
-| `/optivem:version` | Print the optivem plugin version this session runs, the version on main, and whether an update is waiting |
+| `/optivem:version` | Print the optivem plugin version this session runs, the version on main, whether an update is waiting, and the installed and latest gh-optivem |
 
 Plus one agent, `implementer`, that implements one lane of tickets on behalf of `/optivem:implement`.
 
