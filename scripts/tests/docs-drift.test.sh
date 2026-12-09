@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Drift checks for the docs that list parts of the plugin (optivem/claude-skills#474): CONTRIBUTING.md's skills list
+# names every skill folder under skills/ with the right count, and the Hooks intro in docs/how-it-works.md names every
+# hook event in hooks/hooks.json. No network. Run: bash scripts/tests/docs-drift.test.sh
+# Covers: skills/ hooks/hooks.json CONTRIBUTING.md docs/how-it-works.md
+set -uo pipefail
+src="$(cd "$(dirname "$0")/../.." && pwd)"
+pass=0; fail=0; out=""
+check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; [ -z "$out" ] || printf '%s\n' "$out" | sed 's/^/  | /'; fi; }
+
+# The skills list: the Layout row of skills/<area>/<name>/SKILL.md, from "<Count> skills:" to the next sentence.
+row="$(grep -F '| `skills/<area>/<name>/SKILL.md` |' "$src/CONTRIBUTING.md" | tr -d '\r')"
+check "CONTRIBUTING has the skills Layout row" '[ -n "$row" ]'
+list="$(sed -n 's/.* \([A-Z][a-z-]*\) skills: \(.*\)/\1|\2/p' <<<"$row")"
+word="${list%%|*}"; names="${list#*|}"; names="${names%%. Each area folder*}"
+count=0
+for dir in "$src"/skills/*/*/; do
+  [ -f "$dir/SKILL.md" ] || continue
+  area="$(basename "$(dirname "$dir")")"; n="$(basename "$dir")"; count=$((count + 1))
+  check "skills list names $area/$n" 'grep -qF "\`$area/$n\`" <<<"$names"'
+done
+for ref in $(grep -oE '`[a-z-]+/[a-z-]+`' <<<"$names" | tr -d '`'); do
+  check "skills list entry $ref is a skill folder" '[ -f "$src/skills/$ref/SKILL.md" ]'
+done
+words=(zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen
+  eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six twenty-seven
+  twenty-eight twenty-nine thirty)
+want="${words[$count]:-$count}"
+out="CONTRIBUTING says: $word skills; skills/ has $count"
+check "skills count matches ($count)" '[ "$(tr "[:upper:]" "[:lower:]" <<<"$word")" = "$want" ]'
+out=""
+
+# The Hooks intro: the paragraph after "## Hooks" names every event in hooks/hooks.json.
+intro="$(awk '/^## Hooks/{f=1; next} f && NF {print; exit}' "$src/docs/how-it-works.md")"
+check "how-it-works has a Hooks intro" '[ -n "$intro" ]'
+for ev in $(jq -r '.hooks | keys[]' "$src/hooks/hooks.json" | tr -d '\r'); do
+  out="$intro"
+  check "Hooks intro names $ev" 'grep -qF "\`$ev\`" <<<"$intro"'
+  out=""
+done
+
+echo "docs-drift: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

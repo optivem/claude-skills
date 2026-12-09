@@ -32,7 +32,7 @@ Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `tri
 
 ## Hooks
 
-The plugin ships `PreToolUse` hooks (`hooks/hooks.json`) that enforce six rules at zero token cost. A blocked call fails with a message naming the right tool. They cannot be turned off.
+The plugin's hooks (`hooks/hooks.json`) handle four events: `SessionStart` (the version check and self-update, and the general working rules, below), `PreToolUse` (the guards in the table), `PostToolUseFailure` (logs failed plugin script calls) and `PermissionDenied` (records auto-mode denials). The `PreToolUse` hooks enforce six rules at zero token cost. A blocked call fails with a message naming the right tool. They cannot be turned off.
 
 | Blocks | Instead |
 |---|---|
