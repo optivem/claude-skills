@@ -4,7 +4,7 @@
 # .github/workflows/*.yml|yaml's top-level `name:`, else its path, as GitHub names it), leaving out the optivem
 # workflows (pipeline-bug, implement, board-move, implement-issues) and reusable ones (only `on: workflow_call`,
 # which never run on their own). The intake: a repo whose statuses live on a board (`board.sh source`) gets that
-# board (`board.sh find`) in its backlog status, with the OPTIVEM_PROJECT_TOKEN secret; label mode, or a board
+# board (`board.sh find`) in its backlog status, with the OPTIVEM_PROJECT_TOKEN secret (else PROJECT_TOKEN, e.g. an org secret); label mode, or a board
 # that can't be read, gets the P0 label alone (no status label counts as backlog). Then lints the result:
 # actionlint when installed, else a YAML parse (python3 with PyYAML), else says it was not linted.
 #
@@ -143,8 +143,8 @@ if [ "$src" = board ]; then
     with="$with
           project: $owner/$num
           project-status: $(jq -Rn --arg s "$backlog" '$s')
-          project-token: \${{ secrets.OPTIVEM_PROJECT_TOKEN }}"
-    echo "intake: board $owner/$num, status $backlog (needs the OPTIVEM_PROJECT_TOKEN secret)" >&2
+          project-token: \${{ secrets.OPTIVEM_PROJECT_TOKEN || secrets.PROJECT_TOKEN }}"
+    echo "intake: board $owner/$num, status $backlog (needs the OPTIVEM_PROJECT_TOKEN secret, or a PROJECT_TOKEN one)" >&2
   else
     echo "warn intake: the board could not be read (board.sh find exit $rc); the Bug gets the P0 label only (re-run once the board is reachable)" >&2
   fi
