@@ -33,6 +33,10 @@
   "protectedPaths": [],
   "reviewGate": "code",
   "loopMinutes": { "triage": 1440, "refine": 60, "implement": 15 },
+  "triage": { "fullPassDays": 7, "staleP3Days": 90, "maxP0": 2, "staleInProgressHours": 12 },
+  "implement": { "maxRetries": 2 },
+  "largeContextTokens": 120000,
+  "tokenBudgets": { "triage": 1000, "refine": 2000, "implement": 100000, "subagent": 30000 },
   "largeChange": {
     "lines": 300,
     "files": 10

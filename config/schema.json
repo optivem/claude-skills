@@ -233,6 +233,41 @@
         "implement": { "type": "integer", "minimum": 1 }
       }
     },
+    "triage": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Limits of /optivem:triage and the in-progress check",
+      "properties": {
+        "fullPassDays": { "type": "integer", "minimum": 1, "description": "A full triage pass is due when the last full pass is older than this many days (scripts/triage-set.sh)" },
+        "staleP3Days": { "type": "integer", "minimum": 1, "description": "An untouched P3 is proposed for closing after this many days" },
+        "maxP0": { "type": "integer", "minimum": 0, "description": "Triage warns when more than this many P0 issues are open" },
+        "staleInProgressHours": { "type": "integer", "minimum": 1, "description": "A ticket marked in progress with no commit or claim in this many hours is stale (scripts/in-progress.sh)" }
+      }
+    },
+    "implement": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Limits of /optivem:implement",
+      "properties": {
+        "maxRetries": { "type": "integer", "minimum": 0, "description": "Fixes of a confirmed review finding (retries) before the ticket is deferred" }
+      }
+    },
+    "largeContextTokens": {
+      "type": "integer",
+      "minimum": 1000,
+      "description": "Interactive /optivem:refine and /optivem:implement runs print the 'context is large: /clear' line once the session's context passes this many tokens"
+    },
+    "tokenBudgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Expected tokens per unit of work, the yardstick of scripts/token-budget.sh (over 2x is a plugin gap)",
+      "properties": {
+        "triage": { "type": "integer", "minimum": 1, "description": "Per ticket in the triage set" },
+        "refine": { "type": "integer", "minimum": 1, "description": "Per refine candidate" },
+        "implement": { "type": "integer", "minimum": 1, "description": "Per implement ticket" },
+        "subagent": { "type": "integer", "minimum": 0, "description": "Start-up cost added when the work runs in a helper subagent" }
+      }
+    },
     "largeChange": {
       "type": [
         "object",
