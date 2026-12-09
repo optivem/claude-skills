@@ -102,5 +102,7 @@ has "implementer returns one line per ticket" "return **one line per ticket**" "
 has "one review per lane, in the background" "**One review per lane, in the background**" "$impl/SKILL.md"
 has "reviewer covers a lane's tickets" "a lane's tickets together" "$impl/reviewer.md"
 
+has "pre-work inline for 5 or fewer tickets" "**Inline for 5 or fewer**" "$impl/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
