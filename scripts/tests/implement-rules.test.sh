@@ -83,5 +83,8 @@ has "a contradiction check after each theme" "a **contradiction check** after ea
 has "implementer pins model: sonnet" "model: sonnet" "$src/agents/implementer.md"
 has "worker model: design-heavy lanes pass opus" 'a design-heavy lane passes `model: "opus"` explicitly' "$impl/SKILL.md"
 
+# optivem/claude-skills#517: the orchestrating session narrates at most one line between tool calls.
+has "at most one line of narration between tool calls" "**At most one line of narration between tool calls**" "$impl/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

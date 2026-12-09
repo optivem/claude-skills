@@ -225,6 +225,7 @@ One issue per run, titled `Implement run <YYYY-MM-DD>`: the body's first line is
 
 - **The issue is the source of truth.** No plan files: a ticket's steps are its `## Steps` checklist. Progress lives in commits (which reference the issue), ticked checkboxes and the ticket's comments.
 - **Never close, reopen or comment on an issue without approval**, except the defaults above, the assignment claim, the board Status moves (inProgress on claim, the waiting states, ready on hand-back or defer), a Bug's Diagnosis section, the `## Decisions` lines, defer, blocker and discovery-note comments, and the Steps checklist and its ticks above.
+- **At most one line of narration between tool calls**: between two tool calls this session says at most one short line; progress goes in the progress table and the tracking issue (optivem/claude-skills#517).
 - **The board sets the order.** Never move a ticket the user ranked or reorder the queue yourself (see Solve order); only `/optivem:refine` adds tickets to the queue.
 - **Commit only the repo and files the ticket touched**, via the `commitCommand` setting (or `$S/commit.sh` when it is null) with explicit paths; never a sweep of other sessions' changes. Its exit 6 (conflict, aborted) or 7 (refused) blocks that ticket: defer it, never resolve it yourself.
 - **Never force-push `main`, never resolve a conflict automatically, never merge a PR without the user's yes.**
