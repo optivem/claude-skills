@@ -589,7 +589,18 @@ if [ -n "$asc" ]; then
   if help="$(${tmo:+$tmo 10} bash -c "$asc --help" 2>&1 </dev/null)" && grep -q -- '--repo' <<<"$help"; then
     ok "actionsStatusCommand: accepts --repo"
   else
-    warn "actionsStatusCommand: \`$asc --help\` does not list --repo (or failed), but /optivem:board calls it as \`$asc --repo <repo>\` for one repo, so its pipeline view falls back on actions.sh; fix: add --repo to that command, or set actionsStatusCommand to null"
+    fixes="add --repo to that command, or set actionsStatusCommand to null"
+    # An installed gh-optivem older than its latest release may just predate the flag (optivem/claude-skills#458): upgrading comes first.
+    case "$asc" in
+      "gh optivem"*)
+        ginst="$(gh extension list 2>/dev/null | tr -d '\r' | awk -F'\t' '$2 == "optivem/gh-optivem" {print $3}')" || ginst=""
+        glatest="$(gh api repos/optivem/gh-optivem/releases/latest --jq .tag_name 2>/dev/null | tr -d '\r')" || glatest=""
+        if [ -n "$ginst" ] && [ -n "$glatest" ] && [ "${ginst#v}" != "${glatest#v}" ] \
+           && [ "$(printf '%s\n' "${ginst#v}" "${glatest#v}" | sort -V | tail -n1)" = "${glatest#v}" ]; then
+          fixes="run \`gh extension upgrade optivem\` (installed $ginst, latest release $glatest, which may already have the flag); otherwise $fixes"
+        fi ;;
+    esac
+    warn "actionsStatusCommand: \`$asc --help\` does not list --repo (or failed), but /optivem:board calls it as \`$asc --repo <repo>\` for one repo, so its pipeline view falls back on actions.sh; fix: $fixes"
   fi
 fi
 

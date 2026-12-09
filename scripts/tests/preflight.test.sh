@@ -381,6 +381,27 @@ rm -f "$repo/.claude/optivem.json"
 STUB_LATEST=2.1.0 run
 check "no actionsStatusCommand: no line" '! grep -q "actionsStatusCommand" <<<"$out"'
 
+# gh-optivem older than its latest release (optivem/claude-skills#458): the upgrade is named first; current: today's two fixes.
+mv "$tmp/bin/gh" "$tmp/bin/gh.orig"
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  "extension list") printf 'gh optivem	optivem/gh-optivem	%s
+' "${STUB_GHO_INST:-v0.1.0}" ;;
+  "api repos/optivem/gh-optivem/releases/latest --jq .tag_name") echo "v0.2.0" ;;
+  *) exec "$(dirname "$0")/gh.orig" "$@" ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"
+printf '{"actionsStatusCommand":"gh optivem actions status"}
+' > "$repo/.claude/optivem.json"
+STUB_LATEST=2.1.0 run
+check "gh-optivem older than the release: upgrade named first" 'grep -q "^warn actionsStatusCommand: .*fix: run .gh extension upgrade optivem.*otherwise add --repo" <<<"$out"'
+STUB_GHO_INST=v0.2.0 STUB_LATEST=2.1.0 run
+check "gh-optivem current: today's two fixes only" 'grep -q "fix: add --repo to that command" <<<"$out" && ! grep -q "extension upgrade" <<<"$out"'
+mv "$tmp/bin/gh.orig" "$tmp/bin/gh"
+rm -f "$repo/.claude/optivem.json"
+
 # --write-allow-rules (optivem/claude-skills#456): stdin rules merged into permissions.allow, other keys kept, no duplicates.
 sf="$tmp/allow-settings.json"; printf '{"model":"m","permissions":{"allow":["B"]}}\n' > "$sf"
 out="$(printf 'A\r\nB\n\n' | bash "$plugin/scripts/preflight.sh" --write-allow-rules "$sf" 2>&1)"
