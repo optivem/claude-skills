@@ -52,6 +52,8 @@ Or `bash "<plugin>/scripts/version.sh" gh-optivem`, which does whichever is need
 
 Four main commands carry the workflow: **create** tickets, **triage** the backlog now and then, **refine** the top tickets while you are there to answer, then **implement** them unattended. Utilities cover the rest. Details are in each skill's `SKILL.md`; how a run works is in [How it works](docs/how-it-works.md).
 
+**Dashboard**: `bash scripts/dashboard.sh` (from the plugin folder; add `--workspace` or `--repo <owner/repo>`, `-o <file>`) writes one self-contained `dashboard.html` for your scope with no Claude session and no tokens: red pipelines, tickets per status, what waits on you and the open run, every count linking to the matching open-issue search on GitHub. Open the file in a browser; run the script again to refresh it.
+
 **When to use which command**: triage → refine → implement: `/optivem:triage` now and then to sort the backlog, `/optivem:refine` while you are there to answer (open topics first, then the top tickets), then `/optivem:implement` unattended.
 
 | Command | What it does |
