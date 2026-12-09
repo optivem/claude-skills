@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for scripts/record-error.sh: feeds PostToolUseFailure hook JSON and checks that a failed call of a plugin
-# script is logged with home paths cleaned, an unrelated failure is not, the improvementFiling "off" setting stops
-# logging, and --count / --report / --clear work. Run: bash scripts/tests/record-error.test.sh
+# script is logged with home paths cleaned and the script's own error line as its error, an unrelated failure or one
+# whose failing part is not a plugin script (a diff, a usage error, a GitHub 404) is not, the improvementFiling "off"
+# setting stops logging, and --count / --report / --clear work. Run: bash scripts/tests/record-error.test.sh
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 hook="$root/scripts/record-error.sh"
@@ -33,7 +34,8 @@ if grep -qi 'bob\|private-repo' <<<"$e"; then no "the user name or a private rep
 [ "$(jq -r .version <<<"$e")" = "$(jq -r .version "$root/.claude-plugin/plugin.json")" ] && ok || no "plugin version: $e"
 
 # The skill convention: S="<plugin>/skills/<group>/<skill>/../../../scripts"; bash "$S/<script>.sh".
-feed "S=\"$root/skills/issues/implement/../../../scripts\"; bash \"\$S/commit.sh\" --repo $HOME/repo" 'Exit code 7'
+feed "S=\"$root/skills/issues/implement/../../../scripts\"; bash \"\$S/commit.sh\" --repo $HOME/repo" $'Exit code 7
+optivem: the push was refused'
 [ "$(lines)" = 2 ] && ok || no "a \$S/<script>.sh failure is logged"
 e="$(tail -n 1 "$log")"
 [ "$(jq -r .skill <<<"$e")" = implement ] && ok || no "skill is implement: $e"
@@ -46,6 +48,23 @@ feed 'npm test' $'Exit code 1\n3 failing'
 feed 'ls /c/Users/bob/work/*.log' $'Exit code 2\nNo such file'
 feed 'bash "$S/not-a-plugin-script.sh"' 'Exit code 1'
 feed 'bash scripts/build.sh' 'Exit code 1'
+# A failure whose failing part is not a plugin script (optivem/claude-skills#528): a diff of two plugin files, a chain
+# where git or gh failed, a usage error (exit 2), a wrong ref Claude passed (GitHub 404 / 422).
+feed 'diff "/c/Users/bob/.claude/plugins/cache/claude-skills/optivem/2.15.0/skills/issues/refine/SKILL.md" "/c/Users/bob/.claude/plugins/cache/claude-skills/optivem/2.16.0/skills/issues/refine/SKILL.md"'      $'Exit code 1
+30c30
+< old
+---
+> new'
+feed 'bash "$S/workspace.sh" | grep x; git remote get-url origin && bash "$S/issue.sh" visibility bob/private-repo'      $'Exit code 1
+https://github.com/bob/private-repo.git
+gh: Not Found (HTTP 404)'
+feed 'bash "$S/issue.sh" visibility bob/private-repo' $'Exit code 1
+optivem: could not read bob/private-repo
+gh: Not Found (HTTP 404)'
+feed 'bash "$S/issue.sh" search bob/private-repo' $'Exit code 1
+optivem: search failed: Validation Failed (HTTP 422)'
+feed 'bash "$S/issue.sh" view nope' $'Exit code 2
+optivem: 'nope' is not an issue ref (owner/repo#N)'
 [ "$(lines)" = 2 ] && ok || no "unrelated failures are not logged ($(lines) lines)"
 
 # Same error twice groups into one entry.
@@ -57,9 +76,21 @@ r="$(bash "$hook" --report)"
 
 # improvementFiling "off" stops logging.
 echo '{"improvementFiling":"off"}' > "$HOME/.claude/optivem.json"
-feed 'bash "$S/board.sh"' 'Exit code 1'
+feed 'bash "$S/board.sh"' $'Exit code 1
+board.sh: no board'
 [ "$(lines)" = 3 ] && ok || no "improvementFiling off logs nothing"
 rm -f "$HOME/.claude/optivem.json"
+
+# The error is the script's own last error line, not the first line of the combined output; its script names it.
+feed 'git remote get-url origin && bash "$S/sync.sh" --repo x && bash "$S/board.sh"'      $'Exit code 1
+https://github.com/bob/private-repo.git
+Already up to date.
+board.sh: no repo board
+done'
+e="$(tail -n 1 "$log")"
+[ "$(lines)" = 4 ] && ok || no "a plugin script's own error line is logged ($(lines) lines)"
+[ "$(jq -r .error <<<"$e")" = 'board.sh: no repo board' ] && ok || no "error is the script's own line: $e"
+[ "$(jq -r .script <<<"$e")" = board ] && ok || no "script is the one whose line it is: $e"
 
 bash "$hook" --clear
 [ "$(bash "$hook" --count)" = "0 0" ] && [ ! -s "$log" ] && ok || no "--clear empties the log"
