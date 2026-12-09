@@ -131,6 +131,10 @@ check "stray, compare fails: says so" 'grep -q "origin has branch odd-z; could n
 STUB_PRS="dependabot/npm/a dependabot/npm/b" STUB_STRAY="dependabot/npm/a dependabot/npm/b work/y" STUB_LATEST=2.1.0 run
 check "open-PR branches: only the non-PR branch warns" '[ "$(grep -c "^warn stray-branch " <<<"$out")" -eq 1 ] && grep -q "origin has branch work/y" <<<"$out"'
 check "open-PR branches: one info line with the count" '[ "$(grep -c "^info stray-branch a/b: 2 branch(es) belong to open PRs" <<<"$out")" -eq 1 ]'
+# rehearsal/* branches (optivem/claude-skills#537): kept on purpose, one info line with the count; others still warn.
+STUB_STRAY="rehearsal/a rehearsal/b work/y" STUB_LATEST=2.1.0 run
+check "rehearsal branches: only the other branch warns" '[ "$(grep -c "^warn stray-branch " <<<"$out")" -eq 1 ] && grep -q "origin has branch work/y" <<<"$out" && ! grep -q "warn stray-branch.*rehearsal" <<<"$out"'
+check "rehearsal branches: one info line with the count" '[ "$(grep -c "^info stray-branch a/b: 2 rehearsal/\* branch(es) kept on purpose" <<<"$out")" -eq 1 ]'
 mkdir -p "$repo/.claude"; printf '{"branchingStrategy":"scaled-trunk-based"}
 ' > "$repo/.claude/optivem.json"
 STUB_STRAY="merged-x" STUB_LATEST=2.1.0 run

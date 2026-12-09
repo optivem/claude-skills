@@ -425,9 +425,11 @@ for d in "${dirs[@]}"; do
       # Branches of open PRs (Dependabot or not) are work in review, not stray: folded into one info line (optivem/claude-skills#395).
       # An unreadable PR list leaves the list empty: every branch is then checked as before.
       prb="$(gh api --paginate "repos/$slug/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$slug"'") | .head.ref' 2>/dev/null | tr -d '\r' || true)"
-      pr_n=0
+      pr_n=0 reh_n=0
       while IFS= read -r sb; do
         [ -n "$sb" ] && [ "$sb" != "$main" ] || continue
+        # rehearsal/* branches (course-exercise rehearsals) are kept on purpose: skipped, counted in one info line (optivem/claude-skills#537).
+        case "$sb" in rehearsal/*) reh_n=$((reh_n + 1)); continue ;; esac
         if [ -n "$prb" ] && grep -qxF -- "$sb" <<<"$prb"; then pr_n=$((pr_n + 1)); continue; fi
         if ahead="$(gh api "repos/$slug/compare/$main...$sb" --jq .ahead_by 2>/dev/null | tr -d '\r')" && [[ "$ahead" =~ ^[0-9]+$ ]]; then
           if [ "$ahead" -eq 0 ]; then
@@ -440,6 +442,7 @@ for d in "${dirs[@]}"; do
         fi
       done <<<"$stray"
       [ "$pr_n" -eq 0 ] || info "stray-branch $name: $pr_n branch(es) belong to open PRs (e.g. Dependabot), not reported as stray"
+      [ "$reh_n" -eq 0 ] || info "stray-branch $name: $reh_n rehearsal/* branch(es) kept on purpose, not reported as stray"
     fi
   fi
 
