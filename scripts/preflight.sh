@@ -16,7 +16,7 @@
 #                per line (the plugin's commit, sync and close scripts, plus `Bash(<command>*)` for a custom commitCommand or
 #                syncCommand), for /optivem:setup to write into ~/.claude/settings.json; nothing printed: all there; exit 0
 #   --drift      read-only setup drift check after a plugin update (optivem/claude-skills#582): one `drift <kind> <repo>: <what>` line per
-#                step the repos still need (`allow-rules`, `label-rename` parked -> deferred, `pipeline-bug` stale), nothing printed when
+#                step the repos still need (`allow-rules`, `label-rename` parked -> deferred, `pipeline-bug` stale, `sonar-caller` missing or stale), nothing printed when
 #                none is needed; writes nothing; exit 0
 #   --write-allow-rules <settings.json>  merge the rules read from stdin (one per line, e.g. --allow-rules' output) into
 #                permissions.allow of that file (created when missing; de-duplicated; every other key kept; written through a
@@ -31,6 +31,7 @@
 # `warn ruleset` when missing, `info` for a private repo, optivem/claude-skills#357),
 # a leftover .github/workflows/implement-issues.yml (renamed implement.yml in 2.0.0, optivem/claude-skills#181),
 # the pipeline-Bug caller (`pipeline-bug-workflow.sh --check`: `warn pipeline-bug` when missing or stale, optivem/claude-skills#527),
+# for a repo with `sonar.enabled`, the sonar-findings caller (`sonar-findings-workflow.sh --check`: `warn sonar-caller` when missing or stale, optivem/claude-skills#619),
 # in a cloud session (CLAUDE_CODE_REMOTE=true) the toolchains the repos' files ask for (dotnet, java, node, docker; a missing
 # one: its download hosts are probed, all reachable: `info toolchain` with the install line the run runs itself, a blocked
 # host: `warn toolchain` naming it, with a setup-script line; docker can't be installed there: `info`),
@@ -347,6 +348,11 @@ if $drift_mode; then
     fi
     pb="$(bash "$here/pipeline-bug-workflow.sh" --check "$top" 2>/dev/null)"
     case "$pb" in stale\ *) echo "drift pipeline-bug $name: the pipeline-bug caller is stale (${pb#stale })" ;; esac
+    sc="$(bash "$here/sonar-findings-workflow.sh" --check "$top" 2>/dev/null)"
+    case "$sc" in
+      missing) echo "drift sonar-caller $name: sonar.enabled is on but .github/workflows/sonar-findings.yml is missing" ;;
+      stale\ *) echo "drift sonar-caller $name: the sonar-findings caller is stale (${sc#stale })" ;;
+    esac
   done
   exit 0
 fi
@@ -541,6 +547,17 @@ for d in "${dirs[@]}"; do
     missing) warn "pipeline-bug $name: no .github/workflows/pipeline-bug.yml, so a red pipeline files no Bug and goes unwatched; fix: /optivem:setup adds it" ;;
     stale\ *) warn "pipeline-bug $name: the caller is stale (${pb#stale }; a renamed or new workflow), so some red pipelines file no Bug; fix: /optivem:setup rewrites it" ;;
     *) warn "pipeline-bug $name: pipeline-bug-workflow.sh --check failed; run it to see why" ;;
+  esac
+
+  # The sonar-findings caller (optivem/claude-skills#619), for a repo with sonar.enabled: it files the SonarCloud findings
+  # from CI, so a repo without it, or with a renamed scan workflow or a new project key, has findings nobody files.
+  sc="$(bash "$here/sonar-findings-workflow.sh" --check "$top" 2>/dev/null)"
+  case "$sc" in
+    off) ;;
+    ok) ok "sonar-caller $name: the caller covers every scan workflow and project key" ;;
+    missing) warn "sonar-caller $name: sonar.enabled is on but there is no .github/workflows/sonar-findings.yml, so no SonarCloud finding is filed from CI; fix: /optivem:setup adds it" ;;
+    stale\ *) warn "sonar-caller $name: the caller is stale (${sc#stale }; a renamed scan workflow or a new project key), so some findings are not filed; fix: /optivem:setup rewrites it" ;;
+    *) warn "sonar-caller $name: sonar-findings-workflow.sh --check failed; run it to see why" ;;
   esac
 
   # Missing rules are info, never a question (optivem/claude-skills#200): setup writes them once per computer (#234).

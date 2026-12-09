@@ -4,6 +4,7 @@
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
 # Status line: label mode when the board can't be reached (optivem/claude-skills#173).
 # Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181). Pipeline-bug line: missing or stale caller (optivem/claude-skills#527).
+# Sonar-caller line: missing or stale sonar-findings caller in a sonar.enabled repo (optivem/claude-skills#619).
 # Toolchain lines: only in a cloud session (optivem/claude-skills#185); a missing one's hosts probed (optivem/claude-skills#212);
 # install lines at the pinned version (optivem/claude-skills#221).
 # Registry lines: the compose files' image registries probed (optivem/claude-skills#213), built services skipped (#224), Docker Hub's auth and blob hosts too (#223). --needs for setup (optivem/claude-skills#215).
@@ -173,6 +174,24 @@ printf 'name: Build and test\non: push\n' > "$repo/.github/workflows/ci.yml"
 STUB_LATEST=2.1.0 run
 check "pipeline-bug: renamed workflow warns stale" 'grep -q "^warn pipeline-bug a/b: the caller is stale (missing=\[\"Build\"\] unwatched=\[\"Build and test\"\];.*fix: /optivem:setup rewrites it" <<<"$out"'
 rm -rf "$repo/.github"
+
+# The sonar-findings caller (optivem/claude-skills#619): no line with sonar off; with sonar.enabled, missing and stale
+# (a new project key) each warn with the fix, a current caller is ok.
+mkdir -p "$repo/.github/workflows" "$repo/.claude"
+printf 'name: Build\non: push\njobs:\n  b:\n    steps:\n      - run: ./gradlew build sonar\n' > "$repo/.github/workflows/ci.yml"
+printf 'sonar.projectKey=o_app\n' > "$repo/sonar-project.properties"
+STUB_LATEST=2.1.0 run
+check "sonar-caller: sonar off, no line" '! grep -q "sonar-caller" <<<"$out"'
+printf '{"sonar":{"enabled":true}}\n' > "$repo/.claude/optivem.json"
+STUB_LATEST=2.1.0 run
+check "sonar-caller: missing caller warns" '[ "$(grep -c "^warn sonar-caller a/b: sonar.enabled is on but there is no .github/workflows/sonar-findings.yml, .*fix: /optivem:setup adds it" <<<"$out")" -eq 1 ]'
+bash "$plugin/scripts/sonar-findings-workflow.sh" --write "$repo" 2>/dev/null
+STUB_LATEST=2.1.0 run
+check "sonar-caller: current caller is ok" 'grep -q "^ok sonar-caller a/b" <<<"$out" && ! grep -q "^warn sonar-caller" <<<"$out"'
+printf 'sonar.projectKey=o_new\n' > "$repo/sonar-project.properties"
+STUB_LATEST=2.1.0 run
+check "sonar-caller: a new key warns stale" 'grep -q "^warn sonar-caller a/b: the caller is stale (missing=\[\] unwatched=\[\] unlisted=\[\"o_new\"\];.*fix: /optivem:setup rewrites it" <<<"$out"'
+rm -rf "$repo/.github" "$repo/sonar-project.properties" "$repo/.claude/optivem.json"
 
 # Toolchains (optivem/claude-skills#185): only in a cloud session, inferred from the repo's files; PATH without them.
 # PATH without dotnet, java, node and docker. A PATH directory holding none of them is kept whole; one that does (/usr/bin on Linux)
@@ -472,6 +491,10 @@ rm -f "$HOME/.claude/settings.json"
 drift
 check "--drift, allow rules missing: one allow-rules line" 'grep -q "^drift allow-rules repo: missing allow rules: Bash(bash \*/scripts/commit.sh\*)" <<<"$out"'
 check "--drift writes nothing" '[ ! -e "$HOME/.claude/settings.json" ]'
+mkdir -p "$repo/.claude" "$repo/.github/workflows"; printf '{"sonar":{"enabled":true}}\n' > "$repo/.claude/optivem.json"
+drift
+check "--drift, sonar on without the caller: one sonar-caller line" 'grep -q "^drift sonar-caller repo: sonar.enabled is on but .github/workflows/sonar-findings.yml is missing" <<<"$out"'
+rm -rf "$repo/.claude/optivem.json" "$repo/.github"
 
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
