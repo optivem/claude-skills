@@ -21,6 +21,8 @@ Apply these keys in order and give each topic a one-line reason:
 3. **Quick before deep**: a topic with findings and a recommendation already on the ticket before one that needs research.
 4. **Oldest first**.
 
+**Parked last**: a topic on a `parked` ticket (deferred on purpose) is ordered after every other question of the sitting, candidates included, unless it blocks a candidate of this run (then the keys above place it, since the candidate can't be refined without it). Before the first of them, ask one opt-in question: *"N parked tickets have open questions: go through them now?"*, listing each as `<owner/repo>#N <title>`, **Skip** recommended (a parked ticket is parked on purpose and its questions rarely change from one run to the next). **Skip** leaves them untouched, listed under **Needs your attention**. They are not researched before the opt-in: their brief comes from the ticket and its latest comment.
+
 Show the **agenda** (a numbered list: ref, title, kind, why it is at this place): it is the sitting's topic order; never ask the user to approve it. They may reorder or drop topics in free text at any point.
 
 ## 3. Research, before the sitting
@@ -56,4 +58,4 @@ Per answered topic (defaults, no further question):
 - **One topic per question.** Never ask about several tickets in one question, and never one "accept all" for the agenda's decisions.
 - **Writes only what an answer settles**, all in step 5 except the `## Decisions` line: `## Decisions` lines, ticked open questions, the decision comment, closing a discussion ticket the user settled, removing `parked`, follow-up and spike tickets. Nothing else changes.
 - **`gh` calls bounded**: one list call per repo, one comment read per parked topic, plus the writes.
-- **Hand-back**: refine's, with per topic the decision, the tickets closed, unparked or filed (FYI), and the topics left for later, each with its recommendation (**Needs your attention**).
+- **Hand-back**: refine's, with per topic the decision, the tickets closed, unparked or filed (FYI), and the topics left for later or parked ones skipped, each with its recommendation (**Needs your attention**).
