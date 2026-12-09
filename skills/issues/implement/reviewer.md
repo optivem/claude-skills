@@ -7,6 +7,7 @@ Start an `Agent` with `subagent_type: "general-purpose"` and `model: "sonnet"`, 
 - the clone path and the ticket ref, title and its written **Done when** (the spec), and its `## Decisions` lines;
 - how to read the change: a commit range (`git -C <clone> diff <sha>~1 <sha>`; a lane's ticket with several commits: `<first>~1..<last>`) or, inline before the commit, `git -C <clone> diff -- <files>` plus the new files;
 - the focus: `code`, or `code+security`.
+- the results directory: where it writes `<owner>-<repo>-<N>.review.md`.
 
 ## Rules for the reviewer
 
@@ -18,11 +19,13 @@ Start an `Agent` with `subagent_type: "general-purpose"` and `model: "sonnet"`, 
 
 ## Return
 
-Findings only, no summary of the change:
+Write the full review to `<results dir>/<owner>-<repo>-<N>.review.md`, findings only, no summary of the change:
 
 ```
 Done when: <each line: met | not met | can't tell: <line>>
 Findings: none | one per line: important|minor <file>:<line> <what is wrong> - <why it matters>
 ```
+
+Then return only the **important** findings, so the orchestrator's context stays small (optivem/claude-skills#544): a first line `<owner/repo#N> review: <I> important, <M> minor, <file path>`, then one `important <file>:<line> <what> - <why>` line each. Minor findings stay in the file; the hand-back lists them by count with the path.
 
 **important**: a bug, an unmet Done-when line, data loss, a silent failure, or (with `code+security`) a security flaw. Everything else is **minor**.

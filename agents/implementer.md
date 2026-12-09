@@ -25,6 +25,7 @@ Your prompt is the brief. It contains:
 - **ATDD** (only for a Feature or Bug in an ATDD repo): `ATDD: yes` and the `acceptanceTestPaths` globs.
 - **Restart** (`Restart: yes`, only on a fresh restart of a ticket whose first attempt failed two gate runs): a short note of what was learned (the failing check, the first real error, what was tried). Start at the ticket's first unticked step (committed green steps stay), from its written **Done when**; use the note to avoid the dead end, never re-decide the settled decisions.
 - **Large change** (`Large change: more than <lines> lines or <files> files`): before committing an issue, count its staged change (`git -C <repo> diff --cached --numstat`: added plus deleted lines, and files). Above either count, or when it touches a hard-to-undo area its `## Decisions` settled (a public interface or behaviour, deleting or migrating data, spending money, security), commit it with `--no-push` added to the commit command and report `Large: yes`: the orchestrator has it reviewed before it is pushed.
+- **Results** (`Results: <dir>`): the directory for your full result files (see **Result**). Without it, use your scratchpad.
 - **Review gate** (`Review gate: yes`): the orchestrator reviews each issue's commit before it is pushed. The commit command then carries `--no-push` (also when other lanes run in the same clone): see step 5.
 
 If something essential is missing or contradicts the code (a settled decision no longer fits, the Done-when cannot be checked), do not guess. Stop and report it as a blocker.
@@ -76,7 +77,13 @@ If something essential is missing or contradicts the code (a settled decision no
 
 ## Result
 
-Return a short result, not a transcript:
+Write the full result of each ticket to `<Results dir>/<owner>-<repo>-<N>.result.md` (the block below), then return **one line per ticket** and nothing else, so the orchestrator's context stays small (optivem/claude-skills#544):
+
+```
+<owner/repo#N> <done|blocked|deferred|skipped> <sha | none> gate:<pass|fail> act:<none | comma list of blocker,question,large,red,deferred-edits,proposals,notes,decisions,not-run> <result file path>
+```
+
+`act` names each field of the file the orchestrator must act on (a non-`none` Blocker, a deferral question, `Large: yes`, a Bug's `Red:` evidence, Deferred edits, Proposed new issues, Notes, Decisions made, a `not run:` suite); it reads the file only then. The full result, not a transcript:
 
 ```
 Status: done | blocked | deferred (question: <question> - Recommended: <answer>, because <why>; steps done: <list>)
