@@ -107,6 +107,12 @@
       "minimum": 1,
       "description": "Most backlog tickets one /optivem:refine run without named tickets refines, highest priority first (P0, then oldest). null = no limit: every workable backlog ticket. --top <N> overrides it for one run."
     },
+    "readyTarget": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 5,
+      "description": "How many tickets /optivem:refine --unattended keeps in the ready queue: it refines backlog tickets, highest priority first, only while the ready queue holds fewer than this, and exits without reading any ticket when it is full."
+    },
     "directBelow": {
       "type": "integer",
       "minimum": 0,
