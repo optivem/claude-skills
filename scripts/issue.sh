@@ -100,6 +100,8 @@ case "$cmd" in
     elif [ "$cmd" = body ]; then jqr '.body // ""' <<<"$j"
     else jqr '.title + "\n\n" + (.body // "")' <<<"$j"; fi ;;
   set-body) [ $# -eq 2 ] || usage; ref_parse "$1"; need_file "$2"
+    url="$(ghs api "repos/$repo/issues/$num" --jq .html_url 2>/dev/null | tr -d "\r" || true)"
+    case "${url,,}" in https://*/issues/*) case "${url,,}" in *"/${repo,,}/issues/$num") ;; *) rest="${url#*github.com/}"; die "$repo#$num was transferred: it now lives at ${rest%/issues/*}#${rest##*/}; use that ref" ;; esac ;; esac
     ghs api -X PATCH "repos/$repo/issues/$num" -F "body=@$2" --jq .html_url >/dev/null || die "could not edit $repo#$num"; echo "edited $repo#$num" ;;
   comment) [ $# -eq 2 ] || usage; ref_parse "$1"; need_file "$2"
     ghs api "repos/$repo/issues/$num/comments" -F "body=@$2" --jq .html_url || die "could not comment on $repo#$num" ;;

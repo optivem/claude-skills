@@ -41,6 +41,17 @@ case "$ref" in
 esac
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
+# A transferred issue: the old ref redirects, so reads return the new issue and a write to the old ref does not stick (optivem/claude-skills#576).
+check_moved() {
+  local url want; url="$(gh api "repos/$repo/issues/$num" --jq .html_url 2>/dev/null | tr -d "\r")" || return 0
+  want="/$repo/issues/$num"
+  case "${url,,}" in *"${want,,}") return 0 ;; esac
+  case "$url" in https://*/issues/*) ;; *) return 0 ;; esac
+  local rest="${url#*github.com/}"
+  die "$ref was transferred: it now lives at ${rest%/issues/*}#${rest##*/} ($url); use that ref"
+}
+check_moved
+
 read_body() { gh api "repos/$repo/issues/$num" --jq '.body // ""' | tr -d '\r' > "$tmp/body" || die "could not read $ref; check gh auth and the ref"; }
 
 drafts_out() { awk -v t="$draft" '!($0 ~ /^[[:space:]]*- \(draft\) / && index($0, t))'; }
@@ -114,4 +125,5 @@ for attempt in 1 2; do
     exit 0
   fi
 done
-die "the change to $ref is not in its body after a retry (another session may be writing it); re-read the issue and run it again"
+check_moved
+die "the change to $ref is not in its body after a retry (another session may be writing it; the ref is not transferred); re-read the issue and run it again"

@@ -32,6 +32,8 @@ called() { grep -qF -- "$1" "$STUB_DIR/calls"; echo $?; }
 printf '%s' '{"title":"T","body":"own text","author_association":"MEMBER"}' >"$tmp/own.json"
 case="body";    STUB_JSON="$tmp/own.json" run body o/r#1; ok "rc0" "$rc"; ok "call" "$(called 'api repos/o/r/issues/1 --jq {title, body, author_association}')"
 case="set-body"; run set-body o/r#1 "$tmp/f.md"; ok "rc0" "$rc"; ok "PATCH" "$(called 'api -X PATCH repos/o/r/issues/1 -F body=@')"
+printf '%s' '{"html_url":"https://github.com/o/r/issues/9"}' >"$tmp/moved.json"
+case="set-body transferred"; STUB_JSON="$tmp/moved.json" run set-body o/r#1 "$tmp/f.md"; ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; ok "names o/r#9" "$(grep -q "o/r#9" "$tmp/err"; echo $?)"; ok "no PATCH" "$(! grep -q PATCH "$STUB_DIR/calls"; echo $?)"
 case="set-body empty"; run set-body o/r#1 "$tmp/empty.md"; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 case="comment"; run comment o/r#1 "$tmp/f.md"; ok "call" "$(called 'api repos/o/r/issues/1/comments -F body=@')"
 case="title";   run title o/r#1 "New t"; ok "call" "$(called 'api -X PATCH repos/o/r/issues/1 -f title=New t')"

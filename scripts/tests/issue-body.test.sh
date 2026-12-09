@@ -15,11 +15,12 @@ export OPTIVEM_BODY_SETTLE=0
 # except the first $STUB_DROP PATCHes, which are accepted and lost (another session's write won).
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
-patch=false file=""
+patch=false file="" jq=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -X) patch=true; shift 2 ;;
     -F) file="${2#body=@}"; shift 2 ;;
+    --jq) jq="$2"; shift 2 ;;
     *) shift ;;
   esac
 done
@@ -30,12 +31,13 @@ if $patch; then
   [ "$n" -lt "${STUB_DROP:-0}" ] || cp "$file" "$STUB_DIR/body"
   exit 0
 fi
+case "$jq" in *html_url*) echo "${STUB_URL:-https://github.com/o/r/issues/5}"; exit 0 ;; esac
 cat "$STUB_DIR/body"
 SH
 chmod +x "$tmp/bin/gh"
 
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
-body() { printf '%b' "$1" > "$STUB_DIR/body"; rm -f "$STUB_DIR/patches"; unset STUB_DROP STUB_RACE; }
+body() { printf '%b' "$1" > "$STUB_DIR/body"; rm -f "$STUB_DIR/patches"; unset STUB_DROP STUB_RACE STUB_URL; }
 run() { out="$(bash "$scripts/issue-body.sh" "$@" 2>"$tmp/err")"; rc=$?; }
 has() { grep -qxF -- "$1" "$STUB_DIR/body"; ok "body has: $1" $?; }
 lacks() { ! grep -qxF -- "$1" "$STUB_DIR/body"; ok "body lacks: $1" $?; }
@@ -100,6 +102,12 @@ case=fails-loudly; body "$B"; export STUB_DROP=5
 run o/r#5 --decision "- n: y (d)"
 ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says not in its body" "$(grep -q 'not in its body' "$tmp/err"; echo $?)"
 unset STUB_DROP
+
+case=transferred; body "$B"; export STUB_URL=https://github.com/o/r/issues/9
+run o/r#5 --decision "- n: y (d)"
+ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"; ok "names the new ref o/r#9" "$(grep -q "o/r#9" "$tmp/err"; echo $?)"; ok "says transferred" "$(grep -q "transferred" "$tmp/err"; echo $?)"
+ok "no write" "$([ ! -e "$STUB_DIR/patches" ]; echo $?)"
+unset STUB_URL
 
 case=bad-args
 run o/r#5; ok "usage names the flags" "$(grep -q -- "--decision" "$tmp/err"; echo $?)"; ok "no change given: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
