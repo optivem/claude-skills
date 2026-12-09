@@ -91,6 +91,9 @@ Blocked until 2.1.0 is released.
 Not before: 2.1.0
 ' open "" '[]' '[]' ;;
   repos/o/r/issues/1/dependencies/blocked_by) echo '[{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"closed","number":8,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/14) issue 14 $'## Done when\n- ok\n\nNot before: x/y 1.7.0\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/15) issue 15 $'## Done when\n- ok\n\n- **Not before:** `x/y 1.8.0`\n' open "" '[]' '[]' ;;
+  repos/x/y/releases/latest) echo '{"tag_name":"v1.7.2"}' | jq -r "$filter" ;;
   repos/o/r/issues/*/dependencies/blocked_by) echo '[]' | jq -c "$filter" ;;
   repos/o/r/releases/latest) echo '{"tag_name":"v2.0.0"}' | jq -r "$filter" ;;
   *) echo "gh stub: not found: $path (HTTP 404)" >&2; exit 1 ;;
@@ -139,6 +142,12 @@ ok "#12 a Done when: line under Decisions counts as Done when" "$([ "$(field 1 '
 ok "#12 prose release wait flagged" "$([ "$(field 1 .prose_wait)" = 'Waits on the optivem-testing 1.1.10 release.' ]; echo $?)"
 ok "#13 a Not before: line: no prose_wait" "$([ "$(field 2 '.prose_wait == null')" = true ]; echo $?)"
 ok "#2 no release wait in prose: null" "$([ "$(field 3 '.prose_wait == null')" = true ]; echo $?)"
+
+# Another repo's version (optivem/claude-skills#595): compared with that repo's release, not o/r's v2.0.0.
+run 14 15 2
+ok "#14 Not before: x/y 1.7.0: released by x/y (got $(field 1 .not_before))" "$([ "$(field 1 '[.not_before.version,.not_before.repo,.not_before.verdict]|join("|")')" = '1.7.0|x/y|released' ]; echo $?)"
+ok "#15 bold repo form 1.8.0: waiting on x/y" "$([ "$(field 2 '[.not_before.version,.not_before.repo,.not_before.verdict]|join("|")')" = '1.8.0|x/y|waiting' ]; echo $?)"
+ok "#2 own repo's version: repo null" "$([ "$(field 3 '.not_before.repo == null')" = true ]; echo $?)"
 
 run o/r#99
 ok "unreadable ticket: error line, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$(field 1 '.error|startswith("could not read")')" = true ]; echo $?)"

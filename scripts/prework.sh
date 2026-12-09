@@ -7,7 +7,8 @@
 # Prints one JSON line per ticket:
 #   {"ref","title","state","assignees":[...],"labels":[...],"type":"" when none (the native issue type),"outside":bool (author not OWNER/MEMBER/COLLABORATOR),
 #    "blockers":["owner/repo#M",...] (open blocked-by links),
-#    "not_before":{"version":null|"x.y.z","verdict":"none"|"released"|"waiting"|"unknown"},
+#    "not_before":{"version":null|"x.y.z","repo":null|"owner/repo" (a `Not before: <owner/repo> <version>` line: that repo's
+#    release, optivem/claude-skills#595),"verdict":"none"|"released"|"waiting"|"unknown"},
 #    "done_when":bool (a `## Done when` heading, a bold `**Done when**` line, or a `- Done when: ...` line under `## Decisions`),
 #    "open_questions":N (unticked `- [ ]` under `## Open questions` or a bold `**Open questions**` line, up to the next
 #    heading, that no `## Decisions` line answers: a decision line starting with the question's text up to its first `?`
@@ -147,14 +148,18 @@ one() {
         | select(length > 0)] | .[0]) as $touches
     | {ref: $ref, title: (.title // ""), state: .state, assignees: [.assignees[].login], labels: [.labels[].name],
        type: (.type.name // ""), outside: ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not),
-       blockers: $blockers, nb: (.body | not_before),
+       blockers: $blockers, nb: (.body | not_before), nbr: (.body | not_before_repo),
        done_when: $dw, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($dw and $nq == 0), redeferred: $redeferred, undeferred: $undeferred, removed_labels: $removed,
        touches: $touches, prose_wait: (if (.body | not_before) == null then $pw else null end)}' <<<"$issue")"
 
-  nb="$(jq -r '.nb // ""' <<<"$line")"
+  nb="$(jq -r '.nb // ""' <<<"$line")"; nbr="$(jq -r '.nbr // ""' <<<"$line")"
   verdict=none
-  if [ -n "$nb" ]; then
+  if [ -n "$nb" ] && [ -n "$nbr" ] && [ "$nbr" != "$repo" ]; then
+    # Another repo's version: its releases, no clone needed.
+    nrc=0; bash "$here/not-before.sh" -C "$dir" "$nbr" "$nb" >/dev/null 2>&1 || nrc=$?
+    case "$nrc" in 0) verdict=released ;; 1) verdict=waiting ;; 5) return 5 ;; *) verdict=unknown ;; esac
+  elif [ -n "$nb" ]; then
     clone="$(clone_of "$repo")"
     if [ -z "$clone" ]; then verdict=unknown
     else
@@ -162,7 +167,7 @@ one() {
       case "$nrc" in 0) verdict=released ;; 1) verdict=waiting ;; *) verdict=unknown ;; esac
     fi
   fi
-  jq -c --arg v "$verdict" '(.nb) as $nb | del(.nb) | .not_before = {version: $nb, verdict: $v}' <<<"$line"
+  jq -c --arg v "$verdict" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr) | .not_before = {version: $nb, repo: $nbr, verdict: $v}' <<<"$line"
   return 0
 }
 

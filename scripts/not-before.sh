@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Is a ticket still waiting on a release? (optivem/claude-skills#209)
-# Usage: not-before.sh [-C <dir>] [<version>]   compare <version> with the repo's released version
-#        <issue body> | not-before.sh [-C <dir>]  read the version from the body's `Not before: <version>` line
+# Usage: not-before.sh [-C <dir>] [<owner/repo>] [<version>]   compare <version> with the repo's released version
+#        <issue body> | not-before.sh [-C <dir>]  read it from the body's `Not before: [<owner/repo>] <version>` line
 # The released version is the repo's latest GitHub release, else its highest semver tag, else the version file of
-# the clone (.claude-plugin/plugin.json, package.json or VERSION). The repo is the clone's origin remote (-C,
-# default: the current directory). REST only.
+# the clone (.claude-plugin/plugin.json, package.json or VERSION). The repo is <owner/repo> when given (a version of
+# another repo, e.g. `Not before: optivem/gh-optivem 1.7.0`, optivem/claude-skills#595; its version file is read
+# only when it is the clone's repo), else the clone's origin remote (-C, default: the current directory). REST only.
 # Prints one line: nothing (no marker), `released <version> (latest <current>)` or
 # `waiting on release <version> (latest <current|none>)`.
 #
@@ -19,15 +20,21 @@ usage() { sed -n '3,4p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; 
 dir=.
 if [ "${1:-}" = -C ]; then [ $# -ge 2 ] || usage; dir="$2"; shift 2; fi
 case "${1:-}" in -h|--help) usage ;; esac
-[ $# -le 1 ] || usage
+[ $# -le 2 ] || usage
 
 semver_re='v?[0-9]+(\.[0-9]+){0,2}(-[0-9A-Za-z.-]+)?'
-if [ $# -eq 1 ]; then
+repo_re='[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
+other=""
+if [ $# -eq 2 ]; then
+  [[ "$1" =~ ^${repo_re}$ ]] || { echo "optivem: '$1' is not a repo (owner/repo)" >&2; exit 2; }
+  other="$1"; want="$2"
+elif [ $# -eq 1 ]; then
   want="$1"
 else
-  # The first `Not before: <version>` line (optional list dash, bold or v prefix; case-insensitive).
-  want="$(tr -d '\r' | sed -nE "s/^[[:space:]]*(- )?(\*\*)?[Nn]ot [Bb]efore:?(\*\*)?:?[[:space:]]*\`?($semver_re)\`?.*$/\4/p" | head -n1)"
-  [ -n "$want" ] || exit 0
+  # The first `Not before: [<owner/repo>] <version>` line (optional list dash, bold or v prefix; case-insensitive).
+  line="$(tr -d '\r' | sed -nE "s#^[[:space:]]*(- )?(\*\*)?[Nn]ot [Bb]efore:?(\*\*)?:?[[:space:]]*\`?(($repo_re)[[:space:]]+\`?)?($semver_re)\`?.*\$#\5 \6#p" | head -n1)"
+  [ -n "$line" ] || exit 0
+  other="${line%% *}"; want="${line#* }"
 fi
 [[ "$want" =~ ^${semver_re}$ ]] || { echo "optivem: '$want' is not a version (e.g. 3.0.0)" >&2; exit 2; }
 want="${want#v}"
@@ -49,7 +56,9 @@ cmp() {
   else echo 1; fi
 }
 
-repo="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its origin remote"
+own="$(repo_of "$dir" 2>/dev/null || true)"
+if [ -n "$other" ]; then repo="$other"
+else repo="$own"; [ -n "$repo" ] || die "could not resolve the repo of '$dir' from its origin remote"; fi
 gherr="$(mktemp)"; trap 'rm -f "$errf" "$gherr"' EXIT
 # ghs, quiet on a miss (no release: 404), but a repo not attached to the session still exits 5 with its message.
 gh_or_5() {
@@ -69,7 +78,7 @@ if [ -z "$current" ]; then
   done < <(gh_or_5 api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' || true)
   current="$best"
 fi
-if [ -z "$current" ]; then
+if [ -z "$current" ] && [ "$repo" = "$own" ]; then
   for f in .claude-plugin/plugin.json package.json; do
     [ -f "$dir/$f" ] || continue
     current="$(jqr '.version // empty' "$dir/$f" 2>/dev/null || true)"; [ -z "$current" ] || break
