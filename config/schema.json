@@ -223,6 +223,16 @@
       ],
       "description": "Review of each ticket's diff by /optivem:implement after its gate passes, before its commit, in a read-only subagent. code = code review; code+security = also a security review; none = no review. An important finding is fixed (a retry) or defers the ticket."
     },
+    "loopMinutes": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Minutes between the scheduled loop wake-ups (scripts/loop-jobs.sh, /optivem:setup --loops)",
+      "properties": {
+        "triage": { "type": "integer", "minimum": 1 },
+        "refine": { "type": "integer", "minimum": 1 },
+        "implement": { "type": "integer", "minimum": 1 }
+      }
+    },
     "largeChange": {
       "type": [
         "object",

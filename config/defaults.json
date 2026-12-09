@@ -32,6 +32,7 @@
   "acceptanceTestPaths": [],
   "protectedPaths": [],
   "reviewGate": "code",
+  "loopMinutes": { "triage": 1440, "refine": 60, "implement": 15 },
   "largeChange": {
     "lines": 300,
     "files": 10
