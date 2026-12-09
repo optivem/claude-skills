@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# The topic scan behind /optivem:refine's discussion phase (optivem/claude-skills#257): the open tickets of a repo that wait on the
+# The topic scan behind /optivem:refine's decision phase (optivem/claude-skills#257): the open tickets of a repo that wait on the
 # user's judgment, in one call, so the skill never hand-writes a jq regex. Read-only, REST only.
 # Usage: topics.sh [<owner/repo>] [-C <dir>]
 #   <owner/repo>   the repo (default: the origin remote of -C, default the current directory, via lib.sh repo_of)
 # Output, tab-separated, one line per topic (one per ticket, whatever number of kinds it matches), oldest first:
 #   <owner/repo>#<N>  <kind[,kind]>  <title>  <unticked questions>  <created_at>  <updated_at>  <open blocking>
 #   (<open blocking>: the open issues this ticket blocks, one dependencies/blocking call per topic)
-# Kinds: `discussion` (label `discussion`, or a `Decide:` / `Discussion:` title), `deferred` (label `deferred` whose latest
+# Kinds: `decision` (label `decision`, or a `Decide:` title), `deferred` (label `deferred` whose latest
 # comment by the repo's own people, read with comments.sh, contains a `?`), `questions` (an unticked `- [ ]` item under
 # a `## Open questions` heading, up to the next heading; the 4th column counts them, 0 for the other kinds).
-# A ticket whose `## Decisions` say *No longer a discussion* is not a `discussion` topic (optivem/claude-skills#366).
+# A ticket whose `## Decisions` say *No longer a decision* is not a `decision` topic (optivem/claude-skills#366).
 # The body of a ticket opened by an outside account (not OWNER, MEMBER or COLLABORATOR) is never read: it counts as empty
 # (optivem/claude-skills#551), so only its labels and title can make it a topic.
 # Skipped: tickets labelled `spike` (/optivem:implement works those unattended) or `human` (/optivem:unblock does those) and tickets assigned to someone else (an unassigned
@@ -52,7 +52,7 @@ topics="$(jq -r --arg me "$me" "$nld_jq"'
   select((.labels | index("human") | not) and (.labels | index("spike") | not)
      and ((.assignees | length) == 0 or (.assignees | index($me) != null)))
   | open_questions as $q
-  | [ (if ((any(.labels[]; ascii_downcase == "discussion")) or (.title | test("^(Decide|Discussion):"))) and (.body | no_longer_discussion | not) then "discussion" else empty end),
+  | [ (if ((any(.labels[]; ascii_downcase | IN("decision", "discussion"))) or (.title | test("^Decide:"))) and (.body | no_longer_decision | not) then "decision" else empty end),
       (if (.labels | index("deferred")) then "deferred" else empty end),
       (if $q > 0 then "questions" else empty end) ] as $k
   | select($k | length > 0)

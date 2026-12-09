@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Register, list and remove the three scheduled loop jobs of a clone (optivem/claude-skills#560): triage, refine and
+# implement, each a local scheduled job that runs the loop runner (loop.sh, through its optivem-loop launcher), which
+# starts Claude only when the loop's queue has work.
+#
+# Usage: loop-jobs.sh install [-C <clone>] [--print]   register (or re-register) the three jobs of the clone
+#        loop-jobs.sh list                            list every installed optivem loop job on this computer
+#        loop-jobs.sh remove [-C <clone>] [--print]   remove the clone's three jobs
+#   -C <clone>   the repo the jobs run in (default: the current directory)
+#   --print      print the scheduler entries (and commands) instead of registering or removing them
+# Intervals: the loopMinutes setting (loopMinutes.triage, .refine, .implement; minutes; defaults 1440, 60, 15). A
+# multiple of 1440 runs daily at 06:00, a multiple of 60 hourly, anything else every N minutes.
+# Windows (Git Bash): Task Scheduler tasks \optivem\<loop>-<repo>, run by conhost --headless so no window opens.
+# macOS/Linux: crontab lines ending in "# optivem-loop <loop> <clone>", with the PATH of the installing shell.
+# Installing again replaces the clone's jobs (schtasks /F; the cron lines are rewritten), so no job is doubled.
+# Exit codes: 0 ok, 1 the scheduler or the launcher failed, 2 bad arguments.
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+usage() { sed -n '6,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+fail() { echo "optivem loop-jobs: $*" >&2; exit 1; }
+# Overridable for scripts/tests/loop-jobs.test.sh: the OS, the scheduler commands, bash.exe and the launcher folder.
+os="${OPTIVEM_LOOP_OS:-}"
+if [ -z "$os" ]; then case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) os=windows ;; *) os=unix ;; esac; fi
+schtasks="${OPTIVEM_SCHTASKS:-schtasks.exe}"
+crontab_cmd="${OPTIVEM_CRONTAB:-crontab}"
+bin="${OPTIVEM_LOOP_BIN:-$HOME/.local/bin}"
+loops=(triage refine implement)
+
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+case "$cmd" in install|list|remove) ;; *) usage ;; esac
+dir=. print=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
+    --print) print=true; shift ;;
+    *) usage ;;
+  esac
+done
+
+winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+if [ "$cmd" != list ]; then
+  clone="$(cd "$dir" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null | tr -d '\r')" || clone=""
+  [ -n "$clone" ] || fail "$dir is not a git clone"
+  [ "$os" = windows ] && clone="$(winpath "$clone")"
+  name="$(basename "$clone")"
+fi
+
+# Minutes for a loop: the setting, else the default; a positive whole number.
+minutes() {
+  local v d
+  case "$1" in triage) d=1440 ;; refine) d=60 ;; implement) d=15 ;; esac
+  v="$(bash "$here/config.sh" --get "loopMinutes.$1" "$clone" 2>/dev/null | tr -d '\r')" || v=""
+  [ -n "$v" ] || v="$d"
+  [[ "$v" =~ ^[1-9][0-9]*$ ]] || fail "loopMinutes.$1 is \"$v\": set a whole number of minutes (e.g. $d)"
+  echo "$v"
+}
+cron_when() {
+  local m="$1"
+  if [ $((m % 1440)) -eq 0 ]; then [ "$m" -eq 1440 ] && echo "0 6 * * *" || echo "0 6 */$((m / 1440)) * *"
+  elif [ $((m % 60)) -eq 0 ]; then [ "$m" -eq 60 ] && echo "0 * * * *" || echo "0 */$((m / 60)) * * *"
+  else echo "*/$m * * * *"; fi
+}
+sch_when() {
+  local m="$1"
+  if [ $((m % 1440)) -eq 0 ]; then echo "/SC DAILY /MO $((m / 1440)) /ST 06:00"
+  elif [ $((m % 60)) -eq 0 ]; then echo "/SC HOURLY /MO $((m / 60))"
+  else echo "/SC MINUTE /MO $m"; fi
+}
+sq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }   # single-quote for a shell command line
+
+# schtasks from Git Bash: no MSYS path conversion of /Create, /TN and the like.
+sch() { MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$schtasks" "$@"; }
+
+ensure_launcher() {
+  $print && return 0
+  bash "$here/loop.sh" --install "$bin" >/dev/null || fail "could not install the optivem-loop launcher in $bin"
+}
+
+case "$os:$cmd" in
+  windows:install)
+    bash_exe="${OPTIVEM_BASH_EXE:-$(cygpath -w "$(command -v bash)" 2>/dev/null)}"
+    [ -n "$bash_exe" ] || fail "could not find bash.exe (run this from Git Bash)"
+    launcher="$(winpath "$bin/optivem-loop")"
+    ensure_launcher
+    for l in "${loops[@]}"; do
+      m="$(minutes "$l")" || exit 1
+      tn="optivem\\$l-$name"
+      tr="conhost.exe --headless \"$bash_exe\" -lc \"$(sq "$launcher") $l -C $(sq "$clone")\""
+      [ "${#tr}" -le 261 ] || fail "the task command for $l is ${#tr} characters, over the 261 Task Scheduler allows: move the clone to a shorter path"
+      # shellcheck disable=SC2046
+      if $print; then
+        printf 'schtasks /Create /F /TN "%s" %s /TR %s\n' "$tn" "$(sch_when "$m")" "$tr"
+      else
+        sch /Create /F /TN "$tn" $(sch_when "$m") /TR "$tr" >/dev/null || fail "schtasks could not create $tn"
+        echo "optivem: registered $tn ($(sch_when "$m"))"
+      fi
+    done ;;
+  windows:remove)
+    for l in "${loops[@]}"; do
+      tn="optivem\\$l-$name"
+      if $print; then printf 'schtasks /Delete /F /TN "%s"\n' "$tn"; continue; fi
+      if sch /Query /TN "$tn" >/dev/null 2>&1; then
+        sch /Delete /F /TN "$tn" >/dev/null || fail "schtasks could not delete $tn"
+        echo "optivem: removed $tn"
+      else
+        echo "optivem: $tn is not registered"
+      fi
+    done ;;
+  windows:list)
+    out="$(sch /Query /FO CSV /NH 2>/dev/null | tr -d '\r')" || out=""
+    jobs="$(grep -i '^"\\optivem\\' <<<"$out" | awk -F'","' '!seen[$1]++ { sub(/^"/, "", $1); print $1 "  next run: " $2 }')"
+    if [ -n "$jobs" ]; then echo "$jobs"; else echo "optivem: no loop jobs are registered"; fi ;;
+  unix:install|unix:remove)
+    launcher="$bin/optivem-loop"
+    current="$("$crontab_cmd" -l 2>/dev/null)" || current=""
+    keep="$(grep -vF " # optivem-loop " <<<"$current" | grep -v '^$')"
+    others="$(grep -F " # optivem-loop " <<<"$current" | grep -vE " # optivem-loop (triage|refine|implement) $(printf '%s' "${clone//%/\\%}" | sed 's/[][\.*^$+?(){}|]/\\&/g')\$")"
+    new="$keep"; [ -n "$others" ] && new="${new:+$new$'\n'}$others"
+    if [ "$cmd" = install ]; then
+      ensure_launcher
+      for l in "${loops[@]}"; do
+        m="$(minutes "$l")" || exit 1
+        line="$(cron_when "$m") PATH=$(sq "$PATH") $(sq "$launcher") $l -C $(sq "$clone") >>\"\$HOME/.claude/optivem-runs/cron.log\" 2>&1 # optivem-loop $l $clone"
+        line="${line//%/\\%}"   # cron reads a bare % as a newline
+        new="${new:+$new$'\n'}$line"
+      done
+      $print || mkdir -p "$HOME/.claude/optivem-runs"
+    fi
+    if $print; then printf '%s\n' "$new"; exit 0; fi
+    if [ -z "$new" ]; then "$crontab_cmd" -r 2>/dev/null || true
+    else printf '%s\n' "$new" | "$crontab_cmd" - || fail "crontab could not be written"; fi
+    if [ "$cmd" = install ]; then echo "optivem: installed the triage, refine and implement jobs for $clone (crontab -l)"
+    else echo "optivem: removed the loop jobs of $clone"; fi ;;
+  unix:list)
+    jobs="$("$crontab_cmd" -l 2>/dev/null | grep -F " # optivem-loop ")"
+    if [ -n "$jobs" ]; then echo "$jobs"; else echo "optivem: no loop jobs are installed"; fi ;;
+esac
+exit 0

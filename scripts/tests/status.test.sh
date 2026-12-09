@@ -56,17 +56,17 @@ cat > "$repo/.claude/optivem.json" <<'JSON'
 {"statuses": {"inReview": "In Review"}, "actionsStatusCommand": "echo ok"}
 JSON
 
-# Open issues: #1 P1, #2 P0 assigned, #3 a decision (P2), #4 discussion P3, #5 deferred (P2), #6 human P1; #7 is a PR.
+# Open issues: #1 P1, #2 P0 assigned, #3 a decision (P2), #4 decision P3, #5 deferred (P2), #6 human P1; #7 is a PR.
 cat > "$STUB_DIR/issues.json" <<'JSON'
 [
  {"number": 1, "title": "Fix login", "body": "", "labels": [{"name": "P1"}], "assignees": []},
  {"number": 2, "title": "Add export", "body": null, "labels": [{"name": "P0"}], "assignees": [{"login": "a"}]},
  {"number": 3, "title": "Decide: storage", "body": "", "labels": [], "assignees": []},
- {"number": 4, "title": "Talk it over", "body": "", "labels": [{"name": "discussion"}, {"name": "p3"}], "assignees": []},
+ {"number": 4, "title": "Talk it over", "body": "", "labels": [{"name": "decision"}, {"name": "p3"}], "assignees": []},
  {"number": 5, "title": "Later", "body": "", "labels": [{"name": "deferred"}], "assignees": []},
  {"number": 6, "title": "Needs a person", "body": "", "labels": [{"name": "human"}, {"name": "P1"}], "assignees": []},
- {"number": 8, "title": "Stale label LF", "body": "## Decisions (2026-12-07)\n- No longer a discussion", "labels": [{"name": "Discussion"}, {"name": "P3"}], "assignees": []},
- {"number": 9, "title": "Stale label CRLF", "body": "## Decisions\r\n- No longer a discussion\r\n", "labels": [{"name": "discussion"}, {"name": "P3"}], "assignees": []},
+ {"number": 8, "title": "Stale label LF", "body": "## Decisions (2026-12-07)\n- No longer a decision", "labels": [{"name": "Decision"}, {"name": "P3"}], "assignees": []},
+ {"number": 9, "title": "Stale label CRLF", "body": "## Decisions\r\n- No longer a decision\r\n", "labels": [{"name": "decision"}, {"name": "P3"}], "assignees": []},
  {"number": 7, "title": "A pull request", "body": "", "labels": [], "assignees": [], "pull_request": {}}
 ]
 JSON
@@ -85,11 +85,11 @@ has() { grep -qxF "o/r$tab$1" <<<"$out"; ok "[$case] has: $1" $?; }
 lacks() { ! grep -qF "o/r$tab$1" <<<"$out"; ok "[$case] lacks: $1" $?; }
 waiting() {
   has "waiting${tab}decision$tab#3${tab}Decide: storage"
-  has "waiting${tab}discussion$tab#4${tab}Talk it over"
+  has "waiting${tab}decision$tab#4${tab}Talk it over"
   has "waiting${tab}deferred$tab#5${tab}Later"
   has "waiting${tab}human$tab#6${tab}Needs a person"
-  lacks "waiting${tab}discussion$tab#8"
-  lacks "waiting${tab}discussion$tab#9"
+  lacks "waiting${tab}decision$tab#8"
+  lacks "waiting${tab}decision$tab#9"
   has "pipeline${tab}custom${tab}echo ok"
 }
 

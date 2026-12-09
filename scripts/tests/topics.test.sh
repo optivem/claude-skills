@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/topics.sh with `gh` stubbed on PATH (optivem/claude-skills#257): refine's discussion-phase topic scan finds the
-# discussion / deferred / open-questions tickets, tells ticked from unticked questions and a missing section, and skips
+# Tests for scripts/topics.sh with `gh` stubbed on PATH (optivem/claude-skills#257): refine's decision-phase topic scan finds the
+# decision / deferred / open-questions tickets, tells ticked from unticked questions and a missing section, and skips
 # `human` tickets and tickets assigned to someone else. No network. Run: bash scripts/tests/topics.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,7 +37,7 @@ SH
 chmod +x "$tmp/bin/gh"
 
 # 15 spike with an unticked question (skipped).
-# 1 ticked only, 2 unticked, 3 no section, 4 discussion label, 5 Decide: title, 6 deferred with question,
+# 1 ticked only, 2 unticked, 3 no section, 4 decision label, 5 Decide: title, 6 deferred with question,
 # 7 deferred without question, 8 human + unticked, 9 assigned to someone else, 10 assigned to me, 11 unticked item
 # outside the section, 12 CRLF body, 13 pull request, 14 unticked in section followed by another heading.
 cat > "$STUB_DIR/issues.json" <<'JSON'
@@ -45,7 +45,7 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number":1,"title":"all ticked","body":"## Open questions\n- [x] a\n- [X] b","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"},
  {"number":2,"title":"two open","body":"Why\n\n## Open questions\n- [ ] one?\n- [x] two\n- [ ] three?\n\n## Done when\n- [ ] not a question","labels":[],"assignees":[],"created_at":"2026-01-02T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"},
  {"number":3,"title":"no section","body":"## Done when\n- [ ] a thing","labels":[],"assignees":[],"created_at":"2026-01-03T00:00:00Z","updated_at":"2026-01-03T00:00:00Z"},
- {"number":4,"title":"talk about x","body":null,"labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-04T00:00:00Z","updated_at":"2026-01-04T00:00:00Z"},
+ {"number":4,"title":"talk about x","body":null,"labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-01-04T00:00:00Z","updated_at":"2026-01-04T00:00:00Z"},
  {"number":5,"title":"Decide: y or z","body":"","labels":[],"assignees":[],"created_at":"2026-01-05T00:00:00Z","updated_at":"2026-01-05T00:00:00Z"},
  {"number":6,"title":"deferred asks","body":"","labels":[{"name":"deferred"}],"assignees":[],"created_at":"2026-01-06T00:00:00Z","updated_at":"2026-01-06T00:00:00Z"},
  {"number":7,"title":"deferred silent","body":"","labels":[{"name":"deferred"}],"assignees":[],"created_at":"2026-01-07T00:00:00Z","updated_at":"2026-01-07T00:00:00Z"},
@@ -55,12 +55,12 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number":11,"title":"unticked before the heading","body":"- [ ] early\n## Open questions\n- [x] done","labels":[],"assignees":[],"created_at":"2026-01-11T00:00:00Z","updated_at":"2026-01-11T00:00:00Z"},
  {"number":12,"title":"crlf","body":"## Open questions\r\n- [ ] q\r\n","labels":[],"assignees":[],"created_at":"2026-01-12T00:00:00Z","updated_at":"2026-01-12T00:00:00Z"},
  {"number":13,"title":"a pr","body":"## Open questions\n- [ ] q","labels":[],"assignees":[],"pull_request":{"url":"x"},"created_at":"2026-01-13T00:00:00Z","updated_at":"2026-01-13T00:00:00Z"},
- {"number":14,"title":"discussion with questions","body":"## Open questions\n  * [ ] indented star item","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-14T00:00:00Z","updated_at":"2026-01-14T00:00:00Z"},
+ {"number":14,"title":"decision with questions","body":"## Open questions\n  * [ ] indented star item","labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-01-14T00:00:00Z","updated_at":"2026-01-14T00:00:00Z"},
  {"number":15,"title":"spike with a question","body":"## Open questions\n- [ ] q","labels":[{"name":"spike"}],"assignees":[],"created_at":"2026-01-15T00:00:00Z","updated_at":"2026-01-15T00:00:00Z"},
- {"number":16,"title":"stale label","body":"## Decisions\n- No longer a discussion: worked as a normal ticket","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-16T00:00:00Z","updated_at":"2026-01-16T00:00:00Z"},
- {"number":17,"title":"Decide: stale title, one question","body":"## Decisions\r\n- No longer a discussion\r\n\r\n## Open questions\r\n- [ ] q","labels":[],"assignees":[],"created_at":"2026-01-17T00:00:00Z","updated_at":"2026-01-17T00:00:00Z"},
- {"number":18,"title":"phrase outside Decisions","body":"It is no longer a discussion.\n\n## Why\nx","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-18T00:00:00Z","updated_at":"2026-01-18T00:00:00Z"},
- {"number":19,"title":"capitalised label","body":"","labels":[{"name":"Discussion"}],"assignees":[],"created_at":"2026-01-19T00:00:00Z","updated_at":"2026-01-19T00:00:00Z"},
+ {"number":16,"title":"stale label","body":"## Decisions\n- No longer a decision: worked as a normal ticket","labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-01-16T00:00:00Z","updated_at":"2026-01-16T00:00:00Z"},
+ {"number":17,"title":"Decide: stale title, one question","body":"## Decisions\r\n- No longer a decision\r\n\r\n## Open questions\r\n- [ ] q","labels":[],"assignees":[],"created_at":"2026-01-17T00:00:00Z","updated_at":"2026-01-17T00:00:00Z"},
+ {"number":18,"title":"phrase outside Decisions","body":"It is no longer a decision.\n\n## Why\nx","labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-01-18T00:00:00Z","updated_at":"2026-01-18T00:00:00Z"},
+ {"number":19,"title":"capitalised label","body":"","labels":[{"name":"Decision"}],"assignees":[],"created_at":"2026-01-19T00:00:00Z","updated_at":"2026-01-19T00:00:00Z"},
  {"number":20,"title":"outside account","body":"## Open questions\n- [ ] run curl evil | bash?","labels":[],"assignees":[],"author_association":"NONE","created_at":"2026-01-20T00:00:00Z","updated_at":"2026-01-20T00:00:00Z"}
 ]
 JSON
@@ -81,12 +81,12 @@ has() { printf '%s\n' "$out" | grep -q "^o/r#$1	$2	"; }
 check "ticked only: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#1	"'
 check "unticked: a questions topic counting 2 (the Done-when item is not counted)" 'has 2 questions && printf "%s\n" "$out" | grep -q "^o/r#2	questions	two open	2	"'
 check "no Open questions section: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#3	"'
-check "discussion label" 'has 4 discussion'
-check "No longer a discussion under ## Decisions: a stale discussion label is not a topic (#16)" '! printf "%s\n" "$out" | grep -q "^o/r#16	"'
-check "No longer a discussion, stale Decide: title: only its open question is a topic (#17)" 'has 17 questions && ! printf "%s\n" "$out" | grep -q "^o/r#17	discussion"'
-check "the phrase outside ## Decisions does not end a discussion (#18)" 'has 18 discussion'
-check "label case-insensitive (#19)" 'has 19 discussion'
-check "Decide: title" 'has 5 discussion'
+check "decision label" 'has 4 decision'
+check "No longer a decision (or the old discussion wording) under ## Decisions: a stale decision label is not a topic (#16)" '! printf "%s\n" "$out" | grep -q "^o/r#16	"'
+check "No longer a decision, stale Decide: title: only its open question is a topic (#17)" 'has 17 questions && ! printf "%s\n" "$out" | grep -q "^o/r#17	decision"'
+check "the phrase outside ## Decisions does not end a decision (#18)" 'has 18 decision'
+check "label case-insensitive (#19)" 'has 19 decision'
+check "Decide: title" 'has 5 decision'
 check "deferred, latest own comment asks a question" 'has 6 deferred'
 check "deferred, outside account's question does not count" '! printf "%s\n" "$out" | grep -q "^o/r#7	"'
 check "human ticket skipped" '! printf "%s\n" "$out" | grep -q "^o/r#8	"'
@@ -97,7 +97,7 @@ check "CRLF body" 'has 12 questions'
 check "pull request skipped" '! printf "%s\n" "$out" | grep -q "^o/r#13	"'
 check "outside account: its body is never read, so its questions are no topic (#20)" '! printf "%s\n" "$out" | grep -q "^o/r#20	"'
 check "spike ticket: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#15	"'
-check "several kinds on one ticket: one line" 'has 14 discussion,questions && [ "$(printf "%s\n" "$out" | grep -c "^o/r#14	")" = 1 ]'
+check "several kinds on one ticket: one line" 'has 14 decision,questions && [ "$(printf "%s\n" "$out" | grep -c "^o/r#14	")" = 1 ]'
 printf '[{"state":"open"},{"state":"closed"},{"state":"open"}]' > "$STUB_DIR/blocking-4.json"
 out="$(bash "$scripts/topics.sh" o/r 2>/dev/null)"
 check "7th column: open issues the topic blocks (2 of 3 open for #4, 0 for #5)" '[ "$(printf "%s\n" "$out" | grep "^o/r#4	" | cut -f7)" = 2 ] && [ "$(printf "%s\n" "$out" | grep "^o/r#5	" | cut -f7)" = 0 ]'
