@@ -10,7 +10,7 @@ Commit, pull and push. One other mode, in a file read only when its flag is give
 
 Otherwise `$ARGUMENTS` supports:
 
-- `"message"`: commit every dirty repo in the workspace with this message (a **whole-workspace sweep**). Repos holding only this session's changes are committed without a question; the rest are asked about in **one** question (see below).
+- `"message"`: commit every dirty repo in scope with this message (a **whole-workspace sweep**; scope below). Repos holding only this session's changes are committed without a question; the rest are asked about in **one** question (see below).
 - `--yes`: skip that question (only for unattended runs).
 - `--repo <name> "message"`: commit only the named repo.
 - `--repo <name> --paths "<paths>" "message"`: stage only these paths in the named repo (a **surgical** commit).
@@ -21,6 +21,8 @@ A commit message is required whenever a repo has changes. If none is given, writ
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key>` (empty for null).
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is named once at the top of the output and this skill goes on with the loaded copy).
+
+**Sweep scope** (optivem/claude-skills#526): a whole-workspace sweep covers the repos `bash "$S/scope.sh" -C <clone dir>` lists (the scope.json repos when that file exists, else the current repo; its first line names the source). Run the commit once per dirty repo in scope with `--repo <path>`, not one blanket sweep. Then check the other workspace repos (`bash "$S/workspace.sh"`, `git -C <path> status --porcelain`) and print one line naming each dirty repo outside the scope: *not committed (outside scope.json): <repos>*. An explicit `--repo` is never limited by the scope.
 
 ## With a configured command
 

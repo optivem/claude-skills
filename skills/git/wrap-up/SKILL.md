@@ -20,7 +20,7 @@ On any block, print **"Not safe to wrap up: <reasons>"**, each reason with what 
 
 - **Background tasks** this session started: background shells, agents (e.g. `implementer`), workflows and monitors.
 - **Issues** worked this session: claimed, edited, committed against or named in a running worker's brief.
-- **Dirty repos**: every repo from `bash "$S/workspace.sh"` with `git -C <path> status --porcelain` output or commits ahead of its upstream.
+- **Dirty repos**: every repo in scope (`bash "$S/scope.sh" -C <clone dir>`: the scope.json repos when that file exists, else the current repo, optivem/claude-skills#526) with `git -C <path> status --porcelain` output or commits ahead of its upstream. Print one line naming each dirty repo of `bash "$S/workspace.sh"` outside the scope: *not committed (outside scope.json): <repos>*; they are left alone.
 
 ## 2. Stop the background tasks
 

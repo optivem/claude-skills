@@ -12,7 +12,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Scope
 
-- **Default**: scope: see [Scope flags](../shared-rules.md).
+- **Resolve the scope first** (optivem/claude-skills#526): `bash "$S/scope.sh" -C <clone dir>` with the run's `--workspace` / `--repo <x>` flags. Its first line `scope <kind> <count>[ <file>]` names the source, then one `<owner/repo> <path>` line per repo. Pass it on to `status.sh` by kind: `scope.json` → `--scope`, `workspace` → `--workspace`, `repo` → `--repo <x>` per repo, `current` → no flag. Name the source in the report's **FYI** (e.g. *3 repos from scope.json*).
+- **Default** (no flags): the repos in `scope.json` when it exists, in its order, else the current repo ([Scope flags](../shared-rules.md)).
 - **`--repo <owner/repo|path>`** (repeatable): that repo, or just those repos (resolved by `status.sh --repo`, in the same order as `--workspace`).
 - **`--workspace`**: every repo ([Scope flags](../shared-rules.md); listed first, then alphabetically). A repo with no open issues and green pipelines gets one line.
 - **`--audit`**: only the audit of how Claude Code is used (features the workflow isn't using): read [audit.md](audit.md) and follow it instead of the steps below.

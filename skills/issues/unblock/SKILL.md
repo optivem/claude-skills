@@ -13,7 +13,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Scope
 
-- **Default**: scope: see [Scope flags](../shared-rules.md).
+- **Resolve the scope first** (optivem/claude-skills#526): `bash "$S/scope.sh" -C <clone dir>` with the run's `--workspace` / `--repo <x>` flags. Its first line `scope <kind> <count>[ <file>]` names the source, then one `<owner/repo> <path>` line per repo: the repos in scope. Name the source in the report's **FYI** (e.g. *3 repos from scope.json*).
+- **Default** (no flags): the repos in `scope.json` when it exists, in its order, else the current repo ([Scope flags](../shared-rules.md)).
 - **`--repo <owner/repo|path>`**: that repo; **`--workspace`**: every repo ([Scope flags](../shared-rules.md)).
 
 The user may stop at any point: every answer is written onto its ticket as it is given, so what is answered is kept; the report lists what is left.

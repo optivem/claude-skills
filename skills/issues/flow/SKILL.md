@@ -13,7 +13,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Scope
 
-The same as the stages: nothing (the current repo), a repeatable `--repo <name>` (`--repo a --repo b`) or `--workspace`; pass it unchanged to every stage below. The run has no scope logic of its own: triage, refine and implement all take these arguments.
+The same as the stages: nothing (the repos in `scope.json` when it exists, in its order, else the current repo; the stages resolve it with `scope.sh` and name the source), a repeatable `--repo <name>` (`--repo a --repo b`) or `--workspace`; pass it unchanged to every stage below. The run has no scope logic of its own: triage, refine and implement all take these arguments.
 
 ## Unattended (`--unattended`)
 
