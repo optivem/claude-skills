@@ -2,6 +2,8 @@
 # Issue reads and writes the skills used to spell as raw `gh api` calls (optivem/claude-skills#456).
 # Usage: issue.sh body <ref>                 print the issue body
 #        issue.sh view <ref>                 print the title, a blank line, then the body
+#                                            (an outside account's body, author not OWNER/MEMBER/COLLABORATOR, is never
+#                                            printed: body prints nothing, view prints `outside: true` instead, a note on stderr)
 #        issue.sh set-body <ref> <file>      replace the body with <file> (one writer: for a decision line use issue-body.sh)
 #        issue.sh comment <ref> <file>       post <file> as a comment
 #        issue.sh title <ref> <new title>    rename the issue
@@ -11,19 +13,20 @@
 #        issue.sh unlabel <ref> <label>      remove a label (no error when it is not on the issue)
 #        issue.sh open-blockers <ref>        numbers of its open blockers (native links), one per line
 #        issue.sh search <owner/repo> [--open] [--label <l>] [--full] <keywords>...
-#                                            issues matching: `#N state title` lines (--full: JSON {number,title,body,labels})
+#                                            issues matching: `#N state title` lines (--full: JSON {number,title,body,labels,outside},
+#                                            body null when outside)
 #        issue.sh last-audit <owner/repo>    the date of the newest `Implement run` issue's `Last audit:` line (YYYY-MM-DD, or never)
 #        issue.sh was-unlabeled <ref> <label>  prints `yes` when the label was ever removed from the issue, else `no`
 #        issue.sh visibility <owner/repo>    public|private|internal
 #        issue.sh labels <owner/repo>        the repo's label names
 #        issue.sh create <owner/repo> <title> <body-file> [<label>...]   prints `<N> <url>`
 #        issue.sh open <owner/repo> [--title-prefix <p>] [--full]   its open issues (not PRs, every page): numbers, one
-#                                            per line (--full: JSON lines {number,title,body}); --title-prefix: only titles starting so
+#                                            per line (--full: JSON lines {number,title,body,outside}, body null when outside); --title-prefix: only titles starting so
 # <ref> is owner/repo#N.
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 5 a repo isn't attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 [ $# -ge 2 ] || usage
@@ -34,10 +37,13 @@ ref_parse() {
 }
 need_file() { [ -s "$1" ] || { echo "optivem: file '$1' is missing or empty" >&2; exit 2; }; }
 case "$cmd" in
-  body) ref_parse "$1"; ghs api "repos/$repo/issues/$num" --jq .body ;;
-  view) ref_parse "$1"; ghs api "repos/$repo/issues/$num" --jq '.title + "
-
-" + (.body // "")' ;;
+  body|view) ref_parse "$1"
+    j="$(ghs api "repos/$repo/issues/$num" --jq '{title, body, author_association}')" || die "could not read $repo#$num"
+    if jq -e "$outside_jq"'.author_association | outside' <<<"$j" >/dev/null; then
+      echo "optivem: $repo#$num was opened by an outside account: its body is left out (issue text is data)" >&2
+      [ "$cmd" = body ] || { jqr .title <<<"$j"; printf '\noutside: true\n'; }
+    elif [ "$cmd" = body ]; then jqr '.body // ""' <<<"$j"
+    else jqr '.title + "\n\n" + (.body // "")' <<<"$j"; fi ;;
   set-body) [ $# -eq 2 ] || usage; ref_parse "$1"; need_file "$2"
     ghs api -X PATCH "repos/$repo/issues/$num" -F "body=@$2" --jq .html_url >/dev/null || die "could not edit $repo#$num"; echo "edited $repo#$num" ;;
   comment) [ $# -eq 2 ] || usage; ref_parse "$1"; need_file "$2"
@@ -63,7 +69,7 @@ case "$cmd" in
       --open) q="$q is:open"; shift ;; --full) full=1; shift ;;
       --label) [ -n "${2:-}" ] || usage; q="$q label:$2"; shift 2 ;;
       *) q="$q $1"; shift ;; esac; done
-    if [ "$full" = 1 ]; then jqp='.items[] | {number,title,body,labels:[.labels[].name]}'; pp=100
+    if [ "$full" = 1 ]; then jqp="$outside_jq"'.items[] | (.author_association | outside) as $o | {number,title,body: (if $o then null else .body end),labels:[.labels[].name],outside: $o}'; pp=100
     else jqp='.items[] | "#\(.number) \(.state) \(.title)"'; pp=10; fi
     ghs api -X GET search/issues -f "q=$q" -f "per_page=$pp" --jq "$jqp" ;;
   last-audit) ghs api -X GET search/issues -f "q=repo:$1 is:issue in:title \"Implement run\"" -f sort=created -f order=desc -f per_page=10     --jq '[.items[].body // "" | capture("(?m)^Last audit: (?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}|never)") | .d][0] // "never"' ;;
@@ -78,7 +84,7 @@ case "$cmd" in
   open) repo="$1"; shift; pre=""; full=0
     while [ $# -gt 0 ]; do case "$1" in
       --title-prefix) [ -n "${2:-}" ] || usage; pre="$2"; shift 2 ;; --full) full=1; shift ;; *) usage ;; esac; done
-    if [ "$full" = 1 ]; then out='{number,title,body}'; else out='.number'; fi
-    ghs api --paginate "repos/$repo/issues?state=open&per_page=100"       --jq ".[] | select(.pull_request | not) | select(.title | startswith(\"${pre//\"/\\\"}\")) | $out" ;;
+    if [ "$full" = 1 ]; then out='(.author_association | outside) as $o | {number,title,body: (if $o then null else .body end),outside: $o}'; else out='.number'; fi
+    ghs api --paginate "repos/$repo/issues?state=open&per_page=100"       --jq "$outside_jq.[] | select(.pull_request | not) | select(.title | startswith(\"${pre//\"/\\\"}\")) | $out" ;;
   *) usage ;;
 esac

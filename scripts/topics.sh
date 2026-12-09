@@ -10,6 +10,8 @@
 # comment by the repo's own people, read with comments.sh, contains a `?`), `questions` (an unticked `- [ ]` item under
 # a `## Open questions` heading, up to the next heading; the 4th column counts them, 0 for the other kinds).
 # A ticket whose `## Decisions` say *No longer a discussion* is not a `discussion` topic (optivem/claude-skills#366).
+# The body of a ticket opened by an outside account (not OWNER, MEMBER or COLLABORATOR) is never read: it counts as empty
+# (optivem/claude-skills#551), so only its labels and title can make it a topic.
 # Skipped: tickets labelled `spike` (/optivem:implement works those unattended) or `human` (/optivem:unblock does those) and tickets assigned to someone else (an unassigned
 # ticket, or one assigned to the gh login, counts). No topics: no output, exit 0.
 # Exit codes: 0 ok, 1 error (a gh call failed: the message says which), 2 bad arguments, 5 not reachable from this
@@ -33,7 +35,7 @@ done
 
 me="$(ghs api user --jq .login)" || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not read the gh login (gh api user failed; run gh auth status)"; }
 issues="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
-  --jq '.[] | select(.pull_request | not) | {number, title, body: (.body // ""), labels: [.labels[].name],
+  --jq "$outside_jq"'.[] | select(.pull_request | not) | {number, title, body: (if (.author_association | outside) then "" else (.body // "") end), labels: [.labels[].name],
         assignees: [.assignees[].login], created_at, updated_at}')" \
   || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not list the open issues of $repo (gh api failed)"; }
 [ -n "$issues" ] || exit 0
