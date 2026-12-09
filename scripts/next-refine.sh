@@ -76,7 +76,7 @@ esac
 out="$(tr -d '\r' <<<"$out")"
 [ -n "$out" ] || exit 0
 repo="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its origin remote"
-cands="$(jq -c -s --arg r "$repo" 'map(select(.workable == true)) | sort_by([.priority, .created_at]) | .[]
+cands="$(jq -c -s --arg r "$repo" 'map(select(.workable == true and ((.labels // []) | map(ascii_downcase) | index(["run"]) | not))) | sort_by([.priority, .created_at]) | .[]
   | {ref: (.ref // "\($r)#\(.number)"), priority, title}' <<<"$out" | tr -d '\r')" \
   || die "could not read the ticket list (jq failed)"
 [ -n "$cands" ] || exit 0

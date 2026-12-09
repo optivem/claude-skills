@@ -28,6 +28,7 @@ if [ "$graphql" -eq 1 ]; then
  {"id":"PVTI_b","fieldValueByName":{"name":"Ready"},"content":{"number":3,"title":"other repo","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-02-02T00:00:00Z","repository":{"nameWithOwner":"o/x"},"labels":{"nodes":[{"name":"deferred"}]},"assignees":{"nodes":[{"login":"someone"}]}}},
  {"id":"PVTI_h","fieldValueByName":{"name":"Ready"},"content":{"number":11,"title":"human","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-04T00:00:00Z","updatedAt":"2026-02-04T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"human"}]},"assignees":{"nodes":[]}}},
  {"id":"PVTI_d","fieldValueByName":{"name":"Ready"},"content":{"number":12,"title":"decision","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-05T00:00:00Z","updatedAt":"2026-02-05T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"decision"}]},"assignees":{"nodes":[]}}},
+ {"id":"PVTI_r","fieldValueByName":{"name":"Ready"},"content":{"number":13,"title":"Refine run","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-06T00:00:00Z","updatedAt":"2026-02-06T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"Run"}]},"assignees":{"nodes":[]}}},
  {"id":"PVTI_c","fieldValueByName":{"name":"Backlog"},"content":{"number":9,"title":"not ready","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-03T00:00:00Z","updatedAt":"2026-02-03T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[]},"assignees":{"nodes":[]}}}]}}}}
 JSON
     ;;
@@ -47,7 +48,8 @@ cat <<'JSON' | jq -r "$filter"
  {"number":4,"title":"deferred","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"Deferred"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
  {"number":5,"title":"human","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"human"}],"assignees":[],"created_at":"2026-04-01T00:00:00Z","updated_at":"2026-11-05T00:00:00Z"},
  {"number":6,"title":"decision","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"Decision"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"},
- {"number":7,"title":"stale label","author_association":"MEMBER","body":"## Decisions\n- No longer a decision","labels":[{"name":"status: ready"},{"name":"decision"}],"assignees":[],"created_at":"2026-06-01T00:00:00Z","updated_at":"2026-11-07T00:00:00Z"}
+ {"number":7,"title":"stale label","author_association":"MEMBER","body":"## Decisions\n- No longer a decision","labels":[{"name":"status: ready"},{"name":"decision"}],"assignees":[],"created_at":"2026-06-01T00:00:00Z","updated_at":"2026-11-07T00:00:00Z"},
+ {"number":8,"title":"Implement run","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"run"}],"assignees":[],"created_at":"2026-06-02T00:00:00Z","updated_at":"2026-11-08T00:00:00Z"}
 ]
 JSON
 SH
@@ -65,6 +67,7 @@ ok "label json: fields carried" "$(jq -e -s '.[0].priority == "P0" and .[0].assi
 ok "label json: workable false when assigned, deferred, human or decision; true for a decision label whose ## Decisions say No longer a decision (#7)" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 7 ' ]; echo $?)"
 ok "label json: human and decision explicitly workable false" "$([ "$(jq -r 'select(.number == 5 or .number == 6) | .workable' <<<"$out" | tr '\n' ' ')" = 'false false ' ]; echo $?)"
 ok "label json: not_before from the body, else null; no body carried" "$(jq -e -s 'map([.number, .not_before]) == [[2, null], [1, "3.0.0"], [4, null], [5, null], [6, null], [7, null]] and all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
+ok "label json: the run ticket (#8, optivem/claude-skills#597) is left out" "$([ -z "$(jq -r 'select(.number == 8) | .number' <<<"$out")" ]; echo $?)"
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
 ok "label text output unchanged" "$([ "$(head -1 <<<"$out")" = 'o/r#2 #2 urgent' ]; echo $?)"
 
@@ -77,6 +80,7 @@ ok "board json: fields carried" "$(jq -e -s '.[0].priority == "P1" and .[0].ref 
 ok "board json: workable false when assigned, deferred, human or decision" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '7 ' ]; echo $?)"
 ok "board json: human and decision explicitly workable false" "$([ "$(jq -r 'select(.number == 11 or .number == 12) | .workable' <<<"$out" | tr '\n' ' ')" = 'false false ' ]; echo $?)"
 ok "board json: not_before from the body, else null" "$(jq -e -s 'map(.not_before) == ["2.7.0", null, null, null]' <<<"$out" >/dev/null; echo $?)"
+ok "board json: the run ticket (#13, optivem/claude-skills#597) is left out" "$([ -z "$(jq -r 'select(.number == 13) | .number' <<<"$out")" ]; echo $?)"
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
 ok "board text output unchanged" "$([ "$(head -1 <<<"$out")" = 'PVTI_a #7 mine' ] && [ "$(sed -n 2p <<<"$out")" = 'PVTI_b o/x#3 other repo' ]; echo $?)"
 # list intake (optivem/claude-skills#306): Backlog (#9) plus the open issues not on the board (#1, 2, 4, 5, 6; #3 is a PR).
@@ -84,6 +88,7 @@ out="$(bash "$scripts/board.sh" -C "$tmp/clone" list intake --json 2>"$tmp/err")
 ok "board intake json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "board intake json: backlog item and the off-board issues, no PR, none already on the board" "$([ "$(jq -r .number <<<"$out" | tr '
 ' ' ')" = '9 1 2 4 5 6 ' ]; echo $?)"
+ok "board intake json: the run ticket (#8, off the board) is left out" "$([ -z "$(jq -r 'select(.number == 8) | .number' <<<"$out")" ]; echo $?)"
 ok "board intake json: off-board has item null, deferred/human/decision not workable" "$(jq -e -s 'map(select(.number == 4 or .number == 5 or .number == 6) | .workable) == [false, false, false] and (map(select(.number == 1) | .item) == [null])' <<<"$out" >/dev/null; echo $?)"
 out="$(bash "$scripts/board.sh" -C "$tmp/clone" list intake 2>&1)"
 ok "board intake text: off-board issue printed with - as item" "$(grep -qx -- '- #1 plain' <<<"$out"; echo $?)"

@@ -4,7 +4,7 @@
 #
 # Usage: board.sh [-C <clone-dir>] [-R <owner/repo>] <command> [args]
 #   find                      print the board: number=, id=, owner=, title=, url=, then one status=<name> per Status option
-#   list <status> [--json]    print the open issues in that status, in board order: <item-id> <ref> <title>
+#   list <status> [--json]    print the open issues (never `run` tickets, optivem/claude-skills#597) in that status, in board order: <item-id> <ref> <title>
 #                             (<ref> is #N for the repo's own issues, owner/repo#N for others).
 #                             --json: one JSON object per line (JSON Lines) with the fields of `priority.sh open-list`
 #                             {number, title, priority, labels, assignees, created_at, updated_at, workable, not_before,
@@ -154,7 +154,7 @@ label_mode() {
                 p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
         || die "could not list the open issues of $slug labelled '$label'"
       [ -z "$items" ] || jqr -s --arg r "$slug" --arg w "$label" --argjson i "$intake" --argjson j "$json" "$nb_jq$outside_jq$nld_jq"'
-        map(select((.l | index([$w | ascii_downcase])) or ($i == 1 and (.l | all(startswith("status: ") | not)))))
+        map(select((.l | index(["run"]) | not) and ((.l | index([$w | ascii_downcase])) or ($i == 1 and (.l | all(startswith("status: ") | not))))))
         | sort_by([.p, .created_at]) | .[]
         | if $j == 1 then (.author_association | outside) as $o | {number, title, priority: .p, labels, assignees, created_at, updated_at, ref: "\($r)#\(.number)",
             workable: (($o | not) and (.assignees | length) == 0 and (held(.labels; .body) | not)),
@@ -372,7 +372,7 @@ query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after
         || die "could not read the items of $board_name"
       [ "$intake" -eq 0 ] || jqr --arg r "$slug" '.data.node.items.nodes[] | select(.content.repository.nameWithOwner == $r) | .content.number' <<<"$page" >>"$onboard"
       jqr --arg s "$status_name" --arg r "$slug" --argjson j "$json" --argjson i "$intake" "$nb_jq$outside_jq$nld_jq"'.data.node.items.nodes[]
-        | select((.fieldValueByName.name == $s or ($i == 1 and .fieldValueByName == null)) and .content.state == "OPEN")
+        | select((.fieldValueByName.name == $s or ($i == 1 and .fieldValueByName == null)) and .content.state == "OPEN" and ([(.content.labels.nodes // [])[].name | ascii_downcase] | index(["run"]) | not))
         | if $j == 1 then .content as $c | [$c.labels.nodes[].name] as $l | [$c.assignees.nodes[].login] as $a
             | ($c.authorAssociation | outside) as $o | {number: $c.number, title: $c.title,
                priority: ([$l[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
@@ -390,7 +390,7 @@ query($id:ID!,$after:String){node(id:$id){... on ProjectV2{items(first:100,after
       [ -z "$items" ] || jqr -s --arg r "$slug" --argjson j "$json" --rawfile on "$onboard" "$nb_jq$outside_jq$nld_jq"'
         ($on | split("
 ") | map(select(. != "") | tonumber)) as $on
-        | map(select(.number as $n | $on | index($n) | not)) | .[] | . as $c | .labels as $l | .assignees as $a
+        | map(select((.labels | map(ascii_downcase) | index(["run"]) | not) and (.number as $n | $on | index($n) | not))) | .[] | . as $c | .labels as $l | .assignees as $a
         | if $j == 1 then ($c.author_association | outside) as $o | {number: $c.number, title: $c.title,
              priority: ([$l[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
              labels: $l, assignees: $a, created_at: $c.created_at, updated_at: $c.updated_at,

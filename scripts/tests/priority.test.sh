@@ -35,7 +35,8 @@ cat <<'JSON' | jq -r "$filter"
  {"number":8,"title":"from-users report","author_association":"CONTRIBUTOR","labels":[{"name":"from-users"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-08T00:00:00Z"},
  {"number":9,"title":"stale label","author_association":"MEMBER","body":"Why\r\n\r\n## Decisions\r\n\r\n- No longer a decision: worked as a normal ticket (2026-12-07)\r\n","labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-06-01T00:00:00Z","updated_at":"2026-11-09T00:00:00Z"},
  {"number":10,"title":"still a decision","author_association":"MEMBER","body":"Why\n\nIt is no longer a decision in my mind.\n\n## Decisions\n\n- Use X\n","labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-07-01T00:00:00Z","updated_at":"2026-11-10T00:00:00Z"},
- {"number":11,"title":"stale label but deferred","author_association":"MEMBER","body":"## Decisions\n- No longer a decision\n","labels":[{"name":"decision"},{"name":"deferred"}],"assignees":[],"created_at":"2026-08-01T00:00:00Z","updated_at":"2026-11-11T00:00:00Z"}
+ {"number":11,"title":"stale label but deferred","author_association":"MEMBER","body":"## Decisions\n- No longer a decision\n","labels":[{"name":"decision"},{"name":"deferred"}],"assignees":[],"created_at":"2026-08-01T00:00:00Z","updated_at":"2026-11-11T00:00:00Z"},
+ {"number":12,"title":"Refine run 2026-12-09","author_association":"MEMBER","body":"- [ ] o/r#1","labels":[{"name":"Run"}],"assignees":[],"created_at":"2026-12-09T00:00:00Z","updated_at":"2026-12-09T00:00:00Z"}
 ]
 JSON
 SH
@@ -69,9 +70,12 @@ ok "open-list: unknown option exits 2" "$([ $? -eq 2 ]; echo $?)"
 
 # spike label (optivem/claude-skills#280): missing and create --dry-run name it, next to decision
 miss="$(bash "$scripts/priority.sh" -C "$tmp/clone" missing 2>&1)"
-ok "missing: the spike label is among the missing labels" "$([ "$miss" = spike ]; echo $?)"
+ok "missing: the spike and run labels are the missing labels" "$([ "$miss" = "$(printf 'spike
+run')" ]; echo $?)"
 dry="$(bash "$scripts/priority.sh" -C "$tmp/clone" create --dry-run 2>&1)"
 ok "create --dry-run: would create the spike label" "$(grep -q "would create o/r label spike" <<<"$dry"; echo $?)"
+ok "create --dry-run: would create the run label (optivem/claude-skills#597)" "$(grep -q "would create o/r label run" <<<"$dry"; echo $?)"
+ok "open-list leaves out run tickets (#12 is labelled Run, case-insensitive)" "$([ -z "$(jq -r 'select(.number == 12) | .number' <<<"$out")" ]; echo $?)"
 
 # old `parked` label (optivem/claude-skills#563): create renames it to deferred, never recreates it
 export STUB_LOG="$tmp/gh.log"; : >"$STUB_LOG"

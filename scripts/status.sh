@@ -61,7 +61,7 @@ roles=(backlog ready inProgress inReview inAcceptance inQa)
 one() {
   local repo="$1" path="$2" issues src rc out role name seen="" listed="" r ready_out first_rc
   issues="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
-    --jq '.[] | select(.pull_request | not) | {number, title, body: (.body // ""), labels: [.labels[].name],
+    --jq '.[] | select(.pull_request | not) | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {number, title, body: (.body // ""), labels: [.labels[].name],
            assigned: (.assignees | length > 0)}' 2>/dev/null)" \
     || { printf '%s\terror\tcould not list the open issues\n' "$repo"; return; }
   say() { printf '%s\t%s\n' "$repo" "$(IFS=$'\t'; echo "$*")"; }

@@ -56,7 +56,7 @@ cat > "$repo/.claude/optivem.json" <<'JSON'
 {"statuses": {"inReview": "In Review"}, "actionsStatusCommand": "echo ok"}
 JSON
 
-# Open issues: #1 P1, #2 P0 assigned, #3 a decision (P2), #4 decision P3, #5 deferred (P2), #6 human P1; #7 is a PR.
+# Open issues: #1 P1, #2 P0 assigned, #3 a decision (P2), #4 decision P3, #5 deferred (P2), #6 human P1; #7 is a PR; #10 is a run ticket (optivem/claude-skills#597): not counted.
 cat > "$STUB_DIR/issues.json" <<'JSON'
 [
  {"number": 1, "title": "Fix login", "body": "", "labels": [{"name": "P1"}], "assignees": []},
@@ -67,6 +67,7 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number": 6, "title": "Needs a person", "body": "", "labels": [{"name": "human"}, {"name": "P1"}], "assignees": []},
  {"number": 8, "title": "Stale label LF", "body": "## Decisions (2026-12-07)\n- No longer a decision", "labels": [{"name": "Decision"}, {"name": "P3"}], "assignees": []},
  {"number": 9, "title": "Stale label CRLF", "body": "## Decisions\r\n- No longer a decision\r\n", "labels": [{"name": "decision"}, {"name": "P3"}], "assignees": []},
+ {"number": 10, "title": "Refine run 2026-12-09", "body": "", "labels": [{"name": "Run"}, {"name": "P0"}], "assignees": []},
  {"number": 7, "title": "A pull request", "body": "", "labels": [], "assignees": [], "pull_request": {}}
 ]
 JSON

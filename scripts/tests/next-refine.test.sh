@@ -61,6 +61,7 @@ cat > "$STUB_DIR/board.jsonl" <<'J'
 {"number":4,"title":"four","priority":"P0","created_at":"2026-02-01T00:00:00Z","ref":"o/r#4","workable":true}
 {"number":5,"title":"five","priority":"P2","created_at":"2026-02-01T00:00:00Z","ref":"o/r#5","workable":true}
 {"number":6,"title":"six","priority":"P1","created_at":"2026-01-01T00:00:00Z","ref":"o/r#6","workable":true}
+{"number":10,"title":"Refine run","priority":"P0","created_at":"2025-01-01T00:00:00Z","ref":"o/r#10","workable":true,"labels":["Run"]}
 J
 cat > "$STUB_DIR/open-list.jsonl" <<'J'
 {"number":7,"title":"seven","priority":"P1","created_at":"2026-01-01T00:00:00Z","workable":true}
