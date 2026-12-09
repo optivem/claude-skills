@@ -68,6 +68,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--repo`, `--workspace` |
 | `/optivem:walk` | Renamed to /optivem:unblock; `--repo`, `--workspace` |
 | `/optivem:commit` | Commit, pull and push one repo or all dirty ones; `--repo`, `--paths`, `--yes`, `--sync`, `--all` |
+| `/optivem:sync` | Pull and push without committing; `--all` |
 | `/optivem:wrap-up` | Wrap up work safely before you stop |
 | `/optivem:audit-tokens` | Find token waste in skills, agents and CLAUDE.md files; `--apply`, `--dry-run` |
 | `/optivem:help` | List the optivem commands and which to use when |
