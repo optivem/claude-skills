@@ -411,6 +411,10 @@ for d in "${dirs[@]}"; do
     elif gh api "repos/$slug/labels/parked" >/dev/null 2>&1; then
       warn "label $name: still the old 'parked' label; rename it (its tickets keep it): gh label edit parked --name deferred -R $slug (priority.sh create does it)"
     else info "label $name: no 'deferred' label yet; the run creates it when it first defers a ticket (priority.sh create)"; fi
+    if gh api "repos/$slug/labels/decision" >/dev/null 2>&1; then ok "label $name: decision"
+    elif gh api "repos/$slug/labels/discussion" >/dev/null 2>&1; then
+      warn "label $name: still the old 'discussion' label; rename it (its tickets keep it): gh label edit discussion --name decision -R $slug (priority.sh create does it)"
+    fi
   fi
 
   [ -z "$slug" ] || slugs+=("$slug")

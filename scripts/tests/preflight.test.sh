@@ -106,6 +106,9 @@ case "$*" in
   *repos/a/b/compare/main...merged-x*) echo 0 ;;
   *repos/a/b/compare/main...work/y*) echo 3 ;;
   *repos/a/b/compare/*) exit 1 ;;
+  "api -i user"*) [ -n "${STUB_USER:-}" ] ;;
+  *repos/a/b/labels/discussion*) [ -n "${STUB_OLD_DEC:-}" ] ;;
+  *repos/a/b/labels/decision*) [ -z "${STUB_OLD_DEC:-}" ] ;;
   *repos/a/b/labels*) printf '%s\n' "status: backlog" "status: ready" "status: in-progress" ${STUB_ALL_LABELS:+"status: done"} ;;
   *) exit 1 ;;
 esac
@@ -117,6 +120,10 @@ check "label mode: one info status line naming the label to create" '[ "$(grep -
 STUB_ALL_LABELS=1 STUB_LATEST=2.1.0 run
 check "label mode, labels present: ok status line" 'grep -qx "ok status: labels (status: <role>) in a/b" <<<"$out"'
 check "label mode: no board line" '! grep -q "^[a-z]* board " <<<"$out"'
+STUB_USER=1 STUB_LATEST=2.1.0 run
+check "decision label present: ok line, no old-label warn" 'grep -q "^ok label .*: decision" <<<"$out" && ! grep -q "old .discussion. label" <<<"$out"'
+STUB_USER=1 STUB_OLD_DEC=1 STUB_LATEST=2.1.0 run
+check "old discussion label: one warn line naming the rename (optivem/claude-skills#534)" '[ "$(grep -c "^warn label .*: still the old .discussion. label; rename it (its tickets keep it): gh label edit discussion --name decision -R a/b (priority.sh create does it)" <<<"$out")" -eq 1 ]'
 
 fast board
 # Stray remote branches (optivem/claude-skills#278): trunk-based repo, each non-default branch gets one warn line.
