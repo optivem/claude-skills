@@ -291,8 +291,8 @@ if $needs_mode; then
   exit 0
 fi
 
-# Allow rules (optivem/claude-skills#57, #234): the plugin's commit, sync and close scripts, and a custom commitCommand or
-# syncCommand, which commits and syncs in their place.
+# Allow rules (optivem/claude-skills#57, #234): the plugin's commit, sync and close scripts, a custom commitCommand or
+# syncCommand, which commits and syncs in their place, and gh workflow run / gh run rerun unless triggerWorkflows is false.
 need_rules() { # <clone top>: every allow rule its runs need, one per line
   printf '%s\n' 'Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/close.sh*)' 'Bash(bash */scripts/issue.sh*)'
   local k c
@@ -300,6 +300,9 @@ need_rules() { # <clone top>: every allow rule its runs need, one per line
     c="$(bash "$here/config.sh" --get "$k" "$1" 2>/dev/null | tr -d '\r' || true)"
     [ -z "$c" ] || printf 'Bash(%s*)\n' "$c"
   done
+  # triggerWorkflows (default true, optivem/claude-skills#607): implement triggers and re-runs workflows as a default.
+  c="$(bash "$here/config.sh" --get triggerWorkflows "$1" 2>/dev/null | tr -d '\r' || true)"
+  [ "$c" = false ] || printf '%s\n' 'Bash(gh workflow run*)' 'Bash(gh run rerun*)'
 }
 lacks_rules() { # <clone top>: the needed rules that none of ~/.claude/settings.json, <repo>/.claude/settings{,.local}.json has
   local have r
