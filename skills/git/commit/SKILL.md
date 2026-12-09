@@ -32,7 +32,7 @@ If the `commitCommand` setting is non-null, run it and report its output:
 <commitCommand> --yes --all $ARGUMENTS
 ```
 
-`--all` is ignored by the command when `--paths` is given. The command runs without a terminal, so it always gets `--yes` (drop a second `--yes` from `$ARGUMENTS`). For a whole-workspace sweep without `--yes`, first list each dirty repo's changes (`git -C <repo> status --short`); if any repo holds changes this session didn't make, ask **once** for all of them (see below) before running it.
+`--all` is ignored by the command when `--paths` is given. Keep it on every run without `--paths`, `--repo <name>` runs included: with `--yes` it is what lets the command stage that repo's changes (it never widens a `--repo` scope), and gh-optivem up to v1.7.1 refuses `--yes` with neither (optivem/claude-skills#475). On *"--yes refuses a blanket stage"*, run it once more with `--paths "<every file this session changed in that repo>"`. The command runs without a terminal, so it always gets `--yes` (drop a second `--yes` from `$ARGUMENTS`). For a whole-workspace sweep without `--yes`, first list each dirty repo's changes (`git -C <repo> status --short`); if any repo holds changes this session didn't make, ask **once** for all of them (see below) before running it.
 
 ## Default: plain git
 
