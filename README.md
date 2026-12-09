@@ -56,22 +56,24 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 
 | Command | What it does |
 |---|---|
-| `/optivem:board` | Show where the work stands, read-only; `--repo`, `--workspace`, `--audit` |
-| `/optivem:create` | Create tickets; `--repo`, `--type`, `--priority`, `--defer-questions` |
+| `/optivem:board` | Show where the work stands, read-only; `--repo`, `--workspace`, `--audit`, `--run` |
+| `/optivem:characterize` | Cover a legacy app with acceptance tests; `--reference` |
+| `/optivem:create` | Turn an idea, bug or failure into tickets; `--repo`, `--type`, `--priority`, `--defer-questions` |
 | `/optivem:flow` | One session for the whole flow; `--unattended`, `--repo`, `--workspace` |
 | `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--once`, `--top` |
-| `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket in optivem/claude-skills, from any repo, with the session's context (skill used, plugin version, quoted output) added for you |
-| `/optivem:refine` | Get work ready; `--repo`, `--label`, `--workspace`, `--top` |
+| `/optivem:kickoff` | Start a greenfield product from an idea; `--mockups` |
+| `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket |
+| `/optivem:refine` | Get work ready; `--repo`, `--label`, `--workspace`, `--top`, `--unattended` |
 | `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--unattended` |
 | `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--repo`, `--workspace` |
 | `/optivem:walk` | Renamed to /optivem:unblock; `--repo`, `--workspace` |
-| `/optivem:commit` | Commit, pull and push the current repo or every dirty repo in the workspace (--repo/--paths for a surgical commit); `--repo`, `--paths`, `--yes`, `--sync`, `--all` |
-| `/optivem:wrap-up` | Wrap up work safely |
-| `/optivem:audit-tokens` | Review skills, agents, commands and CLAUDE.md files for token waste and propose edits that keep their behaviour but cost fewer tokens; `--apply`, `--dry-run` |
-| `/optivem:help` | List the optivem commands |
-| `/optivem:setup` | Check the optivem plugin's prerequisites and create or update its settings files (user and repo), working out values from the board and workspace; apply a one-sentence settings change; `--repo`, `--workspace`, `--user-only`, `--repo-only` |
-| `/optivem:update` | Update the optivem plugin to the latest version on main and confirm the new version |
-| `/optivem:version` | Print the optivem plugin version this session runs, the version on main, whether an update is waiting, and the installed and latest gh-optivem |
+| `/optivem:commit` | Commit, pull and push one repo or all dirty ones; `--repo`, `--paths`, `--yes`, `--sync`, `--all` |
+| `/optivem:wrap-up` | Wrap up work safely before you stop |
+| `/optivem:audit-tokens` | Find token waste in skills, agents and CLAUDE.md files; `--apply`, `--dry-run` |
+| `/optivem:help` | List the optivem commands and which to use when |
+| `/optivem:setup` | Check prerequisites and set up the plugin settings; `--repo`, `--workspace`, `--user-only`, `--repo-only` |
+| `/optivem:update` | Update the optivem plugin to the latest version |
+| `/optivem:version` | Show the optivem plugin version and whether an update waits |
 
 Plus one agent, `implementer`, that implements one lane of tickets on behalf of `/optivem:implement`.
 
@@ -85,7 +87,7 @@ Plus one agent, `implementer`, that implements one lane of tickets on behalf of 
 - **`/optivem:refine` in several sessions with disjoint topics or tickets** (different refs, or different `--repo`): safe. A session re-reads each ticket before it asks, and a write re-reads the body before and after, so a lost line is detected and re-written (two writes in the same instant can still race), and one that finds its question already answered keeps the other answer ("already decided elsewhere").
 - **`/optivem:refine` alongside `/optivem:implement`**: safe.
 - **`/optivem:implement` in two sessions on the same repo**: not supported yet (the same login claims, one shared working tree, run-wide steps done twice). Run it once and let its lanes work in parallel.
-- **Several repos at once**: one session is enough, `/optivem:implement --repo a --repo b` (or `--workspace`).
+- **Several repos at once**: one session is enough, `/optivem:implement --repo a,b` (or `--workspace`).
 
 ## Prerequisites
 
