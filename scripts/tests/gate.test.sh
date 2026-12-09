@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Tests for scripts/gate.sh (optivem/claude-skills#491) with board.sh, priority.sh, next-refine.sh and triage-set.sh
+# stubbed (OPTIVEM_*_SH): exit 0 on work, 1 on none, 3 on any error (never read as "no work"), 2 on bad arguments.
+# No network. Run: bash scripts/tests/gate.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export HOME="$tmp/home"; mkdir -p "$HOME"
+export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
+export OPTIVEM_BOARD_SH="$tmp/bin/board.sh" OPTIVEM_PRIORITY_SH="$tmp/bin/priority.sh" \
+  OPTIVEM_NEXT_REFINE_SH="$tmp/bin/next-refine.sh" OPTIVEM_TRIAGE_SET_SH="$tmp/bin/triage-set.sh"
+
+cat > "$OPTIVEM_BOARD_SH" <<'SH'
+#!/usr/bin/env bash
+[ -z "${STUB_BOARD_RC:-}" ] || exit "$STUB_BOARD_RC"
+cat "$STUB_DIR/ready.jsonl"
+SH
+cat > "$OPTIVEM_PRIORITY_SH" <<'SH'
+#!/usr/bin/env bash
+[ -z "${STUB_PRIORITY_RC:-}" ] || exit "$STUB_PRIORITY_RC"
+cat "$STUB_DIR/open-list.jsonl"
+SH
+cat > "$OPTIVEM_NEXT_REFINE_SH" <<'SH'
+#!/usr/bin/env bash
+echo "$*" > "$STUB_DIR/next-refine.args"
+[ -z "${STUB_REFINE_ERR:-}" ] || echo "$STUB_REFINE_ERR" >&2
+[ -z "${STUB_REFINE_RC:-}" ] || exit "$STUB_REFINE_RC"
+printf '%b' "${STUB_REFINE_OUT:-}"
+SH
+cat > "$OPTIVEM_TRIAGE_SET_SH" <<'SH'
+#!/usr/bin/env bash
+[ -z "${STUB_TRIAGE_RC:-}" ] || exit "$STUB_TRIAGE_RC"
+printf '%b' "$STUB_ANCHOR"
+SH
+chmod +x "$tmp/bin/"*.sh
+repo="$tmp/repo"; mkdir -p "$repo"; git -C "$repo" init -q; git -C "$repo" remote add origin https://github.com/o/r.git
+
+run() { out="$(bash "$scripts/gate.sh" "$@" 2>"$tmp/err")"; rc=$?; }
+rc_is() { if [ "$rc" -eq "$1" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s: exit %s, want %s (out: %s, err: %s)\n' "$2" "$rc" "$1" "$out" "$(cat "$tmp/err")"; fi; }
+
+# implement
+echo '{"number":1,"workable":false}' > "$STUB_DIR/ready.jsonl"
+run implement -C "$repo"; rc_is 1 "implement: no workable ready ticket"
+echo '{"number":2,"workable":true}' >> "$STUB_DIR/ready.jsonl"
+run implement -C "$repo"; rc_is 0 "implement: a workable ready ticket"
+echo '{"number":3,"workable":true}' > "$STUB_DIR/open-list.jsonl"
+STUB_BOARD_RC=4 run implement -C "$repo"; rc_is 0 "implement: no board, a workable open issue"
+: > "$STUB_DIR/open-list.jsonl"
+STUB_BOARD_RC=3 run implement -C "$repo"; rc_is 1 "implement: opted out, no open issue"
+STUB_BOARD_RC=5 run implement -C "$repo"; rc_is 3 "implement: unreachable board is an error"
+STUB_BOARD_RC=1 run implement -C "$repo"; rc_is 3 "implement: board error"
+STUB_BOARD_RC=4 STUB_PRIORITY_RC=1 run implement -C "$repo"; rc_is 3 "implement: open-list error"
+
+# refine
+STUB_REFINE_OUT='o/r#4\tP0\tfour\n' run refine -C "$repo"; rc_is 0 "refine: a ticket to refine"
+grep -q -- "--to-target" "$STUB_DIR/next-refine.args" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: refine asks next-refine.sh --to-target"; }
+STUB_REFINE_ERR='ready queue full (5 of 5)' run refine -C "$repo"; rc_is 1 "refine: full queue"
+grep -q "ready queue full" <<<"$out" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: refine says the queue is full, got: $out"; }
+run refine -C "$repo"; rc_is 1 "refine: empty backlog"
+STUB_REFINE_RC=1 run refine -C "$repo"; rc_is 3 "refine: next-refine error"
+
+# triage
+cat > "$STUB_DIR/open-list.jsonl" <<'J'
+{"number":5,"labels":["P1"],"created_at":"2026-01-01T00:00:00Z","outside":false}
+{"number":6,"labels":[],"created_at":"2026-01-01T00:00:00Z","outside":true}
+J
+STUB_ANCHOR='mode=full\nanchor=full pass\n' run triage -C "$repo"; rc_is 0 "triage: full pass due"
+export STUB_ANCHOR='mode=incremental\nanchor=last triage pass\nsince=2026-06-01T00:00:00Z\n'
+run triage -C "$repo"; rc_is 1 "triage: all prioritised, nothing new (an outside one doesn't count)"
+echo '{"number":7,"labels":["bug"],"created_at":"2026-01-01T00:00:00Z","outside":false}' >> "$STUB_DIR/open-list.jsonl"
+run triage -C "$repo"; rc_is 0 "triage: an issue with no priority"
+sed -i '$d' "$STUB_DIR/open-list.jsonl"
+echo '{"number":8,"labels":["P2"],"created_at":"2026-07-01T00:00:00Z","outside":false}' >> "$STUB_DIR/open-list.jsonl"
+run triage -C "$repo"; rc_is 0 "triage: an issue opened since the last pass"
+STUB_TRIAGE_RC=5 run triage -C "$repo"; rc_is 3 "triage: triage-set error"
+STUB_PRIORITY_RC=1 run triage -C "$repo"; rc_is 3 "triage: open-list error"
+
+# arguments
+run; rc_is 2 "no loop"
+run deploy -C "$repo"; rc_is 2 "unknown loop"
+run implement -C; rc_is 2 "-C without a dir"
+run implement -C "$tmp/nope"; rc_is 3 "missing clone"
+
+printf '%s passed, %s failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
