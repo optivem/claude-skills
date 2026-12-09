@@ -79,5 +79,9 @@ has "a theme is an order, never a merge" "A theme is only an **order**, never a 
 has "a shared decision is asked once, recorded on each ticket" "**A decision shared by tickets**" "$refine/SKILL.md"
 has "a contradiction check after each theme" "a **contradiction check** after each theme's last answer" "$refine/SKILL.md"
 
+# optivem/claude-skills#553: the implementer runs Sonnet unless a design-heavy lane passes opus.
+has "implementer pins model: sonnet" "model: sonnet" "$src/agents/implementer.md"
+has "worker model: design-heavy lanes pass opus" 'a design-heavy lane passes `model: "opus"` explicitly' "$impl/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

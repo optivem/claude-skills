@@ -2,6 +2,8 @@
 name: implementer
 description: Implements one GitHub issue (or a lane of issues sharing files, one commit each) from a brief given by /optivem:implement, runs the repo's verification gate, and commits only that work. Returns files changed, gate output and commit SHA, not a transcript.
 tools: Read, Edit, Write, Glob, Grep, Bash
+# Sonnet by default (the session model, often Opus, was the most expensive line of a run); a design-heavy lane passes model: "opus" (optivem/claude-skills#553)
+model: sonnet
 # about 30 turns per issue (read, edit, gate, one or two retries, commit) for a lane of up to 5; stops a runaway worker
 maxTurns: 150
 ---
