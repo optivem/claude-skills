@@ -11,12 +11,72 @@
 #     local: <sentence>    the line to copy into the brief: the commit stays local (--no-push) or not
 #     lanes: <sentence>    only with 2+ lanes: tell the worker to list files, never a directory, in --paths
 #     gate: <sentence>     the localStackGate line: `ci` (default) skip local system-test stacks, `run` run the full gate
+# Usage: brief.sh groups --workers <N>   (optivem/claude-skills#579)
+#   Splits one clone's tickets into parallel worker groups. Stdin: one ticket per line in solve order,
+#   `<ref><TAB><size><TAB><file> <file>...` (size small|medium|big, ~10/30/90 min, or minutes; the files it will edit,
+#   without the small edits deferred to the final pass). Tickets that share a file stay in one group, in order; the
+#   groups are packed onto at most N workers, the longest first onto the least loaded, so the longest worker is as short
+#   as it can be. Prints `group <k> ~<min> min: <ref> <ref>...` per worker (refs in solve order), and first a
+#   `fallback:` line when a ticket names no files: then every ticket is one group, run in order.
 # Exit codes: 0 ok, 1 a setting couldn't be read, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,4p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-[ "${1:-}" = commit-cmd ] || usage
-shift
+usage() { sed -n '3,4p;14,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+groups() { # brief.sh groups --workers <N>: stdin `<ref><TAB><size><TAB><file> <file>...`, one ticket per line, solve order
+  local workers="" line
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --workers) [ $# -ge 2 ] || usage; workers="$2"; shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  [[ "$workers" =~ ^[1-9][0-9]*$ ]] || usage
+  awk -F'\t' -v W="$workers" '
+    function find(x) { while (p[x] != x) x = p[x]; return x }
+    function est(s) { return s == "big" ? 90 : s == "medium" ? 30 : s ~ /^[0-9]+$/ ? s + 0 : 10 }
+    { sub(/\r$/, "") }
+    NF == 0 || $1 == "" { next }
+    {
+      n++; ref[n] = $1; e[n] = est($2); p[n] = n
+      if ($3 ~ /^[ ]*$/) unknown = unknown (unknown == "" ? "" : " ") $1
+      m = split($3, f, " ")
+      for (i = 1; i <= m; i++) {
+        if (f[i] == "") continue
+        if (f[i] in owner) { a = find(owner[f[i]]); b = find(n); if (a != b) { if (a < b) p[b] = a; else p[a] = b } }
+        else owner[f[i]] = n
+      }
+    }
+    END {
+      if (n == 0) exit
+      if (unknown != "") {
+        printf "fallback: no files known for %s; the lane runs as one group, in order\n", unknown
+        for (i = 1; i <= n; i++) p[i] = 1
+      }
+      # components, in the solve order of their first ticket
+      for (i = 1; i <= n; i++) { r = find(i); if (!(r in cid)) { cid[r] = ++c; ce[c] = 0 } k = cid[r]; ce[k] += e[i]; cm[k] = cm[k] (cm[k] == "" ? "" : " ") ref[i] }
+      if (W > c) W = c
+      # longest component first onto the lightest group (ties: the lower group number)
+      for (k = 1; k <= c; k++) ord[k] = k
+      for (i = 2; i <= c; i++) { v = ord[i]; j = i - 1; while (j >= 1 && (ce[ord[j]] < ce[v] || (ce[ord[j]] == ce[v] && ord[j] > v))) { ord[j + 1] = ord[j]; j-- } ord[j + 1] = v }
+      for (g = 1; g <= W; g++) ge[g] = 0
+      for (i = 1; i <= c; i++) {
+        k = ord[i]; best = 1
+        for (g = 2; g <= W; g++) if (ge[g] < ge[best]) best = g
+        ge[best] += ce[k]; gm[best, ++gn[best]] = k
+      }
+      # each group lists its components in solve order (component number order)
+      for (g = 1; g <= W; g++) {
+        for (i = 2; i <= gn[g]; i++) { v = gm[g, i]; j = i - 1; while (j >= 1 && gm[g, j] > v) { gm[g, j + 1] = gm[g, j]; j-- } gm[g, j + 1] = v }
+        s = ""; for (i = 1; i <= gn[g]; i++) s = s " " cm[gm[g, i]]
+        printf "group %d ~%d min:%s\n", g, ge[g], s
+      }
+    }'
+}
+case "${1:-}" in
+  commit-cmd) shift ;;
+  groups) shift; groups "$@"; exit 0 ;;
+  *) usage ;;
+esac
 clone="" lanes=""
 while [ $# -gt 0 ]; do
   case "$1" in

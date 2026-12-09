@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/brief.sh commit-cmd (optivem/claude-skills#452): the resolved commit command, --no-push, --files-only,
+# Tests for scripts/brief.sh commit-cmd (optivem/claude-skills#452) and groups (#579): the resolved commit command, --no-push, --files-only,
 # --repo for a custom command, the fallback to commit.sh when a custom command lacks a needed flag, the review line and the localStackGate line. No network.
 # Run: bash scripts/tests/brief.test.sh
 set -uo pipefail
@@ -39,5 +39,18 @@ bash "$scripts/brief.sh" commit-cmd -C "$tmp/clone" --lanes x >/dev/null 2>&1
 check "bad --lanes: exit 2" '[ $? -eq 2 ]'
 bash "$scripts/brief.sh" nope >/dev/null 2>&1
 check "unknown subcommand: exit 2" '[ $? -eq 2 ]'
+
+# groups (optivem/claude-skills#579): tickets sharing a file stay in one group, in order; groups packed onto N workers
+# by their estimates; a ticket with no files falls back to one group.
+g() { out="$(printf "$1" | bash "$scripts/brief.sh" groups --workers "$2" 2>"$tmp/err")"; rc=$?; }
+g 'a#1\tmedium\tskills/x/SKILL.md\na#2\tsmall\tREADME.md\na#3\tsmall\tskills/x/SKILL.md scripts/y.sh\na#4\tbig\tscripts/z.sh\na#5\tsmall\tscripts/y.sh\n' 4
+check "groups: shared files join, ticket order kept" 'grep -q "^group [0-9] ~50 min: a#1 a#3 a#5$" <<<"$out"'
+check "groups: one worker per disjoint group, no more than needed" '[ "$(grep -c "^group" <<<"$out")" -eq 3 ] && grep -q "~90 min: a#4$" <<<"$out" && grep -q "~10 min: a#2$" <<<"$out"'
+g 'a#1\tmedium\tf1\na#2\tmedium\tf2\na#3\tsmall\tf3\na#4\tsmall\tf4\na#5\t20\tf5\n' 2
+check "groups: packed onto 2 workers, balanced by estimate" '[ "$(grep -c "^group" <<<"$out")" -eq 2 ] && grep -q "^group 1 ~50 min: a#1 a#5$" <<<"$out" && grep -q "^group 2 ~50 min: a#2 a#3 a#4$" <<<"$out"'
+g 'a#1\tsmall\tf1\na#2\tsmall\t\na#3\tsmall\tf3\n' 3
+check "groups: a ticket with no files: fallback, one group in order" 'grep -q "^fallback: no files known for a#2" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -eq 1 ] && grep -q "^group 1 ~30 min: a#1 a#2 a#3$" <<<"$out"'
+printf 'a#1\tsmall\tf1\n' | bash "$scripts/brief.sh" groups >/dev/null 2>&1
+check "groups without --workers: exit 2" '[ $? -eq 2 ]'
 
 echo "brief.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
