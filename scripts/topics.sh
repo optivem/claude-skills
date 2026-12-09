@@ -6,7 +6,8 @@
 # Output, tab-separated, one line per topic (one per ticket, whatever number of kinds it matches), oldest first:
 #   <owner/repo>#<N>  <kind[,kind]>  <title>  <unticked questions>  <created_at>  <updated_at>  <open blocking>
 #   (<open blocking>: the open issues this ticket blocks, one dependencies/blocking call per topic)
-# Kinds: `decision` (label `decision`, or a `Decide:` title), `deferred` (label `deferred` whose latest
+# Kinds: `decision` (label `decision`, or a `Decide:` title), `deferred` (label `deferred`: a marker kept on every topic of such a ticket, next to its other kinds, whatever its latest comment says
+# (optivem/claude-skills#542); a deferred ticket with no other kind is a topic only when its latest
 # comment by the repo's own people, read with comments.sh, contains a `?`), `questions` (an unticked `- [ ]` item under
 # a `## Open questions` heading, up to the next heading; the 4th column counts them, 0 for the other kinds).
 # A ticket whose `## Decisions` say *No longer a decision* is not a `decision` topic (optivem/claude-skills#366).
@@ -67,8 +68,7 @@ while IFS=$'\t' read -r n kinds title q created updated; do
       c="$(bash "$here/comments.sh" "$repo#$n" 2>/dev/null)" || { echo "optivem: could not read the comments of $repo#$n (comments.sh failed)" >&2; exit 1; }
       last="$(grep '^{' <<<"$c" | tail -n1 | jq -r '.body // ""' | tr -d '\r')"
       if ! [[ "$last" == *'?'* ]]; then
-        kinds="${kinds//deferred,/}"; kinds="${kinds//,deferred/}"
-        [ "$kinds" = deferred ] && continue
+        [ "$kinds" = deferred ] && continue   # nothing else to decide: not a topic; with other kinds it keeps its marker
       fi ;;
   esac
   blk="$(ghs api "repos/$repo/issues/$n/dependencies/blocking" --jq '[.[] | select(.state == "open")] | length' | tr -d '\r')" \

