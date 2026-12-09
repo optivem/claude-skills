@@ -78,6 +78,7 @@ cat <<'WHEN'
 
 Which one when:
   An idea, bug, failure or hand-off       /optivem:create
+  A new product from an idea              /optivem:kickoff
   Sort the backlog, set priorities         /optivem:triage
   Decisions and questions, get it ready    /optivem:refine
   Do the work (unattended)                 /optivem:implement
