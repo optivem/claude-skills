@@ -14,5 +14,10 @@ has "a dropped or downgraded finding costs no retry" "it costs no retry" "$impl/
 has "reviewer hunts silent failures" "Hunt silent failures" "$impl/reviewer.md"
 has "a silent failure is important" "data loss, a silent failure, or" "$impl/reviewer.md"
 
+# optivem/claude-skills#509: a Bug's regression test fails before the fix, and the Gate checks the evidence.
+has "implementer: red before green for a Bug" "**Red before green**" "$src/agents/implementer.md"
+has "implementer result carries the red evidence" "Red: <a Bug:" "$src/agents/implementer.md"
+has "Gate checks the red evidence on a Bug" "A Bug also needs its **red before green** evidence" "$impl/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
