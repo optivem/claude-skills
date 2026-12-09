@@ -71,5 +71,13 @@ has "stop: idle 30 minutes" "\`stop idle: <why>\`: no new ready ticket for 30 mi
 has "the hand-back names the stop" "Loop stopped: idle 30 min | no progress | budget used up" "$impl/SKILL.md"
 has "a script-started run is one cycle" "a script-started run (\`OPTIVEM_RUN=script\`) is always one cycle" "$impl/SKILL.md"
 
+# optivem/claude-skills#522: refine orders its questions by theme, asks a shared decision once, checks each theme.
+has "refine list is ordered by theme" "**ordered by theme**" "$refine/SKILL.md"
+has "theme header with its count" "under a theme header with its count" "$refine/SKILL.md"
+has "each question carries its theme" "~T left · <theme>:" "$refine/SKILL.md"
+has "a theme is an order, never a merge" "A theme is only an **order**, never a merge" "$refine/SKILL.md"
+has "a shared decision is asked once, recorded on each ticket" "**A decision shared by tickets**" "$refine/SKILL.md"
+has "a contradiction check after each theme" "a **contradiction check** after each theme's last answer" "$refine/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
