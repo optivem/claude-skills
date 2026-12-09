@@ -30,6 +30,7 @@
   "pluginAutoUpdate": true,
   "atdd": false,
   "acceptanceTestPaths": [],
+  "protectedPaths": [],
   "reviewGate": "code",
   "largeChange": {
     "lines": 300,

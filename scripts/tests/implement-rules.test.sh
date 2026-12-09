@@ -19,5 +19,10 @@ has "implementer: red before green for a Bug" "**Red before green**" "$src/agent
 has "implementer result carries the red evidence" "Red: <a Bug:" "$src/agents/implementer.md"
 has "Gate checks the red evidence on a Bug" "A Bug also needs its **red before green** evidence" "$impl/SKILL.md"
 
+# optivem/claude-skills#510: the Gate checks protectedPaths; the worker brief and the implementer carry them.
+has "Gate runs protected-paths.sh" 'bash "$S/protected-paths.sh"' "$impl/SKILL.md"
+has "worker brief names the protected paths" "its globs as \`Protected paths:\`" "$impl/SKILL.md"
+has "implementer leaves protected paths alone" "**Protected paths**" "$src/agents/implementer.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

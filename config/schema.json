@@ -201,6 +201,13 @@
       },
       "description": "Globs (repo-relative, git pathspec glob syntax) of the acceptance test files, e.g. \"tests/acceptance/**\". With atdd: true, the green commit of a ticket may not change any file they match. [] = none."
     },
+    "protectedPaths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Globs (repo-relative, git pathspec glob syntax) of human-owned files the agent may not change, e.g. \".github/workflows/**\", \"CLAUDE.md\". At the gate /optivem:implement checks a ticket's commits against them (scripts/protected-paths.sh): a changed file they match sends the worker back unless the ticket's Done when names that path. Separate from acceptanceTestPaths. [] = none."
+    },
     "localStackGate": {
       "enum": [
         "ci",
