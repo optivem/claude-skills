@@ -56,7 +56,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 
 | Command | What it does |
 |---|---|
-| `/optivem:board` | Show where the work stands, read-only; `--repo`, `--workspace`, `--audit`, `--run` |
+| `/optivem:board` | Show where the work stands, read-only; `--repo`, `--workspace`, `--run` |
 | `/optivem:characterize` | Cover a legacy app with acceptance tests; `--reference` |
 | `/optivem:create` | Turn an idea, bug or failure into tickets; `--repo`, `--type`, `--priority`, `--defer-questions` |
 | `/optivem:flow` | One session for the whole flow; `--unattended`, `--repo`, `--workspace` |
@@ -70,7 +70,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:commit` | Commit, pull and push one repo or all dirty ones; `--repo`, `--paths`, `--yes`, `--sync`, `--all` |
 | `/optivem:sync` | Pull and push without committing; `--all` |
 | `/optivem:wrap-up` | Wrap up work safely before you stop |
-| `/optivem:audit-tokens` | Find token waste in skills, agents and CLAUDE.md files; `--apply`, `--dry-run` |
+| `/optivem:audit` | Find Claude Code features the workflow doesn't use yet and token waste in skills, agents and CLAUDE.md files; `--features`, `--tokens`, `--apply`, `--dry-run` |
 | `/optivem:help` | List the optivem commands and which to use when |
 | `/optivem:setup` | Check prerequisites and set up the plugin settings; `--repo`, `--workspace`, `--user-only`, `--repo-only` |
 | `/optivem:update` | Update the optivem plugin to the latest version |
