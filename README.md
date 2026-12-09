@@ -59,7 +59,6 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:board` | Show where the work stands, read-only; `--repo`, `--workspace`, `--run` |
 | `/optivem:characterize` | Cover a legacy app with acceptance tests; `--reference` |
 | `/optivem:create` | Turn an idea, bug or failure into tickets; `--repo`, `--type`, `--priority`, `--defer-questions` |
-| `/optivem:flow` | One session for the whole flow; `--unattended`, `--repo`, `--workspace` |
 | `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--once`, `--top` |
 | `/optivem:kickoff` | Start a greenfield product from an idea; `--mockups` |
 | `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket |
@@ -80,7 +79,7 @@ Plus one agent, `implementer`, that implements one lane of tickets on behalf of 
 
 ## Which stage am I in?
 
-`/optivem:triage`, `/optivem:refine`, `/optivem:implement` and `/optivem:flow` start every question and report with the stage name (`Refine · Question 3 of 7 ...`, `Implement · Verdict: ...`) and end every report with a **Next:** line naming the next stage and its command. They also record the running stage in `~/.claude/optivem-stage.json`, which the Claude Code status line can show: `optivem: refine · 3/7 tickets` while a stage runs, `optivem: last: triage, 2h ago` after it. `/optivem:setup` offers to add it to your `statusLine` (the command is `bash scripts/stage.sh statusline-command`'s output).
+`/optivem:triage`, `/optivem:refine` and `/optivem:implement` start every question and report with the stage name (`Refine · Question 3 of 7 ...`, `Implement · Verdict: ...`) and end every report with a **Next:** line naming the next stage and its command. They also record the running stage in `~/.claude/optivem-stage.json`, which the Claude Code status line can show: `optivem: refine · 3/7 tickets` while a stage runs, `optivem: last: triage, 2h ago` after it. `/optivem:setup` offers to add it to your `statusLine` (the command is `bash scripts/stage.sh statusline-command`'s output).
 
 ## Running sessions in parallel
 

@@ -83,7 +83,6 @@ Which one when:
   Sort the backlog, set priorities         /optivem:triage
   Decisions and questions, get it ready    /optivem:refine
   Do the work (unattended)                 /optivem:implement
-  All three in one session                 /optivem:flow
   Where things stand                       /optivem:board
   Questions and things only you can do     /optivem:unblock
   Save work / end the session              /optivem:commit, /optivem:wrap-up
