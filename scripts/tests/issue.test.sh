@@ -35,7 +35,7 @@ case="set-body"; run set-body o/r#1 "$tmp/f.md"; ok "rc0" "$rc"; ok "PATCH" "$(c
 case="set-body empty"; run set-body o/r#1 "$tmp/empty.md"; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 case="comment"; run comment o/r#1 "$tmp/f.md"; ok "call" "$(called 'api repos/o/r/issues/1/comments -F body=@')"
 case="title";   run title o/r#1 "New t"; ok "call" "$(called 'api -X PATCH repos/o/r/issues/1 -f title=New t')"
-case="claim";   run claim o/r#1; ok "POST login" "$(called 'api -X POST repos/o/r/issues/1/assignees -f assignees[]=me')"
+# claim is a check-and-set with its own stateful stub: scripts/tests/issue-claim.test.sh (optivem/claude-skills#555)
 case="unclaim"; run unclaim o/r#1; ok "DELETE login" "$(called 'api -X DELETE repos/o/r/issues/1/assignees -f assignees[]=me')"
 case="label";   run label o/r#1 a b; ok "both" "$(called 'api -X POST repos/o/r/issues/1/labels -f labels[]=a -f labels[]=b')"
 case="unlabel"; run unlabel o/r#1 "status: x"; ok "encoded" "$(called 'labels/status%3A%20x')"

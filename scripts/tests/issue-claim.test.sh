@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Tests for `scripts/issue.sh claim` (optivem/claude-skills#555): a check-and-set claim. A stateful `gh` stub holds
+# the issue's assignees, labels, board Status, claim comments and events. Covers a free ticket, an already assigned or
+# in-progress one (exit 4), a rival claim posted first (only one wins), two concurrent claims (exactly one wins),
+# a stale claim comment (older than the last unassignment) that never wins, and a re-claim by the same run.
+# No network. Run: bash scripts/tests/issue-claim.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export STUB_DIR="$tmp/stub" PATH="$tmp/bin:$PATH" HOME="$tmp/home" OPTIVEM_CLAIM_DELAY=1
+mkdir -p "$STUB_DIR" "$tmp/bin" "$HOME"
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
+
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+d="$STUB_DIR"; printf '%s\n' "$*" >> "$d/calls"
+lock() { until mkdir "$d/lock" 2>/dev/null; do sleep 0.05; done; }
+unlock() { rmdir "$d/lock"; }
+filter="" method=GET path="" fields=()
+while [ $# -gt 0 ]; do case "$1" in
+  api|--paginate) shift ;; --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;;
+  -f|-F) fields+=("$2"); shift 2 ;; *) path="$1"; shift ;; esac; done
+out() { if [ -n "$filter" ]; then jq -r "$filter"; else cat; fi; }
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+[ "$method" != GET ] || [ ${#fields[@]} -eq 0 ] || [ "$path" = graphql ] || method=POST  # gh posts when given fields
+case "$method $path" in
+  "GET user") echo '{"login":"'"${STUB_LOGIN:-me}"'"}' | out ;;
+  "GET graphql") jq -n --arg s "$(cat "$d/status" 2>/dev/null)" '{data:{repository:{issue:{projectItems:{nodes:(if $s == "" then [] else [{fieldValueByName:{name:$s}}] end)}}}}}' | out ;;
+  "GET repos/o/r/issues/1") jq -n --slurpfile a "$d/assignees" --slurpfile l "$d/labels" '{assignees: ($a[0] | map({login: .})), labels: ($l[0] | map({name: .}))}' | out ;;
+  "POST repos/o/r/issues/1/assignees") lock; jq -c --arg u "${STUB_LOGIN:-me}" '(. + [$u]) | unique' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"; unlock; echo '{"number":1}' | out ;;
+  "DELETE repos/o/r/issues/1/assignees") lock; jq -c --arg u "${STUB_LOGIN:-me}" 'map(select(. != $u))' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"
+    jq -c --arg t "$(now)" '. + [{event: "unassigned", created_at: $t}]' "$d/events" > "$d/e.tmp" && mv "$d/e.tmp" "$d/events"; unlock; echo '{"number":1}' | out ;;
+  "GET repos/o/r/issues/1/events") cat "$d/events" | out ;;
+  "GET repos/o/r/issues/1/comments") cat "$d/comments" | out ;;
+  "POST repos/o/r/issues/1/comments") lock
+    if [ -n "${STUB_RIVAL:-}" ]; then  # another run's claim lands just before this one
+      n=$(( $(cat "$d/next") )); echo $((n + 1)) > "$d/next"
+      jq -c --argjson i "$n" --arg t "$(now)" --arg b "optivem-claim: run $STUB_RIVAL" '. + [{id: $i, user: {login: "other"}, body: $b, created_at: $t}]' "$d/comments" > "$d/c.tmp" && mv "$d/c.tmp" "$d/comments"
+    fi
+    n=$(( $(cat "$d/next") )); echo $((n + 1)) > "$d/next"; body="${fields[0]#body=}"
+    jq -c --argjson i "$n" --arg t "$(now)" --arg b "$body" --arg u "${STUB_LOGIN:-me}" '. + [{id: $i, user: {login: $u}, body: $b, created_at: $t}]' "$d/comments" > "$d/c.tmp" && mv "$d/c.tmp" "$d/comments"
+    unlock; echo "{\"id\":$n}" | out ;;
+  DELETE\ repos/o/r/issues/comments/*) lock; i="${path##*/}"; jq -c --argjson i "$i" 'map(select(.id != $i))' "$d/comments" > "$d/c.tmp" && mv "$d/c.tmp" "$d/comments"; unlock ;;
+  *) echo "gh stub: unexpected $method $path" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"
+
+reset() { rm -f "$STUB_DIR"/*; echo '[]' > "$STUB_DIR/assignees"; echo '[]' > "$STUB_DIR/labels"; echo '[]' > "$STUB_DIR/comments"
+  echo '[]' > "$STUB_DIR/events"; echo 100 > "$STUB_DIR/next"; : > "$STUB_DIR/status"; }
+run() { out="$(bash "$scripts/issue.sh" claim o/r#1 "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
+claims() { jq '[.[] | select(.body | startswith("optivem-claim: run "))] | length' "$STUB_DIR/comments"; }
+
+case="free ticket"; reset; run --run r1
+ok "exit 0 (got $rc: $err)" "$rc"; ok "assigned" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
+ok "one claim comment naming the run" "$(jq -e '.[0].body | startswith("optivem-claim: run r1")' "$STUB_DIR/comments" >/dev/null; echo $?)"
+ok "prints claim" "$([[ "$out" == "claim o/r#1 (me, run r1)" ]]; echo $?)"
+
+case="same run again"; run --run r1; ok "exit 0, already this run's (got $rc: $out)" "$([ "$rc" = 0 ] && [[ "$out" == *"already this run's"* ]]; echo $?)"
+ok "no second comment" "$([ "$(claims)" = 1 ]; echo $?)"
+
+case="assigned to the same login, another run"; run --run r2; ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
+ok "message says taken" "$([[ "$err" == *"is taken: assigned to me"* ]]; echo $?)"
+
+case="assigned to someone else"; reset; echo '["other"]' > "$STUB_DIR/assignees"; run --run r1
+ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "no assignment, no comment" "$([ "$(claims)" = 0 ] && ! grep -q "POST repos/o/r/issues/1/assignees" "$STUB_DIR/calls"; echo $?)"
+
+case="status label in progress"; reset; echo '["status: in-progress"]' > "$STUB_DIR/labels"; run --run r1
+ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "says in progress" "$([[ "$err" == *"already in progress"* ]]; echo $?)"
+
+case="board Status in progress"; reset; echo 'In Progress' > "$STUB_DIR/status"; run --run r1
+ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
+
+case="rival claim first"; reset; STUB_RIVAL=rX run --run r1
+ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "names the winning run" "$([[ "$err" == *"claimed by another run (rX, other)"* ]]; echo $?)"
+ok "own comment deleted, rival's kept" "$([ "$(claims)" = 1 ] && jq -e '.[0].body | startswith("optivem-claim: run rX")' "$STUB_DIR/comments" >/dev/null; echo $?)"
+ok "unassigned (the winner is another login)" "$(jq -e 'index("me") | not' "$STUB_DIR/assignees" >/dev/null; echo $?)"
+
+case="stale claim comment"; reset
+echo '[{"id":5,"user":{"login":"me"},"body":"optivem-claim: run old","created_at":"2020-01-01T00:00:00Z"}]' > "$STUB_DIR/comments"
+echo '[{"event":"unassigned","created_at":"2020-01-02T00:00:00Z"}]' > "$STUB_DIR/events"; run --run r1
+ok "a claim older than the last unassignment never wins (got $rc: $err)" "$rc"
+
+case="two concurrent claims"; reset
+( bash "$scripts/issue.sh" claim o/r#1 --run a >/dev/null 2>&1; echo $? > "$tmp/rc-a" ) &
+( bash "$scripts/issue.sh" claim o/r#1 --run b >/dev/null 2>&1; echo $? > "$tmp/rc-b" ) &
+wait
+rcs="$(cat "$tmp/rc-a" "$tmp/rc-b" | sort | tr '\n' ' ')"
+ok "exactly one wins (exit codes: $rcs)" "$([ "$rcs" = "0 4 " ]; echo $?)"
+ok "still assigned to the winner's login" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
+ok "one claim comment left" "$([ "$(claims)" = 1 ]; echo $?)"
+
+case="bad flag"; reset; run --nope; ok "exit 2 (got $rc)" "$([ "$rc" = 2 ]; echo $?)"
+
+printf 'issue-claim: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

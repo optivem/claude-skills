@@ -7,7 +7,17 @@
 #        issue.sh set-body <ref> <file>      replace the body with <file> (one writer: for a decision line use issue-body.sh)
 #        issue.sh comment <ref> <file>       post <file> as a comment
 #        issue.sh title <ref> <new title>    rename the issue
-#        issue.sh claim <ref>                assign the logged-in user (so other sessions skip it)
+#        issue.sh claim <ref> [--run <id>]   assign the logged-in user (so other sessions skip it), check-and-set
+#                                            (optivem/claude-skills#555): exit 4 `taken` when the ticket is already
+#                                            assigned (to anyone, this login too) or in progress (`status: in-progress`
+#                                            label or the board's inProgress Status); else it assigns, posts an
+#                                            `optivem-claim: run <id>` comment, waits OPTIVEM_CLAIM_DELAY seconds
+#                                            (default 3) and re-reads: the earliest live claim comment wins, a later one
+#                                            deletes its comment, unassigns (unless the winner is the same login) and
+#                                            exits 4. A claim comment older than the issue's last unassignment is stale
+#                                            (its run handed back or was returned by in-progress.sh --apply) and never
+#                                            wins. A live claim by the same <id> counts as this run's: exit 0.
+#                                            <id>: --run, else OPTIVEM_RUN_ID, else <host>-<pid>-<epoch>
 #        issue.sh unclaim <ref>              remove the logged-in user from the assignees
 #        issue.sh label <ref> <label>...     add labels
 #        issue.sh unlabel <ref> <label>      remove a label (no error when it is not on the issue)
@@ -23,10 +33,11 @@
 #        issue.sh open <owner/repo> [--title-prefix <p>] [--full]   its open issues (not PRs, every page): numbers, one
 #                                            per line (--full: JSON lines {number,title,body,outside}, body null when outside); --title-prefix: only titles starting so
 # <ref> is owner/repo#N.
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 a repo isn't attached to this session (cloud session).
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 4 claim: taken by another run (skip the ticket), 5 a repo isn't
+# attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 [ $# -ge 2 ] || usage
@@ -34,6 +45,50 @@ cmd="$1"; shift
 ref_parse() {
   case "$1" in */*#[0-9]*) repo="${1%%#*}"; num="${1#*#}" ;; *) echo "optivem: '$1' is not an issue ref (owner/repo#N)" >&2; exit 2 ;; esac
   [[ "$num" =~ ^[0-9]+$ ]] || { echo "optivem: '$1' is not an issue ref (owner/repo#N)" >&2; exit 2; }
+}
+# The live claim comments of $repo#$num, oldest first: `<comment id> <login> <run id>` lines. Live: posted after the
+# issue's last `unassigned` event (an earlier claim belongs to a run that handed back or was returned as stale).
+live_claims() {
+  local since
+  since="$(ghs api --paginate "repos/$repo/issues/$num/events" --jq '.[] | select(.event == "unassigned") | .created_at' | sort | tail -n1)" \
+    || die "could not read the events of $repo#$num"
+  ghs api --paginate "repos/$repo/issues/$num/comments" \
+    --jq ".[] | select((.body // \"\") | startswith(\"optivem-claim: run \")) | select(.created_at > \"$since\")
+          | \"\\(.id) \\(.user.login) \\(.body | split(\"\\n\")[0] | ltrimstr(\"optivem-claim: run \"))\"" \
+    | sort -n || die "could not read the comments of $repo#$num"
+}
+taken() { echo "optivem: $repo#$num is taken: $1; skip it" >&2; exit 4; }
+claim() {
+  local run="${OPTIVEM_RUN_ID:-}" login j who inprog st mine first
+  while [ $# -gt 0 ]; do case "$1" in --run) [ -n "${2:-}" ] || usage; run="$2"; shift 2 ;; *) usage ;; esac; done
+  [ -n "$run" ] || run="$(hostname 2>/dev/null || echo host)-$$-$(date +%s)"
+  run="${run//[$'\r\n']/ }"
+  login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
+  j="$(ghs api "repos/$repo/issues/$num" --jq '{assignees: [.assignees[].login], labels: [.labels[].name]}')" || die "could not read $repo#$num"
+  who="$(jqr '.assignees | join(", ")' <<<"$j")"
+  inprog="$(bash "$here/config.sh" --get statuses.inProgress 2>/dev/null | tr -d '\r')" || inprog=""; inprog="${inprog:-In Progress}"
+  st="$(ghs api graphql -F n="$num" -f o="${repo%%/*}" -f r="${repo#*/}" -f query='query($o: String!, $r: String!, $n: Int!) {
+    repository(owner: $o, name: $r) { issue(number: $n) { projectItems(first: 20) { nodes {
+      fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } } } } }' \
+    --jq '.data.repository.issue.projectItems.nodes[].fieldValueByName.name // empty' 2>/dev/null)" || st=""
+  if [ -n "$who" ] || jq -e '.labels | index("status: in-progress")' <<<"$j" >/dev/null || grep -qxF "$inprog" <<<"$st"; then
+    if live_claims | awk -v r="$run" '{ $1 = ""; $2 = ""; sub(/^  /, "") } $0 == r { f = 1 } END { exit !f }'; then
+      echo "claim $repo#$num ($login, run $run: already this run's)"; return 0
+    fi
+    [ -z "$who" ] || taken "assigned to $who"
+    taken "already in progress"
+  fi
+  ghs api -X POST "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null || die "could not claim $repo#$num"
+  mine="$(ghs api "repos/$repo/issues/$num/comments" -f "body=optivem-claim: run $run
+(the earliest claim comment wins when two runs claim this ticket at once; optivem/claude-skills#555)" --jq .id)" \
+    || die "could not post the claim comment on $repo#$num"
+  sleep "${OPTIVEM_CLAIM_DELAY:-3}"
+  first="$(live_claims | head -n1)"
+  if [ -z "$first" ] || [ "${first%% *}" = "$mine" ]; then echo "claim $repo#$num ($login, run $run)"; return 0; fi
+  ghs api -X DELETE "repos/$repo/issues/comments/$mine" >/dev/null 2>&1 || true
+  read -r _ wl wr <<<"$first"
+  [ "$wl" = "$login" ] || ghs api -X DELETE "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null 2>&1 || true
+  taken "claimed by another run ($wr, $wl) a moment earlier"
 }
 need_file() { [ -s "$1" ] || { echo "optivem: file '$1' is missing or empty" >&2; exit 2; }; }
 case "$cmd" in
@@ -50,11 +105,11 @@ case "$cmd" in
     ghs api "repos/$repo/issues/$num/comments" -F "body=@$2" --jq .html_url || die "could not comment on $repo#$num" ;;
   title) [ $# -eq 2 ] || usage; ref_parse "$1"
     ghs api -X PATCH "repos/$repo/issues/$num" -f "title=$2" --jq .title >/dev/null || die "could not rename $repo#$num"; echo "renamed $repo#$num" ;;
-  claim|unclaim) ref_parse "$1"
+  claim) ref_parse "$1"; shift; claim "$@" ;;
+  unclaim) ref_parse "$1"
     login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
-    if [ "$cmd" = claim ]; then m=POST; else m=DELETE; fi
-    ghs api -X "$m" "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null || die "could not $cmd $repo#$num"
-    echo "$cmd $repo#$num ($login)" ;;
+    ghs api -X DELETE "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null || die "could not unclaim $repo#$num"
+    echo "unclaim $repo#$num ($login)" ;;
   label) [ $# -ge 2 ] || usage; ref_parse "$1"; shift; args=(); for l in "$@"; do args+=(-f "labels[]=$l"); done
     ghs api -X POST "repos/$repo/issues/$num/labels" "${args[@]}" --jq .[].name >/dev/null || die "could not label $repo#$num"; echo "labelled $repo#$num" ;;
   unlabel) [ $# -eq 2 ] || usage; ref_parse "$1"
