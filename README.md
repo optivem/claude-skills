@@ -71,7 +71,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:wrap-up` | Wrap up work safely before you stop |
 | `/optivem:audit` | Find Claude Code features the workflow doesn't use yet and token waste in skills, agents and CLAUDE.md files; `--features`, `--tokens`, `--apply`, `--dry-run` |
 | `/optivem:help` | List the optivem commands and which to use when |
-| `/optivem:setup` | Check prerequisites and set up the plugin settings; `--repo`, `--workspace`, `--user-only`, `--repo-only` |
+| `/optivem:setup` | Check prerequisites and set up the plugin settings; `--repo`, `--workspace`, `--user-only`, `--repo-only`, `--loops` |
 | `/optivem:update` | Update the optivem plugin to the latest version |
 | `/optivem:version` | Show the optivem plugin version and whether an update waits |
 

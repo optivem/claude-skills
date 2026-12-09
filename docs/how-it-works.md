@@ -98,7 +98,7 @@ optivem-loop refine -C ~/code/api
 - **cron**: `*/5 * * * * optivem-loop implement -C ~/code/api` (triage hourly, refine every 30 minutes, implement every few minutes; include the folders of `claude`, `gh`, `git` and `jq` in `PATH`).
 - **Task Scheduler**: `schtasks /Create /SC MINUTE /MO 30 /TN optivem-refine-api /TR "\"C:\Program Files\Git\bin\bash.exe\" -lc 'optivem-loop refine -C ~/code/api'"`.
 
-Each started run logs to `~/.claude/optivem-runs/<loop>-<time>.log`.
+Each started run logs to `~/.claude/optivem-runs/<loop>-<time>.log`. Every wake-up, skipped or run, also adds one line to `~/.claude/optivem-runs/loops.log` (time, clone, loop, outcome, exit code, duration, reason).
 
 ## Unattended runs on GitHub Actions
 
