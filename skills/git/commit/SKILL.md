@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Commit, pull and push one repo or all dirty ones - the current repo or every dirty repo in the workspace (--repo/--paths for a surgical commit). --sync pulls and pushes without committing.
+description: Commit, pull and push one repo or all dirty ones - the current repo or every dirty repo in scope (scope.json) (--repo/--paths for a surgical commit). --sync pulls and pushes without committing.
 argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\" | --sync [--all]"
 ---
 
