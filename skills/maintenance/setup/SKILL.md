@@ -9,7 +9,7 @@ Set up the plugin's settings for this user and for the repos in scope (by defaul
 
 **Version first**: follow [version-first.md](../version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is named once at the top of the output and this skill goes on with the loaded copy).
 
-`$ARGUMENTS`: the repos, as the other skills take them ([Scope flags](../../issues/shared-rules.md)): a repo folder (that one repo), `--repo <name|owner/repo|path>` (repeatable), `--workspace`, or nothing: the repos in scope.json when it exists, in its order, else the current repo (optivem/claude-skills#540). Resolve them first with `bash "$S/scope.sh" -C <current repo> [--workspace] [--repo <x>]...` (a folder argument: just that folder, no scope.sh) and name the scope and its source in the report. Several repos: follow [Several repos](#several-repos). `--user-only` or `--repo-only` limit what gets written. An argument that is a sentence rather than a folder or flag is a **change** (e.g. `"turn off In Review, except shop"`): skip to [Change on request](#change-on-request).
+`$ARGUMENTS`: the repos, as the other skills take them ([Scope flags](../../issues/shared-rules.md)): a repo folder (that one repo), `--repo <name|owner/repo|path>` (repeatable), `--workspace`, or nothing: the repos in scope.json when it exists, in its order, else the current repo (optivem/claude-skills#540). Resolve them first with `bash "$S/scope.sh" -C <current repo> [--workspace] [--repo <x>]...` (a folder argument: just that folder, no scope.sh) and name the scope and its source in the report. Several repos: follow [Several repos](#several-repos). `--user-only` or `--repo-only` limit what gets written. An argument that is a sentence rather than a folder or flag is a **change** (e.g. `"turn off In Review, except shop"`): skip to [Change on request](#change-on-request). `--loops` (start the scheduled loops), `--loops list` or `--loops remove`: skip to [Loops](#loops).
 
 Validate any settings file before writing it: write its proposed content to a temp file and run `bash "$S/config.sh" --validate <file>` (exit 1 lists each key or type that breaks `config/schema.json`). Fix the proposal; never write a file that fails.
 
@@ -119,6 +119,16 @@ For a `"<change>"` argument. Prerequisites and detection (steps 1 and 3) are ski
 5. **Confirm:** show one diff covering every file (path, then the diff; new files in full), plus each repo's effective value of the changed keys after the change. Ask: *"Write these files? (yes / change …)"*. Write nothing before yes.
 6. **Write:** the user file is just written. For each changed repo file, write it, then commit it, one commit per repo, staging only that file: with the `commitCommand` setting, `<commitCommand> --repo <path> --yes --paths ".claude/optivem.json" "<message>"`; when it's `null`, `bash "$S/commit.sh" --repo <path> --paths ".claude/optivem.json" "<message>"`. Message: `Settings: <change>`. Report a repo whose commit fails and carry on with the others.
 7. Re-run `config.sh "<path>"` for each repo touched and check the changed keys have the confirmed values.
+
+## Loops
+
+Only when the user typed `--loops` (optivem/claude-skills#561). It starts, lists or stops the three scheduled loops on this computer, one set per repo in scope: triage daily, refine hourly and implement every 15 minutes (the `loopMinutes` setting). Each wake-up runs `scripts/loop.sh`, which asks a free `gh` check whether the loop has work and starts a windowless `claude -p` only then, so an idle wake-up costs no tokens; every wake-up is one line in `~/.claude/optivem-runs/loops.log`. Prerequisites, detection and the settings files (steps 1 to 5) are skipped.
+
+- **`--loops`**: for each repo, show what will be registered, `bash "$S/loop-jobs.sh" install -C "<repo-dir>" --print` (Task Scheduler tasks `\optivem\<loop>-<repo>` on Windows, crontab lines on macOS and Linux), and ask once for every repo: *"Start these loops? (yes / no)"* (recommended: yes; installing again replaces the jobs, never doubles them). On yes run it without `--print`; it also installs the `optivem-loop` launcher in `~/.local/bin`. Exit 1: report its message under **Needs your attention** and carry on with the next repo.
+- **`--loops list`**: `bash "$S/loop-jobs.sh" list`, once (every repo's jobs on this computer); show its lines and the last lines of `~/.claude/optivem-runs/loops.log`. Nothing to confirm.
+- **`--loops remove`**: for each repo, `bash "$S/loop-jobs.sh" remove -C "<repo-dir>"` after one confirm naming the repos (recommended: yes). A run already going finishes on its own.
+
+The report names the jobs started or removed, the logs (`~/.claude/optivem-runs/loops.log`, and `<loop>-<time>.log` per started run) and that questions the loops leave on tickets are answered in `/optivem:unblock` and `/optivem:refine`.
 
 ## Report
 

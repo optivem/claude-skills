@@ -90,6 +90,17 @@ Plus one agent, `implementer`, that implements one lane of tickets on behalf of 
 - **`/optivem:implement` in two sessions on the same repo**: not supported yet (the same login claims, one shared working tree, run-wide steps done twice). Run it once and let its lanes work in parallel.
 - **Several repos at once**: one session is enough, `/optivem:implement --repo a,b` (or `--workspace`).
 
+## Start the loops
+
+Three scheduled loops can run the board for you on your own computer, each a local job that wakes up on a timer: **triage** daily, **refine** hourly (only while the ready queue holds fewer than `readyTarget` tickets) and **implement** every 15 minutes (the `loopMinutes` setting changes them). Each wake-up first asks a free `gh` check whether its queue has work and starts a windowless `claude -p` only then, so an idle wake-up costs no tokens. The loops hand work to each other only through the tickets: triage writes its findings on a ticket, refine readies it, implement works it. What needs you (a question, a `human` ticket) waits on its ticket for `/optivem:unblock` and `/optivem:refine`.
+
+- **Start**: `/optivem:setup --loops` in the repo (or with `--repo` / `--workspace` for several). It shows the jobs, asks once, and registers them: Task Scheduler tasks under `\optivem\` on Windows (they run with no window), crontab lines on macOS and Linux. Running it again replaces the jobs, never doubles them.
+- **Check**: `/optivem:setup --loops list` lists the jobs. Every wake-up, skipped or run, is one line in `~/.claude/optivem-runs/loops.log` (time, repo, loop, `run` or `skipped` and why, exit code, duration), and each started run's full output is in `~/.claude/optivem-runs/<loop>-<time>.log`.
+- **Stop**: `/optivem:setup --loops remove`. A run already going finishes on its own.
+
+**One computer**: start the loops there and keep working in a session beside them (`/optivem:create` for new ideas, `/optivem:unblock` and `/optivem:refine` for what the loops leave you); a loop never starts while its previous run is still going.
+**Two computers**: start the loops on the one that stays on, and use the other for your own sessions; both work through the same tickets and pushed commits. Start a repo's loops on one computer only (each computer's lock sees only its own clone); to use both, give each its own repos.
+
 ## Prerequisites
 
 | Needed by | Prerequisite |
