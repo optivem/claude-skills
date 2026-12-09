@@ -4,7 +4,11 @@
 # The latest version is the same file at the current commit of main in the manifest's `repository` (read by SHA, so a CDN-cached copy is never used).
 # Usage: version.sh           print installed=<v>, latest=<v>, status=up-to-date|update-available
 #        version.sh update    update the plugin, print old=<v>, installed=<v>, path=<install path>, new_settings=<keys>
-#                             (if any); then run /reload-plugins, or follow <install path>'s skill files in this session
+#                             (if any) and a `gh-optivem: ...` line (gh-optivem installed or upgraded, see below); then
+#                             run /reload-plugins, or follow <install path>'s skill files in this session
+#        version.sh gh-optivem   install gh-optivem (`gh optivem`) when missing, upgrade it when stale; prints one
+#                             `gh-optivem: installed <v> | <old> → <new> | up to date (<v>) | warning: ...` line; exits 0
+#                             (the --check --hook form does this too, at most once an hour, unless pluginAutoUpdate is false)
 #        version.sh --check   cheap stale check for the SessionStart hook and each skill's first step: one curl (3s) of
 #                             plugin.json on main, cached in ${TMPDIR:-/tmp}/optivem-version-<installed> for 5 minutes
 #                             (short, so a release made during a session is seen by the next skill run, optivem/claude-skills#157);
@@ -16,7 +20,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest="$here/../.claude-plugin/plugin.json"
 
-usage() { echo "Usage: version.sh [update | --check [--hook | --status]]" >&2; exit 2; }
+usage() { echo "Usage: version.sh [update | gh-optivem | --check [--hook | --status]]" >&2; exit 2; }
 
 # jq on Windows ends lines with CRLF; strip the CR so values compare and build URLs cleanly.
 jqr() { jq -er "$@" | tr -d '\r'; }
@@ -86,7 +90,7 @@ rules_note() { # <scripts dir> <version>
 # files; the next session loads the new version. A failed update says to update by hand (/reload-plugins after it).
 # The pluginAutoUpdate setting false pins the installed version: the hook then only warns.
 quick_check() {
-  local hook="${1:-}" installed slug cache latest="" line out path note=""
+  local hook="${1:-}" installed slug cache latest="" line out path note="" gh_note=""
   installed="$(installed_version)" || return 0
   [ -n "$installed" ] || return 0
   slug="$(jqr '.repository' "$manifest" 2>/dev/null | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')" || return 0
@@ -116,7 +120,10 @@ quick_check() {
   # says the version, so every cloud session shows it at start; the plugin's own hook (from the cache) and any hook on
   # a computer (CLAUDE_CODE_REMOTE not true) stay silent when current (optivem/claude-skills#177).
   if [ -z "$latest" ] || [ "$latest" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" != "$installed" ]; then
-    [ "$hook" = "--hook" ] && note="$(rules_note "$here" "$installed")"
+    if [ "$hook" = "--hook" ]; then
+      note="$(rules_note "$here" "$installed")"
+      gh_note="$(gh_optivem_hook)"; [ -z "$gh_note" ] || note="${note:+$note }$gh_note"
+    fi
     case "$hook:$here:${CLAUDE_CODE_REMOTE:-}" in
       --hook:*/plugins/marketplaces/*:true)
         if [ -n "$latest" ]; then line="optivem plugin $installed: the latest version (main is $latest)."; else line="optivem plugin $installed: could not check main for a newer version (offline)."; fi
@@ -156,9 +163,13 @@ quick_check() {
       line="optivem plugin updated from $installed to $new $where (the latest on main is $latest); this session still has $installed's /optivem commands loaded. For any /optivem:<name> command (also one reported as missing), read and follow $path/skills/*/<name>/SKILL.md instead, with \$S = $path/scripts; a new session loads the new version."
       # The new copy's own list of rules: the update may have added a command that needs one.
       [ -f "$path/scripts/preflight.sh" ] && { note="$(rules_note "$path/scripts" "$new")"; [ -z "$note" ] || line="$line $note"; }
+      # update() also installed or upgraded gh-optivem: say so unless it was already current.
+      gh_note="$(printf '%s\n' "$out" | grep '^gh-optivem: ' | grep -v '^gh-optivem: up to date' | tail -n1)" || gh_note=""
+      [ -z "$gh_note" ] || line="$line $gh_note."
     else
       out="$(printf '%s\n' "$out" | grep '^optivem:' | tail -n1)"
       line="optivem plugin $installed: a newer version is out, the latest is $latest on main, but the automatic update failed${out:+ ($out)}. $how"
+      gh_note="$(gh_optivem_hook)"; [ -z "$gh_note" ] || line="$line $gh_note"
     fi
   fi
   if [ "$hook" = "--hook" ]; then
@@ -166,6 +177,42 @@ quick_check() {
   else
     echo "$line"
   fi
+}
+
+# gh-optivem, the gh extension the skills call as `gh optivem`, kept current with the plugin (optivem/claude-skills#501):
+# installed when missing, upgraded when stale. Prints one `gh-optivem: ...` line; a failure is a warning line, never an
+# exit code, so it never stops a plugin update. Stamps the time, so the session-start hook skips it for an hour after.
+gh_optivem() {
+  local list out ver
+  : > "${TMPDIR:-/tmp}/optivem-gh-optivem-checked" 2>/dev/null || true
+  command -v gh >/dev/null 2>&1 || { echo "gh-optivem: warning: gh is not installed, so gh-optivem was not installed or upgraded"; return 0; }
+  list="$(gh extension list 2>&1 | tr -d '\r')" || { echo "gh-optivem: warning: 'gh extension list' failed: $(printf '%s' "$list" | tail -n1)"; return 0; }
+  if ! printf '%s\n' "$list" | grep -q 'optivem/gh-optivem'; then
+    out="$(gh extension install optivem/gh-optivem 2>&1 | tr -d '\r')" \
+      || { echo "gh-optivem: warning: 'gh extension install optivem/gh-optivem' failed: $(printf '%s' "$out" | tail -n1)"; return 0; }
+    ver="$(gh extension list 2>/dev/null | tr -d '\r' | awk -F'\t' '$2 == "optivem/gh-optivem" {print $3}')" || ver=""
+    echo "gh-optivem: installed ${ver:-(version unknown)}"
+    return 0
+  fi
+  out="$(gh extension upgrade optivem 2>&1 | tr -d '\r')" \
+    || { echo "gh-optivem: warning: 'gh extension upgrade optivem' failed: $(printf '%s' "$out" | tail -n1)"; return 0; }
+  if [[ "$out" =~ upgraded\ from\ ([^ ]+)\ to\ ([^ ]+) ]]; then
+    echo "gh-optivem: ${BASH_REMATCH[1]} → ${BASH_REMATCH[2]}"
+  else
+    ver="$(printf '%s\n' "$list" | awk -F'\t' '$2 == "optivem/gh-optivem" {print $3}')"
+    echo "gh-optivem: up to date${ver:+ ($ver)}"
+  fi
+}
+
+# The session-start form of gh_optivem: at most once an hour, not when pluginAutoUpdate is false, and silent when
+# gh-optivem was already current, so a current session start stays quiet. Prints the line ending in a period, ready to
+# append to the hook message.
+gh_optivem_hook() {
+  local stamp="${TMPDIR:-/tmp}/optivem-gh-optivem-checked" line
+  [ "$(bash "$here/config.sh" --get pluginAutoUpdate 2>/dev/null | tr -d '\r')" = false ] && return 0
+  [ -f "$stamp" ] && [ -n "$(find "$stamp" -mmin -60 2>/dev/null)" ] && return 0
+  line="$(gh_optivem)"
+  case "$line" in "gh-optivem: up to date"*) ;; *) printf '%s.' "$line" ;; esac
 }
 
 # `claude plugin update` is the step that bumps the installed plugin: it refreshes the marketplace clone,
@@ -189,12 +236,14 @@ update() {
     added="$(comm -13 <(settings_keys "$here/../config/defaults.json") <(settings_keys "$path/config/defaults.json") | paste -sd, -)"
     [ -n "$added" ] && echo "new_settings=$added"
   fi
+  gh_optivem
   echo "Run /reload-plugins to load the new version."
 }
 
 case "$#:${1:-}" in
   0:) check ;;
   1:update) update ;;
+  1:gh-optivem) gh_optivem ;;
   1:--check) quick_check ;;
   2:--check) case "$2" in --hook|--status) quick_check "$2" ;; *) usage ;; esac ;;
   *) usage ;;

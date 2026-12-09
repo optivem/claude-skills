@@ -33,6 +33,17 @@ claude plugin list
 
 Don't type `/plugin update optivem@claude-skills` in a session: `/plugin` has no `update` argument, so it opens the plugin browser, where Enter installs the top result. In cloud sessions there is nothing to run: put the [setup script](docs/how-it-works.md#phone-and-web-sessions) in your cloud environment once. How the self-update and the out-of-date warning work: [How it works](docs/how-it-works.md#out-of-date-warning-and-self-update).
 
+### gh-optivem
+
+Some skills call [gh-optivem](https://github.com/optivem/gh-optivem), a `gh` CLI extension, as `gh optivem` (e.g. the `actionsStatusCommand` setting). The plugin keeps it current on every computer: `/optivem:update` (and the self-update at session start) installs it when it is missing and upgrades it when a newer release is out, at most once an hour at session start, and prints one `gh-optivem: ...` line when something changed. `"pluginAutoUpdate": false` turns this off too. By hand, in a terminal:
+
+```bash
+gh extension install optivem/gh-optivem   # first time on a computer
+gh extension upgrade optivem              # later releases
+```
+
+Or `bash "<plugin>/scripts/version.sh" gh-optivem`, which does whichever is needed.
+
 ## Check the installed version
 
 `/optivem:version` prints the version this session runs, the version on `main` and whether an update is waiting (read-only). Without the skill: `/plugin`, then **Installed**, or `claude plugin list` in a terminal. The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
