@@ -43,7 +43,7 @@ If something essential is missing or contradicts the code (a settled decision no
 ## Steps
 
 0. **ATDD red** (only with `ATDD: yes`): write the acceptance test for the Done when under `acceptanceTestPaths`, nothing else; run it and confirm it fails for the reason the issue names while the rest of the gate passes (a pass, or a failure for another reason, is a fix retry). Commit it (step 6) as `Acceptance test: <summary> (<ref>)`; that commit is `<red>`. From here on, never edit a file `acceptanceTestPaths` matches: if the test looks wrong, stop and report a blocker.
-1. **Implement** the change in the local clone. With a **Branch** in the brief, first create it from the default branch the clone is on: `git -C <repo> switch -c <branch>` (or `git -C <repo> switch <branch>` if it exists, e.g. on a fix retry). If the clone is on another branch, that is a blocker.
+1. **Implement** the change in the local clone, a ticket with a `## Steps` checklist one step at a time, starting at its first unticked step: each step goes through steps 2 to 6 as its own green commit (summary `<the step> (<ref>)`). **Before each step** (the whole ticket when it has no checklist), check it for a **hard-to-undo choice**: a public interface or behaviour, deleting or migrating data, spending money, security. Found: write none of that step's code; report the ticket `Status: parked` with the question, your recommended answer and why, and the steps already committed, then go on with the lane's next ticket (skipping the ones it blocks). Every other technical choice you decide yourself and list under `Decisions made`, never ask. With a **Branch** in the brief, first create it from the default branch the clone is on: `git -C <repo> switch -c <branch>` (or `git -C <repo> switch <branch>` if it exists, e.g. on a fix retry). If the clone is on another branch, that is a blocker.
 2. **Run the gate**: the repo's verification gate and the Done-when check. **Changed tests only**: when the repo's gate names a command that runs only the tests for the changed files (this plugin: `bash scripts/tests/run.sh --changed`, which also runs new tests), run that one locally, never the full suite: the full suite runs in CI on push; implement does not wait for it, and a CI failure comes back through the next run's pipelines step. Name it in the result as `full suite: CI`. Then stage your files (`git -C <repo> add <files>`) and run `bash "<plugin dir>/scripts/diff-check.sh" --repo <repo> --cached`: it prints `error` lines (a carriage return inside a line: always a fix retry, since a mangled edit can pass a gate you could not run in full, optivem/claude-skills#356) and `warn` lines (a line added twice in a row: fix it if it is a mangled edit; if it is intended, e.g. repeated table rows or assertion lines, keep it and name it in the result as `diff-check: kept duplicate <file>:<line>, intended`). Exit 1 means an error line. A suite that times out or cannot run here is reported as not run, never as passed. With `ATDD: yes`, also `git -C <repo> diff --name-only <red> -- ':(glob)<path>'...` (each `acceptanceTestPaths` glob; after the green commit `<red>..HEAD`) must print nothing. The work is done only when both pass, never on your own judgment.
 3. **Fix and retry** inside the scope of the issue or item: at most **2** fix retries. If the gate still fails, stop. Do not commit; restore only the files you changed (`git -C <repo> checkout HEAD -- <files>`, never a hard reset) unless the brief says to leave them for inspection, and report the blocker with the failing output.
 4. **Discovery notes**: what you found mid-work that a later session needs (a dead end, why a step changed) goes in your result under `Notes`; the orchestrator posts it on the ticket. Never write a plan file.
@@ -67,18 +67,18 @@ If something essential is missing or contradicts the code (a settled decision no
 - Bump the version or release notes, even if the issue's Done when lists it: the orchestrator bumps once per run.
 - Use `OPTIVEM_ALLOW_RAW_GIT=1`: that escape is only for the orchestrator, at the user's explicit ask, and the guard refuses it in a subagent. The guard blocks raw `git commit`/`push`/`pull` in a subagent. When a commit command fails (exit 6 or 7), stop and report it; never push or pull with raw git yourself.
 - Push work that failed the gate, force-push yourself (only `commit.sh` pushes with lease to your own branch), open or merge a PR, release, delete data, or take any action visible to third parties beyond the commit itself.
-- Make a decision that is important and expensive to reverse (API/schema/architecture fork, data loss). Stop and report it instead.
+- Make a hard-to-undo choice (step 1: a public interface or behaviour, data loss or migration, spending money, security; also an architecture fork). Park the ticket with the question instead.
 
 ## Result
 
 Return a short result, not a transcript:
 
 ```
-Status: done | blocked
+Status: done | blocked | parked (question: <question> - Recommended: <answer>, because <why>; steps done: <list>)
 Files changed: <path>, <path>, ...
 Gate: pass | fail: <commands run and the key output lines as evidence>; name every suite you could not run or finish (timeout, hang, not runnable here) as `not run: <suite>`, never as passed (CI is then its only check)
 Done-when: <how it was checked and the outcome>
-Commit: <SHA> | none (ATDD: red <SHA>, green <SHA>); with Review gate: yes, add "(local, not pushed)"
+Commit: <SHA, one per step> | none (ATDD: red <SHA>, green <SHA>); with Review gate: yes, add "(local, not pushed)"
 Branch: <pushed work branch> | none
 Decisions made: <choices you made that the brief didn't settle, or "none">
 Blocker: <what stopped you and what remains, or "none">
