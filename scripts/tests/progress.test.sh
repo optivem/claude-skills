@@ -33,4 +33,9 @@ check "malformed row: exit 1" '[ $? -eq 1 ] && grep -q "expected 10" "$tmp/err"'
 bash "$scripts/progress.sh" >/dev/null 2>&1
 check "no file: exit 2" '[ $? -eq 2 ]'
 
+# The table is shown in the message text, not left in a collapsed Bash result (optivem/claude-skills#502).
+skills="$scripts/../skills/issues"
+grep -q "Script output for the user goes in the message text" "$skills/shared-rules.md"
+check "shared-rules.md Report format: script output for the user goes in the message text" '[ $? -eq 0 ]'
+
 echo "progress.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

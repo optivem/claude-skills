@@ -12,6 +12,8 @@ Every final summary, hand-back and tracking-issue comment opens with three parts
 
 Numbers are explained in plain terms: good or bad, compared with what (e.g. "~40k tokens per ticket, half the previous run's ~80k"; "3 of 5 done, 2 parked on decisions"), never a bare figure.
 
+**Script output for the user goes in the message text** (optivem/claude-skills#502): the Claude Code terminal collapses a Bash result longer than a few lines (`… +N lines (ctrl+o to expand)`), so a table or report a script renders for the user to read (implement's progress table from `progress.sh`, `help.sh`, a report built from `status.sh` lines) is never left only in the Bash result. Each time it is shown, copy the script's output verbatim into the assistant's own message (a markdown table as markdown, other text in a code block), every line of it, so it is visible without ctrl+o. Output the session only reads for itself (facts it acts on) stays in the Bash result.
+
 ## Stage prefix and Next line
 
 So the user always knows which stage asked or reported, `/optivem:triage`, `/optivem:refine`, `/optivem:implement` and `/optivem:flow` follow three rules:
