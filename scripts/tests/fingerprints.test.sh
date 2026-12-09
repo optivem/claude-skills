@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Tests for fingerprints.sh (optivem/claude-skills#546, #547) with `gh` stubbed: a ticket whose title, body and comment
+# count match the stored fingerprint is unchanged, whatever its labels, assignees or updated_at; a changed title, body
+# or comment count is not; record keeps the other skill's section, stores only --numbers and the questions; an
+# unreadable variable means nothing is unchanged; a value over 48 KB is not written. No network.
+# Run: bash scripts/tests/fingerprints.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+export PATH="$tmp/bin:$PATH"; mkdir -p "$tmp/bin" "$tmp/clone"
+git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
+
+# gh stub: $STUB_VAR is the variable's value (empty: 404; "ERR": HTTP 500); writes are logged to $tmp/writes.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+args="$*"
+case "$args" in
+  *"actions/variables/OPTIVEM_FINGERPRINTS"*"--jq"*)
+    [ "${STUB_VAR:-}" != ERR ] || { echo "gh: boom (HTTP 500)" >&2; exit 1; }
+    [ -n "${STUB_VAR:-}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    echo "$STUB_VAR" ;;
+  *"-X PATCH"*|*"-X POST"*) echo "$args" >> "$TMP_WRITES" ;;
+  *) echo "gh stub: unexpected: $args" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"; export TMP_WRITES="$tmp/writes"
+
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi; }
+fp() { bash "$scripts/fingerprints.sh" "$@" -C "$tmp/clone" 2>"$tmp/err"; }
+nums() { jq -r .number <<<"$1" | tr -d '\r' | tr '\n' ' '; }
+
+cat > "$tmp/list1.jsonl" <<'J'
+{"number":1,"title":"one","body":"body one","comments":0,"labels":["P1"],"updated_at":"2026-12-01T00:00:00Z"}
+{"number":2,"title":"two","body":"body two","comments":2,"labels":[],"updated_at":"2026-12-01T00:00:00Z"}
+{"number":3,"title":"three","body":null,"comments":0,"labels":[],"updated_at":"2026-12-01T00:00:00Z"}
+J
+# the same tickets later: #1 only relabelled and updated, #2 has a new comment, #3 a new title
+cat > "$tmp/list2.jsonl" <<'J'
+{"number":1,"title":"one","body":"body one","comments":0,"labels":["P1","status: ready"],"assignees":["x"],"updated_at":"2026-12-09T00:00:00Z"}
+{"number":2,"title":"two","body":"body two","comments":3,"labels":[],"updated_at":"2026-12-09T00:00:00Z"}
+{"number":3,"title":"three!","body":null,"comments":0,"labels":[],"updated_at":"2026-12-09T00:00:00Z"}
+{"number":4,"title":"new","body":"b","comments":0,"labels":[],"updated_at":"2026-12-09T00:00:00Z"}
+J
+
+export STUB_VAR=""; : > "$tmp/writes"
+out="$(fp record --skill triage --list "$tmp/list1.jsonl" --now 2026-12-08T12:00:00Z)"
+ok "record, none yet: POST ($out)" "$(grep -q -- '-X POST' "$tmp/writes" && [ "$out" = recorded=3 ]; echo $?)"
+val="$(sed -n 's/.*-f value=//p' "$tmp/writes")"
+ok "the stored value has the triage section with the record time and a hash per ticket" "$(jq -e '.triage.at == "2026-12-08T12:00:00Z" and (.triage.f | keys == ["1","2","3"]) and (.triage.f["1"].h | length == 10)' <<<"$val" >/dev/null; echo $?)"
+
+export STUB_VAR="$val"
+out="$(fp unchanged --skill triage --list "$tmp/list2.jsonl")"
+ok "unchanged: only #1 (labels, assignees, updated_at do not count; a new comment, a new title and a new ticket do) (got: $(nums "$out"))" "$([ "$(nums "$out")" = '1 ' ]; echo $?)"
+out="$(fp unchanged --skill refine --list "$tmp/list1.jsonl")"
+ok "the other skill has stored nothing: nothing unchanged" "$([ -z "$out" ]; echo $?)"
+export STUB_VAR=ERR
+out="$(fp unchanged --skill triage --list "$tmp/list1.jsonl")"; rc=$?
+ok "unreadable variable: nothing unchanged, exit 0, said on stderr" "$([ -z "$out" ] && [ "$rc" -eq 0 ] && grep -q 'nothing counts as unchanged' "$tmp/err"; echo $?)"
+export STUB_VAR="not json"
+out="$(fp unchanged --skill triage --list "$tmp/list1.jsonl")"
+ok "malformed variable: nothing unchanged" "$([ -z "$out" ]; echo $?)"
+
+# refine: --numbers and --questions; the triage section is kept
+export STUB_VAR="$val"; : > "$tmp/writes"
+echo '{"2":[{"s":"later","t":"Which scope?"}],"9":[{"s":"open","t":"x"}]}' > "$tmp/q.json"
+out="$(fp record --skill refine --list "$tmp/list1.jsonl" --numbers 2,3 --questions "$tmp/q.json" --now 2026-12-09T08:00:00Z)"
+val2="$(sed -n 's/.*-f value=//p' "$tmp/writes")"
+ok "refine record: only the numbers given, the question kept with its state, the triage section untouched ($out)" "$(jq -e '(.refine.f | keys == ["2","3"]) and .refine.f["2"].q[0].s == "later" and (.refine.f["3"] | has("q") | not) and (.triage.f | keys == ["1","2","3"])' <<<"$val2" >/dev/null; echo $?)"
+export STUB_VAR="$val2"
+cat > "$tmp/list3.jsonl" <<'J'
+{"number":2,"title":"two","body":"body two","comments":2}
+{"number":3,"title":"three","body":null,"comments":0}
+J
+out="$(fp unchanged --skill refine --list "$tmp/list3.jsonl")"
+ok "unchanged for refine returns the stored questions" "$(jq -e -s 'length == 2 and .[0].number == 2 and .[0].questions[0].t == "Which scope?" and (.[1].questions == [])' <<<"$out" >/dev/null; echo $?)"
+
+# over the 48 KB limit: not written
+: > "$tmp/writes"; export STUB_VAR=""
+for i in $(seq 1 2500); do printf '{"number":%d,"title":"t%d","body":"b","comments":0}\n' "$i" "$i"; done > "$tmp/big.jsonl"
+out="$(fp record --skill triage --list "$tmp/big.jsonl")"
+ok "a value over 48 KB is not written ($out)" "$([ ! -s "$tmp/writes" ] && [ "$out" = recorded=none ]; echo $?)"
+
+fp bogus >/dev/null; ok "unknown command exits 2" "$([ $? -eq 2 ]; echo $?)"
+fp record --skill nope --list "$tmp/list1.jsonl" >/dev/null; ok "unknown skill exits 2" "$([ $? -eq 2 ]; echo $?)"
+
+printf 'fingerprints.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
