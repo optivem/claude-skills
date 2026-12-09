@@ -44,6 +44,8 @@ gh extension upgrade optivem              # later releases
 
 Or `bash "<plugin>/scripts/version.sh" gh-optivem`, which does whichever is needed.
 
+In cloud sessions `gh extension install` is blocked, so the plugin's `scripts/cloud-setup.sh`, run from the cloud environment's setup script, builds and installs the latest release instead; it also runs each checked-out repo's own `.claude/cloud-setup.sh`: see [Phone and web sessions](docs/how-it-works.md#phone-and-web-sessions).
+
 ## Check the installed version
 
 `/optivem:version` prints the version this session runs, the version on `main`, whether an update is waiting, and the installed and latest gh-optivem (read-only). Without the skill: `/plugin`, then **Installed**, or `claude plugin list` in a terminal. The latest published version is the `version` in [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) on `main`.
