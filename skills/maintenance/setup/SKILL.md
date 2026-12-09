@@ -83,6 +83,8 @@ Show, in one message:
 
 Ask each value you couldn't work out as its own question with a recommended answer (`refine` **Ask one by one**). Then ask: *"Write these files? (yes / change …)"*, adding *"and create the labels <missing labels> in `<owner/repo>`"* when some are missing.
 
+**An unanswered confirm** (optivem/claude-skills#572): when the session ends or moves on with a question here (or step 5's) still unanswered, nothing is written, and the pending answer goes on a `human` ticket before the report, so `/optivem:unblock` asks it later: one ticket in the repo (user-level parts: the first repo in scope), its body the proposed files and diff in short, the question with its recommended answer, and *Run `/optivem:setup` to apply* (an open `human` ticket for the same setup answer is reused). The report names its ref; nothing stays only in chat.
+
 ## 5. Write and check
 
 - **Create the board** first, if chosen: `bash "$S/board.sh" -C "<repo-dir>" create <status name>...` (the chosen names, in board order). It creates the project titled after the repo, sets its Status options, links it to the repo and prints like `find`. Tell the user to switch on the project's "Item closed" → Done workflow by hand (no API) at `<url>/workflows`.

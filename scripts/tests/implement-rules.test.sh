@@ -108,5 +108,12 @@ has "pre-work inline for 5 or fewer tickets" "**Inline for 5 or fewer**" "$impl/
 has "tracking close: a sourced Retrospective" "short **Retrospective** (optivem/claude-skills#515)" "$impl/auto-close.md"
 has "retrospective: nothing recurring is one line" "Retrospective: nothing recurred" "$impl/auto-close.md"
 
+# optivem/claude-skills#572: every Needs-your-attention item lands on a ticket unblock reads; setup's unanswered confirm too.
+has "hand-back: nothing only in chat" "**Nothing only in chat** (optivem/claude-skills#572)" "$impl/end-of-run.md"
+has "hand-back: a user action becomes a human ticket" "one \`human\` ticket each" "$impl/end-of-run.md"
+has "hand-back: a gating human ticket is linked blocked-by" 'bash "$S/link.sh" blocked-by <gated ref> <human ref>' "$impl/end-of-run.md"
+has "setup: an unanswered confirm becomes a human ticket" "**An unanswered confirm** (optivem/claude-skills#572)" "$src/skills/maintenance/setup/SKILL.md"
+has "unblock walks the human tickets" "--label human" "$src/skills/issues/unblock/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
