@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # The implement rules that live only in skill text (implement/SKILL.md, reviewer.md, improvements.md, the implementer
-# agent) are still stated, so an edit can't drop one silently. No network. Run: bash scripts/tests/implement-rules.test.sh
-# Covers: skills/issues/implement/ agents/implementer.md
+# agent; refine, triage and the shared rules where they feed implement) are still stated, so an edit can't drop one silently. No network. Run: bash scripts/tests/implement-rules.test.sh
+# Covers: skills/issues/implement/ agents/implementer.md skills/issues/refine/ skills/issues/triage/ skills/issues/shared-rules.md
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 impl="$src/skills/issues/implement"
+refine="$src/skills/issues/refine"
 pass=0; fail=0
 has() { if grep -qF -- "$2" "$3"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1 (${3#"$src"/} lacks: $2)"; fi; }
 
@@ -33,6 +34,13 @@ has "plugin-gap draft names the layer" "Layer: skill text | context | script | l
 has "background run: progress in the tracking issue body" "routine progress lives in the **tracking issue body** only" "$impl/SKILL.md"
 has "background run: no per-cycle print or push" "Nothing is printed or pushed per ticket or per cycle" "$impl/SKILL.md"
 has "background run: push only on a park or a stop" "only when **a ticket is parked** (at that ticket's end" "$impl/SKILL.md"
+
+# optivem/claude-skills#543: refine writes a Touches: line; prework.sh exposes it; implement forms lanes from it.
+has "refine pre-flight drafts the Touches: line" "draft one \`Touches: <likely files / build unit>\` line" "$refine/SKILL.md"
+has "refine writes the Touches: line at apply" "with its \`Touches:\` line, Pre-flight 9" "$refine/SKILL.md"
+has "implement lists the touches field" "and \`touches\` (the body's \`Touches:\` line" "$impl/SKILL.md"
+has "implement forms lanes from touches, guess as fallback" "its \`prework.sh\` \`touches\` field" "$impl/SKILL.md"
+has "the guess is only the fallback" "else your own guess from the body and the code (the fallback" "$impl/SKILL.md"
 
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
