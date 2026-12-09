@@ -5,11 +5,16 @@
 #   <ref>        owner/repo#N, an issue URL, or #N / N (the repo of -C, default: the current directory)
 #   -C <dir>     the clone of the current repo; other repos' clones come from workspace.sh (not-before needs one)
 # Prints one JSON line per ticket:
-#   {"ref","state","assignees":[...],"labels":[...],"type":"" when none,"outside":bool (author not OWNER/MEMBER/COLLABORATOR),
+#   {"ref","title","state","assignees":[...],"labels":[...],"type":"" when none (the native issue type),"outside":bool (author not OWNER/MEMBER/COLLABORATOR),
 #    "blockers":["owner/repo#M",...] (open blocked-by links),
 #    "not_before":{"version":null|"x.y.z","verdict":"none"|"released"|"waiting"|"unknown"},
-#    "done_when":bool (a `## Done when` heading or a bold `**Done when**` line), "open_questions":N (unticked `- [ ]` under
-#    `## Open questions` or a bold `**Open questions**` line), "decisions":bool (a `## Decisions` heading or bold `**Decisions**` line), "refined":bool (done_when and open_questions 0)}
+#    "done_when":bool (a `## Done when` heading, a bold `**Done when**` line, or a `- Done when: ...` line under `## Decisions`),
+#    "open_questions":N (unticked `- [ ]` under `## Open questions` or a bold `**Open questions**` line, up to the next
+#    heading, that no `## Decisions` line answers: a decision line starting with the question's text up to its first `?`
+#    or `:`; a `- (draft) ...` line answers nothing), "decisions":bool (a `## Decisions` heading or bold `**Decisions**`
+#    line), "refined":bool (done_when and open_questions 0)
+#    "prose_wait":null|"<line>" (no `Not before:` line, but a line that waits on a release in prose, e.g. "waits on the
+#    1.1.10 release": write it as a `Not before:` line or a blocked-by link, optivem/claude-skills#538)
 #    "reparked":bool (the latest own-people comment is a "Not refined"/"Parked" comment newer than the last body edit:
 #    the ticket came back to ready unchanged, so park it again without reading it; false when unparked),
 #    "unparked":bool (an `unlabeled parked` event is newer than the latest own-people park comment: the user removed the
@@ -17,7 +22,7 @@
 #    `unlabeled` and that it lacks now: a label someone removed, never added back)
 #    "touches":null|"<text>" (the body's `Touches:` line written by /optivem:refine, optivem/claude-skills#543: the
 #    likely files / build unit, which implement forms lanes from; a bold `**Touches**:` too; null when absent)
-# A ticket with open_questions > 0 and decisions true needs the judgment of whether its Decisions answer them.
+# A ticket with open_questions > 0 and decisions true needs the judgment of whether its Decisions answer them in other words.
 # What stays judgment (the caller's): already done, size, lanes, whether the Done when is testable. Comments are read here only for
 # `reparked`/`unparked` (own people, one call, only for a ticket with comments), events for `unparked`/`removed_labels` (one call); anything else is comments.sh. A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
 #
@@ -108,23 +113,36 @@ for arg in "${refs[@]}"; do
   line="$(jq -c --arg ref "$ref" --argjson reparked "$reparked" --argjson unparked "$unparked" --argjson removed "$removed" --argjson blockers "$blockers" "$nb_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
+    # The lines under heading t, up to the next heading.
+    def section($l; t): ([$l | to_entries[] | select(.value | heading(t)) | .key] | .[0]) as $i
+      | if $i == null then []
+        else ($l[($i + 1):]) as $rest
+          | ([range(0; $rest | length) | select($rest[.] | test("^(#{1,6}[[:space:]]|[*][*][^*]+[*][*]:?[[:space:]]*$)"))] | .[0]) as $stop
+          | (if $stop == null then $rest else $rest[:$stop] end) end;
+    def bullet: "^[[:space:]]*[-*][[:space:]]+";
+    def norm: ascii_downcase | gsub("[*`]"; "") | gsub("^[[:space:]]+|[[:space:]]+$"; "");
     (lines) as $l
-    | ([$l | to_entries[] | select(.value | heading("open questions")) | .key] | .[0]) as $oq
-    | (if $oq == null then 0
-       else ($l[($oq + 1):]) as $rest
-            | ([range(0; $rest | length) | select($rest[.] | test("^(#{1,6}[[:space:]]|[*][*][^*]+[*][*]:?[[:space:]]*$)"))] | .[0]) as $stop
-            | (if $stop == null then $rest else $rest[:$stop] end)
-            | map(select(test("^[[:space:]]*[-*][[:space:]]+\\[ \\]"))) | length end) as $nq
-    | ([$l[] | select(heading("done when"))] | length > 0) as $dw
+    | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
+    | (section($l; "open questions")
+       | map(select(test(bullet + "\\[ \\]"))
+             | sub(bullet + "\\[ \\][[:space:]]*"; "") | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; "") | norm
+             | (capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
+             | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)))
+       | length) as $nq
+    | (([$l[] | select(heading("done when"))] | length > 0)
+       or ($dec | any(test("^done when[[:space:]]*:")))) as $dw
+    | ([$l[] | select(test("^[[:space:]]*(- )?([*][*])?not before"; "i") | not)
+        | select(test("\\b(wait(s|ed|ing)?|blocked|on hold|hold(s|ing)?)\\b.{0,40}\\b(on|for|until|by)\\b.{0,80}\\breleases?\\b|\\buntil\\b.{0,80}\\b(is|are|gets?) released\\b"; "i"))
+        | sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "") | .[0:200]] | .[0]) as $pw
     | ([$l[] | select(test("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:"; "i"))
         | sub("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:([*][*])?[[:space:]]*"; ""; "i") | sub("[[:space:]]+$"; "")
         | select(length > 0)] | .[0]) as $touches
-    | {ref: $ref, state: .state, assignees: [.assignees[].login], labels: [.labels[].name],
+    | {ref: $ref, title: (.title // ""), state: .state, assignees: [.assignees[].login], labels: [.labels[].name],
        type: (.type.name // ""), outside: ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not),
        blockers: $blockers, nb: (.body | not_before),
        done_when: $dw, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($dw and $nq == 0), reparked: $reparked, unparked: $unparked, removed_labels: $removed,
-       touches: $touches}' <<<"$issue")"
+       touches: $touches, prose_wait: (if (.body | not_before) == null then $pw else null end)}' <<<"$issue")"
 
   nb="$(jq -r '.nb // ""' <<<"$line")"
   verdict=none

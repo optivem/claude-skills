@@ -16,7 +16,7 @@ cat > "$tmp/bin/gh" <<'SH'
 filter=""; path=""; gn=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; graphql) path=graphql; shift ;; n=*) gn="${1#n=}"; shift ;; *) shift ;; esac; done
 issue() { jq -nc --arg b "$2" --arg s "$3" --arg t "$4" --argjson a "$5" --argjson l "$6" \
-  '{number: $ARGS.positional[0]|tonumber, created_at: "2026-01-01T00:00:00Z", comments: (if ($ARGS.positional[0]|tonumber) >= 7 then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
+  '{number: $ARGS.positional[0]|tonumber, title: ("T" + $ARGS.positional[0]), created_at: "2026-01-01T00:00:00Z", comments: (($ARGS.positional[0]|tonumber) as $n | if $n >= 7 and $n <= 11 then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
     assignees: ($a | map({login: .})), labels: ($l | map({name: .}))}' --args "$1"; }
 case "$path" in
   repos/o/r/issues/1) issue 1 $'## Why\nx\n\nTouches: scripts/a.sh, skills/b/SKILL.md \n\n## Done when\n- it works\n' open Bug '["me"]' '["parked"]' ;;
@@ -64,6 +64,31 @@ case "$path" in
   repos/o/r/issues/9/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: x"},{"author_association":"OWNER","created_at":"2026-01-03T00:00:00Z","body":"Resume notes: y"}]' | jq -c "$filter" ;;
   graphql) if [ "$gn" = 8 ]; then echo '{"data":{"repository":{"issue":{"lastEditedAt":"2026-01-03T00:00:00Z"}}}}'; else echo '{"data":{"repository":{"issue":{"lastEditedAt":null}}}}'; fi | jq -r "$filter" ;;
   repos/o/r/issues/4) issue 4 'closed one' closed "" '[]' '[]' ;;
+  repos/o/r/issues/12) issue 12 $'## Why
+Waits on the optivem-testing 1.1.10 release.
+
+## Open questions
+- [ ] How to exclude: a list or a key? — Recommended: a key
+- [ ] `--workspace` with `--repo`: error? - Recommended: --repo wins
+- [ ] Groups? — Recommended: not now
+- [ ] Still open?
+
+## Steps
+- [ ] a step
+
+## Decisions
+- how to exclude: the workspace file (2026-12-08)
+- `--workspace` with `--repo`: --repo wins
+- (draft) Groups?: maybe
+- Done when: it works (2026-12-09)
+' open Feature '[]' '[]' ;;
+  repos/o/r/issues/13) issue 13 $'## Done when
+- ok
+
+Blocked until 2.1.0 is released.
+
+Not before: 2.1.0
+' open "" '[]' '[]' ;;
   repos/o/r/issues/1/dependencies/blocked_by) echo '[{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"closed","number":8,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
   repos/o/r/issues/*/dependencies/blocked_by) echo '[]' | jq -c "$filter" ;;
   repos/o/r/releases/latest) echo '{"tag_name":"v2.0.0"}' | jq -r "$filter" ;;
@@ -105,6 +130,14 @@ ok "unparked, not reparked: #10 parked label removed after the park comment (got
 ok "reparked: #11 parked label removed before the park comment" "$([ "$(field 2 '[.unparked,.reparked]|join("|")')" = 'false|true' ]; echo $?)"
 ok "removed_labels: #11 discussion and parked removed, P1 re-added" "$([ "$(field 2 '.removed_labels|join(",")')" = 'discussion,parked' ]; echo $?)"
 ok "removed_labels: #1 none" "$(run 1; [ "$(field 1 '.removed_labels|length')" = 0 ]; echo $?)"
+
+run 12 13 2
+ok "title (got $(field 1 .title))" "$([ "$(field 1 .title)" = T12 ]; echo $?)"
+ok "#12 questions answered under Decisions (also in other case and backticks) not counted; draft and unanswered counted; Steps not counted" "$([ "$(field 1 .open_questions)" = 2 ]; echo $?)"
+ok "#12 a Done when: line under Decisions counts as Done when" "$([ "$(field 1 '[.done_when,.type]|join("|")')" = 'true|Feature' ]; echo $?)"
+ok "#12 prose release wait flagged" "$([ "$(field 1 .prose_wait)" = 'Waits on the optivem-testing 1.1.10 release.' ]; echo $?)"
+ok "#13 a Not before: line: no prose_wait" "$([ "$(field 2 '.prose_wait == null')" = true ]; echo $?)"
+ok "#2 no release wait in prose: null" "$([ "$(field 3 '.prose_wait == null')" = true ]; echo $?)"
 
 run o/r#99
 ok "unreadable ticket: error line, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$(field 1 '.error|startswith("could not read")')" = true ]; echo $?)"
