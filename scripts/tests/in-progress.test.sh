@@ -39,7 +39,7 @@ done
 if [ "$method" = DELETE ]; then echo "$path" >> "$STUB_DIR/deletes"; echo '{}'; exit 0; fi
 case "$path" in
   user) data='{"login":"me"}' ;;
-  repos/o/r/issues\?state=open*) data='[{"number":40,"title":"Implement run 2026-12-08","body":"Last audit: never\n- [ ] o/r#1 T1\n- [x] o/r#2 T2"},{"number":41,"title":"Other","body":"- [ ] o/r#3 T3"}]' ;;
+  repos/o/r/issues\?state=open*) data='[{"number":40,"title":"Implement run 2026-12-08","body":"Last audit: never\n- [ ] o/r#1 T1\n- [x] o/r#2 T2\n- [ ] o/r#12 T12"},{"number":41,"title":"Other","body":"- [ ] o/r#3 T3"}]' ;;
   repos/o/r/issues/40) data='{"body":"- [ ] o/r#1 T1"}' ;;
   repos/o/r/issues/1|repos/o/r/issues/2|repos/o/r/issues/10) data='{"body":"## Why\nx\n\n## Done when\n- it works"}' ;;
   repos/o/r/issues/*) data='{"body":"just an idea"}' ;;
@@ -89,6 +89,19 @@ case="the run handing back"
 run --ending o/r#40
 ok "its unticked ticket is stale" "$(has 'stale o/r#1 ready - its implement run o/r#40 is ending - T1')"
 ok "a recent claim still live" "$(has 'live o/r#6 - claimed or updated in the last 12 hours - T6')"
+
+case="pushed seconds ago, run ending (#463)"
+# o/r#12: its commit was pushed just now (origin/main moved to it), the ending run still holds it unticked: never moved.
+line 12 '["me"]' "$new" >> "$STUB_DIR/list"
+git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Add export retry (o/r#12)"
+git -C "$tmp/clone" update-ref refs/remotes/origin/main HEAD
+s12="$(git -C "$tmp/clone" log --format=%h -n1 --grep='#12')"
+run --ending o/r#40
+ok "just pushed, commit on origin/main: shipped, not stale" "$(has "shipped o/r#12 $s12 - its implement run o/r#40 is ending, but commit $s12 on origin/main names it - T12")"
+rm -f "$STUB_DIR/moves" "$STUB_DIR/deletes"
+run --ending o/r#40 --apply
+ok "just pushed: never moved by --apply" "$(! grep -q '^o/r#12 ' "$STUB_DIR/moves" 2>/dev/null; echo $?)"
+rm -f "$STUB_DIR/moves" "$STUB_DIR/deletes"
 
 case="apply"
 run --apply

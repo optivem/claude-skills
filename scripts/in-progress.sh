@@ -89,10 +89,11 @@ fi
 
 now="$(date +%s)" since="$(( recent * 3600 ))"
 log="$(git -C "$top" log --since="$recent hours ago" --format=%B 2>/dev/null | tr -d '\r' || true)"
-# The upstream default branch as last fetched (no fetch here): origin/HEAD, else origin/main or origin/master.
-up=""
-for b in "$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master; do
-  [ -n "$b" ] && git -C "$top" rev-parse -q --verify "$b^{commit}" >/dev/null 2>&1 && { up="$b"; break; }
+# The upstream branches as last fetched (no fetch here): origin/HEAD, origin/main, origin/master and the current branch's
+# upstream, each only when it exists. A ticket whose commit is in any of them was pushed (optivem/claude-skills#463).
+ups=()
+for b in "$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master \n         "$(git -C "$top" rev-parse -q --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"; do
+  [ -n "$b" ] && git -C "$top" rev-parse -q --verify "$b^{commit}" >/dev/null 2>&1 && ups+=("$b")
 done
 repo="$(repo_of "$top" 2>/dev/null || true)"
 err=0
@@ -122,11 +123,12 @@ while IFS= read -r j; do
     fi
     reason="no running implement run holds it"
   fi
-  # Shipped, not verified (#436): a pushed commit names it, so it is never returned to ready; implement verifies and closes it.
-  if [ -n "$up" ]; then
+  # Shipped, not verified (#436): a pushed commit names it, so it is never returned to ready, however recent the push and
+  # whether or not --ending holds it (#463); implement verifies and closes it.
+  for up in ${ups[@]+"${ups[@]}"}; do
     sha="$(git -C "$top" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' | grep -viE '\([^)]*partial[^)]*\)' | head -n1 | cut -d' ' -f1 || true)"
-    if [ -n "$sha" ]; then echo "shipped $ref $sha - $reason, but commit $sha on $up names it - $title"; continue; fi
-  fi
+    if [ -n "$sha" ]; then echo "shipped $ref $sha - $reason, but commit $sha on $up names it - $title"; continue 2; fi
+  done
   body="$(ghs api "repos/${ref%%#*}/issues/$n" --jq '.body // ""')" || die "could not read $ref"
   if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(tr -d '\r' <<<"$body")"; then to=ready; else to=backlog; fi
   echo "stale $ref $to - $reason - $title"
