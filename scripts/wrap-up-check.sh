@@ -9,7 +9,8 @@
 # none. Exit 0: safe (no `block` line); exit 1: not safe.
 # Blocks: a rebase, merge or cherry-pick in progress; the per-clone lock (lock.sh) held by a live commit or sync;
 # unpushed commits whose push would fail (the upstream moved and rebasing them conflicts); a red gate.
-# Not checked here (skill judgment): a worker mid-ticket; another session's uncommitted files do not block (wrap-up
+# Not checked here (skill judgment): a worker mid-ticket, never a block here (wrap-up drains a running implement run
+# before this check, optivem/claude-skills#461); another session's uncommitted files do not block (wrap-up
 # commits only this session's files and lists the rest).
 set -euo pipefail
 gate=""

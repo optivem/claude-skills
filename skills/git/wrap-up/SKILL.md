@@ -8,9 +8,11 @@ Wind the session down so the user can `/clear`, close the session or switch comp
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Formerly `/optivem:commit --stop`. Settings per repo (docs/settings.md): `bash "$S/config.sh" --get <key> <clone dir>`. Board steps go through `bash "$S/board.sh" -C <clone dir> move <owner/repo#N> <role>`; exit **3**, **4** or **5** means skip board steps for that repo (say so once). Issue reads and writes use REST (`gh api repos/...`).
 
-## 0. Safety check (read-only, changes nothing)
+## 0. Drain, then the safety check
 
-Before anything else, find the dirty repos (step 1) and run `bash "$S/wrap-up-check.sh" --gate "<the repo's gate from its CLAUDE.md>" <clone dir>...`. It prints one line per finding and exits 1 when something blocks: a rebase, merge or cherry-pick in progress, a commit or sync holding the clone's lock, unpushed commits whose push would fail (the upstream moved and they conflict), a red gate. It adds one judgment the script can't make: a worker (or background task) still mid-ticket, i.e. one that has not returned its result for the current ticket, blocks too. Another session's uncommitted files do **not** block: step 4 leaves them out and lists them.
+**Drain a running implement run** (an `/optivem:implement` run in this session with a worker still mid-ticket), instead of blocking on it: start no new lane, worker or ticket; tell each running worker (`SendMessage`) to finish and commit its current ticket only and skip the rest of its lane; wait for their results through their completion notifications (no polling loop). A worker with no result after 30 minutes is stopped as in step 2 (its dirty files go through step 4, its ticket gets Resume notes). Then verify and close what they finished (`implement` → **Gate** and **Auto-close**, pushing first as its **Lanes** says), and return every ticket not started to ready, unassigned (`bash "$S/issue.sh" unclaim <owner/repo>#<N>`). Then go on below; the resume command (step 6) names the tickets not started.
+
+**Safety check** (read-only, changes nothing): find the dirty repos (step 1) and run `bash "$S/wrap-up-check.sh" --gate "<the repo's gate from its CLAUDE.md>" <clone dir>...`. It prints one line per finding and exits 1 when something blocks: a rebase, merge or cherry-pick in progress, a commit or sync holding the clone's lock, unpushed commits whose push would fail (the upstream moved and they conflict), a red gate. It adds one judgment the script can't make: a background task still mid-ticket outside an implement run (which the drain finished), i.e. one that has not returned its result for the current ticket, blocks too. Another session's uncommitted files do **not** block: step 4 leaves them out and lists them.
 
 On any block, print **"Not safe to wrap up: <reasons>"**, each reason with what would make it safe (for a worker: "wait for the worker on <owner/repo>#N to finish its ticket", with roughly how long it has left, judged from its brief and progress), and stop: no task stopped, no commit, no comment, no board move. When nothing blocks, go on; the rest is unchanged.
 
@@ -60,4 +62,4 @@ In the Report format ([shared-rules.md](../../issues/shared-rules.md)), **FYI**:
 1. **Verdict**: **"Safe to /clear"**, or **"Not safe to /clear: <reason>"** (uncommitted or unpushed work, a failed comment, a task that would not stop).
 2. **Needs your attention**: what the user must do before clearing (uncommitted files, a conflict), or *nothing*.
 3. **FYI**: per issue: status, commits, the next step.
-4. The resume command: `/optivem:implement <owner/repo>#<N> [...]`, issues only.
+4. The resume command: `/optivem:implement <owner/repo>#<N> [...]`, issues only (after a drain: the tickets not started, and the tracking issue ref).
