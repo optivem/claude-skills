@@ -23,8 +23,16 @@ SH
 cat > "$OPTIVEM_PRIORITY_SH" <<'SH'
 #!/usr/bin/env bash
 [ -z "${STUB_PRIORITY_RC:-}" ] || exit "$STUB_PRIORITY_RC"
+if [ "${3:-}" = open-list ] && [ "${4:-}" = --body ]; then echo "$*" > "$STUB_DIR/openlist.args"; cp "$STUB_DIR/open-list.jsonl" "$6"; echo "stub: summary"; exit 0; fi
 cat "$STUB_DIR/open-list.jsonl"
 SH
+cat > "$tmp/bin/fingerprints.sh" <<'SH'
+#!/usr/bin/env bash
+[ ! -f "$STUB_DIR/fp-fail" ] || exit 1
+cat "$STUB_DIR/unchanged.jsonl" 2>/dev/null
+exit 0
+SH
+export OPTIVEM_FINGERPRINTS_SH="$tmp/bin/fingerprints.sh"
 # gh stub: `api repos/<r>/issues/<N>` prints "<open sub-issues> <open blockers>" from $STUB_DIR/issue-<N> (default
 # "0 0"); `api --paginate repos/<r>/issues/<N>/dependencies/blocked_by` prints $STUB_DIR/blockers-<N> (one ref per line,
 # as the real --jq filter does); $STUB_DIR/gh-fail makes every call fail.
@@ -119,6 +127,25 @@ STUB_READY_RC=4 run --to-target; rc_is 0 "--to-target with no board"; want "no b
 o/r#5${tab}P2${tab}five"
 STUB_READY_RC=1 run --to-target; rc_is 1 "a failed ready count is an error"
 echo '{"readyTarget": 0}' > "$repo/.claude/optivem.json"; run --to-target; rc_is 1 "readyTarget 0 is an error"; rm "$repo/.claude/optivem.json"
+# --skip-unchanged (optivem/claude-skills#547): #2 and #1 are unchanged: set aside before the per-candidate reads and
+# the cut, printed last with the stored questions; the others go through as before.
+rm -f "$STUB_DIR"/issue-* "$STUB_DIR"/blockers-*
+echo '{"number":2,"questions":[{"s":"later","t":"Which scope?"}]}' > "$STUB_DIR/unchanged.jsonl"
+echo '{"number":1,"questions":[]}' >> "$STUB_DIR/unchanged.jsonl"
+q2='[{"s":"later","t":"Which scope?"}]'
+run --skip-unchanged; rc_is 0 "--skip-unchanged"
+want "unchanged candidates are set aside, printed last with their questions" "o/r#4${tab}P0${tab}four\no/r#6${tab}P1${tab}six\no/r#5${tab}P2${tab}five\no/r#2${tab}P0${tab}two${tab}unchanged${tab}${q2}\no/r#1${tab}P2${tab}one${tab}unchanged${tab}[]"
+run --skip-unchanged --top 2; want "the cut counts only the changed ones" "o/r#4${tab}P0${tab}four\no/r#6${tab}P1${tab}six\no/r#2${tab}P0${tab}two${tab}unchanged${tab}${q2}\no/r#1${tab}P2${tab}one${tab}unchanged${tab}[]"
+run; want "without the flag nothing is set aside" "$all"
+touch "$STUB_DIR/fp-fail"; run --skip-unchanged; rc_is 0 "fingerprints unreadable"; want "unreadable fingerprints: nothing set aside, all printed" "$all"
+grep -q "could not read the stored fingerprints" "$tmp/err" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: unreadable fingerprints say so on stderr"; }
+rm "$STUB_DIR/fp-fail"
+: > "$STUB_DIR/unchanged.jsonl"; run --skip-unchanged; want "none unchanged: as without the flag" "$all"
+for n in 1 2 4 5 6; do echo "{\"number\":$n,\"questions\":[]}"; done > "$STUB_DIR/unchanged.jsonl"
+run --skip-unchanged; rc_is 0 "all unchanged"
+[ "$(grep -c "${tab}unchanged${tab}" <<<"$out")" -eq 5 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: all five candidates are listed as unchanged: $out"; }
+rm "$STUB_DIR/unchanged.jsonl"
+
 : > "$STUB_DIR/board.jsonl"; run; rc_is 0 "empty backlog"; want "empty backlog prints nothing" ""
 
 printf '%s passed, %s failed\n' "$pass" "$fail"

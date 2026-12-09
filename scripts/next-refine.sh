@@ -5,7 +5,7 @@
 # read, the split parents (open sub-issues) and the tickets blocked by an open issue that is not a candidate of this run,
 # directly or through a candidate that is itself dropped: one REST read per candidate (its dependency and sub-issue
 # counts), plus its blocked-by list only when it has blockers. The cut comes after the drop.
-# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped] [--to-target]
+# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped] [--to-target] [--skip-unchanged]
 #   -C <dir>    the clone (default: the current directory)
 #   --top <N>   at most N tickets (overrides refineLimit)
 #   --with-skipped  also print the dropped tickets, after the others, with a 4th column: "skipped: <reason>"
@@ -13,21 +13,28 @@
 #               the cut is readyTarget minus the ready count (`board.sh list ready`; a smaller --top or refineLimit
 #               wins). A full queue prints nothing and reads no ticket (stderr: "ready queue full (N of T)"). With
 #               no board (exit 3, 4 or 5) the ready queue can't be counted: the cut is readyTarget.
+#   --skip-unchanged  (optivem/claude-skills#547) set aside the candidates whose title, body and comment count are the
+#               same as when refine last stored them (`fingerprints.sh unchanged --skill refine`; labels, assignees and
+#               status don't count; one `priority.sh open-list --body` read, no call per ticket). They skip the
+#               per-candidate reads and the cut, and are printed last with a 4th column `unchanged` and a 5th, the
+#               questions stored for them (a JSON array of {"s": "later|deferred|open", "t": text}). A list or
+#               fingerprint read that fails sets nothing aside (stderr says so).
 # Source: `board.sh list intake --json` (optivem/claude-skills#387: the Backlog items plus board items with no Status and
 # open issues not on the board; label mode: the backlog) (board or label mode); when it exits 3, 4 or 5 (no board: opted out, none,
 # unreachable), `priority.sh open-list` instead, which has no status, so tickets already refined are not dropped here.
-# Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title>. None: no output, exit 0. Reasons:
+# Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title> (an unchanged one: + `unchanged` + its questions). None: no output, exit 0. Reasons:
 # "split parent (N open sub-issues)", "blocked by <owner/repo#M>" (an open issue outside the run), "blocked by <ref>,
 # itself skipped" (a dropped candidate).
 # Exit codes: 0 ok, 1 error (a script failed: the message says which), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '8,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"          # stubs in scripts/tests/next-refine.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
+fingerprints_sh="${OPTIVEM_FINGERPRINTS_SH:-$here/fingerprints.sh}"
 
-dir=. top="" skipped=false totarget=false
+dir=. top="" skipped=false totarget=false skipunch=false
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage ;;
@@ -35,6 +42,7 @@ while [ $# -gt 0 ]; do
     --top) [ -n "${2:-}" ] || usage; top="$2"; shift 2 ;;
     --with-skipped) skipped=true; shift ;;
     --to-target) totarget=true; shift ;;
+    --skip-unchanged) skipunch=true; shift ;;
     *) usage ;;
   esac
 done
@@ -73,6 +81,29 @@ cands="$(jq -c -s --arg r "$repo" 'map(select(.workable == true)) | sort_by([.pr
   || die "could not read the ticket list (jq failed)"
 [ -n "$cands" ] || exit 0
 
+# --skip-unchanged: set aside what refine already checked and nobody changed since (no call per ticket).
+unch=""
+if $skipunch; then
+  lst="$(mktemp)"
+  if bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null 2>&1 \
+     && fp="$(bash "$fingerprints_sh" unchanged --skill refine -C "$dir" --list "$lst" 2>/dev/null | tr -d '\r')"; then
+    if [ -n "$fp" ]; then
+      fpmap="$(jq -c -s 'map({key: (.number | tostring), value: .questions}) | from_entries' <<<"$fp")" || die "could not read the fingerprints (jq failed)"
+      split="$(jq -c -s --arg r "$repo" --argjson fp "$fpmap" '
+        map(. + {n: (.ref | sub(".*#"; "")), u: ((.ref | sub("#.*"; "")) == $r and ($fp[(.ref | sub(".*#"; ""))] != null))})
+        | {rest: map(select(.u | not) | del(.n, .u)),
+           unch: map(select(.u) | [.ref, .priority, .title, "unchanged", ($fp[.n] | tojson)] | @tsv)}' <<<"$cands" | tr -d '\r')" \
+        || die "could not read the ticket list (jq failed)"
+      cands="$(jq -c '.rest[]' <<<"$split" | tr -d '\r')"
+      unch="$(jq -r '.unch[]' <<<"$split" | tr -d '\r')"
+    fi
+  else
+    echo "optivem: could not read the stored fingerprints: no candidate is set aside as unchanged" >&2
+  fi
+  rm -f "$lst"
+fi
+[ -n "$cands" ] || { [ -z "$unch" ] || printf '%s\n' "$unch"; exit 0; }
+
 # First pass, per candidate: its open sub-issues, and its open blockers (listed only when it has any).
 facts=""
 while IFS= read -r c; do
@@ -105,3 +136,4 @@ jq -r -s --arg top "$top" --argjson sk "$skipped" '
     (if $sk then $c[] | select($s[.ref] != null) | [.ref, .priority, .title, "skipped: \($s[.ref])"] | @tsv else empty end)
 ' <<<"$facts" | tr -d '\r'
 [ "${PIPESTATUS[0]}" -eq 0 ] || die "could not read the ticket list (jq failed)"
+[ -z "$unch" ] || printf '%s\n' "$unch"
