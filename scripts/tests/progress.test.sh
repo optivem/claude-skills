@@ -23,7 +23,7 @@ check "running row: elapsed to now (1m)" 'grep -q "o/r#2 | Second | sonnet | 30m
 
 { row "a" o/r#1 "One" sonnet small queued "" "" - ""
   row "a" o/r#2 "Two" sonnet big queued "" "" - ""
-  row "a" o/r#3 "Three" sonnet medium parked "" "" - ""; } >"$tmp/s2"
+  row "a" o/r#3 "Three" sonnet medium deferred "" "" - ""; } >"$tmp/s2"
 out="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5)"
 check "nothing finished: estimates (10m + 90m = 1h 40m)" 'head -1 <<<"$out" | grep -qx "0 of 3 (0%) done, 0 tokens, ~1h 40m left"'
 

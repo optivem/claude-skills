@@ -3,7 +3,7 @@
 # Usage: progress.sh <state-file> [--now <epoch>]
 #   The state file has one tab-separated row per ticket, in solve order, lanes grouped (lines starting with # are skipped):
 #     lane  ref  title  model  size  status  start  end  tokens  sha
-#   size: small|medium|big (~10 / ~30 / ~90 min); status: queued|running|done|blocked|parked;
+#   size: small|medium|big (~10 / ~30 / ~90 min); status: queued|running|done|blocked|deferred;
 #   start, end: epoch seconds from `date +%s` (empty until set); tokens: a number or `-`; sha: empty until committed.
 # Prints `N of M (x%) done, <tokens> tokens, ~<time left> left`, then a markdown table with the lane on its first row only.
 # Time left: the mean elapsed time of the finished tickets times the tickets still queued or running; with none

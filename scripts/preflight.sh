@@ -24,7 +24,7 @@
 # `status:` line, naming any status label still to create; board -> its reachability, `board.sh find`: exit 3/4/5),
 # the commit/sync/close allow rules and one per custom commitCommand/syncCommand (~/.claude/settings.json or
 # <repo>/.claude/settings*.json; missing: `info`, never asked, since /optivem:setup writes them once per computer,
-# optivem/claude-skills#200, #234), the `parked` label per repo, the branch ruleset of a public trunk-based repo (`ruleset.sh --check`:
+# optivem/claude-skills#200, #234), the `deferred` label per repo, the branch ruleset of a public trunk-based repo (`ruleset.sh --check`:
 # `warn ruleset` when missing, `info` for a private repo, optivem/claude-skills#357),
 # a leftover .github/workflows/implement-issues.yml (renamed implement.yml in 2.0.0, optivem/claude-skills#181),
 # the pipeline-Bug caller (`pipeline-bug-workflow.sh --check`: `warn pipeline-bug` when missing or stale, optivem/claude-skills#527),
@@ -393,8 +393,10 @@ for d in "${dirs[@]}"; do
   fi
 
   if $gh_ok && [ -n "$slug" ]; then
-    if gh api "repos/$slug/labels/parked" >/dev/null 2>&1; then ok "label $name: parked"
-    else info "label $name: no 'parked' label yet; the run creates it when it first parks a ticket (priority.sh create)"; fi
+    if gh api "repos/$slug/labels/deferred" >/dev/null 2>&1; then ok "label $name: deferred"
+    elif gh api "repos/$slug/labels/parked" >/dev/null 2>&1; then
+      warn "label $name: still the old 'parked' label; rename it (its tickets keep it): gh label edit parked --name deferred -R $slug (priority.sh create does it)"
+    else info "label $name: no 'deferred' label yet; the run creates it when it first defers a ticket (priority.sh create)"; fi
   fi
 
   [ -z "$slug" ] || slugs+=("$slug")
@@ -504,7 +506,7 @@ for d in "${dirs[@]}"; do
   if [ -z "$missing_rules" ]; then
     ok "allow rules $name: commits, syncs and closes are allowed"
   else
-    info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then parks that ticket, or leaves it open with the close command); fix: /optivem:setup adds them to ~/.claude/settings.json once per computer (docs/how-it-works.md: Allow the commit, sync, close and issue scripts)"
+    info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then defers that ticket, or leaves it open with the close command); fix: /optivem:setup adds them to ~/.claude/settings.json once per computer (docs/how-it-works.md: Allow the commit, sync, close and issue scripts)"
   fi
 done
 

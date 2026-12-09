@@ -6,7 +6,7 @@
 # Output, tab-separated, one line per topic (one per ticket, whatever number of kinds it matches), oldest first:
 #   <owner/repo>#<N>  <kind[,kind]>  <title>  <unticked questions>  <created_at>  <updated_at>  <open blocking>
 #   (<open blocking>: the open issues this ticket blocks, one dependencies/blocking call per topic)
-# Kinds: `discussion` (label `discussion`, or a `Decide:` / `Discussion:` title), `parked` (label `parked` whose latest
+# Kinds: `discussion` (label `discussion`, or a `Decide:` / `Discussion:` title), `deferred` (label `deferred` whose latest
 # comment by the repo's own people, read with comments.sh, contains a `?`), `questions` (an unticked `- [ ]` item under
 # a `## Open questions` heading, up to the next heading; the 4th column counts them, 0 for the other kinds).
 # A ticket whose `## Decisions` say *No longer a discussion* is not a `discussion` topic (optivem/claude-skills#366).
@@ -51,22 +51,22 @@ topics="$(jq -r --arg me "$me" "$nld_jq"'
      and ((.assignees | length) == 0 or (.assignees | index($me) != null)))
   | open_questions as $q
   | [ (if ((any(.labels[]; ascii_downcase == "discussion")) or (.title | test("^(Decide|Discussion):"))) and (.body | no_longer_discussion | not) then "discussion" else empty end),
-      (if (.labels | index("parked")) then "parked" else empty end),
+      (if (.labels | index("deferred")) then "deferred" else empty end),
       (if $q > 0 then "questions" else empty end) ] as $k
   | select($k | length > 0)
   | [.number, ($k | join(",")), .title, $q, .created_at, .updated_at] | @tsv' <<<"$issues" | tr -d '\r' | sort -t$'\t' -k5,5)" \
   || die "could not read the issues of $repo (jq failed on the issue list)"
 [ -n "$topics" ] || exit 0
 
-# A parked ticket is a topic only when its latest comment asks a question; one comment read per parked ticket.
+# A deferred ticket is a topic only when its latest comment asks a question; one comment read per deferred ticket.
 while IFS=$'\t' read -r n kinds title q created updated; do
   case ",$kinds," in
-    *,parked,*)
+    *,deferred,*)
       c="$(bash "$here/comments.sh" "$repo#$n" 2>/dev/null)" || { echo "optivem: could not read the comments of $repo#$n (comments.sh failed)" >&2; exit 1; }
       last="$(grep '^{' <<<"$c" | tail -n1 | jq -r '.body // ""' | tr -d '\r')"
       if ! [[ "$last" == *'?'* ]]; then
-        kinds="${kinds//parked,/}"; kinds="${kinds//,parked/}"
-        [ "$kinds" = parked ] && continue
+        kinds="${kinds//deferred,/}"; kinds="${kinds//,deferred/}"
+        [ "$kinds" = deferred ] && continue
       fi ;;
   esac
   blk="$(ghs api "repos/$repo/issues/$n/dependencies/blocking" --jq '[.[] | select(.state == "open")] | length' | tr -d '\r')" \

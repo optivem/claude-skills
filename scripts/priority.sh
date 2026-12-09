@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Priority labels P0 (drop everything) to P3 (someday), Jira-style. An issue without one counts as P2.
-# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, discussion, spike, human, parked, status)
+# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, discussion, spike, human, deferred, status)
 #        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (a default in every skill; --dry-run: only print)
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list [--body] [--out <file>]  every open issue (no PRs) by priority, then oldest, as
 #                                                        one JSON object per line (JSON Lines): {number, title,
 #                                                        priority, labels, assignees, created_at, updated_at, workable,
 #                                                        not_before, author_association, outside} (workable: unassigned,
-#                                                        not labelled parked, human or discussion (a discussion whose ## Decisions say No longer a discussion is workable), and not opened by an
+#                                                        not labelled deferred, human or discussion (a discussion whose ## Decisions say No longer a discussion is workable), and not opened by an
 #                                                        outside account: a ticket a worker may take; not_before:
 #                                                        the version of the body's `Not before:` line, or null; outside:
 #                                                        the author is not OWNER, MEMBER or COLLABORATOR: untrusted, show
@@ -16,7 +16,7 @@
 #                                                        --out <file> writes the lines there and prints only `<N> open issues -> <file>`
 # The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
 # `missing` and `create` also cover `discussion` (needs a person's judgment: closed only with their approval), `spike` (a Task to find out, try, check or measure: /optivem:implement works it),
-# `human` (an action only a person can do), `parked` (not for now, or waiting on a decision) and, when the repo uses label mode (board.sh source prints labels), the `status: <role>` labels (board.sh labels).
+# `human` (an action only a person can do), `deferred` (not for now, or waiting on a decision) and, when the repo uses label mode (board.sh source prints labels), the `status: <role>` labels (board.sh labels).
 # REST only, so it also works where GraphQL is blocked (phone and web sessions).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 (set) the repo lacks the label: run `create` first (a default,
@@ -27,7 +27,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
-color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; discussion) echo d4c5f9 ;; spike) echo 1d76db ;; human) echo 0e8a16 ;; parked) echo ededed ;; *) echo bfdadc ;; esac; }
+color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; discussion) echo d4c5f9 ;; spike) echo 1d76db ;; human) echo 0e8a16 ;; deferred) echo ededed ;; *) echo bfdadc ;; esac; }
 desc() {
   case "$1" in
     status:*) echo "Status (label mode: used instead of a board)" ;;
@@ -36,7 +36,7 @@ desc() {
     discussion) echo "Needs a person's judgment: closed only with their approval" ;;
     spike) echo "Find out, try, check or measure: worked by /optivem:implement, findings posted, then closed" ;;
     human) echo "An action only a person can do: closed when they confirm it (/optivem:unblock)" ;;
-    parked) echo "Not for now, or waiting on a decision: skipped by /optivem:implement" ;;
+    deferred) echo "Not for now, or waiting on a decision: skipped by /optivem:implement" ;;
   esac
 }
 
@@ -48,11 +48,11 @@ case "$cmd" in -h|--help) usage ;; esac
 
 repo_here() { repo_of "$dir" || die "could not resolve the repo of '$dir' from its origin remote"; }
 
-# The labels to have: priorities, discussion, spike, human, parked, and (unless $1 is "priority") the status labels in label mode.
+# The labels to have: priorities, discussion, spike, human, deferred, and (unless $1 is "priority") the status labels in label mode.
 names() {
   printf '%s\n' P0 P1 P2 P3 discussion spike
   [ "${1:-}" != priority ] || return 0
-  printf '%s\n' human parked
+  printf '%s\n' human deferred
   [ "$(bash "$here/board.sh" -C "$dir" source 2>/dev/null)" != labels ] || bash "$here/board.sh" -C "$dir" labels
 }
 # The labels <repo> lacks (label names are case-insensitive on GitHub); $2 as for names.
@@ -73,8 +73,15 @@ case "$cmd" in
     [ $# -eq 0 ] || usage
     repo="$(repo_here)"
     todo="$(missing "$repo")"
-    [ -n "$todo" ] || { echo "$repo has all priority, discussion, spike, human, parked and status labels"; exit 0; }
+    [ -n "$todo" ] || { echo "$repo has all priority, discussion, spike, human, deferred and status labels"; exit 0; }
     while IFS= read -r n; do
+      # A repo still on the old `parked` label gets it renamed, never recreated, so its tickets keep it (optivem/claude-skills#563).
+      if [ "$n" = deferred ] && grep -qixF parked <<<"$(ghs api --paginate "repos/$repo/labels?per_page=100" --jq '.[].name')"; then
+        if [ "$dry" -eq 1 ]; then echo "would rename $repo label parked to deferred"; continue; fi
+        ghs api -X PATCH "repos/$repo/labels/parked" -f new_name=deferred -f description="$(desc deferred)" >/dev/null \
+          || die "could not rename label parked to deferred in $repo (no write access?)"
+        echo "renamed $repo label parked to deferred"; continue
+      fi
       if [ "$dry" -eq 1 ]; then echo "would create $repo label $n ($(desc "$n"))"; continue; fi
       ghs api -X POST "repos/$repo/labels" -f name="$n" -f color="$(color "$n")" -f description="$(desc "$n")" \
         >/dev/null || die "could not create label $n in $repo (no write access?)"

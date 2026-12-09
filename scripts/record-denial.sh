@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PermissionDenied hook: records a tool call the auto-mode classifier denied, so an unattended run can park the
+# PermissionDenied hook: records a tool call the auto-mode classifier denied, so an unattended run can defer the
 # ticket and continue. Reads the hook's JSON on stdin and appends one JSON line (time, session_id, cwd, tool_name,
 # summary, reason) to <git toplevel of cwd>/.git/optivem-denied.log (never committed), or outside a repo to
 # ~/.claude/optivem-denied.log. The summary is the command, file path, description or URL of the call, cut to 300

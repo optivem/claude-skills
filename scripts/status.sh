@@ -11,10 +11,10 @@
 #   status  <status name>  <role[,role]>  <count>    per status set in statuses.* (board or labels), board order
 #   status  (intake)  -  <count>                     open issues on no status (board only)
 #   ready   <ref>  <title>                           the top 3 of ready
-#   priority  <P0|P1|P2|P3|assigned|parked>  <count> without a board or status labels (no label = P2)
+#   priority  <P0|P1|P2|P3|assigned|deferred>  <count> without a board or status labels (no label = P2)
 #   pipeline  <actions.sh fields: pass | none | error <msg> | fail <workflow> <sha7> <run-id> <url> tracked <#N,..> <run|title|body-weak|error> | untracked [stale <N>d] | waiting <workflow> <sha7> <run-id> <url> <env> <N>h overdue|ok>
 #   pipeline  custom  <command>                      actionsStatusCommand is set: run it instead
-#   waiting  <decision|discussion|parked|human|review|qa>  #<N>  <title>
+#   waiting  <decision|discussion|deferred|human|review|qa>  #<N>  <title>
 #   stability  <closed>  <reopened>  <bugs>  <refs>  post-close stability (optivem/claude-skills#504): of the tickets closed
 #                in the last 7 days, how many were reopened after closing and how many pipeline Bugs ("Pipeline red: "
 #                titles) filed in those days name one of them (#N); <refs> the reopened tickets and the Bugs, comma-
@@ -104,7 +104,7 @@ one() {
         | map({key: .[0], value: length}) | from_entries) as $p
       | (["P0","P1","P2","P3"][] | "\($r)\tpriority\t\(.)\t\($p[.] // 0)"),
         "\($r)\tpriority\tassigned\t\(map(select(.assigned)) | length)",
-        "\($r)\tpriority\tparked\t\(map(select(.labels | index(["parked"]))) | length)"' <<<"$issues"
+        "\($r)\tpriority\tdeferred\t\(map(select(.labels | index(["deferred"]))) | length)"' <<<"$issues"
   fi
 
   # Pipelines.
@@ -137,7 +137,7 @@ one() {
     | ((select((.title | test("^Decide:"; "i")) or (.body | test("(?m)^## Open questions"))
          or (.body | split("\n## ") | any(.[]; test("^(## )?Decisions") and test("(?m)^\\s*- \\[ \\]")))) | "decision"),
        (select((any(.labels[]; ascii_downcase == "discussion")) and (.body | no_longer_discussion | not)) | "discussion"),
-       (select(.labels | index(["parked"])) | "parked"),
+       (select(.labels | index(["deferred"])) | "deferred"),
        (select(.labels | index(["human"])) | "human"))
     | "\($r)\twaiting\t\(.)\t#\($i.number)\t\($i.title)"' <<<"$issues"
 }

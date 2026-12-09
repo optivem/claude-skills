@@ -25,15 +25,15 @@ has "Gate runs protected-paths.sh" 'bash "$S/protected-paths.sh"' "$impl/SKILL.m
 has "worker brief names the protected paths" "its globs as \`Protected paths:\`" "$impl/SKILL.md"
 has "implementer leaves protected paths alone" "**Protected paths**" "$src/agents/implementer.md"
 
-# optivem/claude-skills#513: park comments and plugin-gap drafts name the failing layer.
-has "park comment names the layer" "Layer: skill text | context | script | loop | setting" "$impl/SKILL.md"
+# optivem/claude-skills#513: deferral comments and plugin-gap drafts name the failing layer.
+has "deferral comment names the layer" "Layer: skill text | context | script | loop | setting" "$impl/SKILL.md"
 has "plugin-gap draft names the layer" "Layer: skill text | context | script | loop | setting" "$impl/improvements.md"
 
-# optivem/claude-skills#405: a background run keeps its progress in the tracking issue body; it pushes only on a park
+# optivem/claude-skills#405: a background run keeps its progress in the tracking issue body; it pushes only on a deferral
 # or a stop, never per ticket or per cycle.
 has "background run: progress in the tracking issue body" "routine progress lives in the **tracking issue body** only" "$impl/SKILL.md"
 has "background run: no per-cycle print or push" "Nothing is printed or pushed per ticket or per cycle" "$impl/SKILL.md"
-has "background run: push only on a park or a stop" "only when **a ticket is parked** (at that ticket's end" "$impl/SKILL.md"
+has "background run: push only on a deferral or a stop" "only when **a ticket is deferred** (at that ticket's end" "$impl/SKILL.md"
 
 # optivem/claude-skills#543: refine writes a Touches: line; prework.sh exposes it; implement forms lanes from it.
 has "refine pre-flight drafts the Touches: line" "draft one \`Touches: <likely files / build unit>\` line" "$refine/SKILL.md"

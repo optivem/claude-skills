@@ -10,12 +10,12 @@
 #                             {number, title, priority, labels, assignees, created_at, updated_at, workable, not_before,
 #                             author_association, outside} plus
 #                             ref (owner/repo#N) and, on a board, item (the board item id); workable: unassigned and
-#                             not labelled parked, human or discussion (a discussion whose ## Decisions say "No longer a discussion" is workable), and not opened by an outside account
+#                             not labelled deferred, human or discussion (a discussion whose ## Decisions say "No longer a discussion" is workable), and not opened by an outside account
 #                             (author not OWNER, MEMBER or COLLABORATOR: untrusted, optivem/claude-skills#290); the text output stays the
 #                             default for existing callers (optivem/claude-skills#180)
 #   list intake [--json]      what triage may add to the queue (optivem/claude-skills#306): the Backlog items, items on the
 #                             board with no Status, and the repo's open issues that are not on the board at all (item `-`,
-#                             `item: null`); parked, human and discussion ones are `workable: false`. Label mode: the same
+#                             `item: null`); deferred, human and discussion ones are `workable: false`. Label mode: the same
 #                             as `list backlog`
 #   move <item> <status>      set the item's Status. When the board can't be reached (exit 5) and the clone has
 #                             .github/workflows/board-move.yml, dispatches that workflow instead (REST) for an issue

@@ -5,7 +5,7 @@
 #   <owner/repo#N>   the tracking issue (#N or N: the current directory's repo)
 # Reads the issue body's checklist (`- [x] owner/repo#N title`, also indented) and prints, per line, in order:
 #   <ref> - done      the line is ticked
-#   <ref> - parked    unticked and the ticket carries the `parked` label
+#   <ref> - deferred    unticked and the ticket carries the `deferred` label
 #   <ref> - waiting   unticked otherwise (queued or running)
 # Lines that are not a checklist line with a ticket ref are skipped. A ticket that cannot be read is an error.
 #
@@ -41,5 +41,5 @@ while IFS= read -r line; do
   if [ "$box" != " " ]; then echo "$t - done"; continue; fi
   labels="$(ghs api "repos/${t%%#*}/issues/${t#*#}" --jq '[.labels[].name] | join(",")' | tr -d '\r')" \
     || die "could not read the labels of $t"
-  if [[ ",$labels," == *,parked,* ]]; then echo "$t - parked"; else echo "$t - waiting"; fi
+  if [[ ",$labels," == *,deferred,* ]]; then echo "$t - deferred"; else echo "$t - waiting"; fi
 done <<<"$body"

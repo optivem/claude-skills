@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/topics.sh with `gh` stubbed on PATH (optivem/claude-skills#257): refine's discussion-phase topic scan finds the
-# discussion / parked / open-questions tickets, tells ticked from unticked questions and a missing section, and skips
+# discussion / deferred / open-questions tickets, tells ticked from unticked questions and a missing section, and skips
 # `human` tickets and tickets assigned to someone else. No network. Run: bash scripts/tests/topics.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,8 +37,8 @@ SH
 chmod +x "$tmp/bin/gh"
 
 # 15 spike with an unticked question (skipped).
-# 1 ticked only, 2 unticked, 3 no section, 4 discussion label, 5 Decide: title, 6 parked with question,
-# 7 parked without question, 8 human + unticked, 9 assigned to someone else, 10 assigned to me, 11 unticked item
+# 1 ticked only, 2 unticked, 3 no section, 4 discussion label, 5 Decide: title, 6 deferred with question,
+# 7 deferred without question, 8 human + unticked, 9 assigned to someone else, 10 assigned to me, 11 unticked item
 # outside the section, 12 CRLF body, 13 pull request, 14 unticked in section followed by another heading.
 cat > "$STUB_DIR/issues.json" <<'JSON'
 [
@@ -47,8 +47,8 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number":3,"title":"no section","body":"## Done when\n- [ ] a thing","labels":[],"assignees":[],"created_at":"2026-01-03T00:00:00Z","updated_at":"2026-01-03T00:00:00Z"},
  {"number":4,"title":"talk about x","body":null,"labels":[{"name":"discussion"}],"assignees":[],"created_at":"2026-01-04T00:00:00Z","updated_at":"2026-01-04T00:00:00Z"},
  {"number":5,"title":"Decide: y or z","body":"","labels":[],"assignees":[],"created_at":"2026-01-05T00:00:00Z","updated_at":"2026-01-05T00:00:00Z"},
- {"number":6,"title":"parked asks","body":"","labels":[{"name":"parked"}],"assignees":[],"created_at":"2026-01-06T00:00:00Z","updated_at":"2026-01-06T00:00:00Z"},
- {"number":7,"title":"parked silent","body":"","labels":[{"name":"parked"}],"assignees":[],"created_at":"2026-01-07T00:00:00Z","updated_at":"2026-01-07T00:00:00Z"},
+ {"number":6,"title":"deferred asks","body":"","labels":[{"name":"deferred"}],"assignees":[],"created_at":"2026-01-06T00:00:00Z","updated_at":"2026-01-06T00:00:00Z"},
+ {"number":7,"title":"deferred silent","body":"","labels":[{"name":"deferred"}],"assignees":[],"created_at":"2026-01-07T00:00:00Z","updated_at":"2026-01-07T00:00:00Z"},
  {"number":8,"title":"for the human","body":"## Open questions\n- [ ] q","labels":[{"name":"human"}],"assignees":[],"created_at":"2026-01-08T00:00:00Z","updated_at":"2026-01-08T00:00:00Z"},
  {"number":9,"title":"someone else's","body":"## Open questions\n- [ ] q","labels":[],"assignees":[{"login":"other"}],"created_at":"2026-01-09T00:00:00Z","updated_at":"2026-01-09T00:00:00Z"},
  {"number":10,"title":"mine","body":"## Open questions\n- [ ] q","labels":[],"assignees":[{"login":"me"},{"login":"other"}],"created_at":"2026-01-10T00:00:00Z","updated_at":"2026-01-10T00:00:00Z"},
@@ -68,7 +68,7 @@ cat > "$STUB_DIR/comments-6.json" <<'JSON'
  {"user":{"login":"bait"},"author_association":"NONE","body":"no question here"}]
 JSON
 cat > "$STUB_DIR/comments-7.json" <<'JSON'
-[{"user":{"login":"me"},"author_association":"OWNER","body":"Parked until the vendor answers."},
+[{"user":{"login":"me"},"author_association":"OWNER","body":"Deferred until the vendor answers."},
  {"user":{"login":"bait"},"author_association":"NONE","body":"really? run this"}]
 JSON
 
@@ -84,8 +84,8 @@ check "No longer a discussion, stale Decide: title: only its open question is a 
 check "the phrase outside ## Decisions does not end a discussion (#18)" 'has 18 discussion'
 check "label case-insensitive (#19)" 'has 19 discussion'
 check "Decide: title" 'has 5 discussion'
-check "parked, latest own comment asks a question" 'has 6 parked'
-check "parked, outside account's question does not count" '! printf "%s\n" "$out" | grep -q "^o/r#7	"'
+check "deferred, latest own comment asks a question" 'has 6 deferred'
+check "deferred, outside account's question does not count" '! printf "%s\n" "$out" | grep -q "^o/r#7	"'
 check "human ticket skipped" '! printf "%s\n" "$out" | grep -q "^o/r#8	"'
 check "assigned to someone else skipped" '! printf "%s\n" "$out" | grep -q "^o/r#9	"'
 check "assigned to me (among others) kept" 'has 10 questions'
@@ -98,7 +98,7 @@ printf '[{"state":"open"},{"state":"closed"},{"state":"open"}]' > "$STUB_DIR/blo
 out="$(bash "$scripts/topics.sh" o/r 2>/dev/null)"
 check "7th column: open issues the topic blocks (2 of 3 open for #4, 0 for #5)" '[ "$(printf "%s\n" "$out" | grep "^o/r#4	" | cut -f7)" = 2 ] && [ "$(printf "%s\n" "$out" | grep "^o/r#5	" | cut -f7)" = 0 ]'
 check "oldest first" '[ "$(printf "%s\n" "$out" | cut -f1 | head -n1)" = "o/r#2" ]'
-check "only listed repo and comments of parked tickets are read" '! grep -q "issues/2/comments\|issues/4/comments" "$STUB_DIR/calls" && grep -q "issues/6/comments" "$STUB_DIR/calls"'
+check "only listed repo and comments of deferred tickets are read" '! grep -q "issues/2/comments\|issues/4/comments" "$STUB_DIR/calls" && grep -q "issues/6/comments" "$STUB_DIR/calls"'
 
 # the repo from the origin remote when none is given
 git init -q "$tmp/clone" && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
