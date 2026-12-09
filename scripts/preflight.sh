@@ -579,14 +579,15 @@ for p in "${pins[@]+"${pins[@]}"}"; do
 done
 
 # The custom actionsStatusCommand must take --repo (optivem/claude-skills#378): actions-status.sh runs it as `<command> --repo <repo>`
-# in single-repo mode, so one that rejects the flag fails every run and step 1 falls back on actions.sh. A cheap `--help` probe (10 s).
+# in single-repo mode, so one that rejects the flag fails every /optivem:board pipeline view, which then falls back on actions.sh
+# (implement scans no pipeline since optivem/claude-skills#525). A cheap `--help` probe (10 s).
 asc="$(bash "$here/config.sh" --get actionsStatusCommand "${dirs[0]}" 2>/dev/null | tr -d '\r' || true)"
 if [ -n "$asc" ]; then
   tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
   if help="$(${tmo:+$tmo 10} bash -c "$asc --help" 2>&1 </dev/null)" && grep -q -- '--repo' <<<"$help"; then
     ok "actionsStatusCommand: accepts --repo"
   else
-    warn "actionsStatusCommand: \`$asc --help\` does not list --repo (or failed), but single-repo runs call it as \`$asc --repo <repo>\`, so every run falls back on actions.sh; fix: add --repo to that command, or set actionsStatusCommand to null"
+    warn "actionsStatusCommand: \`$asc --help\` does not list --repo (or failed), but /optivem:board calls it as \`$asc --repo <repo>\` for one repo, so its pipeline view falls back on actions.sh; fix: add --repo to that command, or set actionsStatusCommand to null"
   fi
 fi
 
