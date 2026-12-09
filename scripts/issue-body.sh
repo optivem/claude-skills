@@ -6,7 +6,10 @@
 # re-written, not prevented. refine, implement and create use it wherever they write a `## Decisions` line or
 # tick an `## Open questions` checkbox, never a hand-made read-modify-write PATCH. The body is normalised to LF line endings.
 #
-# Usage: issue-body.sh <owner/repo#N> [--decision "<line>"] [--tick "<question text>"]...
+# Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"] [--tick "<question text>"]...
+#   --draft "<text>"     first remove every draft decision line (`- (draft) ...`) that contains <text>: a debate's
+#                        current leaning is written as `--draft <q> --decision "- (draft) <q>: <leaning>"` and replaced
+#                        the same way by the next leaning or the final answer (optivem/claude-skills#529)
 #   --decision "<line>"  append the line (a `- ...` bullet) at the end of the `## Decisions` section (added at the end of
 #                        the body when there is none)
 #   --tick "<text>"      tick the one open `- [ ]` item whose line contains <text> (repeatable)
@@ -17,20 +20,21 @@
 # Exit codes: 0 ok (written, or already decided elsewhere), 1 error, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--decision "<line>"] [--tick "<question text>"]...' >&2; exit 2; }
+usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"] [--tick "<question text>"]...' >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
-ref="" decision="" ticks=()
+ref="" decision="" draft="" ticks=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --decision) [ -n "${2:-}" ] || usage; decision="$(printf '%s' "$2" | tr -d '\r')"; shift 2 ;;
     --tick) [ -n "${2:-}" ] || usage; ticks+=("$2"); shift 2 ;;
+    --draft) [ -n "${2:-}" ] || usage; draft="$2"; shift 2 ;;
     -h|--help|-*) usage ;;
     *) if [ -z "$ref" ]; then ref="$1"; else usage; fi; shift ;;
   esac
 done
 [ -n "$ref" ] || usage
-[ -n "$decision" ] || [ "${#ticks[@]}" -gt 0 ] || usage
+[ -n "$decision" ] || [ -n "$draft" ] || [ "${#ticks[@]}" -gt 0 ] || usage
 case "$ref" in
   */*#[0-9]*) repo="${ref%#*}"; num="${ref##*#}" ;;
   *) die "'$ref' is not <owner/repo>#<N>" ;;
@@ -39,10 +43,13 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 read_body() { gh api "repos/$repo/issues/$num" --jq '.body // ""' | tr -d '\r' > "$tmp/body" || die "could not read $ref; check gh auth and the ref"; }
 
+drafts_out() { awk -v t="$draft" '!($0 ~ /^[[:space:]]*- \(draft\) / && index($0, t))'; }
+drafts_in() { awk -v t="$draft" 't != "" && $0 ~ /^[[:space:]]*- \(draft\) / && index($0, t) { n++ } END { print n + 0 }' "$tmp/body"; }
+
 # Build $tmp/new from $tmp/body; $skipped names what another session already did.
 apply() {
-  cp "$tmp/body" "$tmp/new"
   skipped="" theirs=""
+  if [ -n "$draft" ]; then drafts_out < "$tmp/body" > "$tmp/new"; else cp "$tmp/body" "$tmp/new"; fi
   local t m
   for t in ${ticks[@]+"${ticks[@]}"}; do
     m="$(awk -v t="$t" 'index($0, t) && $0 ~ /^[[:space:]]*- \[ \]/' "$tmp/new" | wc -l | tr -d ' ')"
@@ -85,6 +92,8 @@ verify() {  # the change is in the re-read body
   read_body
   local t
   [ -z "$decision" ] || grep -qxF -- "$decision" "$tmp/body" || return 1
+  local keep=0; case "$decision" in *"(draft)"*"$draft"*) keep=1 ;; esac
+  [ "$(drafts_in)" -le "$keep" ] || return 1
   for t in ${ticks[@]+"${ticks[@]}"}; do
     grep -E '^[[:space:]]*- \[[xX]\]' "$tmp/body" | grep -qF -- "$t" || return 1
   done

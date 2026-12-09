@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/issue-body.sh with `gh` stubbed (optivem/claude-skills#319): a decision line is appended under
 # `## Decisions` (section added when missing), a question is ticked, a write another session got to first prints
-# "already decided elsewhere", a dropped write is retried once and fails loudly when it is dropped twice.
+# "already decided elsewhere", a draft line is replaced by the next draft and by the final answer, a dropped write is retried once and fails loudly when it is dropped twice.
 # No network. Run: bash scripts/tests/issue-body.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -53,6 +53,14 @@ ok "decision sits after the first line, inside its section" \
 case=no-section; body '## Why\nx\n'
 run o/r#5 --decision "- q: a (d)"
 has "## Decisions"; has "- q: a (d)"
+
+case=draft-replaced; body "$B"
+run o/r#5 --draft "Name it?" --decision "- (draft) Name it?: leaning X (d)"
+ok "draft written (got $rc: $(cat "$tmp/err"))" "$rc"; has "- (draft) Name it?: leaning X (d)"
+run o/r#5 --draft "Name it?" --decision "- (draft) Name it?: leaning Y (d)"
+has "- (draft) Name it?: leaning Y (d)"; lacks "- (draft) Name it?: leaning X (d)"
+run o/r#5 --draft "Name it?" --decision "- Name it?: Z (d)" --tick "Name it?"
+ok "final answer exit 0" "$rc"; has "- Name it?: Z (d)"; has "- [x] Name it?"; lacks "- (draft) Name it?: leaning Y (d)"; has "- first: yes (2026-12-07)"
 
 case=already-present; body "$B"
 run o/r#5 --decision "- first: yes (2026-12-07)"
