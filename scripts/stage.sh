@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # The stage indicator for the Claude Code status line (optivem/claude-skills#332): /optivem:triage, /optivem:refine,
-# /optivem:implement and /optivem:flow record which stage runs in ~/.claude/optivem-stage.json (one file per computer),
+# and /optivem:implement record which stage runs in ~/.claude/optivem-stage.json (one file per computer),
 # and `segment` prints it for the status line: `optivem: refine · 3/7 tickets` while a stage runs, then
 # `optivem: last: triage, 2h ago` once it ended. A stage still marked running after 12 hours (a run that died before
 # its end) shows as last. Always exits 0 for segment, so the status line never breaks.
 #
-# Usage: stage.sh start <stage> [<done>/<total>]   a stage starts (triage, refine, implement, flow)
+# Usage: stage.sh start <stage> [<done>/<total>]   a stage starts (triage, refine, implement)
 #        stage.sh progress <done>/<total>          progress of the running stage, shown as "<done>/<total> tickets"
 #        stage.sh end                              the running stage ended: it becomes the last finished run
 #        stage.sh segment                          the status-line text (empty when nothing was recorded)
@@ -38,7 +38,7 @@ cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   --file) echo "$file" ;;
   start)
-    case "${1:-}" in triage|refine|implement|flow) ;; *) echo "stage.sh: start needs triage, refine, implement or flow" >&2; exit 2 ;; esac
+    case "${1:-}" in triage|refine|implement) ;; *) echo "stage.sh: start needs triage, refine or implement" >&2; exit 2 ;; esac
     p="${2:-}"; [ -z "$p" ] || progress_ok "$p" || { echo "stage.sh: progress must be <done>/<total>" >&2; exit 2; }
     command -v jq >/dev/null 2>&1 || exit 0
     write_state '.current = {stage: $s, progress: (if $p == "" then null else $p end), started: $t}' \

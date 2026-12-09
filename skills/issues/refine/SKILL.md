@@ -66,7 +66,7 @@ Return: the will-be-ready list with your recommendation, the skipped tickets wit
 
 ## Unattended
 
-`/optivem:refine --unattended` (and the refine stage of `/optivem:flow --unattended`) runs with nobody there: ask nothing and follow [unattended.md](../unattended.md). It refines **just in time**, like a team that refines only the next sprint: tickets further down the backlog get reprioritised or closed, so refining them early wastes tokens.
+`/optivem:refine --unattended` runs with nobody there: ask nothing and follow [unattended.md](../unattended.md). It refines **just in time**, like a team that refines only the next sprint: tickets further down the backlog get reprioritised or closed, so refining them early wastes tokens.
 
 1. **Room in the ready queue**, per repo, before anything else: step 2's call gets `--to-target` (`bash "$S/next-refine.sh" -C <clone dir> --with-skipped --to-target`), which cuts the candidates to what fills the ready queue up to `readyTarget` (default 5; a smaller `--top` or `refineLimit` wins). A full queue prints no ticket and, on stderr, *"ready queue full (N of T)"*: that repo is **full**: read no ticket, run no pre-flight, and report that line. Every repo full: hand back that line and stop.
 2. **Candidates**: the lines it printed, in priority order. Refs are not taken with `--unattended`.
