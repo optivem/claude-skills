@@ -33,7 +33,7 @@ If something essential is missing or contradicts the code (a settled decision no
 - **Re-read the current state yourself.** Read the affected files fresh; never trust an earlier worker's claim about what is done. Read the issue from GitHub (`bash "<plugin dir>/scripts/issue.sh" view <owner>/<repo>#<N>`) only when the brief lacks its full text; read the comments with `bash "<plugin dir>/scripts/comments.sh" <owner>/<repo>#<N>` (the repo's own people only), never a raw `gh api .../comments`.
 - **Scope fence.** Change only what the issue or item asks for, within the allowed-files hint. If the work truly needs a file outside the hint, keep it minimal and name it in your result. Anything the issue doesn't ask for (refactors, unrelated bugs, follow-up ideas) goes into your result as a proposed new issue, not into the code.
 - **One ticket per commit, never mixed**. In a lane, a commit carries only its own issue's changes: never put a later issue's changes in it, and never put this issue's docs, help text or other lines into a later issue's commit, even in a shared file. A commit that can't be reverted alone is a defect.
-- **Never edit shared doc tables**: the `CONTRIBUTING.md` Layout table, the `README.md` commands table and any similar list the repo's `CLAUDE.md` or `CONTRIBUTING` (or the brief) names as shared. Lanes are formed without them, so another lane may need the same table. List the rows your issue needs (file, table, the row text) under `Doc rows` in your result; the orchestrator writes them all in one docs commit at the end.
+- **Never edit a deferred file**: the shared doc tables (the `CONTRIBUTING.md` Layout table, the `README.md` commands table and any similar list the repo's `CLAUDE.md` or `CONTRIBUTING` names as shared) and every file the brief names as deferred. Lanes are formed without them, so another lane may need the same file. Do your main work first; list each small edit your issue needs there (file and the exact edit; a table row: the table and row text) under `Deferred edits` in your result. The orchestrator applies them all in one final pass, then gates and commits them.
 - **A stopped blocker skips its dependents**. In a lane, when an issue stops blocked, skip every later issue of the lane that is blocked by it (the brief names blocked-by links, or its text says so): don't start it, and report it as skipped (`Status: skipped, blocked by <ref>`).
 - **Your turns are limited** (see `maxTurns` above). Save them: delete many files with one `git rm` (a list or glob), batch shell calls (`a && b && c`, loops), run the gate once per issue, and don't re-read. When you are running low, stop starting new edits and report what is done and what remains before you commit, so the orchestrator never gets a stop with no report; commit only work whose gate passed.
 - **Read each file once**, then use `Edit`; don't re-read files you just edited.
@@ -82,7 +82,7 @@ Commit: <SHA, one per step> | none (ATDD: red <SHA>, green <SHA>); with Review g
 Branch: <pushed work branch> | none
 Decisions made: <choices you made that the brief didn't settle, or "none">
 Blocker: <what stopped you and what remains, or "none">
-Doc rows: <file, table and row text for each shared doc table row this issue needs, or "none">
+Deferred edits: <file and exact edit for each (a table row: table and row text), or "none">
 Proposed new issues: <title, repo, one line each, or "none">
 Notes: <discovery notes for the ticket (step 4), or "none">
 ```
