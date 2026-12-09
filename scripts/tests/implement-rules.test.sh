@@ -51,5 +51,8 @@ has "each sync targets only its own clone" "**Each sync targets only its own clo
 has "a dirty or failed clone is reported, the run goes on" "never stashed by hand, never silent" "$shared"
 has "implement points to the shared Pull first" "[shared-rules.md](../shared-rules.md) → **Pull first**" "$impl/SKILL.md"
 
+has "refine points to the shared Pull first" "[shared-rules.md](../shared-rules.md) → **Pull first**): before step 1" "$refine/SKILL.md"
+has "triage points to the shared Pull first" "[shared-rules.md](../shared-rules.md) → **Pull first**): before step 1" "$src/skills/issues/triage/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
