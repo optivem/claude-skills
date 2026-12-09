@@ -31,6 +31,10 @@
   "atdd": false,
   "acceptanceTestPaths": [],
   "reviewGate": "code",
+  "largeChange": {
+    "lines": 300,
+    "files": 10
+  },
   "localStackGate": "ci",
   "sonar": {
     "enabled": false,

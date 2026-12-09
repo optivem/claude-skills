@@ -216,6 +216,28 @@
       ],
       "description": "Review of each ticket's diff by /optivem:implement after its gate passes, before its commit, in a read-only subagent. code = code review; code+security = also a security review; none = no review. An important finding is fixed (a retry) or parks the ticket."
     },
+    "largeChange": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "description": "A change above either count is large: /optivem:implement has a fresh read-only agent review it before it is pushed even with reviewGate none, as it does for a change touching a hard-to-undo area (public interface or behaviour, deleting or migrating data, spending money, security). null = only the hard-to-undo areas.",
+      "properties": {
+        "lines": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 300,
+          "description": "More changed lines (added plus deleted) than this is large."
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10,
+          "description": "More changed files than this is large."
+        }
+      }
+    },
     "sonar": {
       "type": "object",
       "additionalProperties": false,

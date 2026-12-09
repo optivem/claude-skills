@@ -22,6 +22,7 @@ Your prompt is the brief. It contains:
 - **Local clone**: the path of the repo to work in.
 - **ATDD** (only for a Feature or Bug in an ATDD repo): `ATDD: yes` and the `acceptanceTestPaths` globs.
 - **Restart** (`Restart: yes`, only on a fresh restart of a ticket whose first attempt failed two gate runs): a short note of what was learned (the failing check, the first real error, what was tried). Start at the ticket's first unticked step (committed green steps stay), from its written **Done when**; use the note to avoid the dead end, never re-decide the settled decisions.
+- **Large change** (`Large change: more than <lines> lines or <files> files`): before committing an issue, count its staged change (`git -C <repo> diff --cached --numstat`: added plus deleted lines, and files). Above either count, or when it touches a hard-to-undo area its `## Decisions` settled (a public interface or behaviour, deleting or migrating data, spending money, security), commit it with `--no-push` added to the commit command and report `Large: yes`: the orchestrator has it reviewed before it is pushed.
 - **Review gate** (`Review gate: yes`): the orchestrator reviews each issue's commit before it is pushed. The commit command then carries `--no-push` (also when other lanes run in the same clone): see step 5.
 
 If something essential is missing or contradicts the code (a settled decision no longer fits, the Done-when cannot be checked), do not guess. Stop and report it as a blocker.
@@ -83,6 +84,7 @@ Commit: <SHA, one per step> | none (ATDD: red <SHA>, green <SHA>); with Review g
 Branch: <pushed work branch> | none
 Decisions made: <choices you made that the brief didn't settle, or "none">
 Blocker: <what stopped you and what remains, or "none">
+Large: yes (<lines> lines, <files> files, or the hard-to-undo area) | no
 Restart note: <after two failed gate runs: the failing check; the first real error line; what was tried> | none
 Deferred edits: <file and exact edit for each (a table row: table and row text), or "none">
 Proposed new issues: <title, repo, one line each, or "none">
