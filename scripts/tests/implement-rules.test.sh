@@ -42,5 +42,14 @@ has "implement lists the touches field" "and \`touches\` (the body's \`Touches:\
 has "implement forms lanes from touches, guess as fallback" "its \`prework.sh\` \`touches\` field" "$impl/SKILL.md"
 has "the guess is only the fallback" "else your own guess from the body and the code (the fallback" "$impl/SKILL.md"
 
+# optivem/claude-skills#480: one Pull first rule in the shared rules, pointed to by the stages; per clone, never all.
+shared="$src/skills/issues/shared-rules.md"
+has "shared rules hold Pull first" "## Pull first" "$shared"
+has "pull every clone in scope" "**every clone in the run's scope**" "$shared"
+has "pull a few at a time" "at most 4 at once" "$shared"
+has "each sync targets only its own clone" "**Each sync targets only its own clone**" "$shared"
+has "a dirty or failed clone is reported, the run goes on" "never stashed by hand, never silent" "$shared"
+has "implement points to the shared Pull first" "[shared-rules.md](../shared-rules.md) → **Pull first**" "$impl/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

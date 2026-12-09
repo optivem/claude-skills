@@ -59,7 +59,7 @@ Map each ticket's repo to its local clone with `bash "$S/workspace.sh"`. If ther
 
 ## Steps
 
-**Pull first** (every mode, refs included): before step 0 and before any code is read (pre-flight's "already done" check included), bring each clone in scope up to date with `bash "$S/sync.sh" <clone dir>` (or the `syncCommand` setting, run with that clone as its argument). **Every sync and push of this run targets only its own clone**: never `sync.sh --all` or a `syncCommand` run without the clone argument, so another repo's uncommitted work never shows up as this run's failure; every `sync.sh <clone>` below means this. A clone with uncommitted changes is skipped by `sync.sh` and reported by its line: list it under **Needs your attention**, go on without pulling, and never stash by hand.
+**Pull first** (every mode, refs included; [shared-rules.md](../shared-rules.md) → **Pull first**): before step 0 and before any code is read (pre-flight's "already done" check included), bring every clone in scope up to date as that rule says. **Every sync and push of this run targets only its own clone**; every `sync.sh <clone>` below means this.
 
 0. **Environment** (not with refs): `bash "$S/preflight.sh" <clone dir>` (`--workspace`: `bash "$S/preflight.sh" --workspace`; a scope.json scope: `bash "$S/preflight.sh" --scope`). It checks the settings files, gh login and scopes, repo access, board reachability, the commit/sync/close allow rules, the `parked` label, the tracking issue's repo, missing clones and an outdated installed plugin, one line each. Nothing is asked (`/optivem:refine` asks these lines while the user is present). By line:
    - `warn` and `fail`: under **Needs your attention** with the fix; a `fail` skips that repo.
