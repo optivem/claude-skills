@@ -14,6 +14,8 @@ cat > "$OPTIVEM_GATE_SH" <<'SH'
 n=$(( $(cat "$STUB_DIR/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB_DIR/calls"
 echo "$*" > "$STUB_DIR/gate.args"
 [ -n "${STUB_GATE_RC:-}" ] && { echo "boom" >&2; exit "$STUB_GATE_RC"; }
+# STUB_SKIP_ALL: every workable ticket of the queue is one the round skipped, so work only without --skip.
+if [ -n "${STUB_SKIP_ALL:-}" ] && [[ "$*" == *" --skip "* ]]; then echo "no work: no workable ticket in the ready queue"; exit 1; fi
 if [ "${STUB_WORK_AT:-0}" -gt 0 ] && [ "$n" -ge "$STUB_WORK_AT" ]; then echo "work: 1 workable tickets in the ready queue"; exit 0; fi
 echo "no work: no workable ticket in the ready queue"; exit 1
 SH
@@ -42,6 +44,13 @@ ok "idle: no sleep once the timeout is reached" "$([ ! -f "$tmp/slept" ] && [ "$
 STUB_WORK_AT=0 run --idle-seconds 100 --interval 60
 ok "idle: never sleeps past the timeout (100 s, 60 s interval: one sleep)" "$([ "$rc" -eq 1 ] && [ "$(calls)" -eq 2 ]; echo $?)"
 ok "idle default is 30 minutes" "$(grep -q '^dir=. .* idle=1800 ' "$scripts/await-ready.sh"; echo $?)"
+
+# Skipped tickets (optivem/claude-skills#601): a queue holding only tickets the round skipped waits, never spins.
+STUB_WORK_AT=1 STUB_SKIP_ALL=1 run --skipped "o/r#1 o/r#2" --idle-seconds 0
+ok "only skipped tickets: stop idle, exit 1" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop idle:"* ]]; echo $?)"
+ok "the skipped refs go to gate.sh" "$([ "$(cat "$tmp/gate.args")" = "implement -C $tmp --skip o/r#1 o/r#2" ]; echo $?)"
+STUB_WORK_AT=1 STUB_SKIP_ALL=1 run
+ok "no skipped refs: the queue counts as before" "$([ "$rc" -eq 0 ] && [[ "$out" == work:* ]]; echo $?)"
 
 # No progress: a round that closed nothing while tickets were left stops before reading the queue.
 STUB_WORK_AT=1 run --closed 0 --left 2

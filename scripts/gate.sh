@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Does a scheduled loop have work? (optivem/claude-skills#491) A free check with `gh` only, no AI, so a scheduler
 # starts Claude only when the loop's queue has work: an empty wake-up costs no AI turn.
-# Usage: gate.sh <triage|refine|implement> [-C <clone>]
+# Usage: gate.sh <triage|refine|implement> [-C <clone>] [--skip <refs>]
 #   triage     a full pass is due (triage-set.sh anchor: mode=full), or an open issue has no priority label, or one
 #              was opened since the last pass (its anchor); issues opened by an outside account don't count
 #   refine     the ready queue is below the readyTarget setting and the backlog has workable tickets
@@ -9,11 +9,12 @@
 #   implement  the ready queue has a workable ticket (board.sh list ready --json); with no board (board exit 3 or 4)
 #              a workable open issue (priority.sh open-list), as /optivem:implement then works the open list
 #   -C <clone> the clone (default: the current directory)
+#   --skip <refs>  implement only: refs (owner/repo#N, or a bare number) pre-work skipped; they don't count as workable
 # Prints one line saying why. Exit codes: 0 the loop has work, 1 it has none, 2 bad arguments, 3 an error (a script
 # or gh call failed, or the board can't be reached: exit 5): never read as "no work".
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '4,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 fail() { echo "optivem gate: $*" >&2; exit 3; }
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"          # stubs in scripts/tests/gate.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
@@ -22,10 +23,11 @@ triage_set_sh="${OPTIVEM_TRIAGE_SET_SH:-$here/triage-set.sh}"
 
 loop="${1:-}"; [ $# -gt 0 ] && shift
 case "$loop" in triage|refine|implement) ;; -h|--help|*) usage ;; esac
-dir=.
+dir=. skip=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
+    --skip) skip="$skip ${2:-}"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -64,7 +66,9 @@ case "$loop" in
       5) fail "the board can't be reached from here (board.sh exit 5)" ;;
       *) fail "could not list the ready queue (board.sh exit $rc)" ;;
     esac
-    n="$(tr -d '\r' <<<"$out" | jq -s '[.[] | select(.workable == true)] | length')" || fail "could not read $src (jq failed)"
+    n="$(tr -d '\r' <<<"$out" | jq -s --arg skip "$skip" '($skip | split(" ") | map(select(length > 0))) as $s
+      | [.[] | select(.workable == true) | select((.ref // "") as $r | ((.number | tostring) as $n
+          | [$s[] | select(. == $r or . == $n or (($r == "") and endswith("#" + $n)))] | length) == 0)] | length')" || fail "could not read $src (jq failed)"
     [ "$n" -gt 0 ] && work "$n workable tickets in $src"
     none "no workable ticket in $src" ;;
 esac
