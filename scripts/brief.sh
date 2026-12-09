@@ -11,6 +11,8 @@
 #     local: <sentence>    the line to copy into the brief: the commit stays local (--no-push) or not
 #     lanes: <sentence>    only with 2+ lanes: tell the worker to list files, never a directory, in --paths
 #     gate: <sentence>     the localStackGate line: `ci` (default) skip local system-test stacks, `run` run the full gate
+#     triggerWorkflows: false   only when that setting is false: a prod stage or release workflow run defers like a release
+#                          (optivem/claude-skills#607; true, the default: no line, workflow runs are a default)
 # Usage: brief.sh groups --workers <N>   (optivem/claude-skills#579)
 #   Splits one clone's tickets into parallel worker groups. Stdin: one ticket per line in solve order,
 #   `<ref><TAB><size><TAB><file> <file>...` (size small|medium|big, ~10/30/90 min, or minutes; the files it will edit,
@@ -87,7 +89,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$clone" ] && [[ "$lanes" =~ ^[1-9][0-9]*$ ]] || usage
 cfg() { bash "$here/config.sh" --get "$1" "$clone"; }
-custom="$(cfg commitCommand)" review="$(cfg reviewGate)" stack="$(cfg localStackGate)"
+custom="$(cfg commitCommand)" review="$(cfg reviewGate)" stack="$(cfg localStackGate)" wf="$(cfg triggerWorkflows)"
 nopush=no; [ "$review" = none ] || nopush=yes
 [ "$lanes" -lt 2 ] || nopush=yes
 # A custom command must list every flag the brief needs in its `--help` (10 s probe), else commit.sh takes its place
@@ -120,3 +122,4 @@ case "$stack" in
   run) echo "gate: run the full gate, including local system-test stacks" ;;
   *) echo "gate: skip every local system-test stack run (Docker, --sample): run the compile, unit and lint parts only; CI acceptance is the check" ;;
 esac
+[ "$wf" != false ] || echo "triggerWorkflows: false"

@@ -16,6 +16,11 @@ cfg '{}'; b 1
 check "default: commit.sh with --no-push (reviewGate code)" 'grep -q "^commit: bash \".*commit.sh\" --no-push$" <<<"$out" && grep -q "^review: yes" <<<"$out"'
 check "default: local stack skipped" 'grep -q "^gate: skip every local system-test stack" <<<"$out"'
 check "one lane: no lanes line" '! grep -q "^lanes:" <<<"$out"'
+check "triggerWorkflows default: no line (optivem/claude-skills#607)" '! grep -q "^triggerWorkflows" <<<"$out"'
+cfg '{"triggerWorkflows":true}'; b 1
+check "triggerWorkflows true: no line" '! grep -q "^triggerWorkflows" <<<"$out"'
+cfg '{"triggerWorkflows":false}'; b 1
+check "triggerWorkflows false: the line" 'grep -qx "triggerWorkflows: false" <<<"$out"'
 cfg '{"reviewGate":"none"}'; b 1
 check "reviewGate none, one lane: plain commit.sh, pushed" 'grep -q "^commit: bash \".*commit.sh\"$" <<<"$out" && grep -q "^review: no" <<<"$out" && grep -q "^local: the commit is pushed" <<<"$out"'
 b 2
