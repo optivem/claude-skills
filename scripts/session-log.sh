@@ -10,7 +10,10 @@
 #               (UserPromptSubmit)
 #   heavy       a tool result of about OPTIVEM_HEAVY_TOKENS tokens or more (default 10000, 4 characters a token) (PostToolUse)
 # Each line: time, session, kind, tool, summary (the command, path or prompt, 300 characters), tokens (heavy only), with
-# home paths replaced by <user>/<path> and the plugin's path by <plugin>. Never prints, never blocks: always exits 0.
+# home paths replaced by <user>/<path> and the plugin's path by <plugin>. Never blocks: always exits 0.
+# A serious error is shown to the user during the session (optivem/claude-skills#641): a fail whose output has the
+# script's own error line ("optivem: ..." or "<script>.sh: ..."), not a usage error (exit 2) or a GitHub 404/422, prints
+# {"systemMessage": "optivem: plugin script <script>.sh failed: <its error line>"} (paths cleaned). Nothing else prints.
 #
 # Usage: session-log.sh < hook-input.json      (registered in hooks/hooks.json)
 #        session-log.sh --log                   print the log path
@@ -20,7 +23,7 @@ root="$(cd "$here/.." && pwd)"
 log="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/optivem-session.log"
 
 case "${1:-}" in
-  -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
+  -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
   --log) echo "$log"; exit 0 ;;
   --session)
     [ -n "${2:-}" ] || { echo "session-log.sh: --session needs a session id" >&2; exit 2; }
@@ -54,11 +57,11 @@ is_plugin_cmd() {
   [ -n "$names" ] && printf '%s' "$n" | grep -Eq "\\\$\{?s\}?/($names)\.sh"
 }
 
-emit() { # <kind> [<tokens>]
-  mkdir -p "$(dirname "$log")" 2>/dev/null
-  # The two paths go in as one JSON array: Git Bash would turn a bare /c/... or /tmp/... argument into a Windows path.
-  local ctx; ctx="$(printf '%s\n%s' "$root" "$HOME" | jq -Rsc 'split("\n")')"
-  jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$1" --arg n "${2:-}" --argjson ctx "$ctx" '
+# The two paths go in as one JSON array: Git Bash would turn a bare /c/... or /tmp/... argument into a Windows path.
+ctx() { printf '%s\n%s' "$root" "$HOME" | jq -Rsc 'split("\n")'; }
+# jq definitions shared by the log line and the live warning: clean turns home paths and the plugin path into
+# <user>/<path> and <plugin>.
+cleandefs='
     def esc: gsub("(?<c>[.^$*+?()\\[\\]{}|])"; "\\\(.c)");
     def spellings: gsub("\\\\"; "/") | [., sub("^(?<d>[A-Za-z]):"; "/\(.d)"), sub("^/(?<d>[A-Za-z])/"; "\(.d):/")]
       | unique | map(select(length > 1) | esc) | join("|");
@@ -68,12 +71,31 @@ emit() { # <kind> [<tokens>]
         | gsub("(?i)[^\\s\"'"'"'`]*/plugins/cache/[^/\\s]+/optivem/[^/\\s\"'"'"'`]+"; "<plugin>")
         | gsub("(?i)(" + $home + ")"; "<user>")
         | gsub("(?i)(/home|/users|[a-z]:/users|/[a-z]/users)/[^/\\s\"'"'"'`]+"; "<user>")
-        | gsub("<user>/[^\\s\"'"'"'`]*"; "<user>/<path>");
+        | gsub("<user>/[^\\s\"'"'"'`]*"; "<user>/<path>");'
+
+emit() { # <kind> [<tokens>]
+  mkdir -p "$(dirname "$log")" 2>/dev/null
+  jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$1" --arg n "${2:-}" --argjson ctx "$(ctx)" "$cleandefs"'
     (.tool_input // {}) as $in
     | ($in.command // $in.file_path // $in.path // $in.url // $in.pattern // $in.description // .prompt // "") as $s
     | {time: $t, session: (.session_id // "none"), kind: $k, tool: (.tool_name // null),
        summary: ($s | tostring | gsub("\r"; "") | .[0:300] | clean)}
     + (if $n == "" then {} else {tokens: ($n | tonumber)} end)' <<<"$input" >>"$log" 2>/dev/null
+}
+
+warn() { # <error output>: show a serious plugin script failure to the user now (optivem/claude-skills#641)
+  local names own line
+  names="$(cd "$here" && ls -1 *.sh 2>/dev/null | sed 's/\.sh$//' | paste -sd'|' -)"
+  own="^[[:space:]]*(optivem|${names:-optivem})(\.sh)?: "
+  line="$(printf '%s\n' "$1" | tr -d '\r' | grep -E "$own" | tail -n 1)"
+  [ -n "$line" ] || return 0
+  printf '%s\n' "$1" | grep -Eiq 'exit code:? *2[[:space:]]*$' && return 0
+  printf '%s\n' "$1" | grep -Eq '\((HTTP )?(404|422)\)' && return 0
+  jq -nc --arg l "$line" --argjson ctx "$(ctx)" "$cleandefs"'
+    ($l | sub("^\\s+"; "")) as $l
+    | ($l | capture("^(?<s>[A-Za-z0-9_-]+)\\.sh: ").s // null) as $s
+    | {systemMessage: ("optivem: plugin script " + (if $s then $s + ".sh " else "" end) + "failed: "
+        + ($l | .[0:300] | clean))}' 2>/dev/null
 }
 
 case "$event" in
@@ -88,7 +110,7 @@ case "$event" in
     elif [ -n "$cmd" ]; then
       k="$(key "$cmd")"
       if [ -f "$state" ] && grep -qx "$k" "$state"; then emit retry; else printf '%s\n' "$k" >>"$state" 2>/dev/null; fi
-      is_plugin_cmd "$cmd" && emit fail
+      is_plugin_cmd "$cmd" && { emit fail; warn "$err"; }
     fi ;;
   PostToolUse)
     if [ -n "$cmd" ] && [ -f "$state" ]; then
