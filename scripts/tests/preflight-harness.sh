@@ -77,6 +77,7 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
   *graphql*) echo "GraphQL is not available in this session" >&2; exit 1 ;;
+  *labels=deferred*) ;;  # migration 003: no deferred tickets
   *repos/a/b/pulls*) printf '%s
 ' ${STUB_PRS:-} ;;
   *repos/a/b/branches*) printf '%s

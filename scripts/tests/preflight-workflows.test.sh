@@ -66,6 +66,7 @@ rm -f "$tmp/bin/make" "$repo/CLAUDE.md"; rm -rf "$repo/scripts"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
+  *labels=deferred*) ;;
   *repos/a/b/labels/deferred*) [ -z "${STUB_PARKED:-}" ] ;;
   *repos/a/b/labels/parked*) [ -n "${STUB_PARKED:-}" ] ;;
   *repos/a/b/labels*) [ -z "${STUB_DRIFT_STATUS:-}" ] || printf '%s
