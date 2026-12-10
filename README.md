@@ -70,7 +70,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--unattended` |
 | `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--repo`, `--workspace` |
 | `/optivem:walk` | Renamed to /optivem:unblock; `--repo`, `--workspace` |
-| `/optivem:commit` | Commit, pull and push one repo or all dirty ones; `--repo`, `--paths`, `--yes`, `--sync`, `--all` |
+| `/optivem:commit` | Commit, pull and push one repo or all dirty ones; `--repo`, `--paths`, `--yes` |
 | `/optivem:sync` | Pull and push without committing; `--all` |
 | `/optivem:workspace` | Add a repo to this workspace (clone it and add it to the VS Code .code-workspace file) or remove it from there |
 | `/optivem:wrap-up` | Wrap up work safely before you stop |

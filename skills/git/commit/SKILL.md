@@ -1,14 +1,12 @@
 ---
 name: commit
-description: Commit, pull and push one repo or all dirty ones - the current repo or every dirty repo in scope (scope.json) (--repo/--paths for a surgical commit). To pull and push without committing, use /optivem:sync (--sync is kept as its alias).
-argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\" | --sync [--all]"
+description: Commit, pull and push one repo or all dirty ones - the current repo or every dirty repo in scope (scope.json) (--repo/--paths for a surgical commit). To pull and push without committing, use /optivem:sync.
+argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\""
 ---
 
-Commit, pull and push. To pull and push without committing, use `/optivem:sync`. One alias, in a file read only when its flag is given:
+Commit, pull and push. To pull and push without committing, use `/optivem:sync`.
 
-- `--sync [--all]`: an alias of `/optivem:sync` (optivem/claude-skills#557): follow [sync.md](sync.md).
-
-Otherwise `$ARGUMENTS` supports:
+`$ARGUMENTS` supports:
 
 - `"message"`: commit every dirty repo in scope with this message (a **whole-workspace sweep**; scope below). Repos holding only this session's changes are committed without a question; the rest are asked about in **one** question (see below).
 - `--yes`: skip that question (only for unattended runs).
