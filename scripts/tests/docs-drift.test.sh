@@ -2,7 +2,7 @@
 # Drift checks for the docs that list parts of the plugin (optivem/claude-skills#474): CONTRIBUTING.md's skills list
 # names every skill folder under skills/ with the right count, and the Hooks intro in docs/how-it-works.md names every
 # hook event in hooks/hooks.json. No network. Run: bash scripts/tests/docs-drift.test.sh
-# Covers: skills/ hooks/hooks.json CONTRIBUTING.md docs/how-it-works.md
+# Covers: scripts/ skills/ hooks/hooks.json CONTRIBUTING.md docs/how-it-works.md
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 pass=0; fail=0; out=""
@@ -37,6 +37,13 @@ for ev in $(jq -r '.hooks | keys[]' "$src/hooks/hooks.json" | tr -d '\r'); do
   out="$intro"
   check "Hooks intro names $ev" 'grep -qF "\`$ev\`" <<<"$intro"'
   out=""
+done
+
+# Every scripts/*.sh (not under tests/) is named in a CONTRIBUTING.md Layout row (optivem/claude-skills#567).
+rows="$(grep -E '^\| ' "$src/CONTRIBUTING.md" | tr -d '\r')"
+for f in "$src"/scripts/*.sh; do
+  b="$(basename "$f")"
+  check "CONTRIBUTING Layout has a row for scripts/$b" 'grep -qF "$b" <<<"$rows"'
 done
 
 echo "docs-drift: $pass passed, $fail failed"
