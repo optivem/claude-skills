@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Tests for scripts/each-repo.sh (optivem/claude-skills#645): repos run side by side, output in repo order with the
+# repo prefix (or raw), {dir} and {repo} filled in, a failing repo named and the exit 1, the batch capped at 7, and
+# the scope resolved by scope.sh. Throwaway folders, no network. Run: bash scripts/tests/each-repo.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+ok() { if [ "$2" = 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
+eq() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; printf '  want: %s\n  got:  %s\n' "$2" "$3"; fi; }
+for r in a b c; do mkdir -p "$tmp/$r"; done
+# a slow first repo: its output still comes first
+cat > "$tmp/cmd.sh" <<'SH'
+#!/usr/bin/env bash
+case "$1" in */a) sleep 3 ;; */b) sleep 2 ;; */c) sleep 1 ;; esac
+echo "in $(basename "$1") as $2"
+SH
+er() { bash "$scripts/each-repo.sh" --dir "$tmp/a" --dir "$tmp/b" --dir "$tmp/c" "$@"; }
+
+s=$(date +%s); out="$(er -- bash "$tmp/cmd.sh" {dir} {repo} | tr -d '\r')"; rc=$?; e=$(date +%s)
+ok "all pass: exit 0" "$rc"
+eq "repo order kept, prefixed, {dir} and {repo} filled in" "$(printf 'a\tin a as a\nb\tin b as b\nc\tin c as c')" "$out"
+ok "side by side: 6 s of sleeps take under 5 s" "$([ $((e - s)) -lt 5 ] && echo 0 || echo 1)"
+
+eq "--no-prefix: raw output" "$(printf 'in a as a\nin b as b\nin c as c')" "$(er --no-prefix -- bash "$tmp/cmd.sh" {dir} {repo} | tr -d '\r')"
+
+s=$(date +%s); er --jobs 1 -- bash "$tmp/cmd.sh" {dir} {repo} >/dev/null; e=$(date +%s)
+ok "--jobs 1: one at a time" "$([ $((e - s)) -ge 6 ] && echo 0 || echo 1)"
+
+cat > "$tmp/flaky.sh" <<'SH'
+#!/usr/bin/env bash
+case "$1" in */b) echo "b broke" >&2; exit 4 ;; esac
+echo "ok $(basename "$1")"
+SH
+out="$(er -- bash "$tmp/flaky.sh" {dir} 2>"$tmp/err" | tr -d '\r')"; rc=$?
+ok "a failing repo: exit 1" "$([ "$rc" = 1 ] && echo 0 || echo 1)"
+eq "the others still run" "$(printf 'a\tok a\nc\tok c')" "$out"
+ok "the failing repo is named with its exit" "$(grep -q 'each-repo: b exit 4' "$tmp/err"; echo $?)"
+ok "its stderr is kept, prefixed" "$(grep -q "$(printf 'b\tb broke')" "$tmp/err"; echo $?)"
+
+# the batch is capped at 7: 8 repos, each records how many run at once
+mkdir -p "$tmp/many"; dd=()
+for n in 1 2 3 4 5 6 7 8; do mkdir -p "$tmp/many/r$n"; dd+=(--dir "$tmp/many/r$n"); done
+cat > "$tmp/count.sh" <<'SH'
+#!/usr/bin/env bash
+touch "$1/.on"; sleep 1; ls "$1/.." | while read -r d; do [ -e "$1/../$d/.on" ] && echo "$d"; done | wc -l > "$1/.seen"; rm -f "$1/.on"
+SH
+bash "$scripts/each-repo.sh" "${dd[@]}" --jobs 20 -- bash "$tmp/count.sh" {dir} >/dev/null
+most=$(cat "$tmp"/many/*/.seen | sort -n | tail -1 | tr -d ' ')
+ok "never more than 7 at once (saw $most)" "$([ "$most" -le 7 ] && echo 0 || echo 1)"
+
+bash "$scripts/each-repo.sh" --dir "$tmp/a" >/dev/null 2>&1; ok "no command: exit 2" "$([ $? = 2 ] && echo 0 || echo 1)"
+bash "$scripts/each-repo.sh" --dir "$tmp/none" -- true >/dev/null 2>&1; ok "a missing folder: exit 2" "$([ $? = 2 ] && echo 0 || echo 1)"
+bash "$scripts/each-repo.sh" --dir "$tmp/a" --jobs x -- true >/dev/null 2>&1; ok "a bad --jobs: exit 2" "$([ $? = 2 ] && echo 0 || echo 1)"
+
+# no --dir: the repos come from scope.sh (a single clone: the current repo)
+export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
+git init -q "$tmp/ws/one" && git -C "$tmp/ws/one" remote add origin https://github.com/o/one.git
+out="$(bash "$scripts/each-repo.sh" -C "$tmp/ws/one" -- echo {repo} | tr -d '\r')"
+eq "the scope's repos, named owner/repo" "$(printf 'o/one\to/one')" "$out"
+
+echo "each-repo: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
