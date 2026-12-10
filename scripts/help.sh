@@ -84,6 +84,7 @@ Which one when:
   Decisions and questions, get it ready    /optivem:refine
   Do the work (unattended)                 /optivem:implement
   Where things stand                       /optivem:board
+  How far the running implement run is     /optivem:progress
   Questions and things only you can do     /optivem:unblock
   Save work / end the session              /optivem:commit, /optivem:wrap-up
   Pull and push without committing         /optivem:sync [--all]
