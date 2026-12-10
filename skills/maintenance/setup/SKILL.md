@@ -79,7 +79,7 @@ Show, in one message:
 
 Ask each value you couldn't work out as its own question with a recommended answer (`refine` **Ask one by one**). Then ask: *"Write these files? (yes / change …)"*, adding *"and create the labels <missing labels> in `<owner/repo>`"* when some are missing.
 
-**An unanswered confirm** (optivem/claude-skills#572): when the session ends or moves on with a question here (or step 5's) still unanswered, nothing is written, and the pending answer goes on a `human` ticket before the report, so `/optivem:unblock` asks it later: one ticket in the repo (user-level parts: the first repo in scope), its body the proposed files and diff in short, the question with its recommended answer, and *Run `/optivem:setup` to apply* (an open `human` ticket for the same setup answer is reused). The report names its ref; nothing stays only in chat.
+**An unanswered confirm** (optivem/claude-skills#572): when the session ends or moves on with a question here (or step 5's) still unanswered, nothing is written, and the pending answer goes on a `human` ticket before the report, so `/optivem:unblock` asks it later: one ticket in the repo (user-level parts: the first repo in scope), its body the proposed files and diff in short, the question with its recommended answer, and *Run `/optivem:setup` to apply* (an open `human` ticket for the same setup answer is reused). The report names its ref; nothing stays only in chat. The run still ends with the report, its verdict line first: *"nothing written: waiting on <questions>"*, then the list of pending changes (each file and the labels, workflows or rules it would have written), so nobody takes an unanswered setup for an applied one (optivem/claude-skills#240).
 
 ## 5. Write and check
 
@@ -126,5 +126,7 @@ The report names the jobs started or removed, the logs (`~/.claude/optivem-runs/
 ## Report
 
 Plugin gaps setup hits are proposed as improvement tickets and filed on the user's yes ([shared-rules.md](../../issues/shared-rules.md), **Plugin gaps**).
+
+Setup always ends with this report, also when it stops on a question with no answer (see **An unanswered confirm**: the verdict is *"nothing written: waiting on <questions>"* plus the pending changes). When a later message assumes setup ran (e.g. "I've run setup") and this session has no report saying it wrote something, re-check the state first (`config.sh`, `preflight.sh --allow-rules`, `deny-rules.sh --missing`, `self-update-hook.sh --check`, `priority.sh missing`) and answer with what is and isn't applied, never with what setup would have done (optivem/claude-skills#240).
 
 In the Report format ([shared-rules.md](../../issues/shared-rules.md)): **Needs your attention** is the prerequisites still missing, **FYI** (the scope: the repos covered and, for the default scope, that they came from scope.json; the files written, per repo; the effective settings), and the next step (e.g. `/optivem:implement` once the board is set up).
