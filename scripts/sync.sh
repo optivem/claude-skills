@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pull then push without committing, following each repo's `branchingStrategy` setting.
 #
-# Usage: sync.sh [--all] [--autostash] [--hold "<who>" | --release] [repo-dir]
+# Usage: sync.sh [--all] [--autostash] [--hold "<who>" | --release [--who "<who>"]] [repo-dir]
 #   (default)    the repo at repo-dir (default: the current directory)
 #   --all        every git repo in the workspace (workspace.sh)
 #   --autostash  integrate even with uncommitted changes, stashing them around the pull (commit.sh uses it);
@@ -12,6 +12,10 @@
 #                workers commit with --no-push, so a worker that drops the flag, or another session's commit, can't push
 #                the run's unreviewed commits, nor rebase them mid-run onto what origin got meanwhile.
 #   --release    lift the hold (remove that file), then sync as usual (pull and push): the only integration point
+#   --who "<who>"   with --release: lift only <who>'s own hold; another holder's hold is left and the release refused
+#                (exit 3), so one run's release never pushes another run's held commits. --hold refuses (exit 3) a clone
+#                another holder already holds, rather than overwrite its hold (optivem/claude-skills#689). The hold file
+#                is in the clone's common git dir (like optivem.lock and optivem-owner), so a linked worktree sees it too.
 #
 # Per strategy (the remote is origin, <main> is its default branch):
 #   trunk-based         pull --rebase; push, never force. A branch without an upstream is pushed with `push -u origin <branch>`.
@@ -26,21 +30,23 @@
 # Never force-pushes <main>, master or main.
 #
 # One line per repo on stdout: <repo>: <what happened>.
-# Exit codes: 0 ok (skipped repos included), 1 a repo failed, 2 bad arguments, 6 a conflict (rebase or merge
-# aborted), 7 a push was refused (local commits on <main> with a PR strategy, or a branch that isn't yours).
+# Exit codes: 0 ok (skipped repos included), 1 a repo failed, 2 bad arguments, 3 another holder's hold (--hold,
+# --release --who), 6 a conflict (rebase or merge aborted), 7 a push was refused (local commits on <main> with a
+# PR strategy, or a branch that isn't yours).
 # With several repos: 6 if any conflicted, else 7 if any was refused, else 1 if any failed.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '4,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-all=false autostash=false hold="" release=false
+all=false autostash=false hold="" release=false relwho=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --all) all=true; shift ;;
     --autostash) autostash=true; shift ;;
     --hold) [ -n "${2:-}" ] || usage; hold="$2"; shift 2 ;;
     --release) release=true; shift ;;
+    --who) [ -n "${2:-}" ] || usage; relwho="$2"; shift 2 ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) break ;;
@@ -49,11 +55,16 @@ done
 [ $# -le 1 ] || usage
 dir="${1:-.}"
 { [ -n "$hold" ] && { $release || $all; }; } && usage
+{ [ -n "$relwho" ] && ! $release; } && usage
 
 # git in a repo, quiet on success; its output goes to stderr.
 g() { git -C "$d" "$@" >&2; }
 # A path inside the repo's git dir (git prints it relative to the repo, not to the current directory).
 git_path() { local p; p="$(git -C "$d" rev-parse --git-path "$1")" || return; case "$p" in /*|[A-Za-z]:*) echo "$p" ;; *) echo "$d/$p" ;; esac; }
+# The push hold lives in the clone's common git dir, like the lock and the owner marker (lock.sh): `--git-path` would
+# give a linked worktree its own private file, so a commit there never saw the clone's hold (optivem/claude-skills#689).
+hold_path() { local gd; gd="$(cd "$d" && cd "$(git rev-parse --git-common-dir)" && pwd)" || return; echo "$gd/optivem-push-hold"; }
+holder() { head -n1 "$1" 2>/dev/null | tr -d '\r'; }
 in_rebase() { [ -d "$(git_path rebase-merge)" ] || [ -d "$(git_path rebase-apply)" ]; }
 # Per-clone lock (optivem/claude-skills#187): commit.sh and sync.sh take it around commit, pull and push, so
 # parallel lanes in one clone never run git's rebase at once. A lock file in the clone's git dir (see lock.sh); a lock whose
@@ -85,8 +96,8 @@ default_branch() {
 # pull, fetch, rebase or merge, so a held clone's local commits are never rebased mid-run (optivem/claude-skills#660).
 held() {
   local f who
-  f="$(git_path optivem-push-hold)" && [ -f "$f" ] || return 1
-  who="$(head -n1 "$f" | tr -d '\r')"
+  f="$(hold_path)" && [ -f "$f" ] || return 1
+  who="$(holder "$f")"
   why="not pulled or pushed: pull held by ${who:-another run} ($f; that run integrates with sync.sh --release)"
 }
 my_email() { git -C "$d" var GIT_AUTHOR_IDENT | sed -E 's/.*<([^>]*)>.*/\1/'; }
@@ -217,17 +228,27 @@ else
 fi
 
 if [ -n "$hold" ]; then
-  d="${dirs[0]}"; f="$(git_path optivem-push-hold)" || exit 1
+  d="${dirs[0]}"; f="$(hold_path)" || exit 1
+  if [ -f "$f" ] && [ -n "$(holder "$f")" ] && [ "$(holder "$f")" != "$hold" ]; then
+    echo "${d##*/}: refused: already held by $(holder "$f") ($f); a second hold would let one run's release push the other's commits. Work elsewhere, or, if that run is gone (preflight's push-hold warning), lift it with sync.sh --release"
+    exit 3
+  fi
   printf '%s\n' "$hold" >"$f" || { echo "${d##*/}: failed: can't write $f"; exit 1; }
   echo "${d##*/}: pushes and pulls held by $hold ($f); lift with sync.sh --release"; exit 0
 fi
-conflict=false refused=false failed=false
+conflict=false refused=false failed=false other=false
 for d in "${dirs[@]}"; do
   [ -n "$d" ] || continue
-  if $release; then f="$(git_path optivem-push-hold)" && rm -f "$f"; fi
+  if $release; then
+    f="$(hold_path)" || f=""
+    if [ -n "$relwho" ] && [ -f "$f" ] && [ "$(holder "$f")" != "$relwho" ]; then
+      echo "${d##*/}: refused: held by $(holder "$f"), not $relwho ($f); not pulled or pushed, that run releases it"; other=true; continue
+    fi
+    [ -z "$f" ] || rm -f "$f"
+  fi
   lock; sync_one; rc=$?; unlock
   echo "${d##*/}: ${why:-done}"
   case "$rc" in 0) ;; 6) conflict=true ;; 7) refused=true ;; *) failed=true ;; esac
 done
-if $conflict; then exit 6; elif $refused; then exit 7; elif $failed; then exit 1; fi
+if $conflict; then exit 6; elif $refused; then exit 7; elif $failed; then exit 1; elif $other; then exit 3; fi
 exit 0

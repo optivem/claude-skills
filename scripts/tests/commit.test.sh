@@ -3,7 +3,7 @@
 # of 300 paths is staged in chunks (a stubbed git logs how many paths each `add` got, none over the chunk size),
 # --paths-from reads the list from a file or stdin, a deleted path in the list still commits, and a stale
 # .git/index.lock fails the repo with the fix, is left in place, and leaves no optivem.lock behind; a push hold
-# (sync.sh --hold, optivem/claude-skills#575) keeps a commit without --no-push local, and unpulled
+# (sync.sh --hold, optivem/claude-skills#575, #689) keeps a commit without --no-push local, and unpulled
 # (optivem/claude-skills#660), until --release.
 # Local bare repo as origin, no network. Run: bash scripts/tests/commit.test.sh
 set -uo pipefail
@@ -112,6 +112,25 @@ out="$(bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
 check "held: a plain sync neither pulls nor pushes" '[ "$rc" -eq 0 ] && [ "$(git rev-parse @{u})" = "$up_before" ] && [ ! -e moved.txt ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ] && [[ "$out" == *"pull held by"* ]] || { echo "$out"; false; }'
 out="$(bash "$scripts/sync.sh" --release "$tmp/w" 2>&1)"; rc=$?
 check "--release lifts the hold, pulls and pushes" '[ "$rc" -eq 0 ] && [ -e moved.txt ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] && [ ! -e .git/optivem-push-hold ] || { echo "$out"; false; }'
+
+# A leak under a hold (optivem/claude-skills#689): a second run's hold or release in the same clone must not push the
+# first run's held commits; a linked worktree sees the clone's hold; no plugin script pushes under a hold.
+bash "$scripts/sync.sh" --hold "implement run A" "$tmp/w" >/dev/null 2>&1
+echo a1 >a1.txt
+bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --paths a1.txt "a1" >/dev/null 2>&1
+out="$(bash "$scripts/sync.sh" --hold "implement run B" "$tmp/w" 2>&1)"; rc=$?
+check "hold: another run's --hold is refused (exit 3), the hold kept" '[ "$rc" -eq 3 ] && [ "$(head -n1 .git/optivem-push-hold)" = "implement run A" ] && [[ "$out" == *"already held by implement run A"* ]] || { echo "$out"; false; }'
+out="$(bash "$scripts/sync.sh" --hold "implement run A" "$tmp/w" 2>&1)"; rc=$?
+check "hold: the same run may hold again" '[ "$rc" -eq 0 ] || { echo "$out"; false; }'
+out="$(bash "$scripts/sync.sh" --release --who "implement run B" "$tmp/w" 2>&1)"; rc=$?
+check "hold: another run's --release --who is refused (exit 3), nothing pushed" '[ "$rc" -eq 3 ] && [ -e .git/optivem-push-hold ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ] && [ "$(git --git-dir="$tmp/origin.git" rev-parse main)" = "$(git rev-parse @{u})" ] || { echo "$out"; false; }'
+git worktree add -q -b wt-side "$tmp/wt" 2>/dev/null
+( cd "$tmp/wt" && echo wt >wt.txt )
+out="$(bash "$scripts/commit.sh" --repo "$tmp/wt" --include-untracked --paths wt.txt "wt" 2>&1)"; rc=$?
+check "hold: a commit in a linked worktree sees the clone's hold and doesn't push" '[ "$rc" -eq 0 ] && [[ "$out" == *"pull held by implement run A"* ]] && ! git --git-dir="$tmp/origin.git" rev-parse -q --verify refs/heads/wt-side >/dev/null || { echo "$out"; false; }'
+out="$(bash "$scripts/sync.sh" --release --who "implement run A" "$tmp/w" 2>&1)"; rc=$?
+check "hold: the holder's --release --who pushes" '[ "$rc" -eq 0 ] && [ ! -e .git/optivem-push-hold ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] || { echo "$out"; false; }'
+git worktree remove --force "$tmp/wt" 2>/dev/null; git branch -q -D wt-side 2>/dev/null
 
 # A refused or failed run unstages exactly the paths it staged itself, never another lane's (optivem/claude-skills#603):
 # another lane has other2.txt staged, a failing pre-commit hook makes our commit fail.
