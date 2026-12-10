@@ -27,6 +27,7 @@ for c in $(grep -oE '/optivem:[a-z-]+' <<<"$when" | sort -u); do
   check "which-one-when names an existing command: $c" 'ls -d "$src"/skills/*/"${c#/optivem:}"/SKILL.md >/dev/null 2>&1'
 done
 check "which-one-when lists /optivem:setup --loops (optivem/claude-skills#561)" 'grep -q "/optivem:setup --loops \[list | remove\]" <<<"$when"'
+check "which-one-when lists /optivem:sync [--all] (optivem/claude-skills#557)" 'grep -q "/optivem:sync \[--all\]" <<<"$when"'
 check "no gh or curl call in help.sh" '! grep -Eq "(^|[^a-z-])(gh|curl|wget) " "$src/scripts/help.sh"'
 
 # A fixture plugin: area order from plugin.json, text and flag rules.
