@@ -180,5 +180,33 @@ ok "bounded to 2 jobs: five lines in order (got $rc)" "$([ "$rc" -eq 0 ] && [ "$
 run 2 o/r#99 3
 ok "an unreadable ticket in the middle keeps its place, exit 1 (got $rc)" "$([ "$rc" -eq 1 ] && [ "$(field 2 .ref)" = 'o/r#99' ] && [ "$(field 3 .ref)" = 'o/r#3' ]; echo $?)"
 
+# --start / --wait (optivem/claude-skills#581): syncs and lists of every clone in parallel, one result file; a clone's
+# lane can start once its own steps are in, while a slower clone still syncs.
+export HOME="$tmp/home"; mkdir -p "$HOME"  # no syncCommand from the real settings
+for d in fast slow bad; do mkdir -p "$tmp/st/$d" && git -C "$tmp/st/$d" init -q; done
+cat > "$tmp/bin/stub-sync.sh" <<'SH'
+#!/usr/bin/env bash
+case "$1" in *slow) sleep 3; echo "slow: up to date" ;; *bad) echo "bad: rebase conflict, aborted" >&2; exit 1 ;; *) echo "${1##*/}: up to date" ;; esac
+SH
+printf '#!/usr/bin/env bash\necho "o/r#7 Pipeline red: ci"\n' > "$tmp/bin/stub-pbugs.sh"
+printf '#!/usr/bin/env bash\necho "{\\"number\\":1,\\"workable\\":true}"\n' > "$tmp/bin/stub-board.sh"
+export OPTIVEM_SYNC_SH="$tmp/bin/stub-sync.sh" OPTIVEM_PIPELINE_BUGS_SH="$tmp/bin/stub-pbugs.sh" OPTIVEM_BOARD_SH="$tmp/bin/stub-board.sh"
+res="$tmp/st/start.jsonl"
+bash "$scripts/prework.sh" --start "$res" "$tmp/st/fast" "$tmp/st/slow" "$tmp/st/bad" >/dev/null 2>&1 & spid=$!
+w="$(bash "$scripts/prework.sh" --wait "$res" "$tmp/st/fast")"; rc=$?
+ok "--wait: the fast clone is ready (exit $rc) before the slow one has synced" "$([ "$rc" -eq 0 ] && [ "$(grep -c . <<<"$w")" -eq 3 ] \
+  && ! jq -e --arg c "$tmp/st/slow" 'select(.clone == $c and .step == "sync")' "$res" >/dev/null; echo $?)"
+wait "$spid"; rc=$?
+ok "--start: exit 1 when one sync failed" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "--start: 3 steps per clone, a start and an end line" "$([ "$(grep -c . "$res")" -eq 11 ] && head -1 "$res" | grep -q '"lists":true' && tail -1 "$res" | grep -q '"end"'; echo $?)"
+ok "--start: the lists are recorded" "$(jq -e --arg c "$tmp/st/slow" 'select(.clone == $c and .step == "pipelines") | .out | test("Pipeline red")' "$res" >/dev/null \
+  && jq -e --arg c "$tmp/st/slow" 'select(.clone == $c and .step == "board") | .rc == 0' "$res" >/dev/null; echo $?)"
+w="$(bash "$scripts/prework.sh" --wait "$res" "$tmp/st/bad")"; rc=$?
+ok "--wait: a failed sync is exit 1 with its line" "$([ "$rc" -eq 1 ] && grep -q 'rebase conflict' <<<"$w"; echo $?)"
+bash "$scripts/prework.sh" --start "$res" --no-lists "$tmp/st/fast" >/dev/null 2>&1; rc=$?
+ok "--start --no-lists: only the sync" "$([ "$rc" -eq 0 ] && [ "$(jq -s 'map(select(.clone)) | map(.step)' -c "$res")" = '["sync"]' ]; echo $?)"
+PREWORK_WAIT_TRIES=2 bash "$scripts/prework.sh" --wait "$tmp/st/none.jsonl" "$tmp/st/fast" >/dev/null 2>&1; rc=$?
+ok "--wait: a result file that never comes times out, exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

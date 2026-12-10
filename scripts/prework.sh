@@ -2,8 +2,19 @@
 # The deterministic part of implement's pre-work checks, in one call per run (optivem/claude-skills#345): read-only, REST only.
 #
 # Usage: prework.sh [-C <clone dir>] <ref>...
+#        prework.sh --start <result file> [--no-lists] <clone dir>...
+#        prework.sh --wait <result file> <clone dir>
 #   <ref>        owner/repo#N, an issue URL, or #N / N (the repo of -C, default: the current directory)
 #   -C <dir>     the clone of the current repo; other repos' clones come from workspace.sh (not-before needs one)
+#   --start      implement's start-up (optivem/claude-skills#581), the one mode that writes (it pulls): for every clone at once,
+#                its sync (`sync.sh <clone>`, or the syncCommand setting run inside the clone), its pipeline-Bug list
+#                (`pipeline-bugs.sh -C <clone>`) and its ready queue (`board.sh -C <clone> list ready --json`), all in
+#                parallel; --no-lists: the syncs only (a run with refs or --label). Each finished step appends one line
+#                {"clone","step":"sync"|"pipelines"|"board","rc":N,"out":"<its output>"} to the result file (its first
+#                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is sync.sh's: aborted, never resolved, that clone's
+#                rc not 0. Exit 0 every sync passed, 1 one failed (the other clones go on). Run it in the background.
+#   --wait       block until that clone's steps are in the result file (or the end line), print its lines; exit 0 its
+#                sync passed (its lane can start while the other clones are still syncing), 1 it failed or is missing
 # Prints one JSON line per ticket:
 #   {"ref","title","state","assignees":[...],"labels":[...],"type":"" when none (the native issue type),"outside":bool (author not OWNER/MEMBER/COLLABORATOR),
 #    "pipeline_bug":bool (filed by the pipeline-bug caller: github-actions[bot] and the `<!-- pipeline-bug state=` marker;
@@ -39,8 +50,63 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+
+# --start / --wait (optivem/claude-skills#581): stubs in scripts/tests/prework.test.sh
+sync_sh="${OPTIVEM_SYNC_SH:-$here/sync.sh}" pbugs_sh="${OPTIVEM_PIPELINE_BUGS_SH:-$here/pipeline-bugs.sh}" board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"
+append() {  # append one line to the result file under a mkdir lock, so parallel steps never interleave
+  local f="$1" line="$2" n=0
+  until mkdir "$f.lock" 2>/dev/null; do n=$((n + 1)); [ "$n" -lt 600 ] || break; sleep 0.1; done
+  printf '%s\n' "$line" >> "$f"; rmdir "$f.lock" 2>/dev/null || true
+}
+step() {  # step <result file> <clone> <name> <command...>
+  local f="$1" c="$2" name="$3" out rc; shift 3
+  out="$("$@" 2>&1)" && rc=0 || rc=$?
+  append "$f" "$(jq -nc --arg c "$c" --arg s "$name" --argjson rc "$rc" --arg o "$(tr -d '\r' <<<"$out")" '{clone: $c, step: $s, rc: $rc, out: $o}')"
+  return "$rc"
+}
+do_sync() {
+  local c="$1" cmd; cmd="$(bash "$here/config.sh" --get syncCommand "$c" 2>/dev/null | tr -d '\r')" || cmd=""
+  if [ -n "$cmd" ]; then (cd "$c" && bash -c "$cmd"); else bash "$sync_sh" "$c"; fi
+}
+if [ "${1:-}" = --start ]; then
+  shift; f="${1:-}"; [ -n "$f" ] || usage; shift; lists=true
+  [ "${1:-}" = --no-lists ] && { lists=false; shift; }
+  [ $# -gt 0 ] || usage
+  for c in "$@"; do [ -d "$c" ] || die "no such clone: $c"; done
+  rmdir "$f.lock" 2>/dev/null || true
+  jq -nc --argjson l "$lists" '{step: "start", lists: $l}' > "$f" || die "can't write $f"
+  pids=()
+  for c in "$@"; do
+    step "$f" "$c" sync do_sync "$c" & pids+=("$!")
+    if $lists; then
+      step "$f" "$c" pipelines bash "$pbugs_sh" -C "$c" &
+      step "$f" "$c" board bash "$board_sh" -C "$c" list ready --json &
+    fi
+  done
+  bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done
+  wait; append "$f" '{"step":"end"}'
+  exit "$bad"
+fi
+if [ "${1:-}" = --wait ]; then
+  f="${2:-}" c="${3:-}"; { [ -n "$f" ] && [ -n "$c" ]; } || usage
+  n=0
+  while :; do
+    # done: the end line, or this clone's sync line plus (unless the run has --no-lists) both of its list lines
+    if [ -f "$f" ] && st="$(jq -rs --arg c "$c" '(map(select(.step == "start"))[0].lists // true) as $l
+        | (map(select(.clone == $c)) | map(.step)) as $s
+        | if any(.[]; .step == "end") or (($s | index("sync")) and (($l | not) or (($s | index("pipelines")) and ($s | index("board")))))
+          then "done" else "wait" end' "$f" 2>/dev/null)" && [ "$st" = done ]; then
+      jq -c --arg c "$c" 'select(.clone == $c)' "$f"
+      rc="$(jq -rs --arg c "$c" 'map(select(.clone == $c and .step == "sync"))[0].rc // "none"' "$f")"
+      [ "$rc" = 0 ] && exit 0
+      exit 1
+    fi
+    n=$((n + 1)); [ "$n" -lt "${PREWORK_WAIT_TRIES:-3600}" ] || die "timed out waiting for $c in $f"
+    sleep 0.5
+  done
+fi
 
 dir=.
 refs=()
