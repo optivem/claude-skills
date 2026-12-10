@@ -33,7 +33,7 @@ The same facts as a static HTML page, with no tokens spent: `bash "$S/dashboard.
 - **Waiting on you**: the `waiting` lines grouped by kind (`decision`, `deferred`: `/optivem:refine` asks them one by one in its single queue, never closed without your yes; `human`: `/optivem:unblock` walks through them).
 - **Other repos**: when the scope is one repo and `bash "$S/workspace.sh" --code-workspace` lists others, run `status.sh -C <clone dir> --workspace` once more and read only its `ready` lines of the other repos.
 - **In a run**: from the `run` lines (none: skip the section). Per open run one line: `<run ref>` `<kind>` `<ticked>/<total>`, and the age; a `stale` run is flagged *stale: no update for <age> h, the run may have died* and listed under **Needs your attention** (recommended: read the run ticket, then close it or restart the run), never closed here. Under it its `run-item` lines: tickets still `open` first, then those `done` with their outcome. A ticket in a live run is not waiting on you.
-- **Last run**: its state and progress, and the **Needs your attention** items of its summary comment (one read: its latest comment, through `bash "$S/comments.sh" <owner/repo>#<N>`, which keeps only the repo's own people's comments; never a raw `gh api .../comments`).
+- **Last run**: its state and progress (a run still going: point to `/optivem:progress` for its live per-ticket report, optivem/claude-skills#428), and the **Needs your attention** items of its summary comment (one read: its latest comment, through `bash "$S/comments.sh" <owner/repo>#<N>`, which keeps only the repo's own people's comments; never a raw `gh api .../comments`).
 
 ## Output
 
