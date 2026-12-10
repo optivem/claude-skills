@@ -119,5 +119,13 @@ check "its own staged path is unstaged and the run says so" '! git diff --cached
 check "the other lane's staged file stays staged" 'git diff --cached --name-only | grep -qx other2.txt'
 git restore --staged other2.txt
 
+# A --paths entry that matches nothing (a comma-separated list) fails with a message and commits nothing (optivem/claude-skills#586).
+echo a >ca.txt; echo b >cb.txt
+head_before="$(git rev-parse HEAD)"
+out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo "$tmp/w" --no-push --include-untracked --paths "ca.txt,cb.txt" "csv" 2>&1)"; rc=$?
+check "a comma-separated --paths list fails non-zero with a message, no commit" '[ "$rc" -ne 0 ] && [[ "$out" == *"matches no file"* ]] && [ "$(git rev-parse HEAD)" = "$head_before" ]'
+out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo "$tmp/w" --no-push --include-untracked --paths "ca.txt cb.txt" "ok" 2>&1)"; rc=$?
+check "the space-separated list commits" '[ "$rc" -eq 0 ] && [ "$(git rev-parse HEAD)" != "$head_before" ]'
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

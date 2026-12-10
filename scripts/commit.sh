@@ -96,6 +96,16 @@ commit_one() {
     done
   fi
   if [ ${#pathv[@]} -gt 0 ]; then
+    # A --paths entry that matches nothing (on disk, in the index, or as a pending change, e.g. a staged removal) is a
+    # caller mistake, most often a comma-separated list (the list is space-separated): fail, never report "up to date"
+    # (optivem/claude-skills#586).
+    local mp
+    for mp in "${pathv[@]}"; do
+      if [ ! -e "$d/$mp" ] && [ -z "$(git -C "$d" ls-files -- "$mp")" ] && [ -z "$(git -C "$d" status --porcelain -- "$mp")" ]; then
+        why="failed: --paths entry matches no file: $mp (the list is space-separated, not comma-separated)"
+        return 1
+      fi
+    done
     changes="" i=0
     while [ "$i" -lt ${#pathv[@]} ]; do
       changes+="$(git -C "$d" status --porcelain -- "${pathv[@]:i:chunk}")"
