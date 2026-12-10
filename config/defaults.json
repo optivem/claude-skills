@@ -20,7 +20,7 @@
   "runStaleHours": 6,
   "directBelow": 5,
   "maxCycles": 5,
-  "strategyRepo": null,
+  "homeRepo": null,
   "branchingStrategy": "trunk-based",
   "allowedBranches": [],
   "commitCommand": null,

@@ -12,8 +12,7 @@
 #                                                               the open run tickets with their tickets (one query)
 # <kind> is implement, refine or unblock; the title is `<Kind> run <date>` and the body lists the run kind, session,
 # computer, start time and the checklist of tickets (`- [ ] <owner/repo#N> <title>`). <run> and <ticket> are owner/repo#N.
-# open prints the run's ref (<owner/repo>#N). The repo is --repo, else the homeRepo setting when it exists, else
-# strategyRepo, else the clone's own repo; strategyRepo `none` means no run tickets (exit 3). The `run` label is
+# open prints the run's ref (<owner/repo>#N). The repo is --repo, else the homeRepo setting, else the clone's own repo; homeRepo `none` means no run tickets (exit 3). The `run` label is
 # created in that repo when missing. The session defaults to $CLAUDE_SESSION_ID (the body says `not known` without
 # one), the computer to the host name. A run that fails or is cut off is never closed as if finished: close --failed.
 # runs lists the open `run` tickets of the run-record repo in one REST query, each with its checklist and a stale flag:
@@ -24,7 +23,7 @@
 #   item<TAB><run ref><TAB>done|open<TAB><ticket ref><TAB><title and outcome>
 # (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api). The links are a checklist and comments, not sub-issues.
 #
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 3 run tickets are off (strategyRepo: none), 5 as lib.sh (session block).
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 3 run tickets are off (homeRepo: none), 5 as lib.sh (session block).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -40,17 +39,12 @@ case "$cmd" in -h|--help) usage ;; esac
 ref_re='^[^/#[:space:]]+/[^/#[:space:]]+#[0-9]+$'
 check_ref() { [[ "$1" =~ $ref_re ]] || { echo "optivem: '$1' is not an issue ref (owner/repo#N)" >&2; exit 2; }; }
 
-# The repo that holds run tickets: homeRepo (once that setting exists), else strategyRepo, else the clone's repo.
+# The repo that holds run tickets: the homeRepo setting, else the clone's repo.
 run_repo() {
-  local key v=""
-  for key in homeRepo strategyRepo; do
-    # homeRepo is not a setting yet (optivem/claude-skills#434): read it only when the schema has it.
-    if [ "$key" = homeRepo ] && ! grep -q '"homeRepo"' "$here/../config/schema.json"; then continue; fi
-    v="$(bash "$here/config.sh" --get "$key" "$dir" | tr -d '\r')" || die "could not read the $key setting (config.sh failed)"
-    [ "$v" != null ] || v=""
-    [ -z "$v" ] || break
-  done
-  if [ "$v" = none ]; then echo "optivem: run tickets are off (the strategyRepo setting is \"none\")" >&2; exit 3; fi
+  local v
+  v="$(bash "$here/config.sh" --get homeRepo "$dir" | tr -d '\r')" || die "could not read the homeRepo setting (config.sh failed)"
+  [ "$v" != null ] || v=""
+  if [ "$v" = none ]; then echo "optivem: run tickets are off (the homeRepo setting is \"none\")" >&2; exit 3; fi
   if [ -n "$v" ]; then echo "$v"; else repo_of "$dir" || die "could not resolve the repo of '$dir' from its origin remote"; fi
 }
 

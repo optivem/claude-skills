@@ -4,7 +4,7 @@
 # activity (or end) and elapsed time, and the jobs grouped by status in one table (✅ success, ⏳ in progress / queued
 # with their start window, ❌ failed). A failed run prints only its failed jobs, one line each with the first real error
 # (repo.sh run-log --errors), not the table. Tokens show only for the Claude work behind the run: the implement
-# tracking issue ("Implement run" in the strategyRepo, else the run's repo) whose progress table has a row for the
+# tracking issue ("Implement run" in the homeRepo, else the run's repo) whose progress table has a row for the
 # tested commit; a run no implement run produced has no token figure (CI spends none).
 #
 # Usage: run-report.sh <owner/repo> <run-id> [--tracking <owner/repo> | --no-tokens]
@@ -33,7 +33,7 @@ sha7="$(jq -r '.head_sha[0:7]' <<<"$run")"
 # Tokens: the tracking issue's progress-table row for this commit (`| ... | <tokens> | <sha> |`).
 tok="" tref=""
 if $tokens; then
-  [ -n "$track" ] || track="$(bash "$here/config.sh" --get strategyRepo 2>/dev/null | tr -d '\r')"
+  [ -n "$track" ] || track="$(bash "$here/config.sh" --get homeRepo 2>/dev/null | tr -d '\r')"
   [ -n "$track" ] && [ "$track" != none ] || track="$repo"
   hit="$(gh api -X GET search/issues -f q="repo:$track is:issue in:title \"Implement run\" $sha7" -f per_page=1 \
     --jq '.items[0] // empty | "\(.number)\t\(.body // "" | gsub("\r"; ""))"' 2>/dev/null)" || hit=""

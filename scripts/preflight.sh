@@ -46,7 +46,7 @@
 # the commands the repo's gate source names (`repo-rules.sh --check-gate`: a missing script or tool is `warn gate`, optivem/claude-skills#516),
 # that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
 # that a custom commitCommand lists --no-push and --files-only in its `--help` (`warn commitCommand`, optivem/claude-skills#573),
-# where the run's tracking issue goes (`strategyRepo`; null: the repo, or with several the first by `repoPriority` (with --scope the first of the repos file),
+# where the run's tracking issue goes (`homeRepo`; null: the repo, or with several the first by `repoPriority` (with --scope the first of the repos file),
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
 # installed plugin is older than the version on main (`version.sh --check --status`: the same cached answer as the
 # skills' Version first step, so the two never disagree and a run makes no second fetch, optivem/claude-skills#133),
@@ -682,29 +682,29 @@ if [ -n "$ccm" ]; then
   fi
 fi
 
-# Tracking issue: strategyRepo wins; null = the one repo, or the first by repoPriority (else alphabetical; with --scope the first of the repos file); none = off.
-strat="$(bash "$here/config.sh" --get strategyRepo "${dirs[0]}" 2>/dev/null || true)"
+# Tracking issue: homeRepo wins; null = the one repo, or the first by repoPriority (else alphabetical; with --scope the first of the repos file); none = off.
+strat="$(bash "$here/config.sh" --get homeRepo "${dirs[0]}" 2>/dev/null || true)"
 if [ "$strat" = none ]; then
-  ok "tracking: off (strategyRepo is \"none\")"
+  ok "tracking: off (homeRepo is \"none\")"
 else
   if [ -z "$strat" ] && $scope && [ ${#slugs[@]} -gt 0 ]; then
-    strat="${slugs[0]}"; why="strategyRepo is null; first repo of the scope list"
+    strat="${slugs[0]}"; why="homeRepo is null; first repo of the scope list"
   elif [ -z "$strat" ] && [ ${#slugs[@]} -gt 0 ]; then
     prio="$(bash "$here/config.sh" --get repoPriority "${dirs[0]}" 2>/dev/null || true)"
     strat="$(printf '%s\n' "${slugs[@]}" | jq -Rnr --argjson p "${prio:-null}" \
       '[inputs] as $s | [($p // [])[] as $n | $s[] | select(split("/")[1] == $n)] + ($s | sort_by(split("/")[1])) | .[0] // empty' 2>/dev/null)" || strat=""
-    why="strategyRepo is null"
+    why="homeRepo is null"
   else
-    why="strategyRepo"
+    why="homeRepo"
   fi
   if [ -z "$strat" ]; then
     info "tracking: no GitHub repo to put the tracking issue in; the run has none"
   elif $gh_ok; then
     if has="$(gh api "repos/$strat" --jq '.has_issues' 2>/dev/null)"; then
       [ "$has" = true ] && ok "tracking: the tracking issue goes to $strat ($why)" \
-        || info "tracking: $strat ($why) has issues turned off, so the run has no tracking issue (turn issues on, or set strategyRepo)"
+        || info "tracking: $strat ($why) has issues turned off, so the run has no tracking issue (turn issues on, or set homeRepo)"
     else
-      info "tracking: $strat ($why) can't be read (no access, or not attached to this session), so the run has no tracking issue (set strategyRepo, or /optivem:setup)"
+      info "tracking: $strat ($why) can't be read (no access, or not attached to this session), so the run has no tracking issue (set homeRepo, or /optivem:setup)"
     fi
   fi
 fi

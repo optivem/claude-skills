@@ -16,7 +16,7 @@
 #                        implement-<time>-c<cycle>.log
 #   --tracking <ref>     the run's tracking issue, for the stop notice below (default: the last cycle's
 #                        `optivem-tracking: owner/repo#N` line, else the newest open `Implement run` issue
-#                        in the strategyRepo setting's repo, else the clone's repo)
+#                        in the homeRepo setting's repo, else the clone's repo)
 #   --dry-run            print the looped claude command and the cycle cap instead of running it
 #   implement args  passed on, e.g. --workspace or --repo api; OPTIVEM_RUN=script is always set
 #
@@ -29,7 +29,7 @@
 # Stop notice (optivem/claude-skills#134): when the loop stops at maxCycles with work left (last outcome
 # `continue`; not with --once) or on `no-progress`, it comments on the tracking issue why it stopped and what is
 # left (its unticked checklist lines), and sends a phone push through a short `claude -p` with the
-# PushNotification tool where that tool is available. No tracking issue (or strategyRepo "none"): a log line
+# PushNotification tool where that tool is available. No tracking issue (or homeRepo "none"): a log line
 # instead of the comment.
 # At start it prints `optivem plugin: installed <v>, latest <v> on main` (version.sh --check --status) and a warning
 # line when the installed plugin is older (optivem/claude-skills#168).
@@ -115,7 +115,7 @@ notify() (
   if [ -n "$tracking" ]; then
     repo="${tracking%#*}" num="${tracking##*#}"
   else
-    repo="$(bash "$here/config.sh" --get strategyRepo . 2>/dev/null | tr -d '\r')"
+    repo="$(bash "$here/config.sh" --get homeRepo . 2>/dev/null | tr -d '\r')"
     [ -n "$repo" ] || repo="$(repo_of . 2>/dev/null)"
     if [ "$repo" != none ] && [ -n "$repo" ]; then
       num="$(gh api "repos/$repo/issues?state=open&per_page=30" \
@@ -134,7 +134,7 @@ notify() (
       echo "optivem: could not comment on $repo#$num (see $log)"
     fi
   else
-    echo "optivem: no tracking issue found (strategyRepo: ${repo:-unknown}); stop notice not posted"
+    echo "optivem: no tracking issue found (homeRepo: ${repo:-unknown}); stop notice not posted"
   fi
   local_cmd=(claude -p "Send exactly one push notification with the PushNotification tool, text: \"$msg\" If that tool is not available, do nothing. Do nothing else." --permission-mode auto --max-turns 3 --max-budget-usd 0.5)
   if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then local_cmd+=(--permission-prompts none); fi

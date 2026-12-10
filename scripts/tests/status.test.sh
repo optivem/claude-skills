@@ -146,8 +146,8 @@ for code in 3:"opted out (repoBoard: none)" 4:"no open board" 5:"board unreachab
 done
 unset STUB_BOARD_RC
 
-case="strategyRepo none"
-printf '{"statuses": {"inReview": "In Review"}, "actionsStatusCommand": "echo ok", "strategyRepo": "none"}\n' \
+case="homeRepo none"
+printf '{"statuses": {"inReview": "In Review"}, "actionsStatusCommand": "echo ok", "homeRepo": "none"}\n' \
   > "$repo/.claude/optivem.json"
 run; ok "[$case] exit 0 (got $rc)" "$rc"
 lacks "last-run"

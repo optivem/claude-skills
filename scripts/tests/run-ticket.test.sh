@@ -59,18 +59,18 @@ ok "body: start time" "$(bodyhas 'Started: 20' lastbody)"
 ok "body: checklist item" "$(bodyhas '- [ ] o/r#5 Export retry' lastbody)"
 ok "body: second item" "$(bodyhas '- [ ] o/r#6 Import' lastbody)"
 
-case="open: label there, strategyRepo, no session"
+case="open: label there, homeRepo, no session"
 printf 'Run\n' > "$STUB_DIR/labels"
-printf '{"strategyRepo":"o/hq"}' > "$HOME/.claude/optivem.json"
+printf '{"homeRepo":"o/hq"}' > "$HOME/.claude/optivem.json"
 run open implement
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "in the strategy repo (got $out)" "$([ "$out" = "o/hq#77" ]; echo $?)"
+ok "in the home repo (got $out)" "$([ "$out" = "o/hq#77" ]; echo $?)"
 ok "label not created again (case-insensitive)" "$([ "$(called 'POST repos/o/hq/labels')" -ne 0 ]; echo $?)"
 ok "session says not known" "$(bodyhas 'Session: not known' lastbody)"
 ok "title" "$(called 'title=Implement run')"
 
-case="open: strategyRepo none"
-printf '{"strategyRepo":"none"}' > "$HOME/.claude/optivem.json"
+case="open: homeRepo none"
+printf '{"homeRepo":"none"}' > "$HOME/.claude/optivem.json"
 run open unblock
 ok "exit 3 (got $rc)" "$([ "$rc" -eq 3 ]; echo $?)"
 ok "nothing created" "$([ "$(called 'issues')" -ne 0 ]; echo $?)"

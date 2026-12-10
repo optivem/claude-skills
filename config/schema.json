@@ -141,13 +141,13 @@
       "default": 5,
       "description": "Most /optivem:implement cycles scripts/morning.sh runs, each in a fresh claude -p session, before it stops (it stops earlier when a cycle ends with optivem-cycle: done or no-progress). morning.sh --once runs one."
     },
-    "strategyRepo": {
+    "homeRepo": {
       "type": [
         "string",
         "null"
       ],
       "pattern": "^([^/]+/[^/]+|none)$",
-      "description": "Private owner/repo for strategy, product, roadmap and client issues, and for the /optivem:implement tracking issue. null = no strategy routing; the tracking issue goes to the run's repo (with several, the first by repoPriority, else alphabetical). none = no strategy routing and no tracking issue."
+      "description": "owner/repo of the run records: the /optivem:implement tracking issue and the run tickets of implement, refine and unblock (optivem/claude-skills#434). Private when the runs cover private repos (their ticket titles show there). null = the run's repo (with several, the first by repoPriority, else alphabetical; with --scope the first of the repos file). none = no tracking issue and no run tickets."
     },
     "branchingStrategy": {
       "enum": [

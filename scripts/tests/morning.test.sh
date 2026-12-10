@@ -96,16 +96,16 @@ case="--once, continue"
 settings; run continue --once
 ok "no comment" "$(! ls "$STUB_DIR"/comment-* >/dev/null 2>&1; echo $?)"
 
-case="strategyRepo none"
-settings '"strategyRepo": "none"'; run continue
+case="homeRepo none"
+settings '"homeRepo": "none"'; run continue
 ok "no comment" "$(! ls "$STUB_DIR"/comment-* >/dev/null 2>&1; echo $?)"
 ok "says so" "$(grep -q 'no tracking issue found' <<<"$out"; echo $?)"
 ok "push still sent" "$([ -f "$STUB_DIR/push" ]; echo $?)"
 
-case="no Implement run issue in strategyRepo"
-settings '"strategyRepo": "o/none"'; run continue
+case="no Implement run issue in homeRepo"
+settings '"homeRepo": "o/none"'; run continue
 ok "no comment" "$(! ls "$STUB_DIR"/comment-* >/dev/null 2>&1; echo $?)"
-ok "says so" "$(grep -q 'no tracking issue found (strategyRepo: o/none)' <<<"$out"; echo $?)"
+ok "says so" "$(grep -q 'no tracking issue found (homeRepo: o/none)' <<<"$out"; echo $?)"
 
 case="--dry-run"
 settings; run continue --dry-run

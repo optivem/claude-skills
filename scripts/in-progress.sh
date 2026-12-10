@@ -4,7 +4,7 @@
 # Usage: in-progress.sh [-C <clone>] [--tracking <owner/repo|none>] [--ending <owner/repo#N>] [--recent <hours>]
 #                       [--me <login>] [--apply]
 #   -C <clone>          the clone whose board or status labels are read (default: the current directory)
-#   --tracking <repo>   where `Implement run` tracking issues live (default: the strategyRepo setting; null: the
+#   --tracking <repo>   where `Implement run` tracking issues live (default: the homeRepo setting; null: the
 #                       clone's repo; none: no tracking issues)
 #   --ending <ref>      the tracking issue of the run that is handing back now: its unticked tickets are no longer
 #                       being worked, so they count as stale, not live
@@ -64,7 +64,7 @@ list="$(tr -d '\r' <<<"$list")"
 
 [ -n "$me" ] || me="$(ghs api user --jq .login)" || die "could not read the current account (gh api user)"
 if [ -z "$tracking_set" ]; then
-  tracking="$(bash "$here/config.sh" --get strategyRepo "$top" 2>/dev/null | tr -d '\r' || true)"
+  tracking="$(bash "$here/config.sh" --get homeRepo "$top" 2>/dev/null | tr -d '\r' || true)"
   [ -n "$tracking" ] && [ "$tracking" != null ] || tracking="$(repo_of "$top")"
 fi
 

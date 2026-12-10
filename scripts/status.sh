@@ -19,7 +19,7 @@
 #                in the last 7 days, how many were reopened after closing and how many pipeline Bugs ("Pipeline red: "
 #                titles) filed in those days name one of them (#N); <refs> the reopened tickets and the Bugs, comma-
 #                separated (empty when none). `stability error <message>` when the events can't be read
-#   last-run  #<N>  <open|closed>  <ticked>/<boxes>  <title>   in the tracking repo (strategyRepo; none: no line)
+#   last-run  #<N>  <open|closed>  <ticked>/<boxes>  <title>   in the tracking repo (homeRepo; none: no line)
 #   run  <ref>  <ticked>/<total>  <stale|ok>  <kind>  <age>h  <title>   an open run ticket of the tracking repo (label `run`, run-ticket.sh runs, optivem/claude-skills#600); stale: no update for longer than the runStaleHours setting
 #   run-item  <run ref>  <done|open>  <ref>  <title and outcome>   a ticket on that run's checklist
 #   run  error  <message>                            the open runs couldn't be read
@@ -162,7 +162,7 @@ wait
 for ((i = 0; i < n; i++)); do cat "$out_dir/$i"; done
 
 # The last implement run, in the tracking repo.
-track="$(cfg_get strategyRepo "$dir")"
+track="$(cfg_get homeRepo "$dir")"
 [ "$track" = none ] && exit 0
 [ -n "$track" ] || track="$first_repo"
 # The open runs (one query), then the last run.
