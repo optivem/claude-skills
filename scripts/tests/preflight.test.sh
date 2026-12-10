@@ -2,7 +2,7 @@
 # Tests for scripts/preflight.sh with `gh`, `claude` and `curl` stubbed on PATH (no network). Run: bash scripts/tests/preflight.test.sh
 # Covers: scripts/board.sh scripts/deny-rules.sh scripts/version.sh scripts/migrate.sh scripts/migrations/
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
-# Status line: native issue statuses, a warn while old status labels wait for /optivem:migrate (optivem/claude-skills#259).
+# Status line: native issue statuses, a warn while old status labels wait for /optivem:setup (optivem/claude-skills#259).
 # Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181). Pipeline-bug line: missing or stale caller (optivem/claude-skills#527).
 # Sonar-caller line: missing or stale sonar-findings caller in a sonar.enabled repo (optivem/claude-skills#619).
 # Toolchain lines: only in a cloud session (optivem/claude-skills#185); a missing one's hosts probed (optivem/claude-skills#212);
@@ -117,7 +117,7 @@ SH
 chmod +x "$tmp/bin/gh"
 STUB_LATEST=2.1.0 run
 check "old status labels: no open-list line" '! grep -q "open list" <<<"$out"'
-check "old status labels: one warn naming the pending migration (optivem/claude-skills#259)" '[ "$(grep -c "^warn statuses a/b: migration(s) pending: 001-status-labels; fix: /optivem:migrate" <<<"$out")" -eq 1 ]'
+check "old status labels: one warn naming the pending migration (optivem/claude-skills#259)" '[ "$(grep -c "^warn statuses a/b: migration(s) pending: 001-status-labels; fix: /optivem:setup" <<<"$out")" -eq 1 ]'
 STUB_NO_STATUS_LABELS=1 STUB_LATEST=2.1.0 run
 check "no status labels: ok native statuses line" 'grep -qx "ok statuses a/b: native issue statuses" <<<"$out"'
 check "no board line" '! grep -q "^[a-z]* board " <<<"$out"'
@@ -502,6 +502,8 @@ cat > "$tmp/bin/gh" <<'SH'
 case "$*" in
   *repos/a/b/labels/deferred*) [ -z "${STUB_PARKED:-}" ] ;;
   *repos/a/b/labels/parked*) [ -n "${STUB_PARKED:-}" ] ;;
+  *repos/a/b/labels*) [ -z "${STUB_DRIFT_STATUS:-}" ] || printf '%s
+' "status: backlog" ;;
   *) exit 1 ;;
 esac
 SH
@@ -520,6 +522,8 @@ mkdir -p "$repo/.claude" "$repo/.github/workflows"; printf '{"sonar":{"enabled":
 drift
 check "--drift, sonar on without the caller: one sonar-caller line" 'grep -q "^drift sonar-caller repo: sonar.enabled is on but .github/workflows/sonar-findings.yml is missing" <<<"$out"'
 rm -rf "$repo/.claude/optivem.json" "$repo/.github"
+STUB_DRIFT_STATUS=1 drift
+check "--drift, old status labels: one migrate line (optivem/claude-skills#672)" '[ "$(grep -c "^drift migrate repo: migration(s) pending: 001-status-labels" <<<"$out")" -eq 1 ]'
 
 echo "preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

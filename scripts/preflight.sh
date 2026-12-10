@@ -24,7 +24,7 @@
 #
 # Checks (the plugin line first): settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
 # gh login and token scopes (REST), push access per repo, native statuses (`statuses` line: a `warn` while a
-# /optivem:migrate migration is pending, optivem/claude-skills#259; no GitHub project, optivem/claude-skills#281),
+# /optivem:setup migration is pending, optivem/claude-skills#259; no GitHub project, optivem/claude-skills#281),
 # the commit/sync/close allow rules and one per custom commitCommand/syncCommand (~/.claude/settings.json or
 # <repo>/.claude/settings*.json; missing: `info`, never asked, since /optivem:setup writes them once per computer,
 # optivem/claude-skills#200, #234), the `deferred` label per repo, the branch ruleset of a public trunk-based repo (`ruleset.sh --check`:
@@ -356,6 +356,17 @@ if $drift_mode; then
       missing) echo "drift sonar-caller $name: sonar.enabled is on but .github/workflows/sonar-findings.yml is missing" ;;
       stale\ *) echo "drift sonar-caller $name: the sonar-findings caller is stale (${sc#stale })" ;;
     esac
+    # Pending one-time migrations of the new version (optivem/claude-skills#672); setup applies them (#673).
+    if [ -n "$slug" ]; then
+      mg_rc=0; mg="$(bash "$here/migrate.sh" list -C "$top" 2>&1)" || mg_rc=$?; mg="${mg//$''/}"
+      if [ "$mg_rc" -ne 0 ]; then
+        # A failed check is not "nothing to migrate": say so (fail loud).
+        echo "drift migrate $name: could not check for pending migrations (migrate.sh list exit $mg_rc: $(tail -n1 <<<"$mg"))"
+      else
+        mg="$(grep '^pending ' <<<"$mg" | awk '{ print $3 }' | tr -d ':' | paste -sd, - | sed 's/,/, /g')"
+        [ -z "$mg" ] || echo "drift migrate $name: migration(s) pending: $mg (bash scripts/migrate.sh show -C $top; setup applies them)"
+      fi
+    fi
   done
   exit 0
 fi
@@ -550,7 +561,7 @@ for d in "${dirs[@]}"; do
     else
       pend="$(grep '^pending ' <<<"$pend" | awk '{ print $3 }' | tr -d ':' | paste -sd, - | sed 's/,/, /g')"
       if [ -z "$pend" ]; then ok "statuses $name: native issue statuses"
-      else warn "statuses $name: migration(s) pending: $pend; fix: /optivem:migrate"; fi
+      else warn "statuses $name: migration(s) pending: $pend; fix: /optivem:setup"; fi
     fi
   fi
 
