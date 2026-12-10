@@ -13,6 +13,9 @@
 #                {"clone","step":"sync"|"pipelines"|"board","rc":N,"out":"<its output>"} to the result file (its first
 #                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is sync.sh's: aborted, never resolved, that clone's
 #                rc not 0. Exit 0 every sync passed, 1 one failed (the other clones go on). Run it in the background.
+#                A stale plugin copy stops it first (optivem/claude-skills#707): `version.sh --check` runs before anything
+#                else and, on exit 3, its line is printed and written to the result file as {"step":"stale","rc":3,"out"}
+#                then {"step":"end"}; nothing is synced and it exits 3 (a --wait then exits 1).
 #   --wait       block until that clone's steps are in the result file (or the end line), print its lines; exit 0 its
 #                sync passed (its lane can start while the other clones are still syncing), 1 it failed or is missing
 # Prints one JSON line per ticket:
@@ -68,6 +71,7 @@ usage() { sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 
 # --start / --wait (optivem/claude-skills#581): stubs in scripts/tests/prework.test.sh
 sync_sh="${OPTIVEM_SYNC_SH:-$here/sync.sh}" pbugs_sh="${OPTIVEM_PIPELINE_BUGS_SH:-$here/pipeline-bugs.sh}" board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"
+version_sh="${OPTIVEM_VERSION_SH:-$here/version.sh}"
 run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"
 append() {  # append one line to the result file under a mkdir lock, so parallel steps never interleave
   local f="$1" line="$2" n=0
@@ -89,6 +93,14 @@ if [ "${1:-}" = --start ]; then
   [ "${1:-}" = --no-lists ] && { lists=false; shift; }
   [ $# -gt 0 ] || usage
   for c in "$@"; do [ -d "$c" ] || die "no such clone: $c"; done
+  vrc=0; vout="$(bash "$version_sh" --check 2>&1)" || vrc=$?
+  if [ "$vrc" -eq 3 ]; then  # a stale plugin copy: version-first, before any sync (optivem/claude-skills#707)
+    vout="$(tr -d '\r' <<<"$vout")"; printf '%s\n' "$vout"
+    rmdir "$f.lock" 2>/dev/null || true
+    jq -nc --arg o "$vout" '{step: "stale", rc: 3, out: $o}' > "$f" || die "can't write $f"
+    append "$f" '{"step":"end"}'
+    exit 3
+  fi
   rmdir "$f.lock" 2>/dev/null || true
   jq -nc --argjson l "$lists" '{step: "start", lists: $l}' > "$f" || die "can't write $f"
   pids=()

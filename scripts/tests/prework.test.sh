@@ -244,6 +244,8 @@ case "$1" in *slow) sleep 3; echo "slow: up to date" ;; *bad) echo "bad: rebase 
 SH
 printf '#!/usr/bin/env bash\necho "o/r#7 Pipeline red: ci"\n' > "$tmp/bin/stub-pbugs.sh"
 printf '#!/usr/bin/env bash\necho "{\\"number\\":1,\\"workable\\":true}"\n' > "$tmp/bin/stub-board.sh"
+printf '#!/usr/bin/env bash\n[ "${1:-}" = --check ] || exit 1\nif [ -f "%s/stale" ]; then echo "optivem plugin 1.0.0 is loaded (2.0.0 installed): a newer version is out"; exit 3; fi\n' "$tmp/st" > "$tmp/bin/stub-version.sh"
+export OPTIVEM_VERSION_SH="$tmp/bin/stub-version.sh"
 export OPTIVEM_SYNC_SH="$tmp/bin/stub-sync.sh" OPTIVEM_PIPELINE_BUGS_SH="$tmp/bin/stub-pbugs.sh" OPTIVEM_BOARD_SH="$tmp/bin/stub-board.sh"
 res="$tmp/st/start.jsonl"
 bash "$scripts/prework.sh" --start "$res" "$tmp/st/fast" "$tmp/st/slow" "$tmp/st/bad" >/dev/null 2>&1 & spid=$!
@@ -261,6 +263,17 @@ bash "$scripts/prework.sh" --start "$res" --no-lists "$tmp/st/fast" >/dev/null 2
 ok "--start --no-lists: only the sync" "$([ "$rc" -eq 0 ] && [ "$(jq -s 'map(select(.clone)) | map(.step)' -c "$res")" = '["sync"]' ]; echo $?)"
 PREWORK_WAIT_TRIES=2 bash "$scripts/prework.sh" --wait "$tmp/st/none.jsonl" "$tmp/st/fast" >/dev/null 2>&1; rc=$?
 ok "--wait: a result file that never comes times out, exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
+
+# A stale plugin copy (optivem/claude-skills#707): version.sh --check exits 3: its line, exit 3, nothing synced.
+touch "$tmp/st/stale"; rm -f "$tmp/st/synced"
+printf '#!/usr/bin/env bash\ntouch "%s/st/synced"\n' "$tmp" > "$tmp/bin/stub-sync2.sh"
+res2="$tmp/st/stale.jsonl"
+out="$(OPTIVEM_SYNC_SH="$tmp/bin/stub-sync2.sh" bash "$scripts/prework.sh" --start "$res2" "$tmp/st/fast" 2>&1)"; rc=$?
+ok "--start on a stale copy: exit 3 with the version line (got $rc: $out)" "$([ "$rc" -eq 3 ] && grep -q 'is loaded' <<<"$out"; echo $?)"
+ok "--start on a stale copy: nothing synced, only the stale and end lines recorded" "$([ ! -f "$tmp/st/synced" ] && [ "$(jq -sc 'map(.step)' "$res2")" = '["stale","end"]' ]; echo $?)"
+bash "$scripts/prework.sh" --wait "$res2" "$tmp/st/fast" >/dev/null 2>&1; rc=$?
+ok "--wait on a stale start: exit 1 at once" "$([ "$rc" -eq 1 ]; echo $?)"
+rm -f "$tmp/st/stale"
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
