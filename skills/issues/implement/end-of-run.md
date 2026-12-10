@@ -9,10 +9,10 @@ The user refines in one session (`/optivem:refine`, present) while this run work
 After each round (every ticket taken in steps 2 to 4 is finished, deferred, skipped or blocked; no worker running; the tracking issue updated), decide with one call, started with the Bash tool's `run_in_background: true` (it may wait up to 30 minutes, longer than a foreground call may take; the session is told when it ends, and does nothing else meanwhile):
 
 ```bash
-bash "$S/await-ready.sh" -C <clone dir> --closed <tickets closed this round> --left <tickets of this round left unfinished: failed or blocked> --tokens <this run's measured tokens so far> --tickets <tickets worked so far>
+bash "$S/await-ready.sh" -C <clone dir> --closed <tickets closed this round> --left <tickets of this round left unfinished: failed or blocked> --skipped <tickets the round's pre-work skipped> --tokens <this run's measured tokens so far> --tickets <tickets worked so far>
 ```
 
-(`--tokens` and `--tickets` only when an `Agent` result reported tokens; several repos: one call per repo in scope, in parallel, the first `work:` line wins.) It reads the ready queue the way `gate.sh implement` does, at once and then every minute, and prints one line:
+(`--skipped` so a ticket pre-work skips never counts as work and the loop never spins on it, optivem/claude-skills#601; whether the loop goes on or ends is the script's line, never the orchestrator's own judgment. `--tokens` and `--tickets` only when an `Agent` result reported tokens; several repos: one call per repo in scope, in parallel, the first `work:` line wins.) It reads the ready queue the way `gate.sh implement` does, at once and then every minute, and prints one line:
 
 - `work: <why>`: a ticket arrived: go back to step 2 (pre-work checks, claim, tracking checklist: add the new tickets to the same tracking issue) for the ready queue as it is now. The pipelines step is not run again.
 - `stop no-progress: <why>`: the round closed nothing while some of its tickets were left (all failed or blocked): they are not retried, the loop stops.
