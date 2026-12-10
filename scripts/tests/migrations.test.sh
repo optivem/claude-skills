@@ -2,7 +2,8 @@
 # Tests for the migrations under scripts/migrations/ with `gh` stubbed (optivem/claude-skills#258):
 # 001-status-labels.sh: pending while `status: *` labels exist; show names the issues; apply sets each open issue's
 # native status and deletes the labels; an unknown status label stops it. 002-removed-settings.sh drops the removed
-# settings keys from both settings files. No network.
+# settings keys from both settings files. 003-deferred-to-stuck.sh relabels the tickets a plugin run deferred (label
+# event plus its Not refined/Deferred comment) and leaves the user's. No network.
 # Covers: scripts/migrations/
 # Run: bash scripts/tests/migrations.test.sh
 set -uo pipefail
@@ -89,6 +90,42 @@ case="002 check after apply"; run2 check
 ok "nothing left (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
 case="002 invalid JSON"; printf '{' > "$tmp/repo/.claude/optivem.json"; run2 check
 ok "exit 3 (got $rc)" "$([ "$rc" -eq 3 ]; echo $?)"
+
+# 003-deferred-to-stuck.sh (optivem/claude-skills#655): plugin-deferred tickets become stuck, the user's own keep deferred.
+# #5: label by me + a "Not refined" comment by me 30 s later (the plugin's); #6: label only (the user's); #7: the comment
+# is by someone else; #8: the comment is a day later.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_DIR/calls"
+all="$*"; f="${all##*--jq }"
+ev() { jq -nc --arg t "$1" --arg a "$2" '[{event:"labeled",label:{name:"deferred"},created_at:$t,actor:{login:$a}},{event:"assigned",created_at:$t}]'; }
+cm() { jq -nc --arg t "$1" --arg u "$2" --arg b "$3" '[{created_at:$t,user:{login:$u},body:$b}]'; }
+case "$*" in
+  *"-X POST repos/o/r/issues/"*|*"-X DELETE repos/o/r/issues/"*) echo '{}' ;;
+  *"repos/o/r/issues -f state=open -f labels=deferred"*) echo '[{"number":5,"title":"five"},{"number":6,"title":"six"},{"number":7,"title":"seven"},{"number":8,"title":"eight"},{"number":9,"title":"a pr","pull_request":{}}]' | jq -r "$f" ;;
+  *"issues/5/events"*) ev 2026-01-01T10:00:00Z me | jq -r "$f" ;;
+  *"issues/5/comments"*) cm 2026-01-01T10:00:30Z me "Not refined: big, not split." | jq -r "$f" ;;
+  *"issues/6/events"*) ev 2026-01-01T10:00:00Z me | jq -r "$f" ;;
+  *"issues/6/comments"*) echo '[]' | jq -r "$f" ;;
+  *"issues/7/events"*) ev 2026-01-01T10:00:00Z me | jq -r "$f" ;;
+  *"issues/7/comments"*) cm 2026-01-01T10:00:30Z other "Not refined: x" | jq -r "$f" ;;
+  *"issues/8/events"*) ev 2026-01-01T10:00:00Z me | jq -r "$f" ;;
+  *"issues/8/comments"*) cm 2026-01-02T10:00:00Z me "Deferred: x" | jq -r "$f" ;;
+  *) echo "gh stub: unexpected: $*" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"
+m="$scripts/migrations/003-deferred-to-stuck.sh"
+run3() { rm -f "$STUB_DIR/calls"; out="$(bash "$m" "$1" o/r "$tmp" 2>&1)"; rc=$?; }
+case="003 check"; run3 check
+ok "pending (got $rc)" "$rc"
+ok "names only #5" "$([ "$out" = '1 ticket(s) the plugin deferred: #5' ]; echo $?)"
+case="003 show"; run3 show
+ok "lists #5, writes nothing" "$([ "$out" = 'relabel #5 deferred -> stuck: five' ] && ! grep -qE 'POST|DELETE' "$STUB_DIR/calls"; echo $?)"
+case="003 apply"; run3 apply
+ok "exit 0 (got $rc)" "$rc"
+ok "lists it for the user" "$(grep -qx 'relabelled o/r#5 deferred -> stuck: five' <<<"$out"; echo $?)"
+ok "stuck added, deferred removed, comment posted on #5 only" "$(grep -qF 'POST repos/o/r/issues/5/labels -f labels[]=stuck' "$STUB_DIR/calls" && grep -qF 'DELETE repos/o/r/issues/5/labels/deferred' "$STUB_DIR/calls" && grep -qF 'POST repos/o/r/issues/5/comments' "$STUB_DIR/calls" && ! grep -E 'POST|DELETE' "$STUB_DIR/calls" | grep -qE 'issues/(6|7|8)/'; echo $?)"
 
 echo "migrations: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
