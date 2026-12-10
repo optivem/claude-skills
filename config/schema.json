@@ -22,58 +22,6 @@
       ],
       "description": "auto = use the repo's first open linked GitHub project as its board (skipped when there is none). none = this repo opts out: skills never read or move items on any board."
     },
-    "statusSource": {
-      "enum": [
-        "auto",
-        "board",
-        "labels"
-      ],
-      "description": "Where issue statuses live. auto = the repo board when one exists and is reachable, otherwise status labels. board = the repo board only (board steps are skipped without one). labels = issue labels `status: <role>` (e.g. status: ready, status: in-progress) for the roles set in statuses, over REST with no token. With a board in use, labels are never written."
-    },
-    "statuses": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Status option names on the repo board, by role. backlog and ready may be the same status.",
-      "properties": {
-        "backlog": {
-          "type": "string",
-          "description": "Where new issues land."
-        },
-        "ready": {
-          "type": "string",
-          "description": "Refined issues that can be started (Todo), in board order: /optivem:refine moves each refined ticket here, /optivem:implement takes only these. There is no selected role: a ticket not refined yet stays in backlog."
-        },
-        "inProgress": {
-          "type": "string",
-          "description": "Work in progress."
-        },
-        "done": {
-          "type": "string",
-          "description": "Finished work."
-        },
-        "inReview": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Optional. Code review: where /optivem:implement moves an issue when its work is done and a person reviews the code, before acceptance. null = no review step."
-        },
-        "inAcceptance": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Optional. Where implement moves an issue once its commits are pushed, while the pipeline runs the acceptance tests; /optivem:implement stops there and the pipeline or a person moves it on. null = no acceptance step."
-        },
-        "inQa": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Optional. Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by pipeline automation, not by /optivem:implement; a person sets done. null = no QA step."
-        }
-      }
-    },
     "dependencyBoard": {
       "type": [
         "integer",
@@ -251,9 +199,18 @@
       "additionalProperties": false,
       "description": "Minutes between the scheduled loop wake-ups (scripts/loop-jobs.sh, /optivem:setup --loops)",
       "properties": {
-        "triage": { "type": "integer", "minimum": 1 },
-        "refine": { "type": "integer", "minimum": 1 },
-        "implement": { "type": "integer", "minimum": 1 }
+        "triage": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "refine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "implement": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "triage": {
@@ -261,10 +218,26 @@
       "additionalProperties": false,
       "description": "Limits of /optivem:triage and the in-progress check",
       "properties": {
-        "fullPassDays": { "type": "integer", "minimum": 1, "description": "A full triage pass is due when the last full pass is older than this many days (scripts/triage-set.sh)" },
-        "staleP3Days": { "type": "integer", "minimum": 1, "description": "An untouched P3 is proposed for closing after this many days" },
-        "maxP0": { "type": "integer", "minimum": 0, "description": "Triage warns when more than this many P0 issues are open" },
-        "staleInProgressHours": { "type": "integer", "minimum": 1, "description": "A ticket marked in progress with no commit or claim in this many hours is stale (scripts/in-progress.sh)" }
+        "fullPassDays": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "A full triage pass is due when the last full pass is older than this many days (scripts/triage-set.sh)"
+        },
+        "staleP3Days": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "An untouched P3 is proposed for closing after this many days"
+        },
+        "maxP0": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Triage warns when more than this many P0 issues are open"
+        },
+        "staleInProgressHours": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "A ticket marked in progress with no commit or claim in this many hours is stale (scripts/in-progress.sh)"
+        }
       }
     },
     "implement": {
@@ -272,8 +245,16 @@
       "additionalProperties": false,
       "description": "Limits of /optivem:implement",
       "properties": {
-        "maxRetries": { "type": "integer", "minimum": 0, "description": "Fixes of a confirmed review finding (retries) before the ticket is deferred" },
-        "maxTickets": { "type": "integer", "minimum": 1, "description": "Most tickets one session's run finishes (closed or deferred) before it hands off to a fresh session at the next clean boundary" }
+        "maxRetries": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Fixes of a confirmed review finding (retries) before the ticket is deferred"
+        },
+        "maxTickets": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Most tickets one session's run finishes (closed or deferred) before it hands off to a fresh session at the next clean boundary"
+        }
       }
     },
     "largeContextTokens": {
@@ -286,10 +267,26 @@
       "additionalProperties": false,
       "description": "Expected tokens per unit of work, the yardstick of scripts/token-budget.sh (over 2x is a plugin gap)",
       "properties": {
-        "triage": { "type": "integer", "minimum": 1, "description": "Per ticket in the triage set" },
-        "refine": { "type": "integer", "minimum": 1, "description": "Per refine candidate" },
-        "implement": { "type": "integer", "minimum": 1, "description": "Per implement ticket" },
-        "subagent": { "type": "integer", "minimum": 0, "description": "Start-up cost added when the work runs in a helper subagent" }
+        "triage": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per ticket in the triage set"
+        },
+        "refine": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per refine candidate"
+        },
+        "implement": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per implement ticket"
+        },
+        "subagent": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Start-up cost added when the work runs in a helper subagent"
+        }
       }
     },
     "largeChange": {

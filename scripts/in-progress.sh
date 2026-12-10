@@ -14,7 +14,7 @@
 #   --apply             return each stale ticket: unassign the current account, move it to its target status (a
 #                       shipped one is left as it is: implement checks its code-side Done when and closes it; a
 #                       CI-only or Sonar-only item is met at the push, never re-verified, #628)
-# Reads the tickets with board.sh list inProgress --json (board or label mode) and prints one line each:
+# Reads the tickets with board.sh list inProgress --json (native statuses) and prints one line each:
 #   live <ref> - <reason> - <title>            in flight, left to implement: unticked in an open tracking issue, its
 #                                             ref in the clone's uncommitted diff, or a commit or claim in --recent
 #   shipped <ref> <sha> - <reason> - <title>

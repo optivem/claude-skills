@@ -13,7 +13,7 @@ ok() {  # $1 description, $2 condition result
 run() { printf '%s\n' "$1" > "$tmp/s.json"; err="$(bash "$scripts/config.sh" --validate "$tmp/s.json" 2>&1)"; rc=$?; }
 
 case=valid
-run '{"statuses":{"inReview":"In Review"},"refineLimit":10,"queueLimit":null}'
+run '{"sonar":{"enabled":true},"refineLimit":10,"queueLimit":null}'
 ok "exit 0" "$([ "$rc" -eq 0 ]; echo $?)"
 
 case=defaults
@@ -25,10 +25,11 @@ run '{"nope":1}'
 ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
 ok "names the unknown key" "$(grep -q 'unknown key "nope"' <<<"$err"; echo $?)"
 
-case=removed-selected
-run '{"statuses":{"selected":"Selected","inReview":"In Review"}}'
+case=removed-statuses
+run '{"statuses":{"inReview":"In Review"},"statusSource":"labels"}'
 ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
-ok "says removed and how to fix" "$(grep -q '^\$\.statuses\.selected: removed in 2\.7\.0.*delete it' <<<"$err"; echo $?)"
+ok "statuses: says removed, names /optivem:migrate (optivem/claude-skills#259)" "$(grep -q '^\$\.statuses: removed.*native.*/optivem:migrate' <<<"$err"; echo $?)"
+ok "statusSource: says removed, names /optivem:migrate" "$(grep -q '^\$\.statusSource: removed.*native.*/optivem:migrate' <<<"$err"; echo $?)"
 ok "not reported as unknown" "$(grep -q 'unknown key' <<<"$err"; [ $? -ne 0 ]; echo $?)"
 
 case=removed-strategyRepo

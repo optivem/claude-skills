@@ -19,8 +19,8 @@
 #               per-candidate reads and the cut, and are printed last with a 4th column `unchanged` and a 5th, the
 #               questions stored for them (a JSON array of {"s": "later|deferred|open", "t": text}). A list or
 #               fingerprint read that fails sets nothing aside (stderr says so).
-# Source: `board.sh list intake --json` (optivem/claude-skills#387: the Backlog items plus board items with no Status and
-# open issues not on the board; label mode: the backlog) (board or label mode); when it exits 3, 4 or 5 (no board: opted out, none,
+# Source: `board.sh list intake --json` (optivem/claude-skills#387: the Backlog issues plus the open issues with no
+# native status); when it exits 3, 4 or 5 (no board: opted out, none,
 # unreachable), `priority.sh open-list` instead, which has no status, so tickets already refined are not dropped here.
 # Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title> (an unchanged one: + `unchanged` + its questions). None: no output, exit 0. Reasons:
 # "split parent (N open sub-issues)", "blocked by <owner/repo#M>" (an open issue outside the run), "blocked by <ref>,

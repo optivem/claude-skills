@@ -2,16 +2,6 @@
   "$schema": "./schema.json",
   "workspaceRoot": null,
   "repoBoard": "auto",
-  "statusSource": "auto",
-  "statuses": {
-    "backlog": "Backlog",
-    "ready": "Ready",
-    "inProgress": "In Progress",
-    "done": "Done",
-    "inReview": null,
-    "inAcceptance": null,
-    "inQa": null
-  },
   "dependencyBoard": null,
   "repoPriority": null,
   "queueLimit": null,

@@ -4,9 +4,8 @@
 # your pipeline workflows under workflow_run.workflows.
 #
 # Needs the repo secret ANTHROPIC_API_KEY (each run is billed to it; the budget cap below bounds one run).
-# Optional OPTIVEM_PROJECT_TOKEN (classic PAT: repo + project) lets the run see and move the repo board: the
-# default GITHUB_TOKEN can't see projects, so without it use status labels (statusSource "labels" or "auto" with
-# the status: labels, /optivem:setup) or the run works the open list by priority label. The run has no user
+# Ticket statuses are native issue statuses, which the default GITHUB_TOKEN reads and sets (optivem/claude-skills#259).
+# The run has no user
 # settings: the repo's .claude/optivem.json is all it reads. The last step logs the plugin version the run used and
 # the latest on main, with a warning annotation when they differ (optivem/claude-skills#168).
 name: Implement issues

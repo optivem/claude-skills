@@ -5,17 +5,16 @@ Every setting has a default, and you override only what you need, in two JSON fi
 1. `~/.claude/optivem.json`: your own defaults, for every repo.
 2. `<repo>/.claude/optivem.json`: overrides for that one repo.
 
-Later wins, key by key: plugin defaults ([`config/defaults.json`](../config/defaults.json)), then your file, then the repo's file. Nested objects such as `statuses` merge per key, so a repo can override one status and keep the rest. The schema is in [`config/schema.json`](../config/schema.json); add `"$schema"` pointing at it for editor completion. Skills read the effective settings with [`scripts/config.sh`](../scripts/config.sh), which you can run yourself to check them:
+Later wins, key by key: plugin defaults ([`config/defaults.json`](../config/defaults.json)), then your file, then the repo's file. Nested objects such as `sonar` merge per key, so a repo can override one value and keep the rest. The schema is in [`config/schema.json`](../config/schema.json); add `"$schema"` pointing at it for editor completion. Skills read the effective settings with [`scripts/config.sh`](../scripts/config.sh), which you can run yourself to check them:
 
 ```bash
 bash <plugin-dir>/scripts/config.sh [repo-dir]
 ```
 
-Example `~/.claude/optivem.json` for an Inbox / Next / Now / In Review / Done board and a custom commit tool:
+Example `~/.claude/optivem.json` for a custom commit tool:
 
 ```json
 {
-  "statuses": { "backlog": "Inbox", "ready": "Next", "inProgress": "Now", "inReview": "In Review" },
   "commitCommand": "gh my-tool commit",
   "syncCommand": "gh my-tool sync",
   "actionsStatusCommand": "gh my-tool actions status",
@@ -27,7 +26,7 @@ Example `~/.claude/optivem.json` for an Inbox / Next / Now / In Review / Done bo
 
 **Which repos a run covers** is not a setting: with no flag, the repos of the home repo's `scope.json`, else the current repo; `--repo a,b` (or `--repo a --repo b`) names them; `--workspace` takes every repo of the workspace, and `--repo` wins when both are given. To keep a repo out of runs (e.g. a review queue that `/optivem:implement` must never work), leave it out of `scope.json`; see [Scope flags](../skills/issues/shared-rules.md#scope-flags).
 
-`/optivem:setup` writes these files for you. When the repo has no linked board, it offers to create one: you keep or drop each proposed status (Backlog, Ready, In Progress and Done, plus the optional In Review, In Acceptance and In QA; it recommends what your other repos' boards use). It then creates the project, sets its Status options, links it to the repo, puts the open issues in Backlog (and on the `dependencyBoard`, if set) and writes any statuses that differ from your own file into the repo's file. Switch on the project's "Item closed" → Done workflow yourself, at `<project url>/workflows`: GitHub has no API for it. The other choices are [status labels](how-it-works.md#status-labels) (no board and no token: it creates the `status:` labels), no statuses: triage still classifies and proposes closes (it closes only on your yes), and issues are solved straight from the open list (`repoBoard: "none"` with `statusSource: "board"`), or skip for now.
+`/optivem:setup` writes these files for you. Ticket status is GitHub's native issue status (Backlog, Todo, In progress, In review, Done; optivem/claude-skills#259), so there is nothing to set for it; old `status: <role>` labels and the removed `statusSource` and `statuses` keys are moved over by `/optivem:migrate`.
 
 Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue that the skills must not touch:
 
@@ -39,8 +38,6 @@ Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue t
 |---|---|---|
 | `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that `--workspace`, `--all` and cross-repo work cover |
 | `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
-| `statusSource` | `"auto"` | Where statuses live. `"auto"`: the repo board when one exists and is reachable, otherwise `status: <role>` labels. `"board"`: the board only (board steps are skipped without one). `"labels"`: always labels (see [Status labels](how-it-works.md#status-labels)) |
-| `statuses` | `{ "backlog": "Backlog", "ready": "Ready", "inProgress": "In Progress", "inReview": null, "inAcceptance": null, "inQa": null, "done": "Done" }` | Status names on the repo board, by role (see [The board workflow](how-it-works.md#the-board-workflow)). A name missing from the board is an error, never skipped silently |
 | `branchingStrategy` | `"trunk-based"` | How work reaches `main`; see the table below |
 | `allowedBranches` | `[]`: only the default branch | Trunk-based repos only: branch-name globs (e.g. `["rehearsal/*"]`) that may be created and pushed. [`scripts/ruleset.sh`](../scripts/ruleset.sh) writes them into the branch ruleset's exclude list (as `refs/heads/<glob>`, next to the default branch) and the `guard-branch.sh` hook lets a matching branch through. `*` also matches `/` in the hook, while GitHub's ruleset `*` stops at `/` (use `**` there); prefer a single-level glob such as `rehearsal/*`. |
 | `commitCommand` | `null`: [`scripts/commit.sh`](../scripts/commit.sh) (stage the given paths, commit, then pull and push per `branchingStrategy`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |

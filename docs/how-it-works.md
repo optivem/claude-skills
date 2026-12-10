@@ -110,27 +110,23 @@ Without your computer on, `templates/workflows/implement.yml` runs `/optivem:imp
 
 - **Secret**: `ANTHROPIC_API_KEY` under the repo's Actions secrets. Runs are billed to that key.
 - **Limits**: one cycle per run, capped at `--max-turns 200` and `--max-budget-usd 10` (change them in `claude_args`; the budget is an estimate that includes subagents and can overshoot), 120 minutes, one run at a time. Tools are pre-allowed (`--permission-mode dontAsk`), so nothing waits on a prompt.
-- **Board**: the default `GITHUB_TOKEN` can't see GitHub projects, so the run finds no board. Use [status labels](#status-labels) (`statusSource` `"labels"`, or `"auto"` with the labels), or add the `OPTIVEM_PROJECT_TOKEN` secret (classic PAT: `repo` + `project`), which the workflow then uses for `gh`, git and the board; without either it works the open list by priority label.
+- **Statuses**: native issue statuses over REST work with the default `GITHUB_TOKEN`; no project token is needed.
 - **Settings**: the run has no `~/.claude/optivem.json`; it reads only the repo's `.claude/optivem.json`.
 - **Plugin version**: the last step logs `optivem plugin: installed <v>, latest <v> on main`, with a warning annotation when the run used an older version than `main`.
 
 Check it once with **Run workflow** on the Actions tab and read the tracking issue it posts.
 
-## The board workflow
+## The status workflow
 
-A repo's board is its first open linked GitHub project. Its `Status` field plays these roles, named by the `statuses` setting, in board order:
+A ticket's status is GitHub's native issue status (optivem/claude-skills#259), read and set over REST (`scripts/board.sh`), so it needs no project and no token scope and works from phone and web sessions too. The flow is fixed; each role maps to one status:
 
-| Role | Default | What happens there |
+| Role | Status | What happens there |
 |---|---|---|
-| `backlog` | Backlog | New issues land here (`/optivem:create`); not refined yet. `/optivem:triage` sorts it by priority |
-| `ready` | Ready | Refined and selected for development (GitHub's native **Todo**), in board order: `/optivem:refine` moves each ticket here once its Done when, open questions and split are settled, placed by priority |
-| `inProgress` | In Progress | `/optivem:implement` with no arguments takes only the `ready` queue and moves each issue here while working |
-| `inReview` (optional) | none | Code review: where `/optivem:implement` moves an issue when its work is done and waits for a person to review the code. On trunk-based repos review usually happens inside In Progress, so leave it off |
-| `inAcceptance` (optional) | none | Where `/optivem:implement` moves an issue once its commits are pushed, while the pipeline runs the acceptance tests. `implement` stops there: gh-optivem's pipeline or a person moves it on |
-| `inQa` (optional) | none | Manual testing after acceptance (functional, exploratory, sign-off). Usually reached by a pipeline workflow; a person sets Done |
-| `done` | Done | Closed work |
-
-How a ticket moves, and which command moves it (the optional waiting states are dashed):
+| `backlog` | Backlog | New issues land here (`/optivem:create`); not refined yet (an open issue with no status counts as backlog). `/optivem:triage` sorts it by priority |
+| `ready` | Todo | Refined and selected for development: `/optivem:refine` moves each ticket here once its Done when, open questions and split are settled; `/optivem:implement` takes only these, by priority label, then oldest |
+| `inProgress` | In progress | `/optivem:implement` moves each issue here while working |
+| `inReview` | In review | Code review under a PR strategy: the work is done and waits for a person |
+| `done` | Done | Closed work (`close.sh` sets it) |
 
 ```mermaid
 stateDiagram-v2
@@ -138,46 +134,26 @@ stateDiagram-v2
     [*] --> Backlog: /optivem:create
     Backlog --> Backlog: /optivem:triage (priority, labels)
     Backlog --> Done: /optivem:triage closes done, obsolete, duplicate (each only after your yes)
-    Backlog --> Ready: /optivem:refine (questions answered, Done when, split)
-    Ready --> InProgress: /optivem:implement claims it
+    Backlog --> Todo: /optivem:refine (questions answered, Done when, split)
+    Todo --> InProgress: /optivem:implement claims it
     InProgress --> Backlog: stuck (a decision, a refused commit, not refined)
     InProgress --> Done: gate passed, auto-close
-    InProgress --> InReview: optional
-    InReview --> InAcceptance: optional
-    InProgress --> InAcceptance: optional
-    InAcceptance --> InProgress: acceptance failed
-    InAcceptance --> InQa: acceptance passed
-    InAcceptance --> Done: passed, no QA
-    InQa --> Done: a person
+    InProgress --> InReview: a PR strategy
+    InReview --> Done: reviewed and merged
     Done --> [*]
-    state "Ready (Todo)" as Ready
-    state "In Progress" as InProgress
-    state "In Review" as InReview
-    state "In Acceptance" as InAcceptance
-    state "In QA" as InQa
-    classDef optional stroke-dasharray: 5 5
-    class InReview,InAcceptance,InQa optional
+    state "In progress" as InProgress
+    state "In review" as InReview
 ```
 
-Labels sit beside the status, not in the flow: `decision` (settled in `/optivem:refine`'s single queue), `human` (closed in `/optivem:unblock`), `deferred` (your choice to postpone it, set only by you; never worked or moved to ready automatically), `stuck` (implement tried and couldn't; `/optivem:refine` takes it) and `P0`–`P3`. To defer a ticket for good, close it as not planned (`/optivem:triage` offers *Defer permanently* when it asks about a ticket); reopen it to bring it back.
-
-The optional roles are off until you set them, e.g. `"inReview": "In Review"`, `"inAcceptance": "In Acceptance"`, `"inQa": "In QA"`. With none of `inReview`, `inAcceptance` or `inQa` set, `/optivem:implement` closes an issue as soon as its work is verified. When `backlog` and `ready` are the same status (as in GitHub's basic Todo / In Progress / Done board), refine has no separate queue to move tickets to; add a separate Backlog column. A repo with no linked board, or with `repoBoard: "none"`, uses [status labels](#status-labels) when it has them, and otherwise skips every board step. With no board and no status labels, `/optivem:implement` with no arguments solves from the open list without asking (an unrefined ticket there is skipped, not marked stuck), and mentions under FYI that `/optivem:setup` adds a board (optivem/claude-skills#113); `/optivem:create` creates the issue off-board. The **open list** is open, unassigned, non-`deferred` issues, by priority label, then oldest first (after blocked-by links), up to `queueLimit` per run (no limit by default); with `repoBoard: "none"`, `implement` uses it without asking.
-
-## Status labels
-
-Without a board, statuses can be issue labels: `status: <role>` (`status: backlog`, `status: ready`, `status: in-progress`, `status: in-review`, `status: in-acceptance`, `status: in-qa`, `status: done`), one per role set in `statuses` (roles that share a status name share one label). The `statusSource` setting picks the source: `"auto"` (default) uses the board when the repo has one and the session can reach it, and the labels otherwise, once the repo has them; `"labels"` always uses them; `"board"` never does. `scripts/board.sh` then lists a status from its label and moves an issue by swapping its `status:` label, over REST: it works in phone and web sessions with no token, secret or workflow. Inside a status, issues are ordered by priority label, then oldest (there is no rank to drag); open issues with no status label count as backlog. `/optivem:setup` creates the labels with the priority labels.
-
-**What wins with a board:** when a repo has a board, the board is the only source and labels are never written, so the two can't drift. A phone or web session can't see the board, though: with `.github/workflows/board-move.yml` in the clone it still counts as the board (moves are queued through the workflow); without it the session falls back to the labels if the repo has them. Set `statusSource: "board"` in such a repo's `.claude/optivem.json` to rule that out. The environment variable `OPTIVEM_STATUS_SOURCE` (`board`, `labels` or `auto`) overrides the setting for one process; the board-move workflow sets it to `board`, so a token that can't see the project fails the move rather than writing labels.
+Labels sit beside the status, not in the flow: `decision` (settled in `/optivem:refine`'s single queue), `human` (closed in `/optivem:unblock`), `deferred` (your choice to postpone it, set only by you; never worked), `stuck` (implement tried and couldn't; `/optivem:refine` takes it) and `spike`. They describe the kind of ticket, not its place in the flow, and GitHub's statuses can't be extended. Repos that used `status: <role>` labels or the `statusSource` / `statuses` settings before: run `/optivem:migrate`. To defer a ticket for good, close it as not planned (`/optivem:triage` offers *Defer permanently* when it asks about a ticket); reopen it to bring it back.
 
 ## Rank and priority
 
-As in Jira, rank and priority are separate. **Rank** is the board order: you drag Ready to set it, and sessions on your computer work it top to bottom (native blocked-by links first). **Priority** is a label, `P0` (drop everything), `P1`, `P2` or `P3` (someday); an issue without one counts as `P2`. Labels don't change the order on a readable board; they show on the cards and inform how you rank. `/optivem:create` sets a priority; `/optivem:triage` sets one for every issue it keeps, `/optivem:refine` places new Ready items right after the last one of equal or higher priority, raises a label that contradicts your rank (e.g. a `P3` ranked above `P1`s becomes `P1`; your rank is never moved), warns about more than 2 open `P0`s and proposes closing or re-prioritising `P3`s untouched for 90 days. All of these are defaults, listed in the run's summary. Where the board can't be read (no board, `repoBoard: "none"`, or a phone or web session), skills work the open list by label, so your priorities still count. The skills create the labels (`P0`–`P3`, `decision`, `deferred`, `stuck`) in a repo that lacks them, as a default.
-
-Switch on the board's built-in workflows (`<project url>/workflows`): **Auto-add to project** (new issues land on the board) and **Item closed** → Done.
+**Priority** is a label, `P0` (drop everything), `P1`, `P2` or `P3` (someday); an issue without one counts as `P2`. Statuses have no rank, so a queue's order is the priority label, then oldest, with native blocked-by links first; across repos, `repoPriority` breaks ties.
 
 ## Phone and web sessions
 
-Cloud sessions (the Claude app on a phone, or Claude Code on the web) block GitHub GraphQL. So the skills read and write issues through the REST API (`gh api repos/<owner>/<repo>/issues/...`, never `gh issue ...`), and the board and issue-type scripts exit **5** there: board steps are skipped, and `implement` uses the open list (by priority label) as with no board. A repo on [status labels](#status-labels) works there in full, with no token. Board **moves** still work there when the repo has the optional `.github/workflows/board-move.yml` (`/optivem:setup` offers it from `templates/workflows/board-move.yml`): `board.sh move` then dispatches that workflow over REST and prints `move queued: <url>`; the run moves the item with the repo secret `OPTIVEM_PROJECT_TOKEN` (classic PAT: `repo` + `project`), and the repo's `.claude/optivem.json` must hold the `statuses.*` names. Reads stay unsupported there. For the full board workflow from your phone, drive a session running on your computer with Remote Control.
+Cloud sessions (the Claude app on a phone, or Claude Code on the web) block GitHub GraphQL. So the skills read and write issues through the REST API (`gh api repos/<owner>/<repo>/issues/...`, never `gh issue ...`), and the issue-type script exits **5** there (that step is skipped). Ticket statuses are native issue statuses over REST, so reading and moving them works there in full, with no token beyond `repo`.
 
 **Install the plugin in cloud sessions.** A cloud session starts from a fresh container, so the plugin has to be installed by the cloud environment's setup script. Open the environment menu in the session's title bar, choose **Edit**, and set **Setup script** to:
 
