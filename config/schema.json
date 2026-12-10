@@ -75,6 +75,18 @@
       "default": 5,
       "description": "Most /optivem:implement cycles scripts/morning.sh runs, each in a fresh claude -p session, before it stops (it stops earlier when a cycle ends with optivem-cycle: done or no-progress). morning.sh --once runs one."
     },
+    "watchWaitMinutes": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10,
+      "description": "scripts/morning.sh --watch: minutes between two checks of an empty ready queue (a script, no model tokens) (optivem/claude-skills#417)."
+    },
+    "dailyBudgetUsd": {
+      "type": "number",
+      "minimum": 0,
+      "default": 100,
+      "description": "scripts/morning.sh --watch: stop once the day's cycles spent this many US dollars (4 cycles of 25); each cycle counts its actual cost, else its --max-budget-usd (optivem/claude-skills#417)."
+    },
     "homeRepo": {
       "type": [
         "string",

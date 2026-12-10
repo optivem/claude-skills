@@ -8,6 +8,8 @@
   "runStaleHours": 6,
   "directBelow": 5,
   "maxCycles": 5,
+  "watchWaitMinutes": 10,
+  "dailyBudgetUsd": 100,
   "homeRepo": null,
   "branchingStrategy": "trunk-based",
   "allowedBranches": [],
