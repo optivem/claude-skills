@@ -104,7 +104,7 @@ Map each ticket's repo to its local clone with `bash "$S/workspace.sh"`. If ther
 6. **ATDD** (repo setting `atdd: true`, a Feature or Bug ticket): its acceptance criteria are the Done when the user approved in `/optivem:refine` (its `## Decisions` line).
 7. **Repo rules**: run `bash "$S/repo-rules.sh" <clone dir>` first (it prints which gate source exists, `source CLAUDE.md`, `source CONTRIBUTING.md`, `source ci <workflow files>` or `source none`, and always exits 0, so no read ever hits a missing file), then read only that file for the verification gate (build, tests, lint, and any parity or priority rules it states). Those rules apply to the work. No `CLAUDE.md`, or none that states a gate: fall back, in order, to `CONTRIBUTING.md`, then the repo's CI workflow files (`.github/workflows/*`: pointed at for the worker to read, not parsed), and name which source the gate came from in the brief and the progress table.
 
-Return (or, run here, keep): the in-scope list, and the skipped and to-be-stuck tickets with reasons.
+Return (or, run here, keep): the in-scope list, and the skipped and to-be-stuck tickets with reasons. **Spot-check the subagent's `skip` and `stuck` verdicts** (optivem/claude-skills#705): for each judgment one (needs user, not code, big; not the blocked, deferred and assigned ones from `prework.sh`), compare it with the ticket's JSON line and Done when before accepting it; one it overturns gets the FYI line `Pre-work verdict overturned: <ref>: <why>` and goes back in scope (or to `split-close`).
 
 ## Work
 

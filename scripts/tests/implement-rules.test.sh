@@ -183,10 +183,12 @@ has "pipelines step is logged" "start pipelines" "$impl/pipelines.md"
 has "sonar step is logged" "start sonar" "$impl/sonar.md"
 has "hand-back posts the log one last time" "post the run log one last time" "$impl/end-of-run.md"
 
-# optivem/claude-skills#704: pre-work has a split-close verdict.
+# optivem/claude-skills#704, #705: pre-work has a split-close verdict, and skip and stuck verdicts are spot-checked.
 has "pre-work verdicts include split-close" "\`stuck\` or \`split-close\` (code done, only a person's or an unattended check left)" "$impl/SKILL.md"
 has "pre-work brief names the auto-close split rule" "names the split rule (check 3 below; auto-close.md **Not closed**" "$impl/SKILL.md"
 has "inline check 3 files the split sub-issue and closes" "files the \`human\` (or, unattended, \`spike\`) sub-issue and closes the ticket" "$impl/SKILL.md"
+has "skip and stuck verdicts are spot-checked" "**Spot-check the subagent's \`skip\` and \`stuck\` verdicts**" "$impl/SKILL.md"
+has "an overturned verdict gets an FYI line" "Pre-work verdict overturned: <ref>: <why>" "$impl/SKILL.md"
 
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
