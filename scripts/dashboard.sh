@@ -101,7 +101,7 @@ def n: (try tonumber catch null);
 (split("\n") | map(select(length > 0) | rtrimstr("\r") | split("\t"))) as $l
 | ($l | map(select(.[1] | IN("run", "run-item", "last-run") | not) | .[0])
    | reduce .[] as $r ([]; if index([$r]) then . else . + [$r] end)) as $names
-| def bucket($roles): if ($roles | test("inReview|inAcceptance|inQa")) then "review"
+| def bucket($roles): if ($roles | test("inReview")) then "review"
     elif ($roles | test("ready")) then "ready" elif ($roles | test("inProgress")) then "progress"
     elif ($roles | test("backlog")) then "backlog" else "other" end;
   {

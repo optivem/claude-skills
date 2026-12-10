@@ -196,7 +196,7 @@
         "ci",
         "run"
       ],
-      "description": "Whether an unattended /optivem:implement run may start a local system-test stack (e.g. Docker, --sample runs) as part of a ticket's gate. ci = never: workers skip local stack runs and CI acceptance is the check (the ticket goes to inAcceptance when set). run = workers run them."
+      "description": "Whether an unattended /optivem:implement run may start a local system-test stack (e.g. Docker, --sample runs) as part of a ticket's gate. ci = never: workers skip local stack runs and CI acceptance is the check (the ticket goes to Done at the push). run = workers run them."
     },
     "reviewGate": {
       "enum": [

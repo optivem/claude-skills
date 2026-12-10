@@ -125,7 +125,7 @@ For a `"<change>"` argument. Prerequisites and detection (steps 1 and 3) are ski
    - The general rule goes in the user file.
    - Each exception ("except shop", "only in api") goes in that repo's file, set to the value it should keep. Match repos by bare name.
    - A repo file that sets the key to the general rule's value already: drop the key there (it's now redundant). A repo file that sets it to another value and isn't named as an exception: say it overrides the new rule, and recommend removing the key so the rule applies (ask).
-   - If the change targets only some repos ("turn on In QA in shop and api"), write only those repo files.
+   - If the change targets only some repos ("turn on ATDD in shop and api"), write only those repo files.
    - Keep each file to `"$schema"` plus the keys that differ from what it would inherit; a repo file left with only `"$schema"` is deleted.
 4. **Validate** every proposed file with `config.sh --validate` (see above).
 5. **Confirm:** show one diff covering every file (path, then the diff; new files in full), plus each repo's effective value of the changed keys after the change. Ask: *"Write these files? (yes / change …)"*. Write nothing before yes.
