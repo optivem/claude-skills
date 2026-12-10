@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/in-progress.sh (optivem/claude-skills#429, #430) with `gh` and board.sh stubbed: in-progress tickets
+# Tests for scripts/in-progress.sh (optivem/claude-skills#429, #430, #650) with `gh` and board.sh stubbed: in-progress tickets
 # sorted into live (in flight, left to implement), shipped (a pushed commit names it, not verified), stale (back to
 # ready or backlog) and other (someone else's).
 # Throwaway git clone, no network. Run: bash scripts/tests/in-progress.test.sh
@@ -16,7 +16,8 @@ old="2020-01-01T00:00:00Z" new="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
 line() { printf '{"ref":"o/r#%s","title":"T%s","assignees":%s,"updated_at":"%s"}\n' "$1" "$1" "$2" "$3"; }
 { line 1 '["me"]' "$old"; line 2 '["me"]' "$old"; line 3 '[]' "$old"; line 4 '["bob"]' "$old"
   line 5 '["me"]' "$old"; line 6 '["me"]' "$new"; line 7 '["me"]' "$old"; line 8 '["me"]' "$old"
-  line 9 '[]' "$old"; line 10 '["me"]' "$old"; line 11 '["me"]' "$old"; } > "$STUB_DIR/list"
+  line 9 '[]' "$old"; line 10 '["me"]' "$old"; line 11 '["me"]' "$old"; line 13 '["me"]' "$old"
+  line 14 '["me"]' "$old"; } > "$STUB_DIR/list"
 
 # board.sh stub: list prints $STUB_DIR/list (or exits $STUB_DIR/rc); move is logged.
 cat > "$tmp/bin/board.sh" <<'SH'
@@ -30,16 +31,28 @@ case "$1" in
 esac
 SH
 # gh stub: o/r#40 is an open run holding o/r#1 (unticked) and o/r#2 (ticked); bodies of #1 and #2 have a Done when.
+# Its last own write (graphql) is a comment 5 minutes ago. o/r#42 (holds o/r#13) last wrote in 2020; o/r#43 (holds
+# o/r#14) too, but its updated_at is recent (a transfer bumped it): both are dead runs (optivem/claude-skills#650).
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
-filter="" path="" method=GET
+filter="" path="" method="" gn=""
 while [ $# -gt 0 ]; do
-  case "$1" in --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;; -f|-F) shift 2 ;; api) shift ;; *) path="$1"; shift ;; esac
+  case "$1" in --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;; -f|-F) [[ "$2" != n=* ]] || gn="${2#n=}"; shift 2 ;; api) shift ;; *) path="$1"; shift ;; esac
 done
+if [ "$path" = graphql ]; then
+  fresh="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+  case "$gn" in
+    40) data="{\"data\":{\"repository\":{\"issue\":{\"createdAt\":\"2020-01-01T00:00:00Z\",\"lastEditedAt\":null,\"comments\":{\"nodes\":[{\"createdAt\":\"$fresh\",\"lastEditedAt\":null}]}}}}}" ;;
+    42|43) data='{"data":{"repository":{"issue":{"createdAt":"2020-01-01T00:00:00Z","lastEditedAt":"2020-01-02T00:00:00Z","comments":{"nodes":[]}}}}}' ;;
+    *) echo "gh stub: unexpected graphql n=$gn" >&2; exit 1 ;;
+  esac
+  jq -r "$filter" <<<"$data"; exit 0
+fi
+method="${method:-GET}"
 if [ "$method" = DELETE ]; then echo "$path" >> "$STUB_DIR/deletes"; echo '{}'; exit 0; fi
 case "$path" in
   user) data='{"login":"me"}' ;;
-  repos/o/r/issues\?state=open*) data='[{"number":40,"title":"Implement run 2026-12-08","body":"Last audit: never\n- [ ] o/r#1 T1\n- [x] o/r#2 T2\n- [ ] o/r#12 T12"},{"number":41,"title":"Other","body":"- [ ] o/r#3 T3"}]' ;;
+  repos/o/r/issues\?state=open*) data='[{"number":40,"title":"Implement run 2026-12-08","body":"Last audit: never\n- [ ] o/r#1 T1\n- [x] o/r#2 T2\n- [ ] o/r#12 T12"},{"number":41,"title":"Other","body":"- [ ] o/r#3 T3"},{"number":42,"title":"Implement run 2026-12-01","updated_at":"2020-01-02T00:00:00Z","body":"- [ ] o/r#13 T13"},{"number":43,"title":"Implement run 2026-12-07","updated_at":"'"$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"'","body":"- [ ] o/r#14 T14"}]' ;;
   repos/o/r/issues/40) data='{"body":"- [ ] o/r#1 T1"}' ;;
   repos/o/r/issues/1|repos/o/r/issues/2|repos/o/r/issues/10) data='{"body":"## Why\nx\n\n## Done when\n- it works"}' ;;
   repos/o/r/issues/*) data='{"body":"just an idea"}' ;;
@@ -74,6 +87,11 @@ ok "a recent commit names it: live" "$(has 'live o/r#5 - a commit names it in th
 ok "a recent claim: live" "$(has 'live o/r#6 - claimed or updated in the last 12 hours - T6')"
 ok "nothing moved without --apply" "$([ ! -f "$STUB_DIR/moves" ]; echo $?)"
 
+case="a dead run holds nothing (optivem/claude-skills#650)"
+ok "a run that wrote 5 minutes ago: live" "$(has 'live o/r#1 - unticked in the open run o/r#40 - T1')"
+ok "a run quiet past runStaleHours: stale, names the run and its last write" "$(has 'stale o/r#13 backlog - its run o/r#42 is quiet, last write 2020-01-02T00:00:00Z (more than 6 hours ago) - T13')"
+ok "a quiet run whose updated_at is recent (a transfer): still stale" "$(has 'stale o/r#14 backlog - its run o/r#43 is quiet, last write 2020-01-02T00:00:00Z (more than 6 hours ago) - T14')"
+
 case="shipped, not verified (#436)"
 ok "a pushed commit names it: shipped" "$(has "shipped o/r#7 $s7 - no running implement run holds it, but commit $s7 on origin/main names it - T7")"
 ok "unassigned, full ref: shipped" "$(has "shipped o/r#9 $s9 - no running implement run holds it, but commit $s9 on origin/main names it - T9")"
@@ -106,9 +124,9 @@ rm -f "$STUB_DIR/moves" "$STUB_DIR/deletes"
 case="apply"
 run --apply
 ok "exit 0" "$rc"
-ok "moves only the stale ones, never a shipped one" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#2 ready' 'o/r#3 backlog' 'o/r#8 backlog' 'o/r#10 ready' 'o/r#11 backlog')" ]; echo $?)"
+ok "moves only the stale ones, never a shipped one" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#2 ready' 'o/r#3 backlog' 'o/r#8 backlog' 'o/r#10 ready' 'o/r#11 backlog' 'o/r#13 backlog' 'o/r#14 backlog')" ]; echo $?)"
 ok "prints moved lines" "$(has 'moved o/r#3 backlog')"
-ok "unassigns me only where assigned and moved" "$([ "$(cat "$STUB_DIR/deletes")" = "$(printf '%s\n' repos/o/r/issues/2/assignees repos/o/r/issues/8/assignees repos/o/r/issues/10/assignees repos/o/r/issues/11/assignees)" ]; echo $?)"
+ok "unassigns me only where assigned and moved" "$([ "$(cat "$STUB_DIR/deletes")" = "$(printf '%s\n' repos/o/r/issues/2/assignees repos/o/r/issues/8/assignees repos/o/r/issues/10/assignees repos/o/r/issues/11/assignees repos/o/r/issues/13/assignees repos/o/r/issues/14/assignees)" ]; echo $?)"
 
 case="no tracking issues"
 out="$(bash "$scripts/in-progress.sh" -C "$tmp/clone" --tracking none --me me 2>&1 | tr -d '\r')"

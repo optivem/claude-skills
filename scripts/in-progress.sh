@@ -15,8 +15,9 @@
 #                       shipped one is left as it is: implement checks its code-side Done when and closes it; a
 #                       CI-only or Sonar-only item is met at the push, never re-verified, #628)
 # Reads the tickets with board.sh list inProgress --json (native statuses) and prints one line each:
-#   live <ref> - <reason> - <title>            in flight, left to implement: unticked in an open tracking issue, its
-#                                             ref in the clone's uncommitted diff, or a commit or claim in --recent
+#   live <ref> - <reason> - <title>            in flight, left to implement: unticked in an open tracking issue that
+#                                             wrote in the last runStaleHours, its ref in the clone's uncommitted diff,
+#                                             or a commit or claim in --recent
 #   shipped <ref> <sha> - <reason> - <title>
 #                                             no running run holds it, but a commit on the upstream default branch
 #                                             (origin/HEAD as last fetched) names it: shipped, not verified; a commit
@@ -25,7 +26,11 @@
 #                                             `(partial, o/r#N)`), doesn't count
 #   stale <ref> <ready|backlog> - <reason> - <title>
 #                                             no running run holds it: back to ready (its body has a Done when) or to
-#                                             backlog (not refined)
+#                                             backlog (not refined). A tracking issue with no write of its own (its
+#                                             creation, a body edit or a comment; never updatedAt, which a transfer,
+#                                             label or cross-reference bumps) for longer than the runStaleHours setting
+#                                             is a dead run: it holds nothing, the reason names it and its last write
+#                                             (optivem/claude-skills#650)
 #   other <ref> - assigned to <logins> - <title>
 #                                             someone else's ticket: left alone
 # With --apply each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
@@ -84,6 +89,24 @@ if [ "$tracking" != none ]; then
     done < <(jqr .body <<<"$j")
   done <<<"$(tr -d '\r' <<<"$issues")"
 fi
+# A run is live only while it writes (optivem/claude-skills#650): its last own write is the newest of its creation, its
+# last body edit and its last comment, never updatedAt. A run quiet longer than runStaleHours holds nothing.
+now="$(date +%s)" quiet=""
+if [ -n "$held" ]; then
+  run_hours="$(bash "$here/config.sh" --get runStaleHours "$top" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
+  [[ "$run_hours" =~ ^[0-9]+$ ]] || die "the runStaleHours setting '$run_hours' is not a whole number of hours"
+  for r in $(awk '{ print $1 }' <<<"$held" | sort -u); do
+    [ "$r" != "$ending" ] || continue
+    rr="${r%%#*}"
+    last="$(ghs api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){createdAt lastEditedAt comments(last:1){nodes{createdAt lastEditedAt}}}}}' \
+      -f o="${rr%%/*}" -f r="${rr#*/}" -F n="${r#*#}" \
+      --jq '.data.repository.issue | [.createdAt, .lastEditedAt, (.comments.nodes[]? | .createdAt, .lastEditedAt)] | map(select(. != null and . != "")) | max // ""' | tr -d '\r')" \
+      || die "could not read the last write of the run $r"
+    t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
+    [ "$t" -gt 0 ] || die "could not read the last write of the run $r (got '$last')"
+    [ $(( now - t )) -lt $(( run_hours * 3600 )) ] || quiet+="$r $last"$'\n'
+  done
+fi
 if [ -n "$ending" ] && ! grep -q "^$ending " <<<"$held"; then
   body="$(ghs api "repos/${ending%%#*}/issues/${ending#*#}" --jq '.body // ""')" || die "could not read $ending"
   re='^[[:space:]]*- \[ \] ([^/[:space:]]+/[^#[:space:]]+#[0-9]+)'
@@ -92,7 +115,7 @@ if [ -n "$ending" ] && ! grep -q "^$ending " <<<"$held"; then
   done < <(tr -d '\r' <<<"$body")
 fi
 
-now="$(date +%s)" since="$(( recent * 3600 ))"
+since="$(( recent * 3600 ))"
 log="$(git -C "$top" log --since="$recent hours ago" --format=%B 2>/dev/null | tr -d '\r' || true)"
 # The upstream branches as last fetched (no fetch here): origin/HEAD, origin/main, origin/master and the current branch's
 # upstream, each only when it exists. A ticket whose commit is in any of them was pushed (optivem/claude-skills#463).
@@ -112,11 +135,20 @@ while IFS= read -r j; do
   pat="${ref%%#*}#${n}([^0-9]|\$)"
   [ "${ref%%#*}" != "$repo" ] || pat="$pat|(^|[^0-9A-Za-z/_.-])#${n}([^0-9]|\$)"
   holders="$(awk -v r="$ref" '$2 == r { print $1 }' <<<"$held")"
+  alive="" dead=""
+  while IFS= read -r h; do
+    [ -n "$h" ] && [ "$h" != "$ending" ] || continue
+    q="$(awk -v r="$h" '$1 == r { print $2 }' <<<"$quiet")"
+    if [ -z "$q" ]; then alive="$h"; break; fi
+    [ -n "$dead" ] || dead="$h $q"
+  done <<<"$holders"
   if [ -n "$ending" ] && grep -qx "$ending" <<<"$holders"; then
     reason="its implement run $ending is ending"
-  elif [ -n "$holders" ]; then
-    echo "live $ref - unticked in the open run $(head -n1 <<<"$holders") - $title"; continue
+  elif [ -n "$alive" ]; then
+    echo "live $ref - unticked in the open run $alive - $title"; continue
   else
+    reason="no running implement run holds it"
+    [ -z "$dead" ] || reason="its run ${dead%% *} is quiet, last write ${dead#* } (more than $run_hours hours ago)"
     c="$(bash "$here/claimed.sh" "$ref" -C "$top" 2>/dev/null || true)"
     if [[ "$c" == taken* ]]; then echo "live $ref - ${c#taken } - $title"; continue; fi
     if grep -qE "$pat" <<<"$log"; then
@@ -126,7 +158,6 @@ while IFS= read -r j; do
     if [ "$t" -gt 0 ] && [ $(( now - t )) -lt "$since" ]; then
       echo "live $ref - claimed or updated in the last $recent hours - $title"; continue
     fi
-    reason="no running implement run holds it"
   fi
   # Shipped, not verified (#436): a pushed commit names it, so it is never returned to ready, however recent the push and
   # whether or not --ending holds it (#463); implement verifies and closes it (CI and Sonar items count as met, #628).
