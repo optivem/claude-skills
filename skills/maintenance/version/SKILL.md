@@ -18,5 +18,5 @@ The gh-optivem line:
 
 - Current: `gh-optivem <gh_optivem>: the latest release.`
 - Older than `gh_optivem_latest`: `gh-optivem <gh_optivem>: <gh_optivem_latest> is out - /optivem:update upgrades it (a session start does too).`
-- `none`: `gh-optivem is not installed - /optivem:update installs it.`
+- `none`: `gh-optivem is not installed - /optivem:update installs it.` In a cloud session (`CLAUDE_CODE_REMOTE` set) say instead: `gh-optivem is not installed - add scripts/cloud-setup.sh to the cloud environment setup script (a new session then has it); /optivem:update also installs it.`
 - `gh_optivem` empty: `gh-optivem: could not be checked (gh is missing or not logged in).`; `gh_optivem_latest` empty only: `gh-optivem <gh_optivem>: could not check for a newer release.`
