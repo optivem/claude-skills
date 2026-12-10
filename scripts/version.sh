@@ -12,7 +12,8 @@
 #                             `gh-optivem: installed <v> | <old> → <new> | up to date (<v>) | warning: ...` line; exits 0
 #                             (the --check --hook form does this too, at most once an hour, unless pluginAutoUpdate is false)
 #        version.sh gh-optivem --check   read-only: gh_optivem=<v|none>, gh_optivem_latest=<v> and
-#                             gh_optivem_status=missing|stale|current|unknown (also part of the plain version.sh output)
+#                             gh_optivem_status=missing|dev|stale|current|unknown, plus gh_optivem_path=<linked clone|unknown> for a
+#                             local dev link (also part of the plain version.sh output)
 #        version.sh --check   cheap stale check for the SessionStart hook and each skill's first step: one curl (3s) of
 #                             plugin.json on main, cached in ${TMPDIR:-/tmp}/optivem-version-<installed> for 5 minutes
 #                             (short, so a release made during a session is seen by the next skill run, optivem/claude-skills#157);
@@ -56,10 +57,12 @@ check() {
 # gh-optivem's installed version (`none` when it is not installed) and its latest release tag, read-only, for
 # /optivem:version (optivem/claude-skills#507). Either is empty when gh is missing or the read fails: never an error.
 gh_optivem_versions() {
-  local inst="" latest=""
+  local inst="" latest="" dev_path=""
   if command -v gh >/dev/null 2>&1; then
     inst="$(gh extension list 2>/dev/null | tr -d '\r' | awk -F'\t' '$2 == "optivem/gh-optivem" {print $3}')" || inst=""
     [ -n "$inst" ] || { gh extension list >/dev/null 2>&1 && inst=none; }
+    # A local dev link (`gh extension install .` from a clone) lists no optivem/gh-optivem repo: dev, not missing.
+    if [ "$inst" = none ] && dev_path="$(gh_optivem_dev)"; then inst=dev; fi
     latest="$(gh api repos/optivem/gh-optivem/releases/latest --jq .tag_name 2>/dev/null | tr -d '\r')" || latest=""
   fi
   echo "gh_optivem=$inst"
@@ -67,7 +70,8 @@ gh_optivem_versions() {
   # missing | stale (older than the latest release) | current | unknown (gh missing or a read failed), for
   # /optivem:setup's prerequisites (optivem/claude-skills#449).
   local st=unknown
-  if [ "$inst" = none ]; then st=missing
+  if [ "$inst" = dev ]; then st=dev; echo "gh_optivem_path=${dev_path:-unknown}"
+  elif [ "$inst" = none ]; then st=missing
   elif [ -n "$inst" ] && [ -n "$latest" ]; then
     if [ "${inst#v}" = "${latest#v}" ] || [ "$(printf '%s
 %s
@@ -75,6 +79,32 @@ gh_optivem_versions() {
     else st=stale; fi
   fi
   echo "gh_optivem_status=$st"
+}
+
+# gh's extensions folder, as gh resolves its data dir: GH_DATA_DIR, XDG_DATA_HOME/gh, %LOCALAPPDATA%/GitHub CLI on
+# Windows, else ~/.local/share/gh.
+gh_extensions_dir() {
+  local d
+  if [ -n "${GH_DATA_DIR:-}" ]; then d="$GH_DATA_DIR"
+  elif [ -n "${XDG_DATA_HOME:-}" ]; then d="$XDG_DATA_HOME/gh"
+  elif [ -n "${LOCALAPPDATA:-}" ] && [ -d "$(printf '%s' "$LOCALAPPDATA" | tr '\\' '/')/GitHub CLI" ]; then d="$(printf '%s' "$LOCALAPPDATA" | tr '\\' '/')/GitHub CLI"
+  else d="$HOME/.local/share/gh"; fi
+  printf '%s/extensions' "$d"
+}
+
+# A gh-optivem installed as a local dev link (`gh extension install .` from a clone, optivem/claude-skills#611): the
+# extension entry is a symlink, or on Windows a link file holding the clone's path, not a release install's folder; or,
+# with no such entry found, `gh optivem --version` prints `dev-<sha>`. Prints the linked path (`unknown` when only the
+# version says dev) and exits 0; exits 1 when it is not a dev install.
+gh_optivem_dev() {
+  local e target=""
+  e="$(gh_extensions_dir)/gh-optivem"
+  if [ -L "$e" ]; then target="$(readlink "$e" 2>/dev/null)" || target=""
+  elif [ -f "$e" ]; then target="$(head -n1 "$e" 2>/dev/null | tr -d '\r' | tr '\\' '/')"
+  fi
+  if [ -n "$target" ] && [ -d "$target" ]; then printf '%s\n' "$target"; return 0; fi
+  if gh optivem --version 2>/dev/null | tr -d '\r' | grep -q 'dev-'; then echo unknown; return 0; fi
+  return 1
 }
 
 # The installed version: this copy's manifest when it is the plugin cache; run from a clone (the plugin's own
@@ -204,7 +234,7 @@ quick_check() {
       # The new copy's own list of rules: the update may have added a command that needs one.
       [ -f "$path/scripts/preflight.sh" ] && { note="$(rules_note "$path/scripts" "$new")"; [ -z "$note" ] || line="$line $note"; }
       # update() also installed or upgraded gh-optivem: say so unless it was already current.
-      gh_note="$(printf '%s\n' "$out" | grep '^gh-optivem: ' | grep -v '^gh-optivem: up to date' | tail -n1)" || gh_note=""
+      gh_note="$(printf '%s\n' "$out" | grep '^gh-optivem: ' | grep -v '^gh-optivem: up to date\|^gh-optivem: dev install' | tail -n1)" || gh_note=""
       [ -z "$gh_note" ] || line="$line $gh_note."
       # Unattended: the drift items are only reported, nothing is written (optivem/claude-skills#582).
       drift="$(printf '%s\n' "$out" | grep '^drift ' | sed 's/^drift //' | paste -sd';' - | sed 's/;/; /g')" || drift=""
@@ -231,6 +261,11 @@ gh_optivem() {
   command -v gh >/dev/null 2>&1 || { echo "gh-optivem: warning: gh is not installed, so gh-optivem was not installed or upgraded"; return 0; }
   list="$(gh extension list 2>&1 | tr -d '\r')" || { echo "gh-optivem: warning: 'gh extension list' failed: $(printf '%s' "$list" | tail -n1)"; return 0; }
   if ! printf '%s\n' "$list" | grep -q 'optivem/gh-optivem'; then
+    # A local dev link already provides `gh optivem`: a release install would fail over it (optivem/claude-skills#611).
+    local dev; if dev="$(gh_optivem_dev)"; then
+      echo "gh-optivem: dev install linked to $dev, not installed or upgraded from releases (to switch: gh extension remove optivem && gh extension install optivem/gh-optivem)"
+      return 0
+    fi
     out="$(gh extension install optivem/gh-optivem 2>&1 | tr -d '\r')" \
       || { echo "gh-optivem: warning: 'gh extension install optivem/gh-optivem' failed: $(printf '%s' "$out" | tail -n1)"; return 0; }
     ver="$(gh extension list 2>/dev/null | tr -d '\r' | awk -F'\t' '$2 == "optivem/gh-optivem" {print $3}')" || ver=""
@@ -255,7 +290,7 @@ gh_optivem_hook() {
   [ "$(bash "$here/config.sh" --get pluginAutoUpdate 2>/dev/null | tr -d '\r')" = false ] && return 0
   [ -f "$stamp" ] && [ -n "$(find "$stamp" -mmin -60 2>/dev/null)" ] && return 0
   line="$(gh_optivem)"
-  case "$line" in "gh-optivem: up to date"*) ;; *) printf '%s.' "$line" ;; esac
+  case "$line" in "gh-optivem: up to date"*|"gh-optivem: dev install"*) ;; *) printf '%s.' "$line" ;; esac
 }
 
 # `claude plugin update` is the step that bumps the installed plugin: it refreshes the marketplace clone,
