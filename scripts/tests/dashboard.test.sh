@@ -14,7 +14,7 @@ printf '%s\n' \
  $'o/api\tsource\tboard' $'o/api\tstatus\t(intake)\t-\t2' $'o/api\tstatus\tBacklog\tbacklog\t10' $'o/api\tstatus\tReady\tready\t5' \
  $'o/api\tstatus\tIn Progress\tinProgress\t1' $'o/api\tstatus\tIn Review\tinReview\t3' $'o/api\tpipeline\tpass' \
  $'o/api\twaiting\tdecision\t#3\tDecide: <b>storage</b> & "more"' $'o/api\twaiting\thuman\t#3\tDecide: <b>storage</b> & "more"' \
- $'o/api\tdeferred\t#5\tLater' $'o/api\tdeferred\t#7\tLater too' \
+ $'o/api\tdeferred\t#5\tLater' $'o/api\tdeferred\t#7\tLater too' $'o/api\tblocked\t#8\tWait\toptivem/shop#295' \
  $'o/web\tsource\tnative' $'o/web\tstatus\tTodo\tready\t4' $'o/web\tstatus\tBacklog\tbacklog\terror (board.sh exit 4)' \
  $'o/web\tpipeline\tfail\tCI\tabc1234\t1\thttp://x\ttracked\t#9\trun' $'o/web\twaiting\thuman\t#6\tNeeds a person' \
  $'o/old\terror\tcould not list the open issues' $'o/none\tsource\tboard' $'o/none\tpipeline\tnone' \
@@ -30,6 +30,9 @@ has "$out" '<div class="tile ready"><div class="v">9</div>'
 has "$out" '<div class="v">25</div><div class="l">Open tickets</div>'
 has "$out" 'decision 1 · human 1 · deferred 2 apart'   # each ticket once, deferred apart (optivem/claude-skills#669)
 has "$out" '<div class="v">2</div><div class="l">Waiting on you</div>'
+# The blocked sub-status under Backlog, with its blocker refs (optivem/claude-skills#697); none blocked: no line.
+has "$out" 'Backlog: deferred 2 · human 0 · blocked 1; <a href="https://github.com/o/api/issues/8">#8</a> blocked by optivem/shop#295'
+has "$out" 'Backlog: deferred 0 · human 1 · blocked 0</div>'
 has "$out" '<td>Total</td><td>1</td><td>1</td><td>2</td><td>2</td>'
 has "$out" 'class="dot pass"'; has "$out" 'class="dot fail"'; has "$out" 'class="dot none"'
 has "$out" 'href="https://github.com/o/web/actions"'
@@ -56,6 +59,7 @@ has "$tmp/p.html" 'label%3A%22parked%22'; has "$tmp/p.html" 'Deferred (parked, n
 printf 'o/a\tsource\tboard\no/a\tstatus\tReady\tready\t2\no/a\tpipeline\tpass\n' > "$tmp/g.tsv"
 bash "$scripts/dashboard.sh" --from-tsv "$tmp/g.tsv" --scope-text s --generated g -o "$tmp/g.html" 2>/dev/null >/dev/null
 ok $? "exit 0 when every repo was read"
+hasnt "$tmp/g.html" 'class="subs"'
 has "$tmp/g.html" '<h1>All 1 repos have green pipelines; 2 tickets are ready</h1>'; has "$tmp/g.html" '<div class="v">none</div>'
 
 # status.sh fails: the page still says so, with exit 3 and a message.

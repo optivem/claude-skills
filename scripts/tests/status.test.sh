@@ -29,7 +29,9 @@ while [ $# -gt 0 ]; do
     *) [ -n "$path" ] || path="$1"; shift ;;
   esac
 done
+echo "$path" >> "$STUB_DIR/calls.log"
 case "$path" in
+  graphql) f="$STUB_DIR/graphql.json" ;;
   repos/*/issues/events\?*) f="$STUB_DIR/events.json" ;;
   repos/*/issues/1/dependencies/blocked_by) f="$STUB_DIR/blockers.json" ;;
   repos/*/issues\?state=all*) f="$STUB_DIR/all.json" ;;
@@ -75,6 +77,13 @@ cat > "$STUB_DIR/blockers.json" <<'JSON'
  {"number": 9, "state": "open", "repository_url": "https://api.github.com/repos/o/other"},
  {"number": 4, "state": "closed", "repository_url": "https://api.github.com/repos/o/r"}]
 JSON
+# The same blockers from the batched GraphQL query (optivem/claude-skills#697).
+cat > "$STUB_DIR/graphql.json" <<'JSON'
+{"data": {"repository": {"i1": {"blockedBy": {"nodes": [
+  {"number": 3, "state": "OPEN", "repository": {"nameWithOwner": "o/r"}},
+  {"number": 9, "state": "OPEN", "repository": {"nameWithOwner": "o/other"}},
+  {"number": 4, "state": "CLOSED", "repository": {"nameWithOwner": "o/r"}}]}}}}}
+JSON
 cat > "$STUB_DIR/search.json" <<'JSON'
 {"items": [{"number": 40, "state": "open", "title": "Implement run 2026-12-01", "body": "- [x] a\n- [ ] b\n- [X] c"}]}
 JSON
@@ -108,6 +117,7 @@ waiting() {
 }
 
 case=native
+: > "$STUB_DIR/calls.log"
 run; ok "[$case] exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 has "source${tab}native"
 has "status${tab}Backlog${tab}backlog${tab}5"
@@ -122,6 +132,17 @@ has "waiting${tab}review$tab#9${tab}Stale label CRLF"
 has "status${tab}(intake)$tab-${tab}1"
 has "blocked$tab#1${tab}Fix login${tab}o/r#3,o/other#9"
 lacks "blocked$tab#2"
+ok "[$case] blockers read in one batched query, no per-issue call (optivem/claude-skills#697)" \
+  "$([ "$(grep -c '^graphql$' "$STUB_DIR/calls.log")" -eq 1 ] && ! grep -q dependencies "$STUB_DIR/calls.log"; echo $?)"
+case="blocked clears"
+cp "$STUB_DIR/graphql.json" "$tmp/graphql.keep"
+sed 's/"OPEN"/"CLOSED"/g' "$tmp/graphql.keep" > "$STUB_DIR/graphql.json"
+run; lacks "blocked$tab#1"
+case="blocked: GraphQL refused, REST per issue"
+rm -f "$STUB_DIR/graphql.json"
+run; has "blocked$tab#1${tab}Fix login${tab}o/r#3,o/other#9"
+cp "$tmp/graphql.keep" "$STUB_DIR/graphql.json"
+case=native
 has "last-run$tab#40${tab}open${tab}2/3${tab}Implement run 2026-12-01"
 has "run${tab}o/r#50${tab}1/2${tab}stale${tab}refine${tab}9h${tab}Refine run"
 has "run-item${tab}o/r#50${tab}open${tab}o/r#6${tab}Import"

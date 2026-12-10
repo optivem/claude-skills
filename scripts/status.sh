@@ -17,7 +17,8 @@
 #                review (In review) before decision (the decision label, or a title starting with "Decide:") before human
 #   deferred  #<N>  <title>                          a deferred (or parked) ticket: counted apart, never as waiting on the user
 #   blocked  #<N>  <title>  <refs>                  an open issue with open blocked-by links (what blocks what, optivem/claude-skills#281):
-#                the blockers as owner/repo#N, comma-separated; `error` when they can't be read
+#                the blockers as owner/repo#N, comma-separated; `error` when they can't be read. Derived from the native
+#                links in one batched query per repo on every read, never stored: no line once the last blocker closes (#697)
 #   stability  <closed>  <reopened>  <bugs>  <refs>  post-close stability (optivem/claude-skills#504): of the tickets closed
 #                in the last 7 days, how many were reopened after closing and how many pipeline Bugs ("Pipeline red: "
 #                titles) filed in those days name one of them (#N); <refs> the reopened tickets and the Bugs, comma-
@@ -121,15 +122,30 @@ one() {
       elif any($l[]; . == "human") then "\($r)\twaiting\thuman\t#\(.number)\t\(.title)"
       else empty end' <<<"$issues"
 
-  # What blocks what: one dependencies call per open issue the list says is blocked.
-  local n t b
+  # What blocks what (optivem/claude-skills#697): the open blocked-by links of every open issue the list says is blocked,
+  # in one batched GraphQL query per repo (an alias per issue), derived on every read and never stored, so a ticket's
+  # `blocked` line goes away by itself once its last blocker closes. GraphQL refused: one REST call per issue instead.
+  local n t b q gq
+  q="$(jqr -s -r '[.[] | select(.blocked_by > 0) | "i\(.number): issue(number: \(.number)) { blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } } }"] | join(" ")' <<<"$issues")"
+  [ -n "$q" ] || return 0
+  if gq="$(ghs api graphql -f query="query { repository(owner: \"${repo%%/*}\", name: \"${repo#*/}\") { $q } }" \
+        --jq '.data.repository | to_entries[] | "\(.key | ltrimstr("i"))\t\([.value.blockedBy.nodes[]? | select(.state == "OPEN")
+              | "\(.repository.nameWithOwner)#\(.number)"] | join(","))"' 2>/dev/null)"; then
+    gq="$(tr -d '\r' <<<"$gq")"
+    while IFS=$'\t' read -r n t; do
+      [ -n "$n" ] || continue
+      b="$(awk -F'\t' -v n="$n" '$1 == n { print $2; exit }' <<<"$gq")"
+      [ -z "$b" ] || say blocked "#$n" "$t" "$b"
+    done < <(jqr -s -r '.[] | select(.blocked_by > 0) | "\(.number)\t\(.title)"' <<<"$issues")
+    return 0
+  fi
   while IFS=$'\t' read -r n t; do
     [ -n "$n" ] || continue
     b="$(ghs api --paginate "repos/$repo/issues/$n/dependencies/blocked_by" \
       --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)"' 2>/dev/null)" || b=error
     b="$(tr -d '\r' <<<"$b" | paste -sd, -)"
     [ -z "$b" ] || say blocked "#$n" "$t" "$b"
-  done < <(jqr -s '.[] | select(.blocked_by > 0) | "\(.number)\t\(.title)"' <<<"$issues")
+  done < <(jqr -s -r '.[] | select(.blocked_by > 0) | "\(.number)\t\(.title)"' <<<"$issues")
 }
 
 list="$(targets)" || { echo "optivem: could not resolve the repo(s) of '$dir'" >&2; exit 1; }

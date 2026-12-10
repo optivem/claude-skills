@@ -11,7 +11,8 @@
 # The page: the finding as the h1 (red pipelines, ready tickets), KPI tiles (red pipelines, ready, waiting on you, open
 #   tickets, the open implement run ticked/total), per repo a pipeline light, a stacked bar of tickets per status
 #   (intake, backlog, ready, in progress, review/acceptance/QA) and the waiting-on-you counts: decision and human, each
-#   ticket once; deferred tickets are counted apart, never as waiting (optivem/claude-skills#669). Every count links to an
+#   ticket once; deferred tickets are counted apart, never as waiting (optivem/claude-skills#669). Under a repo's bar its
+#   Backlog sub-statuses: deferred, human and blocked (from status.sh's `blocked` lines, with the blocker refs, #697). Every count links to an
 #   `is:open` issue search on GitHub (label searches where the label is known; a board status has no search, so it links
 #   to the open issues). Values from issue titles, repo names and errors are HTML-escaped.
 # The data comes from status.sh (which reuses actions.sh and board.sh), one read per repo, all repos in parallel. A repo that can't be read
@@ -129,6 +130,7 @@ def n: (try tonumber catch null);
         deferred: ([$x[] | select(.[1] == "deferred") | {ref: .[2], title: (.[3] // "")}]
                    + [$x[] | select(.[1] == "waiting" and .[2] == "deferred") | {ref: .[3], title: (.[4] // "")}]
                    | reduce .[] as $w ([]; if any(.[]; .ref == $w.ref) then . else . + [$w] end)),
+        blocked: ([$x[] | select(.[1] == "blocked") | {ref: .[2], title: (.[3] // ""), by: (.[4] // "")}]),
         failing: ([$x[] | select(.[1] == "pipeline" and .[2] == "fail") | .[3]])
       } ],
   runs: ([$l[] | select(.[1] == "run" and .[2] != "error") | {ref: .[2], progress: .[3], state: .[4], kind: .[5], title: (.[7] // "")}]),
@@ -196,7 +198,7 @@ h1{font-size:28px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}h2{font-s
 .bar{display:flex;height:22px;border-radius:5px;overflow:hidden;background:var(--line)}.bar a,.bar span{color:#fff;font-size:12px;text-align:center;line-height:22px;min-width:0;overflow:hidden;text-decoration:none}
 .tot{text-align:right;font-variant-numeric:tabular-nums}.zero{color:var(--mut)}
 .legend{display:flex;flex-wrap:wrap;gap:14px;color:var(--mut);font-size:13px;margin:6px 0}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
-.err{color:var(--red);font-size:13px;grid-column:1/-1}
+.err{color:var(--red);font-size:13px;grid-column:1/-1}.subs{color:var(--mut);font-size:13px;grid-column:1/-1}
 table{border-collapse:collapse;width:100%}th,td{padding:8px 10px;border-top:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600;font-size:13px}
 tfoot td{font-weight:700}.items{margin:14px 0;padding-left:20px;color:var(--mut)}.items b{color:var(--fg)}footer{margin-top:36px;color:var(--mut);font-size:13px}
 </style></head><body><main>
@@ -219,6 +221,9 @@ tfoot td{font-weight:700}.items{margin:14px 0;padding-left:20px;color:var(--mut)
       + "<div class=\"bar\">" + ([keys5[] | . as $k | ($r.buckets[$k].n // 0) as $n | select($n > 0)
           | "<a style=\"flex:\($n);background:\(colour[$k])\" title=\"\(lbl[$k] | e): \($n)\" href=\"\(gh($r.repo; squery($r; $k)) | e)\">\($n)</a>"] | join("")) + "</div>"
       + "<div class=\"tot\">" + cell($r.repo; $t; "is:issue is:open"; "") + "</div>"
+      + (($r.deferred | length) as $p | wn($r; "human") as $h | ($r.blocked | length) as $b
+         | if $p + $h + $b == 0 then "" else "<div class=\"subs\">Backlog: deferred \($p) · human \($h) · blocked \($b)"
+           + ([$r.blocked[] | "; <a href=\"https://github.com/\($r.repo | e)/issues/\(.ref | ltrimstr("#") | e)\">\(.ref | e)</a> blocked by \(.by | e)"] | join("")) + "</div>" end)
       + ([$r.errors[] | "<div class=\"err\">\(. | e)</div>"] | join("")) + "</div>"] | join(""))
 + "<h2>Waiting on you</h2><table><thead><tr><th>Repo</th><th>Decision</th><th>Human</th><th>Total</th><th>Deferred (\($d.parked | e), not counted)</th></tr></thead><tbody>"
 + ([$d.repos[] | . as $r | wn($r; "decision") as $a | ($r.deferred | length) as $b | wn($r; "human") as $c
