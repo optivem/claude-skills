@@ -1,6 +1,6 @@
 ---
 name: refine
-description: Get work ready - research what waits on your judgment and check the top backlog tickets (Done when, size, open questions, splits) first, then ask every question in one sitting, apply the answers and move the tickets to the ready queue for /optivem:implement. Takes refs, --top, --repo (several), --workspace, --unattended (keeps the ready queue topped up to readyTarget).
+description: Get work ready: research what waits on your judgment, check the top backlog tickets (Done when, size, questions, splits), ask every question at once, apply the answers, move tickets to ready. Takes refs, --top, --repo, --workspace, --unattended.
 argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--top <N>] [--unattended]"
 disable-model-invocation: true
 ---
