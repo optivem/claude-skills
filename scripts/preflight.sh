@@ -542,10 +542,16 @@ for d in "${dirs[@]}"; do
 
   # Statuses are native issue statuses over REST (optivem/claude-skills#259): nothing to check but the migration of
   # old `status: <role>` labels (migrate.sh, optivem/claude-skills#258).
-  if [ -n "$slug" ] && pend="$(bash "$here/migrate.sh" list -C "$top" 2>/dev/null)"; then
-    pend="$(grep '^pending ' <<<"$pend" | awk '{ print $3 }' | tr -d ':' | paste -sd, - | sed 's/,/, /g')"
-    if [ -z "$pend" ]; then ok "statuses $name: native issue statuses"
-    else warn "statuses $name: migration(s) pending: $pend; fix: /optivem:migrate"; fi
+  if [ -n "$slug" ]; then
+    mg_rc=0; pend="$(bash "$here/migrate.sh" list -C "$top" 2>&1)" || mg_rc=$?; pend="${pend//$'\r'/}"
+    if [ "$mg_rc" -ne 0 ]; then
+      # A failed check is not "nothing to migrate": say so with the script's own message (fail loud).
+      warn "statuses $name: could not check for pending migrations (migrate.sh list exit $mg_rc: $(tail -n1 <<<"$pend")); fix: gh auth status, then bash scripts/migrate.sh list -C $top"
+    else
+      pend="$(grep '^pending ' <<<"$pend" | awk '{ print $3 }' | tr -d ':' | paste -sd, - | sed 's/,/, /g')"
+      if [ -z "$pend" ]; then ok "statuses $name: native issue statuses"
+      else warn "statuses $name: migration(s) pending: $pend; fix: /optivem:migrate"; fi
+    fi
   fi
 
   # Toolchains the gate needs, inferred from the repo's tracked files; checked only in a cloud session (a fresh image).
