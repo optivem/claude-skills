@@ -60,6 +60,19 @@
 # 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Effective settings, read once per clone (optivem/claude-skills#349): one config.sh and one jq per clone instead of one
+# config.sh spawn per key, which cost ~0.3 s each on Windows Git Bash. `cfg <var> <key> <dir>` sets <var> to the value
+# (empty for null or missing; objects and arrays as compact JSON), as `config.sh --get` prints it.
+declare -A CFG=() CFG_LOADED=()
+cfg() {
+  local d="$3" kk vv
+  if [ -z "${CFG_LOADED[$d]:-}" ]; then
+    CFG_LOADED[$d]=1
+    while IFS=$'\t' read -r kk vv; do CFG["$d|$kk"]="$vv"; done < <(bash "$here/config.sh" "$d" 2>/dev/null \
+      | jq -r 'to_entries[] | select(.value != null) | "\(.key)\t\(.value | if type == "object" or type == "array" then tojson else tostring end)"' 2>/dev/null | tr -d '\r')
+  fi
+  printf -v "$1" '%s' "${CFG[$d|$2]:-}"
+}
 
 usage() { sed -n '7,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
@@ -301,11 +314,11 @@ need_rules() { # <clone top>: every allow rule its runs need, one per line
   printf '%s\n' 'Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/close.sh*)' 'Bash(bash */scripts/issue.sh*)'
   local k c
   for k in commitCommand syncCommand; do
-    c="$(bash "$here/config.sh" --get "$k" "$1" 2>/dev/null | tr -d '\r' || true)"
+    cfg c "$k" "$1"
     [ -z "$c" ] || printf 'Bash(%s*)\n' "$c"
   done
   # triggerWorkflows (default true, optivem/claude-skills#607): implement triggers and re-runs workflows as a default.
-  c="$(bash "$here/config.sh" --get triggerWorkflows "$1" 2>/dev/null | tr -d '\r' || true)"
+  cfg c triggerWorkflows "$1"
   [ "$c" = false ] || printf '%s\n' 'Bash(gh workflow run*)' 'Bash(gh run rerun*)'
 }
 lacks_rules() { # <clone top>: the needed rules that none of ~/.claude/settings.json, <repo>/.claude/settings{,.local}.json has
@@ -503,7 +516,7 @@ for d in "${dirs[@]}"; do
   fi
 
   # trunk-based commits go to the default branch; a session branch (a cloud harness makes one) would strand them.
-  strategy="$(bash "$here/config.sh" --get branchingStrategy "$top" 2>/dev/null | tr -d '\r' || true)"
+  cfg strategy branchingStrategy "$top"
   if [ "${strategy:-trunk-based}" = trunk-based ]; then
     main="$(git -C "$top" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"; main="${main#origin/}"
     [ -n "$main" ] || { git -C "$top" rev-parse -q --verify refs/remotes/origin/master >/dev/null \
@@ -586,7 +599,9 @@ for d in "${dirs[@]}"; do
 
   # The sonar-findings caller (optivem/claude-skills#619), for a repo with sonar.enabled: it files the SonarCloud findings
   # from CI, so a repo without it, or with a renamed scan workflow or a new project key, has findings nobody files.
-  sc="$(bash "$here/sonar-findings-workflow.sh" --check "$top" 2>/dev/null)"
+  # sonar.enabled off: the caller check would only print `off`, so it is not spawned (optivem/claude-skills#349).
+  cfg sonar sonar "$top"; sc=off
+  [[ "$sonar" != *'"enabled":true'* ]] || sc="$(bash "$here/sonar-findings-workflow.sh" --check "$top" 2>/dev/null)"
   case "$sc" in
     off) ;;
     ok) ok "sonar-caller $name: the caller covers every scan workflow and project key" ;;
@@ -682,7 +697,7 @@ done
 # The custom actionsStatusCommand must take --repo (optivem/claude-skills#378): actions-status.sh runs it as `<command> --repo <repo>`
 # in single-repo mode, so one that rejects the flag fails every /optivem:board pipeline view, which then falls back on actions.sh
 # (implement scans no pipeline since optivem/claude-skills#525). A cheap `--help` probe (10 s).
-asc="$(bash "$here/config.sh" --get actionsStatusCommand "${dirs[0]}" 2>/dev/null | tr -d '\r' || true)"
+cfg asc actionsStatusCommand "${dirs[0]}"
 if [ -n "$asc" ]; then
   tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
   if help="$(${tmo:+$tmo 10} bash -c "$asc --help" 2>&1 </dev/null)" && grep -q -- '--repo' <<<"$help"; then
@@ -705,7 +720,7 @@ fi
 
 # A custom commitCommand should take --no-push and --files-only (optivem/claude-skills#573): implement's brief needs them for a
 # review gate or 2+ lanes in one clone, and falls back on the plugin's commit.sh without them. The same `--help` probe (10 s).
-ccm="$(bash "$here/config.sh" --get commitCommand "${dirs[0]}" 2>/dev/null | tr -d '\r' || true)"
+cfg ccm commitCommand "${dirs[0]}"
 if [ -n "$ccm" ]; then
   tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
   help="$(${tmo:+$tmo 10} bash -c "$ccm --help" 2>&1 </dev/null)" || true
@@ -718,14 +733,14 @@ if [ -n "$ccm" ]; then
 fi
 
 # Tracking issue: homeRepo wins; null = the one repo, or the first by repoPriority (else alphabetical; with --scope the first of the repos file); none = off.
-strat="$(bash "$here/config.sh" --get homeRepo "${dirs[0]}" 2>/dev/null || true)"
+cfg strat homeRepo "${dirs[0]}"
 if [ "$strat" = none ]; then
   ok "tracking: off (homeRepo is \"none\")"
 else
   if [ -z "$strat" ] && $scope && [ ${#slugs[@]} -gt 0 ]; then
     strat="${slugs[0]}"; why="homeRepo is null; first repo of the scope list"
   elif [ -z "$strat" ] && [ ${#slugs[@]} -gt 0 ]; then
-    prio="$(bash "$here/config.sh" --get repoPriority "${dirs[0]}" 2>/dev/null || true)"
+    cfg prio repoPriority "${dirs[0]}"
     strat="$(printf '%s\n' "${slugs[@]}" | jq -Rnr --argjson p "${prio:-null}" \
       '[inputs] as $s | [($p // [])[] as $n | $s[] | select(split("/")[1] == $n)] + ($s | sort_by(split("/")[1])) | .[0] // empty' 2>/dev/null)" || strat=""
     why="homeRepo is null"
