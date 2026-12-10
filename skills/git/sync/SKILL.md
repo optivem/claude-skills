@@ -1,6 +1,6 @@
 ---
 name: sync
-description: Pull and push without committing - the current repo, or every repo in the workspace with --all. Skips a repo with uncommitted work; aborts and reports a conflict.
+description: Pull and push without committing - the repos in scope (scope.json, else the current repo), or every repo in the workspace with --all. Skips a repo with uncommitted work; aborts and reports a conflict.
 argument-hint: "[--all]"
 ---
 
@@ -8,8 +8,8 @@ Pull then push without committing anything, like an IDE's "Sync" button (optivem
 
 `$ARGUMENTS` supports:
 
-- (none): the current repo.
-- `--all` (or `--workspace`): every repo in the workspace.
+- (none): the repos in scope, like the other multi-repo skills (optivem/claude-skills#711): **Scope first** ([shared-rules.md](../../issues/shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, report the source, *N of M repos* and missing clones): the scope.json repos when that file exists, else the current repo. What differs: syncing them is this skill's own work, below.
+- `--all` (or `--workspace`): every repo in the workspace, as before.
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key>` (empty for null).
 
@@ -19,14 +19,15 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## With a configured command
 
-If the `syncCommand` setting is non-null, run it once and report its output. The command decides its own scope (the current repo or the whole workspace).
+If the `syncCommand` setting is non-null, run it **inside** each clone in scope with no argument (`cd <clone dir> && <syncCommand>`, one per clone; shared-rules.md → **Pull first**) and report its output. With `--all`, run it once and let it decide its own scope.
 
 ## Default: plain git
 
-Run [`scripts/sync.sh`](../../../scripts/sync.sh) (its header documents it), passing `--all` when `--all` or `--workspace` is given:
+Run [`scripts/sync.sh`](../../../scripts/sync.sh) (its header documents it) once per clone in scope, a few at a time (at most 4 at once, as **Pull first** does), or once with `--all` when `--all` or `--workspace` is given:
 
 ```bash
-bash "$S/sync.sh" [--all]
+bash "$S/sync.sh" <clone dir>     # per clone in scope
+bash "$S/sync.sh" --all           # --all / --workspace
 ```
 
 Per repo it skips uncommitted work (report it and suggest `/optivem:commit` first; never stash by hand), a detached HEAD, or a trunk-based branch with no upstream, then pulls and pushes per the repo's `branchingStrategy` setting (docs/settings.md): `pull --rebase` and push on `trunk-based`; rebase on `origin/main` and push with lease (own branch only) on `scaled-trunk-based`; merge `origin/main` in and push on `feature-branching`. It never resolves a conflict and never force-pushes `main`.

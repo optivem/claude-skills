@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The implement rules that live only in skill text (implement/SKILL.md, reviewer.md, improvements.md, the implementer
 # agent; refine, triage and the shared rules where they feed implement) are still stated, so an edit can't drop one silently. No network. Run: bash scripts/tests/implement-rules.test.sh
-# Covers: skills/issues/implement/ skills/maintenance/setup/SKILL.md agents/implementer.md skills/issues/refine/ skills/issues/triage/ skills/issues/shared-rules.md skills/issues/create/SKILL.md docs/settings.md
+# Covers: skills/issues/implement/ skills/maintenance/setup/SKILL.md agents/implementer.md skills/issues/refine/ skills/issues/triage/ skills/issues/shared-rules.md skills/issues/create/SKILL.md docs/settings.md skills/issues/board/SKILL.md skills/issues/unblock/SKILL.md skills/git/
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 impl="$src/skills/issues/implement"
@@ -79,6 +79,20 @@ has "implement points to the shared Pull first" "[shared-rules.md](../shared-rul
 
 has "refine points to the shared Pull first" "[shared-rules.md](../shared-rules.md) → **Pull first**): before step 1" "$refine/SKILL.md"
 has "triage points to the shared Pull first" "[shared-rules.md](../shared-rules.md) → **Pull first**): before step 1" "$src/skills/issues/triage/SKILL.md"
+
+# optivem/claude-skills#711: one shared Scope step (resolve with --missing, pull, report), pointed to by every multi-repo skill.
+has "shared rules hold the Scope step" "## Scope" "$shared"
+has "Scope resolves with --missing" 'bash "$S/scope.sh" -C <clone dir> --missing' "$shared"
+has "Scope reports N of M repos" "*N of M repos*" "$shared"
+has "board and unblock pull first" "\`board\`, \`unblock\`, \`triage\`, \`refine\`" "$shared"
+for f in issues/board issues/unblock issues/implement issues/refine issues/triage; do
+  has "$f points to the shared Scope step" "[shared-rules.md](../shared-rules.md) → **Scope**" "$src/skills/$f/SKILL.md"
+done
+for f in maintenance/setup git/commit git/wrap-up git/sync; do
+  has "$f points to the shared Scope step" "[shared-rules.md](../../issues/shared-rules.md) → **Scope**" "$src/skills/$f/SKILL.md"
+done
+has "sync with no flag syncs the scope" "(none): the repos in scope" "$src/skills/git/sync/SKILL.md"
+has "sync --all still syncs the workspace" "\`--all\` (or \`--workspace\`): every repo in the workspace" "$src/skills/git/sync/SKILL.md"
 
 has "syncCommand runs inside the clone" "run **inside** that clone with no argument" "$shared"
 for f in "$impl/SKILL.md" "$shared" "$src/skills/issues/create/SKILL.md" "$src/docs/settings.md"; do

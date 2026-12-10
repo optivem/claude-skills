@@ -27,7 +27,7 @@ Each decision is its own standalone `AskUserQuestion` (a dialog hides the chat b
 
 `$ARGUMENTS` (empty: none):
 
-- **Nothing**: the repos in `scope.json` when it exists, in its file order, else the current repo ([Scope flags](../shared-rules.md)); resolve it first with `bash "$S/scope.sh" -C <clone dir>` (with the run's `--workspace` / `--repo` flags) and name its source in the report; several repos from it run as `--workspace` does, with `--scope` wherever a step says `--workspace`. Refine its workable backlog tickets in priority order (`P0` first, then oldest), all of them unless limited (`--top`, `refineLimit`).
+- **Nothing**: the repos in `scope.json` when it exists, in its file order, else the current repo; **Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, pull each clone, report the source, *N of M repos* and missing clones) for every mode but refs; several repos from it run as `--workspace` does, with `--scope` wherever a step says `--workspace`. Refine its workable backlog tickets in priority order (`P0` first, then oldest), all of them unless limited (`--top`, `refineLimit`).
 - **`--repo <name>`** (repeatable): another repo in the workspace (see [Scope flags](../shared-rules.md)). With `--label <label>`, only its open backlog issues with that label.
 - **`--workspace`**: every repo, ordered by `repoPriority`; what says `--workspace` also holds for several `--repo`.
 - **Issue refs**: `#12`, `api#12`, `my-org/api#12`, or an issue URL; several allowed: only those tickets. A ticket already in the ready queue is checked again and stays there. A ref to a topic (a decision ticket, a deferred decision) asks just that topic (step 3).

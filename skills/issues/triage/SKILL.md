@@ -13,6 +13,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Run
 
+**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, pull each clone, report the source, *N of M repos* and missing clones): no flag, the scope.json repos (several: **Workspace mode** below), else the current repo; `--repo <name>` (repeatable) or `--workspace`, as **Workspace mode** says.
+
 **Pull first** (every mode, `--unattended` and workspace mode included; [shared-rules.md](../shared-rules.md) → **Pull first**): before step 1 and before any issue or code is read, bring every clone in scope up to date as that rule says (workspace mode: every repo of its list, one sync per clone), so a ticket fixed by another computer's push is seen as done.
 
 **Step timings** ([shared-rules.md](../shared-rules.md) → **Step timings**, optivem/claude-skills#644): time Pull first and each numbered step below with `run-log.sh` (`<scratchpad>/triage-run-log.tsv`); the `run-log.sh ... summary` timing line ends the **FYI**.
@@ -36,7 +38,7 @@ Clears everything stale and nothing else (optivem/claude-skills#677): no classif
 
 Triage every repo in the workspace in one report. **`--repo <name>`** (repeatable, `--repo a --repo b`) is this same mode for just those repos: one report, one set of questions, the repos in `repoPriority` order (a scope.json scope: its file order); a single `--repo` triages that one repo.
 
-1. List the repos: `bash "$S/workspace.sh" --code-workspace` (`<owner/repo> <path>` per line); with `--repo`, `bash "$S/workspace.sh" --repo <name> [--repo <name2>]` instead (it fails on a name it cannot find: stop and say so). For a default scope from scope.json use `bash "$S/workspace.sh" --scope` instead (already in file order); else order them by the `repoPriority` setting of the current repo (bare repo names; listed first in that order, then the rest alphabetically). This workspace mode is also the default scope when scope.json exists ([Scope flags](../shared-rules.md)).
+1. The repos are the **Scope** step's list (`scope.sh`; an unknown `--repo` name fails it: stop and say so). A scope.json scope keeps its file order; else order them by the `repoPriority` setting of the current repo (bare repo names; listed first in that order, then the rest alphabetically). This workspace mode is also the default scope when scope.json lists several repos.
 2. For each repo, read its ready queue as below; exit 5 only drops that repo's status reads, with one line in the report. A repo with no open issues gets no section.
 3. Run the Process below per repo, then print one report grouped by repo (`### <owner/repo>`, same sections per repo). Its questions are asked once for all repos; apply per repo in the same order.
 
