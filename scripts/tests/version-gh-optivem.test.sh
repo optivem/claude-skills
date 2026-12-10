@@ -10,6 +10,7 @@ scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
 export TMPDIR="$tmp/t"; mkdir -p "$TMPDIR"
+export GH_DATA_DIR="$tmp/ghdata"; mkdir -p "$GH_DATA_DIR"   # never the developer's own gh extensions dir (a dev link, optivem/claude-skills#611)
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
