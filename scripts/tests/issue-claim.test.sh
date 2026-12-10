@@ -2,7 +2,8 @@
 # Tests for `scripts/issue.sh claim` (optivem/claude-skills#555): a check-and-set claim. A stateful `gh` stub holds
 # the issue's assignees, native status, claim comments and events. Covers a free ticket, an already assigned or
 # in-progress one (exit 4), a rival claim posted first (only one wins), two concurrent claims (exactly one wins),
-# a stale claim comment (older than the last unassignment) that never wins, and a re-claim by the same run.
+# a stale claim comment (older than the last unassignment) that never wins, a re-claim by the same run, and a
+# pipeline Bug assigned only by its filer, which counts as unclaimed (optivem/claude-skills#636).
 # No network. Run: bash scripts/tests/issue-claim.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,7 +27,8 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 [ "$method" != GET ] || [ ${#fields[@]} -eq 0 ] || [ "$path" = graphql ] || method=POST  # gh posts when given fields
 case "$method $path" in
   "GET user") echo '{"login":"'"${STUB_LOGIN:-me}"'"}' | out ;;
-  "GET repos/o/r/issues/1") jq -n --slurpfile a "$d/assignees" --arg s "$(cat "$d/status" 2>/dev/null)" '{assignees: ($a[0] | map({login: .})), status: (if $s == "" then null else {name: $s} end)}' | out ;;
+  "GET repos/o/r/issues/1") jq -n --slurpfile a "$d/assignees" --arg s "$(cat "$d/status" 2>/dev/null)" --arg u "$(cat "$d/author" 2>/dev/null || echo someone)" --arg b "$(cat "$d/body" 2>/dev/null)" \
+    '{assignees: ($a[0] | map({login: .})), status: (if $s == "" then null else {name: $s} end), user: {login: $u}, body: $b}' | out ;;
   "POST repos/o/r/issues/1/assignees") lock; jq -c --arg u "${STUB_LOGIN:-me}" '(. + [$u]) | unique' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"; unlock; echo '{"number":1}' | out ;;
   "DELETE repos/o/r/issues/1/assignees") lock; jq -c --arg u "${STUB_LOGIN:-me}" 'map(select(. != $u))' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"
     jq -c --arg t "$(now)" '. + [{event: "unassigned", created_at: $t}]' "$d/events" > "$d/e.tmp" && mv "$d/e.tmp" "$d/events"; unlock; echo '{"number":1}' | out ;;
@@ -89,6 +91,32 @@ rcs="$(cat "$tmp/rc-a" "$tmp/rc-b" | sort | tr '\n' ' ')"
 ok "exactly one wins (exit codes: $rcs)" "$([ "$rcs" = "0 4 " ]; echo $?)"
 ok "still assigned to the winner's login" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
 ok "one claim comment left" "$([ "$(claims)" = 1 ]; echo $?)"
+
+# A pipeline Bug (github-actions[bot] with the marker) the filer assigned to the repo owner (optivem/claude-skills#636).
+pbug() { reset; echo 'github-actions[bot]' > "$STUB_DIR/author"; printf 'Pipeline red\n<!-- pipeline-bug state=open -->\n' > "$STUB_DIR/body"
+  echo '["owner"]' > "$STUB_DIR/assignees"
+  echo '[{"event":"assigned","assignee":{"login":"owner"},"actor":{"login":"'"$1"'"},"created_at":"2020-01-01T00:00:00Z"}]' > "$STUB_DIR/events"; }
+case="pipeline Bug assigned by its filer"; pbug 'github-actions[bot]'; run --run r1
+ok "exit 0, counts as unclaimed (got $rc: $err)" "$rc"
+ok "assigned to this login too" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
+ok "one claim comment naming the run" "$([ "$(claims)" = 1 ] && jq -e '.[0].body | startswith("optivem-claim: run r1")' "$STUB_DIR/comments" >/dev/null; echo $?)"
+
+case="pipeline Bug assigned by a person"; pbug owner; run --run r1
+ok "exit 4 (got $rc)" "$([ "$rc" = 4 ] && [[ "$err" == *"assigned to owner"* ]]; echo $?)"
+
+case="pipeline Bug assigned by its filer, then by a person"; pbug 'github-actions[bot]'
+jq -c '. + [{event: "assigned", assignee: {login: "owner"}, actor: {login: "owner"}, created_at: "2020-01-03T00:00:00Z"}]' "$STUB_DIR/events" > "$tmp/e" && mv "$tmp/e" "$STUB_DIR/events"; run --run r1
+ok "exit 4: the latest assignment is a person's (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
+
+case="pipeline Bug assigned by its filer, live claim by another run"; pbug 'github-actions[bot]'
+echo '[{"id":5,"user":{"login":"other"},"body":"optivem-claim: run rX","created_at":"2020-01-02T00:00:00Z"}]' > "$STUB_DIR/comments"; run --run r1
+ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
+
+case="pipeline Bug assigned by its filer, in progress"; pbug 'github-actions[bot]'; echo 'In progress' > "$STUB_DIR/status"; run --run r1
+ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
+
+case="bot issue without the marker, assigned by the bot"; pbug 'github-actions[bot]'; echo 'no marker' > "$STUB_DIR/body"; run --run r1
+ok "exit 4: not a pipeline Bug (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
 
 case="bad flag"; reset; run --nope; ok "exit 2 (got $rc)" "$([ "$rc" = 2 ]; echo $?)"
 

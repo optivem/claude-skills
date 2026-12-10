@@ -15,7 +15,8 @@
 #        issue.sh claim <ref> [--run <id>]   assign the logged-in user (so other sessions skip it), check-and-set
 #                                            (optivem/claude-skills#555): exit 4 `taken` when the ticket is already
 #                                            assigned (to anyone, this login too) or in progress (its native status
-#                                            In progress or In review); else it assigns, posts an
+#                                            In progress or In review), except a pipeline Bug assigned only by its
+#                                            filer with no live claim comment (unclaimed, #636); else it assigns, posts an
 #                                            `optivem-claim: run <id>` comment, waits OPTIVEM_CLAIM_DELAY seconds
 #                                            (default 3) and re-reads: the earliest live claim comment wins, a later one
 #                                            deletes its comment, unassigns (unless the winner is the same login) and
@@ -63,21 +64,41 @@ live_claims() {
     | sort -n || die "could not read the comments of $repo#$num"
 }
 taken() { echo "optivem: $repo#$num is taken: $1; skip it" >&2; exit 4; }
+# True when every current assignee of $repo#$num ($1: one login per line) was last assigned by $2 (the issue's author):
+# a pipeline Bug its filer assigned to the repo owner, not a run's or a person's claim (optivem/claude-skills#636).
+filer_assigned() {
+  local ev a
+  ev="$(ghs api --paginate "repos/$repo/issues/$num/events" \
+    --jq '.[] | select(.event == "assigned") | "\(.created_at) \(.assignee.login // "") \(.actor.login // "")"' | tr -d '\r' | sort \
+    | awk '{ last[$2] = $3 } END { for (a in last) print a, last[a] }')" || die "could not read the events of $repo#$num"
+  while IFS= read -r a; do
+    [ -n "$a" ] || continue
+    grep -qxF "$a $2" <<<"$ev" || return 1
+  done <<<"$1"
+}
 claim() {
-  local run="${OPTIVEM_RUN_ID:-}" login j who inprog st mine first
+  local run="${OPTIVEM_RUN_ID:-}" login j who inprog st mine first claims
   while [ $# -gt 0 ]; do case "$1" in --run) [ -n "${2:-}" ] || usage; run="$2"; shift 2 ;; *) usage ;; esac; done
   [ -n "$run" ] || run="$(hostname 2>/dev/null || echo host)-$$-$(date +%s)"
   run="${run//[$'\r\n']/ }"
   login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
-  j="$(ghs api "${status_api[@]}" "repos/$repo/issues/$num" --jq '{assignees: [.assignees[].login], status: (.status.name // "")}')" || die "could not read $repo#$num"
+  j="$(ghs api "${status_api[@]}" "repos/$repo/issues/$num" --jq "$pipeline_bug_jq"'{assignees: [.assignees[].login], status: (.status.name // ""), author: (.user.login // ""), pbug: pipeline_bug}')" || die "could not read $repo#$num"
   who="$(jqr '.assignees | join(", ")' <<<"$j")"
   st="$(jqr '.status | ascii_downcase' <<<"$j")"
-  if [ -n "$who" ] || [ "$st" = "in progress" ] || [ "$st" = "in review" ]; then
-    if live_claims | awk -v r="$run" '{ $1 = ""; $2 = ""; sub(/^  /, "") } $0 == r { f = 1 } END { exit !f }'; then
+  inprog=0; [ "$st" != "in progress" ] && [ "$st" != "in review" ] || inprog=1
+  if [ -n "$who" ] || [ "$inprog" = 1 ]; then
+    claims="$(live_claims)" || exit 1
+    if awk -v r="$run" '{ $1 = ""; $2 = ""; sub(/^  /, "") } $0 == r { f = 1 } END { exit !f }' <<<"$claims"; then
       echo "claim $repo#$num ($login, run $run: already this run's)"; return 0
     fi
-    [ -z "$who" ] || taken "assigned to $who"
-    taken "already in progress"
+    # A pipeline Bug assigned only by its filer, with no live claim and not in progress, is unclaimed (#636).
+    if [ "$inprog" = 0 ] && [ -z "$claims" ] && [ "$(jqr .pbug <<<"$j")" = true ] \
+      && filer_assigned "$(jqr '.assignees[]' <<<"$j")" "$(jqr .author <<<"$j")"; then
+      echo "optivem: $repo#$num is assigned to $who by its filer only (a pipeline Bug, no claim): claiming it" >&2
+    else
+      [ -z "$who" ] || taken "assigned to $who"
+      taken "already in progress"
+    fi
   fi
   ghs api -X POST "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null || die "could not claim $repo#$num"
   mine="$(ghs api "repos/$repo/issues/$num/comments" -f "body=optivem-claim: run $run
