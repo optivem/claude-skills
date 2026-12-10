@@ -12,7 +12,8 @@
 #                       (default: the triage.staleInProgressHours setting, 12)
 #   --me <login>        the current account (default: gh api user)
 #   --apply             return each stale ticket: unassign the current account, move it to its target status (a
-#                       shipped one is left as it is: implement verifies and closes it)
+#                       shipped one is left as it is: implement checks its code-side Done when and closes it; a
+#                       CI-only or Sonar-only item is met at the push, never re-verified, #628)
 # Reads the tickets with board.sh list inProgress --json (board or label mode) and prints one line each:
 #   live <ref> - <reason> - <title>            in flight, left to implement: unticked in an open tracking issue, its
 #                                             ref in the clone's uncommitted diff, or a commit or claim in --recent
@@ -128,7 +129,7 @@ while IFS= read -r j; do
     reason="no running implement run holds it"
   fi
   # Shipped, not verified (#436): a pushed commit names it, so it is never returned to ready, however recent the push and
-  # whether or not --ending holds it (#463); implement verifies and closes it.
+  # whether or not --ending holds it (#463); implement verifies and closes it (CI and Sonar items count as met, #628).
   for up in ${ups[@]+"${ups[@]}"}; do
     sha="$(git -C "$top" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' | grep -viE '\([^)]*partial[^)]*\)' | head -n1 | cut -d' ' -f1 || true)"
     if [ -n "$sha" ]; then echo "shipped $ref $sha - $reason, but commit $sha on $up names it - $title"; continue 2; fi
