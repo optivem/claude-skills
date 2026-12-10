@@ -158,6 +158,13 @@
       },
       "description": "Globs (repo-relative, git pathspec glob syntax) of the acceptance test files, e.g. \"tests/acceptance/**\". With atdd: true, the green commit of a ticket may not change any file they match. [] = none."
     },
+    "productCodePaths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Globs (** and * cross /) of a repo's product code. commit.sh refuses a Claude-made commit with a generic message (Sync changes, Update, WIP, ...) that touches one (optivem/claude-skills#399). Default [\"src/**\", \"system/**\", \"system-test/**\"]."
+    },
     "protectedPaths": {
       "type": "array",
       "items": {

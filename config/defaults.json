@@ -22,6 +22,7 @@
   "triggerWorkflows": true,
   "atdd": false,
   "acceptanceTestPaths": [],
+  "productCodePaths": ["src/**", "system/**", "system-test/**"],
   "protectedPaths": [],
   "gateUnits": [],
   "reviewGate": "code",
