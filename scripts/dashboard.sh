@@ -10,7 +10,8 @@
 #   --generated <text> fixes the generated-at text.
 # The page: the finding as the h1 (red pipelines, ready tickets), KPI tiles (red pipelines, ready, waiting on you, open
 #   tickets, the open implement run ticked/total), per repo a pipeline light, a stacked bar of tickets per status
-#   (intake, backlog, ready, in progress, review/acceptance/QA) and the waiting-on-you counts. Every count links to an
+#   (intake, backlog, ready, in progress, review/acceptance/QA) and the waiting-on-you counts: decision and human, each
+#   ticket once; deferred tickets are counted apart, never as waiting (optivem/claude-skills#669). Every count links to an
 #   `is:open` issue search on GitHub (label searches where the label is known; a board status has no search, so it links
 #   to the open issues). Values from issue titles, repo names and errors are HTML-escaped.
 # The data comes from status.sh (which reuses actions.sh and board.sh), one read per repo, all repos in parallel. A repo that can't be read
@@ -123,7 +124,11 @@ def n: (try tonumber catch null);
         pipeline: (if any($pl[]; . == "fail") then "fail"
                    elif any($pl[]; IN("pass", "none", "waiting") | not) or ($pl | length) == 0 then "error"
                    elif all($pl[]; . == "none") then "none" else "pass" end),
-        waiting: ([$x[] | select(.[1] == "waiting") | {k: .[2], ref: .[3], title: (.[4] // "")}]),
+        waiting: ([$x[] | select(.[1] == "waiting" and .[2] != "deferred") | {k: .[2], ref: .[3], title: (.[4] // "")}]
+                  | reduce .[] as $w ([]; if any(.[]; .ref == $w.ref) then . else . + [$w] end)),
+        deferred: ([$x[] | select(.[1] == "deferred") | {ref: .[2], title: (.[3] // "")}]
+                   + [$x[] | select(.[1] == "waiting" and .[2] == "deferred") | {ref: .[3], title: (.[4] // "")}]
+                   | reduce .[] as $w ([]; if any(.[]; .ref == $w.ref) then . else . + [$w] end)),
         failing: ([$x[] | select(.[1] == "pipeline" and .[2] == "fail") | .[3]])
       } ],
   runs: ([$l[] | select(.[1] == "run" and .[2] != "error") | {ref: .[2], progress: .[3], state: .[4], kind: .[5], title: (.[7] // "")}]),
@@ -155,9 +160,9 @@ def wn($r; $k): [$r.waiting[] | select(.k == $k)] | length;
 | ([$d.repos[] | count(.repo; "ready")] | add // 0) as $ready
 | ([$d.repos[] | . as $r | keys5[] | . as $k | $r | count($r; $k)] | add // 0) as $open
 | ($d.repos | map(wn(.; "decision")) | add // 0) as $wd
-| ($d.repos | map(wn(.; "deferred")) | add // 0) as $wp
+| ($d.repos | map(.deferred | length) | add // 0) as $wp
 | ($d.repos | map(wn(.; "human")) | add // 0) as $wh
-| ($wd + $wp + $wh) as $wait
+| ($wd + $wh) as $wait
 | ([$d.runs[] | select(.kind == "implement")] ) as $impl
 | (if ($impl | length) > 0 then $impl[0] elif ($d.runs | length) > 0 then $d.runs[0]
    elif $d.lastRun != null and $d.lastRun.state == "open" then $d.lastRun else null end) as $run
@@ -200,7 +205,7 @@ tfoot td{font-weight:700}.items{margin:14px 0;padding-left:20px;color:var(--mut)
 <div class=\"tiles\">"
 + tile("Pipelines red"; "<a href=\"#repos\">\($red)</a>"; "of \($total) repos"; (if $red > 0 then "red" else "" end))
 + tile("Ready"; $ready; "tickets ready to implement"; "ready")
-+ tile("Waiting on you"; $wait; "decision \($wd) · discussion/parked \($wp) · human \($wh)"; "")
++ tile("Waiting on you"; $wait; "decision \($wd) · human \($wh) · deferred \($wp) apart"; "")
 + tile("Open tickets"; $open; "intake, backlog, ready, in progress, review"; "")
 + tile("Current run"; (if $run then "\($run.progress | e)" else "none" end);
        (if $run then "\(runlink($run.ref))" + (if ($d.runs | length) > 1 then " +\(($d.runs | length) - 1) more" else "" end) else "no open implement run" end); "")
@@ -215,11 +220,11 @@ tfoot td{font-weight:700}.items{margin:14px 0;padding-left:20px;color:var(--mut)
           | "<a style=\"flex:\($n);background:\(colour[$k])\" title=\"\(lbl[$k] | e): \($n)\" href=\"\(gh($r.repo; squery($r; $k)) | e)\">\($n)</a>"] | join("")) + "</div>"
       + "<div class=\"tot\">" + cell($r.repo; $t; "is:issue is:open"; "") + "</div>"
       + ([$r.errors[] | "<div class=\"err\">\(. | e)</div>"] | join("")) + "</div>"] | join(""))
-+ "<h2>Waiting on you</h2><table><thead><tr><th>Repo</th><th>Decision</th><th>Discussion / parked (\($d.parked | e))</th><th>Human</th><th>Total</th></tr></thead><tbody>"
-+ ([$d.repos[] | . as $r | wn($r; "decision") as $a | wn($r; "deferred") as $b | wn($r; "human") as $c
-    | "<tr><td>\($r.repo | e)</td><td>\(cell($r.repo; $a; wq("decision"; $d.parked); ""))</td><td>\(cell($r.repo; $b; wq("deferred"; $d.parked); ""))</td><td>\(cell($r.repo; $c; wq("human"; $d.parked); ""))</td><td>\($a + $b + $c)</td></tr>"] | join(""))
-+ "</tbody><tfoot><tr><td>Total</td><td>\($wd)</td><td>\($wp)</td><td>\($wh)</td><td>\($wait)</td></tr></tfoot></table>"
-+ (if $wait > 0 then "<ul class=\"items\">" + ([$d.repos[] | . as $r | $r.waiting[] | select(.k | IN("decision", "deferred", "human"))
++ "<h2>Waiting on you</h2><table><thead><tr><th>Repo</th><th>Decision</th><th>Human</th><th>Total</th><th>Deferred (\($d.parked | e), not counted)</th></tr></thead><tbody>"
++ ([$d.repos[] | . as $r | wn($r; "decision") as $a | ($r.deferred | length) as $b | wn($r; "human") as $c
+    | "<tr><td>\($r.repo | e)</td><td>\(cell($r.repo; $a; wq("decision"; $d.parked); ""))</td><td>\(cell($r.repo; $c; wq("human"; $d.parked); ""))</td><td>\($a + $c)</td><td>\(cell($r.repo; $b; wq("deferred"; $d.parked); ""))</td></tr>"] | join(""))
++ "</tbody><tfoot><tr><td>Total</td><td>\($wd)</td><td>\($wh)</td><td>\($wait)</td><td>\($wp)</td></tr></tfoot></table>"
++ (if $wait > 0 then "<ul class=\"items\">" + ([$d.repos[] | . as $r | $r.waiting[] | select(.k | IN("decision", "human"))
     | "<li><b>\(.k | e)</b> <a href=\"https://github.com/\($r.repo | e)/issues/\(.ref | ltrimstr("#") | e)\">\($r.repo | e)\(.ref | e)</a> \(.title | e)</li>"] | join("")) + "</ul>" else "" end)
 + "<footer>Made by <code>scripts/dashboard.sh</code> of the optivem plugin from <code>status.sh</code> (the same reads as <code>/optivem:board</code>): one static file, no scripts, no external requests, no Claude session. Every count links to the matching open-issue search on GitHub; a board status has no issue search, so it links to the repo&rsquo;s open issues. Re-run the script to refresh it.</footer>
 </main></body></html>"'

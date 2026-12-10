@@ -13,7 +13,9 @@
 #   ready   #<N>  <title>                            the top 3 of Todo (priority label, then oldest)
 #   pipeline  <actions.sh fields: pass | none | error <msg> | fail <workflow> <sha7> <run-id> <url> tracked <#N,..> <run|title|body-weak|error> | untracked [stale <N>d] | waiting <workflow> <sha7> <run-id> <url> <env> <N>h overdue|ok>
 #   pipeline  custom  <command>                      actionsStatusCommand is set: run it instead
-#   waiting  <decision|deferred|human|review>  #<N>  <title>
+#   waiting  <decision|human|review>  #<N>  <title>   what needs the user, one line per ticket at most (optivem/claude-skills#669):
+#                review (In review) before decision (the decision label, or a title starting with "Decide:") before human
+#   deferred  #<N>  <title>                          a deferred (or parked) ticket: counted apart, never as waiting on the user
 #   blocked  #<N>  <title>  <refs>                  an open issue with open blocked-by links (what blocks what, optivem/claude-skills#281):
 #                the blockers as owner/repo#N, comma-separated; `error` when they can't be read
 #   stability  <closed>  <reopened>  <bugs>  <refs>  post-close stability (optivem/claude-skills#504): of the tickets closed
@@ -107,14 +109,17 @@ one() {
       | "\($r)	stability	\($closed | length)	\($reopened | length)	\($bug | length)	\(($reopened | map("#\(.)")) + ($bug | map("#\(.n)")) | join(","))"'
   else say stability error "could not read the issue events"; fi
 
-  # Waiting on the user, from the same list.
-  jqr -s --arg r "$repo" "$nld_jq"'.[] | . as $i
-    | ((select((.title | test("^Decide:"; "i")) or (.body | test("(?m)^## Open questions"))
-         or (.body | split("\n## ") | any(.[]; test("^(## )?Decisions") and test("(?m)^\\s*- \\[ \\]")))
-         or ((any(.labels[]; ascii_downcase | IN("decision", "discussion"))) and (.body | no_longer_decision | not))) | "decision"),
-       (select(.labels | index(["deferred"])) | "deferred"),
-       (select(.labels | index(["human"])) | "human"))
-    | "\($r)\twaiting\t\(.)\t#\($i.number)\t\($i.title)"' <<<"$issues"
+  # Waiting on the user, from the same list: one line per ticket at most (optivem/claude-skills#669). A decision is the
+  # decision label (unless the body says it is no longer one) or a title starting with "Decide:"; a `deferred` (or old
+  # `parked`) ticket is counted apart, never as waiting; a ticket in review has its review line already.
+  jqr -s --arg r "$repo" --arg rv "$(native_status inReview)" "$nld_jq"'.[]
+    | ([.labels[] | ascii_downcase]) as $l
+    | if any($l[]; IN("deferred", "parked")) then "\($r)\tdeferred\t#\(.number)\t\(.title)"
+      elif ((.status // "") | ascii_downcase) == ($rv | ascii_downcase) then empty
+      elif (.title | test("^Decide:"; "i")) or (any($l[]; IN("decision", "discussion")) and (.body | no_longer_decision | not))
+        then "\($r)\twaiting\tdecision\t#\(.number)\t\(.title)"
+      elif any($l[]; . == "human") then "\($r)\twaiting\thuman\t#\(.number)\t\(.title)"
+      else empty end' <<<"$issues"
 
   # What blocks what: one dependencies call per open issue the list says is blocked.
   local n t b

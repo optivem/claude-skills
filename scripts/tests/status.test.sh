@@ -51,7 +51,8 @@ cat > "$repo/.claude/optivem.json" <<'JSON'
 {"actionsStatusCommand": "echo ok"}
 JSON
 
-# Open issues: #1 P1, #2 P0 assigned, #3 a decision (P2), #4 decision P3, #5 deferred (P2), #6 human P1; #7 is a PR; #10 is a run ticket (optivem/claude-skills#597): not counted.
+# Open issues: #1 P1, #2 P0 assigned, #3 a decision (P2), #4 decision P3, #5 deferred (P2), #6 human P1; #11 decision and
+# human (one line), #12 open questions but no decision label (none), #13 deferred, decision and human (deferred only); #7 is a PR; #10 is a run ticket (optivem/claude-skills#597): not counted.
 cat > "$STUB_DIR/issues.json" <<'JSON'
 [
  {"number": 1, "title": "Fix login", "body": "", "issue_dependencies_summary": {"blocked_by": 2}, "status": {"name": "Todo"}, "created_at": "2026-01-03T00:00:00Z", "labels": [{"name": "P1"}], "assignees": []},
@@ -62,6 +63,9 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number": 6, "title": "Needs a person", "body": "", "status": {"name": "Todo"}, "created_at": "2026-01-05T00:00:00Z", "labels": [{"name": "human"}, {"name": "P1"}], "assignees": []},
  {"number": 8, "title": "Stale label LF", "body": "## Decisions (2026-12-07)\n- No longer a decision", "labels": [{"name": "Decision"}, {"name": "P3"}], "assignees": []},
  {"number": 9, "title": "Stale label CRLF", "status": {"name": "In review"}, "body": "## Decisions\r\n- No longer a decision\r\n", "labels": [{"name": "decision"}, {"name": "P3"}], "assignees": []},
+ {"number": 11, "title": "Pick a queue", "body": "", "status": {"name": "Backlog"}, "labels": [{"name": "decision"}, {"name": "human"}], "assignees": []},
+ {"number": 12, "title": "Open questions only", "body": "## Open questions\n- [ ] which?\n## Decisions\n- [ ] unticked", "status": {"name": "Backlog"}, "labels": [], "assignees": []},
+ {"number": 13, "title": "Parked decision", "body": "", "status": {"name": "Backlog"}, "labels": [{"name": "Deferred"}, {"name": "decision"}, {"name": "human"}], "assignees": []},
  {"number": 10, "title": "Refine run 2026-12-09", "body": "", "labels": [{"name": "Run"}, {"name": "P0"}], "assignees": []},
  {"number": 7, "title": "A pull request", "body": "", "labels": [], "assignees": [], "pull_request": {}}
 ]
@@ -87,7 +91,16 @@ lacks() { ! grep -qF "o/r$tab$1" <<<"$out"; ok "[$case] lacks: $1" $?; }
 waiting() {
   has "waiting${tab}decision$tab#3${tab}Decide: storage"
   has "waiting${tab}decision$tab#4${tab}Talk it over"
-  has "waiting${tab}deferred$tab#5${tab}Later"
+  has "deferred$tab#5${tab}Later"
+  lacks "waiting${tab}deferred"
+  has "waiting${tab}decision$tab#11${tab}Pick a queue"
+  lacks "waiting${tab}human$tab#11"
+  lacks "waiting${tab}decision$tab#12"
+  has "deferred$tab#13${tab}Parked decision"
+  lacks "waiting${tab}decision$tab#13"
+  lacks "waiting${tab}human$tab#13"
+  lacks "waiting${tab}decision$tab#9"
+  ok "[$case] one waiting line per ticket (optivem/claude-skills#669)" "$([ -z "$(awk -F'\t' '$1 == "o/r" && $2 == "waiting" { print $4 }' <<<"$out" | sort | uniq -d)" ]; echo $?)"
   has "waiting${tab}human$tab#6${tab}Needs a person"
   lacks "waiting${tab}decision$tab#8"
   lacks "waiting${tab}decision$tab#9"
@@ -97,7 +110,7 @@ waiting() {
 case=native
 run; ok "[$case] exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 has "source${tab}native"
-has "status${tab}Backlog${tab}backlog${tab}2"
+has "status${tab}Backlog${tab}backlog${tab}5"
 has "status${tab}Todo${tab}ready${tab}4"
 has "ready$tab#2${tab}Add export"
 has "ready$tab#6${tab}Needs a person"

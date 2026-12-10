@@ -13,7 +13,8 @@ hasnt() { ! grep -qF -- "$2" "$1"; ok $? "unexpected in $(basename "$1"): $2"; }
 printf '%s\n' \
  $'o/api\tsource\tboard' $'o/api\tstatus\t(intake)\t-\t2' $'o/api\tstatus\tBacklog\tbacklog\t10' $'o/api\tstatus\tReady\tready\t5' \
  $'o/api\tstatus\tIn Progress\tinProgress\t1' $'o/api\tstatus\tIn Review\tinReview\t3' $'o/api\tpipeline\tpass' \
- $'o/api\twaiting\tdecision\t#3\tDecide: <b>storage</b> & "more"' $'o/api\twaiting\tdeferred\t#5\tLater' \
+ $'o/api\twaiting\tdecision\t#3\tDecide: <b>storage</b> & "more"' $'o/api\twaiting\thuman\t#3\tDecide: <b>storage</b> & "more"' \
+ $'o/api\tdeferred\t#5\tLater' $'o/api\tdeferred\t#7\tLater too' \
  $'o/web\tsource\tnative' $'o/web\tstatus\tTodo\tready\t4' $'o/web\tstatus\tBacklog\tbacklog\terror (board.sh exit 4)' \
  $'o/web\tpipeline\tfail\tCI\tabc1234\t1\thttp://x\ttracked\t#9\trun' $'o/web\twaiting\thuman\t#6\tNeeds a person' \
  $'o/old\terror\tcould not list the open issues' $'o/none\tsource\tboard' $'o/none\tpipeline\tnone' \
@@ -27,7 +28,9 @@ has "$out" "4 repos from scope.json · generated 2026-12-09 10:00"
 has "$out" '<div class="v">1/2</div><div class="l">Current run</div>'
 has "$out" '<div class="tile ready"><div class="v">9</div>'
 has "$out" '<div class="v">25</div><div class="l">Open tickets</div>'
-has "$out" 'decision 1 · discussion/parked 1 · human 1'
+has "$out" 'decision 1 · human 1 · deferred 2 apart'   # each ticket once, deferred apart (optivem/claude-skills#669)
+has "$out" '<div class="v">2</div><div class="l">Waiting on you</div>'
+has "$out" '<td>Total</td><td>1</td><td>1</td><td>2</td><td>2</td>'
 has "$out" 'class="dot pass"'; has "$out" 'class="dot fail"'; has "$out" 'class="dot none"'
 has "$out" 'href="https://github.com/o/web/actions"'
 has "$out" 'style="flex:10;background:#60a5fa"'
@@ -47,7 +50,7 @@ has "$tmp/err" 'read errors (above)'
 
 # The parked label comes from --parked-label.
 bash "$scripts/dashboard.sh" --from-tsv "$tmp/in.tsv" --scope-text s --generated g --parked-label parked -o "$tmp/p.html" 2>/dev/null
-has "$tmp/p.html" 'label%3A%22parked%22'; has "$tmp/p.html" 'Discussion / parked (parked)'
+has "$tmp/p.html" 'label%3A%22parked%22'; has "$tmp/p.html" 'Deferred (parked, not counted)'
 
 # All green and no run: a calm title, no run.
 printf 'o/a\tsource\tboard\no/a\tstatus\tReady\tready\t2\no/a\tpipeline\tpass\n' > "$tmp/g.tsv"
