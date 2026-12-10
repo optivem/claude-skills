@@ -40,7 +40,12 @@ cat > "$tmp/bin/go" <<'SH'
 echo "go $*" >> "$STUB_DIR/calls"; printf '#!/bin/sh\necho built\n' > gh-optivem
 SH
 chmod +x "$tmp/bin/"*
-export PATH="$tmp/bin:/usr/bin:/bin"
+# PATH holds only the stubs and the tools the script needs (wrapped), so a Go installed on the machine never shows.
+mkdir -p "$tmp/tools"
+for t in bash sh env sed grep sort cat mkdir rm mv cp mktemp tail head dirname basename tr chmod find ls awk cut uniq tee wc touch pwd readlink; do
+  p="$(command -v "$t" 2>/dev/null)" && [ -n "$p" ] && [ ! -e "$tmp/tools/$t" ] && { printf '#!/bin/sh\nexec "%s" "$@"\n' "$p" > "$tmp/tools/$t"; chmod +x "$tmp/tools/$t"; }
+done
+export PATH="$tmp/bin:$tmp/tools"
 ext="$XDG_DATA_HOME/gh/extensions/gh-optivem"
 reset() { rm -rf "$STUB_DIR"/* "$XDG_DATA_HOME"; printf 'abc\trefs/tags/v1.7.1\nabd\trefs/tags/v1.7.2\nabe\trefs/tags/v1.7.2-rc.351\nabf\trefs/tags/v1.10.0-rc.1\n' > "$STUB_DIR/tags"; }
 
