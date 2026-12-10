@@ -9,7 +9,7 @@ Get work ready, with the user present: first prepare everything (the open topics
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key> <clone dir>` (empty for null; dots for nested keys). `IMPL` is `${CLAUDE_SKILL_DIR}/../implement`: the shared rules of [`shared-rules.md`](../shared-rules.md) (**Report format**, **Stage prefix and Next line**, **Defaults, not questions**, **Decision tickets**, **Human tickets**, **No watch tickets**, **Plugin gaps**) and of `$IMPL/SKILL.md` (**Repo board**, **Auto-close**) apply here as written there, read when first needed.
 
-**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is named once at the top of the output and this skill goes on with the loaded copy).
+**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin stops this skill before any other work, with the line).
 
 Sorting the backlog (proposed closes, closed only on the user's yes; priorities) is `/optivem:triage`, run on its own now and then: refine takes the priorities it set and never triages.
 
