@@ -24,6 +24,7 @@
 #   run-item  <run ref>  <done|open>  <ref>  <title and outcome>   a ticket on that run's checklist
 #   run  error  <message>                            the open runs couldn't be read
 #   error  <message>                                 the repo couldn't be read; the others are still checked
+# The repos are read in parallel; the output is in the list order.
 # Exit codes: 0 ok (errors per repo are output lines), 1 no repo, 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -147,12 +148,18 @@ one() {
 
 list="$(targets)" || { echo "optivem: could not resolve the repo(s) of '$dir'" >&2; exit 1; }
 [ -n "$list" ] || { echo "optivem: no repo found for '$dir'" >&2; exit 1; }
-first_repo=""
+# The repos are read in parallel (one background job each, 1-3 minutes per repo, mostly the pipelines), so a
+# multi-repo read takes as long as the slowest repo, not the sum (optivem/home#51); the output keeps the list order.
+first_repo="" out_dir="$(mktemp -d)" n=0
+trap 'rm -rf "$out_dir"' EXIT
 while read -r repo path; do
   [ -n "${repo:-}" ] || continue
   [ -n "$first_repo" ] || first_repo="$repo"
-  one "$repo" "$path"
+  one "$repo" "$path" >"$out_dir/$n" </dev/null &
+  n=$((n + 1))
 done <<<"$list"
+wait
+for ((i = 0; i < n; i++)); do cat "$out_dir/$i"; done
 
 # The last implement run, in the tracking repo.
 track="$(cfg_get strategyRepo "$dir")"

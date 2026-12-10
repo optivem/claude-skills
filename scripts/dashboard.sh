@@ -13,7 +13,7 @@
 #   (intake, backlog, ready, in progress, review/acceptance/QA) and the waiting-on-you counts. Every count links to an
 #   `is:open` issue search on GitHub (label searches where the label is known; a board status has no search, so it links
 #   to the open issues). Values from issue titles, repo names and errors are HTML-escaped.
-# The data comes from status.sh (which reuses actions.sh and board.sh), one read per repo. A repo that can't be read
+# The data comes from status.sh (which reuses actions.sh and board.sh), one read per repo, all repos in parallel. A repo that can't be read
 #   (or a status whose count can't be read) shows its error on the page; it is never dropped silently.
 # Exit codes: 0 the page was written (also when some repos had errors: they are on the page and one line each on
 #   stderr), 1 the page could not be written, or the scope could not be resolved, 2 bad arguments.

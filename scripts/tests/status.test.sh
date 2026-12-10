@@ -177,6 +177,7 @@ echo '{"repos": ["repo3", "repo2"]}' > "$repo2/$OPTIVEM_REPOS_FILE"
 out="$(bash "$scripts/status.sh" -C "$repo" --scope 2>"$tmp/err")"; rc=$?
 ok "[$case] exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "[$case] the file order is kept (r3 before r2)" "$([ "$(grep -n "^o/r3${tab}" <<<"$out" | head -1 | cut -d: -f1)" -lt "$(grep -n "^o/r2${tab}" <<<"$out" | head -1 | cut -d: -f1)" ]; echo $?)"
+ok "[$case] each repo's lines stay together although the repos are read in parallel (optivem/home#51)" "$([ "$(grep -n "^o/r3${tab}" <<<"$out" | tail -1 | cut -d: -f1)" -lt "$(grep -n "^o/r2${tab}" <<<"$out" | head -1 | cut -d: -f1)" ]; echo $?)"
 ! grep -q "^o/r${tab}" <<<"$out"; ok "[$case] an unlisted repo is left out" $?
 unset OPTIVEM_REPOS_FILE
 
