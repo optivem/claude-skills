@@ -154,7 +154,8 @@ log="$(git -C "$top" log --since="$recent hours ago" --format=%B 2>/dev/null | t
 # The upstream branches as last fetched (no fetch here): origin/HEAD, origin/main, origin/master and the current branch's
 # upstream, each only when it exists. A ticket whose commit is in any of them was pushed (optivem/claude-skills#463).
 ups=()
-for b in "$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master \n         "$(git -C "$top" rev-parse -q --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"; do
+for b in "$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master \
+         "$(git -C "$top" rev-parse -q --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"; do
   [ -n "$b" ] && git -C "$top" rev-parse -q --verify "$b^{commit}" >/dev/null 2>&1 && ups+=("$b")
 done
 repo="$(repo_of "$top" 2>/dev/null || true)"

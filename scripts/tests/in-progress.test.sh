@@ -175,5 +175,17 @@ case="bad arguments"
 run --recent x
 ok "exit 2" "$([ "$rc" = 2 ]; echo $?)"
 
+case="the current branch's upstream is tried (optivem/claude-skills#685)"
+# o/r#16 is named only by an old commit on origin/feat, the upstream of the current branch (not origin/HEAD, main or master).
+git -C "$tmp/clone" checkout -q -b feat
+GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty --date=2020-01-01T00:00:00Z -m "Work on a branch (o/r#16)"
+git -C "$tmp/clone" update-ref refs/remotes/origin/feat HEAD
+git -C "$tmp/clone" config branch.feat.remote origin; git -C "$tmp/clone" config branch.feat.merge refs/heads/feat
+s16="$(git -C "$tmp/clone" log --format=%h -n1 --grep='#16')"
+line 16 '["me"]' "$old" >> "$STUB_DIR/list"
+run
+ok "shipped through the upstream branch" "$(has "shipped o/r#16 $s16 - no running implement run holds it, but commit $s16 on origin/feat names it - T16")"
+ok "no literal n branch is tried" "$(! grep -q 'on n names' <<<"$out"; echo $?)"
+
 echo "in-progress: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
