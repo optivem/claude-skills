@@ -22,6 +22,19 @@ run implement 450000 2;    ok "implement 450000 for 2: over 2x" "$([ $rc -eq 1 ]
 run bogus 1k 1;            ok "unknown stage: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run triage abc 1;          ok "bad tokens: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run triage 1k 0;           ok "zero units: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+
+# --run-tokens (optivem/claude-skills#566): the run log's measured tokens, summed, feed the loop's budget stop.
+log="$tmp/run-log.tsv"
+bash "$scripts/run-log.sh" --file "$log" start worker --ticket o/r#1
+bash "$scripts/run-log.sh" --file "$log" end worker "done" 84000 --ticket o/r#1
+bash "$scripts/run-log.sh" --file "$log" end review "ok" 12000 --ticket o/r#1
+bash "$scripts/run-log.sh" --file "$log" end gate "pass" --ticket o/r#1
+run --run-tokens "$log";   ok "--run-tokens sums the logged tokens ($out)" "$([ $rc -eq 0 ] && [ "$out" = 96000 ]; echo $?)"
+run implement "$out" 1;    ok "the measured count drives the budget check ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"~96k tokens for 1 ticket"* ]]; echo $?)"
+: > "$tmp/empty.tsv"
+run --run-tokens "$tmp/empty.tsv"; ok "--run-tokens with nothing logged: 0" "$([ $rc -eq 0 ] && [ "$out" = 0 ]; echo $?)"
+run --run-tokens "$tmp/none.tsv";  ok "--run-tokens with no log: exit 1" "$([ $rc -eq 1 ]; echo $?)"
+run --run-tokens;          ok "--run-tokens without a file: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 # --subagents <N> (optivem/claude-skills#610): each subagent's start-up is budgeted.
 run refine 230k 29 --subagents 4; ok "refine 230k for 29 in 4 subagents (budget 178k): over budget only ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~178k"*"over budget" ]]; echo $?)"
 run refine 230k 29 --subagent; ok "the same with one subagent (budget 88k): over 2x ($out)" "$([ $rc -eq 1 ] && [[ "$out" == *"budget of ~88k"* ]]; echo $?)"

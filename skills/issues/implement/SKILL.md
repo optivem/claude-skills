@@ -147,7 +147,7 @@ Return (or, run here, keep): the in-scope list, and the skipped and to-be-stuck 
 
 ## Keep looping
 
-By default the run ends after the ready queue; only with `--loop` (not with refs, `--label` or a script-started run) it waits for the next ready ticket: read [end-of-run.md](end-of-run.md) → **Keep looping** after the first round.
+By default the run ends after the ready queue; only with `--loop` (not with refs, `--label` or a script-started run) it waits for the next ready ticket: read [end-of-run.md](end-of-run.md) → **Keep looping** after the first round; its budget stop reads the run's measured token count, the run log's sum (`token-budget.sh --run-tokens <scratchpad>/run-log.tsv`, optivem/claude-skills#566).
 
 ## Hand back
 

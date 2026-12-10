@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compare a stage's measured tokens with its budget (optivem/claude-skills#403), for the hand-back.
 # Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>]
+#        token-budget.sh --run-tokens <run log>   the run's measured tokens so far (optivem/claude-skills#566)
 #   <tokens>: the measured tokens (an `Agent` result's count, a cycle log; `45k` and `45000` both work);
 #   <units>: tickets handled; `--subagent`: the work ran in a helper subagent, whose start-up cost is budgeted too;
 #   `--subagents <N>`: it ran in N subagents, each start-up budgeted (optivem/claude-skills#610; --subagent is N=1).
@@ -8,10 +9,18 @@
 #   (optivem/claude-skills#548; defaults: triage 1k per ticket in the triage set, refine 2k per ticket, implement
 #   100k per ticket (an initial estimate, to calibrate once cycle spend is recorded, optivem/claude-skills#412),
 #   subagent 30k), read in the current directory's repo.
+# --run-tokens sums the tokens column of implement's run log (run-log.sh: every `end` line's token count, the `Agent`
+#   results' actual totals) and prints that one number (0 when none is logged yet; exit 1 when the log is missing), so
+#   the loop's budget stop (await-ready.sh --tokens) reads a measured per-run count, not an estimate.
 # Prints one plain-terms line ending in `within budget`, `over budget` (up to 2x) or `OVER 2x: file a plugin gap`.
 # Exit codes: 0 within 2x, 1 over 2x (the caller proposes or files a plugin-gap ticket), 2 bad arguments.
 set -euo pipefail
-usage() { sed -n '3,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+if [ "${1:-}" = --run-tokens ]; then
+  [ $# -eq 2 ] || usage
+  [ -f "$2" ] || { echo "optivem: no run log at $2" >&2; exit 1; }
+  awk -F'\t' '$2 == "end" && $6 ~ /^[0-9]+$/ { t += $6 } END { print t + 0 }' "$2"; exit 0
+fi
 [ $# -ge 3 ] || usage
 stage="$1"; tok="$2"; units="$3"; shift 3
 sub=0
