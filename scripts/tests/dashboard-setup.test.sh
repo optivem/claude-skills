@@ -60,5 +60,35 @@ bash "$scripts/dashboard-setup.sh" -C "$tmp/src" --into "$tmp/w5" >/dev/null 2>"
 bash "$scripts/dashboard-setup.sh" -C "$tmp/src" >/dev/null 2>&1; [ $? -eq 2 ]; ok $? "no --into exits 2"
 bash "$scripts/dashboard-setup.sh" --bogus >/dev/null 2>&1; [ $? -eq 2 ]; ok $? "bad argument exits 2"
 
+# Downloads are checked against a pinned SHA-256 (optivem/claude-skills#654). A PATH without jq and gh, `uname` saying
+# Linux x86_64 and a `curl` stub that writes $CURL_BODY: no network, the download path taken on any machine.
+nt="$tmp/notools"; mkdir -p "$nt"
+nt2="$tmp/notools2"; mkdir -p "$nt2"
+IFS=: read -ra pdirs <<<"$PATH"
+for d in "${pdirs[@]}"; do   # every tool on PATH but jq and gh: the first of each name, then the second (a wrapper's next one)
+  for p in "$d"/*; do t="${p##*/}"
+    { [ -x "$p" ] && [ "$t" != jq ] && [ "$t" != gh ]; } || continue
+    if [ ! -e "$nt/$t" ]; then ln -s "$p" "$nt/$t"; elif [ ! -e "$nt2/$t" ]; then ln -s "$p" "$nt2/$t"; fi
+  done
+done
+rm -f "$nt/uname" "$nt/curl"
+printf '#!/usr/bin/env bash\n[ "$1" = -s ] && echo Linux || echo x86_64\n' > "$nt/uname"
+printf '#!/usr/bin/env bash\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { printf %%s "$CURL_BODY" > "$2"; shift; }; shift; done\n' > "$nt/curl"
+chmod +x "$nt/uname" "$nt/curl"
+printf '{"repos": ["home"]}\n' > "$tmp/src/scope.json"
+bashp="$(command -v bash)"
+PATH="$nt:$nt2" CURL_BODY=tampered "$bashp" "$scripts/dashboard-setup.sh" -C "$tmp/src" --into "$tmp/w6" >/dev/null 2>"$tmp/e6"
+[ $? -eq 1 ]; ok $? "a jq download with a bad checksum exits 1"
+has "$tmp/e6" "jq download failed its checksum"; has "$tmp/e6" "expected 5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5"
+[ ! -e "$tmp/w6/bin/jq" ] && [ ! -e "$tmp/w6/jq.download" ]; ok $? "the bad jq download is not left behind"
+PATH="$nt:$nt2" CURL_BODY=x OPTIVEM_JQ_VERSION=9.9 "$bashp" "$scripts/dashboard-setup.sh" -C "$tmp/src" --into "$tmp/w7" >/dev/null 2>"$tmp/e7"
+[ $? -eq 1 ]; ok $? "another jq version with no checksum exits 1"; has "$tmp/e7" "no pinned SHA-256 for jq; set OPTIVEM_JQ_SHA256"
+# jq passes its (overridden) checksum and is installed; gh then fails its own pinned one.
+sum="$(printf %s good | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+PATH="$nt:$nt2" CURL_BODY=good OPTIVEM_JQ_SHA256="$sum" "$bashp" "$scripts/dashboard-setup.sh" -C "$tmp/src" --into "$tmp/w8" >/dev/null 2>"$tmp/e8"
+[ $? -eq 1 ]; ok $? "a gh download with a bad checksum exits 1"
+[ -x "$tmp/w8/bin/jq" ]; ok $? "a jq download with a matching checksum is installed"
+has "$tmp/e8" "gh download failed its checksum"; [ ! -e "$tmp/w8/gh.tar.gz" ] && [ ! -e "$tmp/w8/bin/gh" ]; ok $? "the bad gh download is not left behind"
+
 echo "dashboard-setup.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
