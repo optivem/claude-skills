@@ -17,9 +17,13 @@
 #        version.sh --check   cheap stale check for the SessionStart hook and each skill's first step: one curl (3s) of
 #                             plugin.json on main, cached in ${TMPDIR:-/tmp}/optivem-version-<installed> for 5 minutes
 #                             (short, so a release made during a session is seen by the next skill run, optivem/claude-skills#157);
-#                             prints one warning line only when the installed version is older (naming a newer copy
-#                             already installed but not loaded, then only /reload-plugins is missing); silent when current or
-#                             offline; always exits 0. --check --hook prints it as SessionStart hook JSON (user + model).
+#                             prints one line only when the loaded copy is older than the installed one or than main:
+#                             `optivem plugin <loaded> is loaded (<installed> installed): a newer version is out, the latest
+#                             is <v> on main. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this
+#                             command again.` and exits 3, so a skill that changes things stops on it (optivem/claude-skills#639);
+#                             with pluginAutoUpdate false and nothing newer installed (a pinned version) the line is a
+#                             warning, exit 0. Silent, exit 0, when current or offline (never a stop).
+#                             --check --hook prints it as SessionStart hook JSON (user + model), always exit 0.
 #        version.sh --check --status   the same cached answer as installed=<v>, latest=<v> (empty when offline) and
 #                             status=up-to-date|update-available|unknown, for preflight.sh (optivem/claude-skills#133)
 set -euo pipefail
@@ -180,6 +184,14 @@ quick_check() {
   # says the version, so every cloud session shows it at start; the plugin's own hook (from the cache) and any hook on
   # a computer (CLAUDE_CODE_REMOTE not true) stay silent when current (optivem/claude-skills#177).
   if [ -z "$latest" ] || [ "$latest" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" != "$installed" ]; then
+    # A newer copy installed but not loaded is stale whatever main says (offline too): stop (optivem/claude-skills#639).
+    if [ -z "$hook" ]; then
+      local d; d="$(registry_version)"
+      if [ -n "$d" ] && [ "$d" != "$installed" ] && [ "$(printf '%s\n%s\n' "$installed" "$d" | sort -V | tail -n1)" = "$d" ]; then
+        echo "optivem plugin $installed is loaded ($d installed): a newer copy is installed. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."
+        exit 3
+      fi
+    fi
     if [ "$hook" = "--hook" ]; then
       note="$(rules_note "$here" "$installed")"
       gh_note="$(gh_optivem_hook)"; [ -z "$gh_note" ] || note="${note:+$note }$gh_note"
@@ -198,15 +210,21 @@ quick_check() {
   # (optivem/claude-skills#189); setup is never part of it there.
   local how="Update: /optivem:update, then /reload-plugins."
   [ "${CLAUDE_CODE_REMOTE:-}" = true ] && how="Update: claude plugin update optivem@claude-skills, then a new session (it loads the new version)."
-  # A newer copy already installed but not loaded (updated after this session started): only a reload is missing
-  # (optivem/claude-skills#476).
+  # A skill's first step (optivem/claude-skills#639): the loaded copy is older than the installed one or than main, so a
+  # skill that changes things stops (exit 3) until the user reloads. A pinned version (pluginAutoUpdate false) with
+  # nothing newer installed only warns (exit 0).
   if [ "$hook" != "--hook" ]; then
-    local disk; disk="$(registry_version)"
-    if [ -n "$disk" ] && [ "$disk" != "$installed" ] && [ "$(printf '%s
-%s
-' "$installed" "$disk" | sort -V | tail -n1)" = "$disk" ]; then
-      how="$disk is already installed but this session still runs $installed: run /reload-plugins to load it$([ "$disk" = "$latest" ] || echo ", and /optivem:update first for $latest")."
+    local disk; disk="$(registry_version)"; [ -n "$disk" ] || disk="$installed"
+    if [ "$disk" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$disk" | sort -V | tail -n1)" != "$disk" ]; then disk="$installed"
+      if [ "$(bash "$here/config.sh" --get pluginAutoUpdate 2>/dev/null | tr -d '\r')" = false ]; then
+        echo "optivem plugin $installed: a newer version is out, the latest is $latest on main. $how Not a stop: the pluginAutoUpdate setting is false (pins the installed version)."
+        return 0
+      fi
     fi
+    how="Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."
+    [ "${CLAUDE_CODE_REMOTE:-}" = true ] && how="Update: claude plugin update optivem@claude-skills, then a new session (it loads the new version), then run this command again."
+    echo "optivem plugin $installed is loaded ($disk installed): a newer version is out, the latest is $latest on main. $how"
+    exit 3
   fi
   line="optivem plugin $installed: a newer version is out, the latest is $latest on main. $how"
   if [ "$hook" = "--hook" ] && [ "$(bash "$here/config.sh" --get pluginAutoUpdate 2>/dev/null | tr -d '\r')" = false ]; then

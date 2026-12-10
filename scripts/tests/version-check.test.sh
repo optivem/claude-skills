@@ -27,18 +27,18 @@ run() { rm -f "$TMPDIR"/optivem-version-*; LATEST="$1" bash "$copy/scripts/versi
 
 on_disk 2.11.2
 out="$(run 2.13.0)"
-check "stale, nothing newer installed: update then reload ($out)" \
-  '[[ "$out" == *"optivem plugin 2.11.2: a newer version is out, the latest is 2.13.0 on main. Update: /optivem:update, then /reload-plugins."* ]]'
+check "stale, nothing newer installed: names both versions, reload or update, then again ($out)" \
+  '[[ "$out" == *"optivem plugin 2.11.2 is loaded (2.11.2 installed): a newer version is out, the latest is 2.13.0 on main. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."* ]]'
 
 on_disk 2.12.1
 out="$(run 2.13.0)"
-check "a newer copy installed, not the latest: names it, reload and update ($out)" \
-  '[[ "$out" == *"2.12.1 is already installed but this session still runs 2.11.2: run /reload-plugins to load it, and /optivem:update first for 2.13.0."* ]]'
+check "a newer copy installed, not the latest: names it and the latest ($out)" \
+  '[[ "$out" == *"optivem plugin 2.11.2 is loaded (2.12.1 installed): a newer version is out, the latest is 2.13.0 on main. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."* ]]'
 
 on_disk 2.13.0
 out="$(run 2.13.0)"
-check "the latest already installed: only a reload is missing ($out)" \
-  '[[ "$out" == *"2.13.0 is already installed but this session still runs 2.11.2: run /reload-plugins to load it."* ]]'
+check "the latest already installed: names it ($out)" \
+  '[[ "$out" == *"optivem plugin 2.11.2 is loaded (2.13.0 installed): a newer version is out, the latest is 2.13.0 on main. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."* ]]'
 
 on_disk 2.11.2
 out="$(run 2.11.2)"
