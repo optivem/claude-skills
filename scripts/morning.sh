@@ -34,6 +34,7 @@
 # per ticket over the tracking issue's ticked lines). The log keeps the result text, so the outcome lines read as before.
 # Between cycles, in the plugin's own repo (optivem/claude-skills), the installed plugin is updated to main's version
 # (version.sh update) only when `claude plugin validate .` passes there, so the next cycle runs the new skills.
+# --remote-control optivem-morning-<folder> is added unless the remoteControl setting is false (optivem/claude-skills#691).
 # --permission-prompts none (Claude Code v2.1.259+) denies any call that would prompt; it is added when this
 # claude lists it. Exit code: the last cycle's claude exit code.
 # Stop notice (optivem/claude-skills#134): when the loop stops at maxCycles with work left (last outcome
@@ -103,6 +104,12 @@ export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 prompt="/optivem:implement${args[*]:+ ${args[*]}}"
 cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget" --output-format json)
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
+# Remote control (optivem/claude-skills#691): the run shows in the Claude app and a stuck question can be answered from a
+# phone; the remoteControl setting (default true) switches it off per computer.
+rc_on="$(bash "$here/config.sh" --get remoteControl . 2>/dev/null || true)"
+if [ "$rc_on" != false ] && claude --help 2>/dev/null | grep -q -- '--remote-control'; then
+  cmd+=(--remote-control "optivem-morning-$(basename "$(pwd)")")
+fi
 
 # Which plugin version the cycles run (optivem/claude-skills#168); never stops the run.
 v="$(bash "$here/version.sh" --check --status 2>/dev/null || true)"

@@ -93,6 +93,11 @@
       "default": true,
       "description": "true = a stale optivem plugin updates itself at session start (computer and cloud session) and the session follows the new copy's skill files. false = pin the installed version: the session-start check and the skills only warn."
     },
+    "remoteControl": {
+      "type": "boolean",
+      "default": true,
+      "description": "true = the unattended launchers (scripts/morning.sh, scripts/loop.sh) start each run with --remote-control <name>, so it is visible in the Claude app and a stuck question can be answered from a phone (optivem/claude-skills#691). false = off; set it per computer in ~/.claude/optivem.json. Not added when the installed claude does not list --remote-control."
+    },
     "maxCycles": {
       "type": "integer",
       "minimum": 1,

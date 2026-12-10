@@ -93,6 +93,11 @@ case "$loop" in implement) prompt="/optivem:implement" ;; *) prompt="/optivem:$l
 command -v claude >/dev/null 2>&1 || { echo "optivem: claude is not on PATH (a scheduled task may have a shorter PATH; use its full path)" >&2; cycle error 1 "claude is not on PATH"; exit 1; }
 cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget")
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
+# Remote control (optivem/claude-skills#691): the remoteControl setting (default true) switches it off per computer.
+rc_on="$(bash "$here/config.sh" --get remoteControl . 2>/dev/null || true)"
+if [ "$rc_on" != false ] && claude --help 2>/dev/null | grep -q -- '--remote-control'; then
+  cmd+=(--remote-control "optivem-$loop-$(basename "$(pwd)")")
+fi
 if $dry; then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
 
 export OPTIVEM_RUN=script   # tells the skill a script started the run (optivem/claude-skills#328)

@@ -1,5 +1,5 @@
 {
-  "description": "optivem guards: update the plugin at session start when it is out of date (pluginAutoUpdate false: only warn); load the general working rules (hooks/session-rules.md) into every session; say when /optivem:setup was never run on this computer or the workspace repos (scope.json) are not cloned here; say once when the repo has a pending /optivem:setup migration; block raw git commit/push/pull, branch creation and pushes to other branches in a trunk-based repo, worktree-isolated agents, Claude Code memory reads and writes (rules live in the plugin or the repo), and gh api reads of /contents/ paths; record auto-mode denials for unattended runs; log failed calls of plugin scripts so a skill can offer to file them; log session signals (failed plugin commands, retries, refused calls, user corrections, token-heavy results) to ~/.claude/optivem-session.log and show a failing plugin script to the user during the session",
+  "description": "optivem guards: update the plugin at session start when it is out of date (pluginAutoUpdate false: only warn); load the general working rules (hooks/session-rules.md) into every session; say when /optivem:setup was never run on this computer or the workspace repos (scope.json) are not cloned here; say once when the repo has a pending /optivem:setup migration; block raw git commit/push/pull, branch creation and pushes to other branches in a trunk-based repo, worktree-isolated agents, Claude Code memory reads and writes (rules live in the plugin or the repo), and gh api reads of /contents/ paths; record auto-mode denials for unattended runs; warn (never block) when a session ends with a wrap-up that is not safe (Stop); log and show a run that needs input (Notification); log failed calls of plugin scripts so a skill can offer to file them; log session signals (failed plugin commands, retries, refused calls, user corrections, token-heavy results) to ~/.claude/optivem-session.log and show a failing plugin script to the user during the session",
   "hooks": {
     "SessionStart": [
       {
@@ -57,6 +57,20 @@
       {
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-log.sh\"" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/wrap-up-check.sh\" --hook", "timeout": 20 }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/notify-input.sh\"", "timeout": 10 }
         ]
       }
     ],

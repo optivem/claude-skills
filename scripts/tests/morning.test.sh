@@ -15,7 +15,7 @@ export PATH="$tmp/bin:$PATH"
 cat > "$tmp/bin/claude" <<'SH'
 #!/usr/bin/env bash
 case "${1:-} ${2:-}" in
-  "--help "*) echo "  --permission-prompts <target>" ;;
+  "--help "*) echo "  --permission-prompts <target>"; echo "  --remote-control [name]" ;;
   "-p /optivem:implement"*) printf '%s|%s
 ' "$2" "${OPTIVEM_RUN:-}" > "$STUB_DIR/prompt"
     text="$(echo "summary"; [ -z "${STUB_TRACKING:-}" ] || echo "optivem-tracking: $STUB_TRACKING"; echo "optivem-cycle: $STUB_OUTCOME")"
@@ -115,6 +115,12 @@ case="--dry-run"
 settings; run continue --dry-run
 ok "names the stop notice" "$(grep -q 'comment on the optivem-tracking issue of the cycle, else the newest open Implement run issue' <<<"$out"; echo $?)"
 ok "runs no cycle" "$(! grep -q 'finished' <<<"$out"; echo $?)"
+
+case="--dry-run shows remote control (optivem/claude-skills#691)"
+settings; run continue --dry-run
+ok "flag with a name" "$(grep -q -- '--remote-control optivem-morning-' <<<"$out"; echo $?)"
+settings '"remoteControl": false'; run continue --dry-run
+ok "setting false switches it off" "$(! grep -q -- '--remote-control' <<<"$out"; echo $?)"
 
 case="script-started run (optivem/claude-skills#328)"
 settings; run done --once

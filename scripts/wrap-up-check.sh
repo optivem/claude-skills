@@ -3,6 +3,11 @@
 # Changes nothing in any clone (no fetch, no commit, no stash); it only reads git state, and with --gate runs the gate.
 #
 # Usage: wrap-up-check.sh [--gate "<command>"] <clone>...
+#        wrap-up-check.sh --hook   the plugin's Stop hook (optivem/claude-skills#691): reads the hook's JSON on stdin and
+#                                  checks the clone of the current directory; prints the `block` lines as a systemMessage
+#                                  (a warning) and always exits 0, so it never blocks the session from ending. Skipped
+#                                  (silent) where the environment has its own stop check (CLAUDE_CODE_REMOTE set: a cloud
+#                                  session) or when stop_hook_active is true; also silent outside a git clone.
 #   --gate  the repo's verification gate (from its CLAUDE.md), run in each clone that has uncommitted changes or
 #           unpushed commits; a non-zero exit is a red gate
 # One line per finding: `block <clone>: <reason>; fix: <what makes it safe>`, or `ok <clone>: ...` for a clone with
@@ -13,6 +18,18 @@
 # before this check, optivem/claude-skills#461); another session's uncommitted files do not block (wrap-up
 # commits only this session's files and lists the rest).
 set -euo pipefail
+if [ "${1:-}" = "--hook" ]; then
+  input="$(cat 2>/dev/null || true)"
+  [ -z "${CLAUDE_CODE_REMOTE:-}" ] || exit 0
+  ! grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true' <<<"$input" || exit 0
+  git rev-parse --show-toplevel >/dev/null 2>&1 || exit 0
+  res="$(bash "${BASH_SOURCE[0]}" "$(git rev-parse --show-toplevel)" 2>&1 || true)"
+  blocks="$(grep '^block ' <<<"$res" | tr -d '\r' || true)"
+  if [ -n "$blocks" ]; then
+    printf '{"systemMessage": %s}\n' "$(jq -Rs '"optivem wrap-up check: the session is ending, but this is not safe to commit and push yet:\n" + .' <<<"$blocks")"
+  fi
+  exit 0
+fi
 gate=""
 if [ "${1:-}" = "--gate" ]; then gate="${2:?usage: wrap-up-check.sh [--gate \"<command>\"] <clone>...}"; shift 2; fi
 [ "$#" -gt 0 ] || { echo "usage: wrap-up-check.sh [--gate \"<command>\"] <clone>..." >&2; exit 1; }

@@ -18,7 +18,7 @@ exit "${STUB_GATE_RC:-0}"
 SH
 cat > "$tmp/bin/claude" <<'SH'
 #!/usr/bin/env bash
-[ "${1:-}" = --help ] && { echo "--permission-mode"; exit 0; }
+[ "${1:-}" = --help ] && { echo "--permission-mode"; echo "--remote-control [name]"; exit 0; }
 echo "$*" > "$STUB_DIR/claude.args"; echo "OPTIVEM_RUN=$OPTIVEM_RUN" >> "$STUB_DIR/claude.args"
 exit "${STUB_CLAUDE_RC:-0}"
 SH
@@ -38,6 +38,10 @@ ok "gate asked for the loop" 'grep -q "^refine -C" "$STUB_DIR/gate.args"'
 ok "a log per run" '[ -n "$(ls "$tmp/logs"/refine-*.log 2>/dev/null)" ]'
 ok "lock released" '[ ! -f "$lockf" ]'
 ok "cycle log: a run line with exit code and duration" 'awk -F"\t" "\$3==\"refine\" && \$4==\"run\" && \$5==\"0\" && \$6 ~ /^[0-9]+s\$/ && \$7 ~ /^work: 2 tickets/" "$tmp/logs/loops.log" | grep -q .'
+run refine -C "$repo" --dry-run; ok "remote control by default (optivem/claude-skills#691)" 'grep -q -- "--remote-control optivem-refine-" <<<"$out"'
+mkdir -p "$repo/.claude"; echo '{"remoteControl": false}' > "$repo/.claude/optivem.json"
+run refine -C "$repo" --dry-run; ok "remoteControl false: no flag" '! grep -q -- "--remote-control" <<<"$out"'
+rm -f "$repo/.claude/optivem.json"
 run implement -C "$repo"; ok "implement prompt has no --unattended" 'grep -q -- "-p /optivem:implement --permission-mode" "$STUB_DIR/claude.args"'
 run triage -C "$repo"; ok "triage prompt" 'grep -q -- "-p /optivem:triage --unattended" "$STUB_DIR/claude.args"'
 STUB_CLAUDE_RC=4 run refine -C "$repo"; rc_is 4 "the claude exit code is passed on"
