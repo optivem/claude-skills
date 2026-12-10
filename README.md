@@ -86,6 +86,16 @@ Plus one agent, `implementer`, that implements one lane of tickets on behalf of 
 
 `/optivem:triage`, `/optivem:refine` and `/optivem:implement` start every question and report with the stage name (`Refine · Question 3 of 7 ...`, `Implement · Verdict: ...`) and end every report with a **Next:** line naming the next stage and its command. They also record the running stage in `~/.claude/optivem-stage.json`, which the Claude Code status line can show: `optivem: refine · 3/7 tickets` while a stage runs, `optivem: last: triage, 2h ago` after it. `/optivem:setup` offers to add it to your `statusLine` (the command is `bash scripts/stage.sh statusline-command`'s output).
 
+## Recommended way of working
+
+Two sessions by role, which meet only through the ready queue (optivem/claude-skills#415):
+
+- **Implement session**: start `/optivem:implement` and let it work. Don't refine or discuss there: every message re-sends the whole conversation, so side talk makes each later step cost more, and implement asks nothing anyway.
+- **Planning session**: everything that needs you. `/optivem:triage` and `/optivem:refine` to get tickets ready, `/optivem:create` for new ideas, bugs and questions, `/optivem:unblock` for decisions, and discussions. Filing and refining change no code, so they never clash with the implement session; what you ready there, implement picks up at its next round. `/clear` between topics or rounds.
+- **After a run's report**: `/clear` (or a new session) before the next run.
+- **Several repos**: the same two sessions with `--workspace` (or `--repo a --repo b`): `/optivem:implement --workspace` in one, `/optivem:triage --workspace` and `/optivem:refine --workspace` in the other.
+- **Unattended**: let the scheduled loops be the implement session ([Start the loops](#start-the-loops)) and keep only the planning session open. A loop starts a fresh session each cycle, which is cheaper than looping inside one session (the conversation would grow every cycle).
+
 ## Running sessions in parallel
 
 - **`/optivem:implement`, one repo per session**: safe. Each session has its own clone, claims and working tree.
