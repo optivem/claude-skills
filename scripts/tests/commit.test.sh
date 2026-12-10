@@ -133,5 +133,20 @@ out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo no-such-repo --no-push --i
 check "unresolvable --repo: exit 1 naming the repo" '[ "$rc" -eq 1 ] && [[ "$out" == *"no-such-repo"*"is not a git repo"* ]] && [ "$(git rev-parse HEAD)" = "$head_before" ]'
 rm -f cu.txt
 
+# A generic "Sync changes" message from Claude on product code is refused centrally (optivem/claude-skills#399).
+mkdir -p src; echo a >src/app.txt; echo d >notes.md; head_before="$(git rev-parse HEAD)"
+trailer=$'\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
+out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo "$tmp/w" --no-push --include-untracked --paths "src/app.txt" "Sync changes$trailer" 2>&1)"; rc=$?
+check "generic message on src/: refused (exit 7) naming the file" '[ "$rc" -eq 7 ] && [[ "$out" == *"generic message"*"src/app.txt"* ]] && [ "$(git rev-parse HEAD)" = "$head_before" ]'
+check "refused: nothing left staged" '[ -z "$(git diff --cached --name-only)" ]'
+out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo "$tmp/w" --no-push --include-untracked --paths "notes.md" "Sync changes$trailer" 2>&1)"; rc=$?
+check "generic message outside product code: committed" '[ "$rc" -eq 0 ] && [ "$(git log --format=%s -1)" = "Sync changes" ]'
+out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo "$tmp/w" --no-push --include-untracked --paths "src/app.txt" "Add the app file (o/r#1)$trailer" 2>&1)"; rc=$?
+check "a specific message on product code: committed" '[ "$rc" -eq 0 ] && [ "$(git log --format=%s -1)" = "Add the app file (o/r#1)" ]'
+mkdir -p .claude; printf '{"productCodePaths":["lib/*"]}\n' >.claude/optivem.json; mkdir -p lib; echo b >lib/x.txt
+out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo "$tmp/w" --no-push --include-untracked --paths "lib/x.txt" "Update$trailer" 2>&1)"; rc=$?
+check "productCodePaths setting: its globs are product code" '[ "$rc" -eq 7 ] && [[ "$out" == *"lib/x.txt"* ]]'
+rm -rf .claude lib
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

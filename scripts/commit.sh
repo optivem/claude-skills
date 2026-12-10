@@ -118,7 +118,28 @@ commit_one() {
   fi
   [ -n "$changes" ] || return 0
   [ -n "$msg" ] || { why="failed: has changes but no commit message was given"; return 2; }
-  strategy="$(bash "$here/config.sh" "$d" | jq -r '.branchingStrategy // "trunk-based"' | tr -d '\r')"
+  local cfgjson; cfgjson="$(bash "$here/config.sh" "$d")"
+  strategy="$(jq -r '.branchingStrategy // "trunk-based"' <<<"$cfgjson" | tr -d '\r')"
+  # A generic message ("Sync changes", "Update", "WIP") on product code from Claude (a Claude co-author trailer) is refused
+  # in every repo, no per-clone hook (optivem/claude-skills#399): it once leaked unreviewed work. The product-code paths
+  # are the productCodePaths setting (globs; ** and * both match across /).
+  local subj; subj="$(head -n1 <<<"$msg" | tr -d '\r' | sed 's/[[:space:]]*$//')"
+  if grep -qi '^Co-Authored-By: Claude' <<<"$msg" && grep -qiE '^(sync(ed)?( all)? changes|sync|update[sd]?|changes|wip|commit)\.?$' <<<"$subj"; then
+    local pc f g hit=""
+    pc="$(jq -r '(.productCodePaths // ["src/**", "system/**", "system-test/**"])[]' <<<"$cfgjson" | tr -d '\r')"
+    while IFS= read -r f; do
+      f="${f:3}"; f="${f#*-> }"; f="${f#\"}"; f="${f%\"}"
+      while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        # shellcheck disable=SC2053
+        [[ "$f" == ${g//\*\*/*} ]] && { hit="$f"; break 2; }
+      done <<<"$pc"
+    done <<<"$changes"
+    if [ -n "$hit" ]; then
+      why="refused: the generic message \"$subj\" on product code ($hit, productCodePaths); write what changed and why, with the owner/repo#N it belongs to (e.g. \"Add retry to export job (owner/repo#12)\")"
+      return 7
+    fi
+  fi
   if [ "$strategy" != trunk-based ] && [ "$branch" = "$(default_branch)" ]; then
     why="refused: branchingStrategy is $strategy, so nothing is committed on $branch; switch to a work branch first (git switch -c issue-<N>-<slug>)"
     return 7
