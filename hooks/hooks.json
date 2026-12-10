@@ -1,5 +1,5 @@
 {
-  "description": "optivem guards: update the plugin at session start when it is out of date (pluginAutoUpdate false: only warn); load the general working rules (hooks/session-rules.md) into every session; block raw git commit/push/pull, branch creation and pushes to other branches in a trunk-based repo, worktree-isolated agents, Claude Code memory reads and writes (rules live in the plugin or the repo), and gh api reads of /contents/ paths; record auto-mode denials for unattended runs; log failed calls of plugin scripts so a skill can offer to file them",
+  "description": "optivem guards: update the plugin at session start when it is out of date (pluginAutoUpdate false: only warn); load the general working rules (hooks/session-rules.md) into every session; block raw git commit/push/pull, branch creation and pushes to other branches in a trunk-based repo, worktree-isolated agents, Claude Code memory reads and writes (rules live in the plugin or the repo), and gh api reads of /contents/ paths; record auto-mode denials for unattended runs; log failed calls of plugin scripts so a skill can offer to file them; log session signals (failed plugin commands, retries, refused calls, user corrections, token-heavy results) to ~/.claude/optivem-session.log",
   "hooks": {
     "SessionStart": [
       {
@@ -30,18 +30,39 @@
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-log.sh\"" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Read|Grep|Glob|WebFetch|Agent",
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-log.sh\"" }
+        ]
+      }
+    ],
     "PostToolUseFailure": [
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/record-error.sh\"" }
         ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-log.sh\"" }
+        ]
       }
     ],
     "PermissionDenied": [
       {
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/record-denial.sh\"" }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/record-denial.sh\"" },
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-log.sh\"" }
         ]
       }
     ]
