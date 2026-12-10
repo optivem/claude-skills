@@ -4,9 +4,11 @@
 # One REST call per repo: the open issues labelled P0 (the caller's label), kept when the title starts with the
 # caller's title prefix "Pipeline red: ". Oldest first.
 #
-# Usage: pipeline-bugs.sh [-C <clone dir>]... [--repo <owner/repo>]...
+# Usage: pipeline-bugs.sh [-C <clone dir>]... [--repo <owner/repo>]... [--empty-note]
 #   -C <dir>          a clone (its origin's owner/repo); repeatable
 #   --repo <o/r>      a repo by name; repeatable
+#   --empty-note      when no repo has an open pipeline Bug (and every repo was read), print one line
+#                     `nothing to fix: no open pipeline Bug in <repos>` (`/optivem:implement --pipelines`, #695)
 #   (none)            the current directory's repo
 # Prints one line per Bug: `<owner/repo>#<N> <title>`; a repo without any prints nothing.
 # The monitor itself (optivem/claude-skills#618): a second REST call per repo reads the latest completed default-branch run
@@ -19,7 +21,7 @@
 # stderr or `monitor ... unreadable` line names it and the cause), 2 bad arguments.
 set -uo pipefail
 
-usage() { sed -n '7,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 slug_of() { # <dir>: owner/repo of its github origin
   git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##'
@@ -29,11 +31,12 @@ branch_of() { # <dir>: the clone's default branch (origin/HEAD), else main
   echo main
 }
 
-repos=() branches=()
+repos=() branches=() note=false
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; s="$(slug_of "$2")"; [ -n "$s" ] || { echo "optivem: $2 has no github origin" >&2; exit 1; }; repos+=("$s"); branches+=("$(branch_of "$2")"); shift 2 ;;
     --repo) [ $# -ge 2 ] || usage; repos+=("$2"); branches+=(main); shift 2 ;;
+    --empty-note) note=true; shift ;;
     -h|--help) usage ;;
     *) usage ;;
   esac
@@ -43,7 +46,7 @@ if [ ${#repos[@]} -eq 0 ]; then
   repos=("$s"); branches=("$(branch_of .)")
 fi
 
-rc=0
+rc=0 found=0
 for i in "${!repos[@]}"; do
   r="${repos[$i]}" b="${branches[$i]}"
   # The pipeline-bug monitor's latest completed run on the default branch (optivem/claude-skills#618).
@@ -63,7 +66,10 @@ for i in "${!repos[@]}"; do
   fi
   while IFS=$'\t' read -r n t; do
     t="${t%$'\r'}" # jq on Windows ends lines with CRLF
-    [ -n "$n" ] && printf '%s#%s %s\n' "$r" "$n" "$t"
+    [ -n "$n" ] && { printf '%s#%s %s\n' "$r" "$n" "$t"; found=$((found + 1)); }
   done <<<"$out"
 done
+if $note && [ "$found" -eq 0 ] && [ "$rc" -eq 0 ]; then
+  echo "nothing to fix: no open pipeline Bug in $(IFS=,; echo "${repos[*]}" | sed 's/,/, /g')"
+fi
 exit "$rc"

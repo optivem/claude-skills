@@ -26,6 +26,7 @@ case "$path" in */actions/workflows/pipeline-bug.yml/runs*)
     *) echo '{"workflow_runs":[{"conclusion":"success","html_url":"https://github.com/x/actions/runs/1"}]}' ;;
   esac | jq -r "$jqf"; exit ;;
 esac
+case "$path" in repos/o/clean/issues*) echo '[]' | jq -r "$jqf"; exit ;; esac
 jq -r "$jqf" <<'JSON'
 [{"number":3,"title":"Pipeline red: commit-stage"},
  {"number":4,"title":"Flaky login test"},
@@ -55,6 +56,16 @@ out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/gone 2>&1)"; rc=$?
 check "unreadable monitor runs: a monitor unreadable line, exit 1" '[ $rc -eq 1 ] && grep -q "^monitor o/gone unreadable could not read the pipeline-bug.yml runs: HTTP 404" <<<"$out"'
 out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/new 2>&1)"; rc=$?
 check "no completed monitor run yet: a monitor unreadable line" 'grep -qx "monitor o/new unreadable no completed pipeline-bug.yml run on main yet" <<<"$out"'
+
+# implement --pipelines --repo <name> (optivem/claude-skills#695): the Bugs oldest first, or one "nothing to fix" line.
+out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/r --empty-note 2>&1)"; rc=$?
+check "--empty-note with Bugs: only the Bugs, oldest first" '[ $rc -eq 0 ] && [ "$out" = "$(printf "o/r#3 Pipeline red: commit-stage\no/r#7 Pipeline red: release")" ]'
+out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/clean --empty-note 2>&1)"; rc=$?
+check "--empty-note with none: one nothing-to-fix line, exit 0" '[ $rc -eq 0 ] && [ "$out" = "nothing to fix: no open pipeline Bug in o/clean" ]'
+out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/clean 2>&1)"; rc=$?
+check "without --empty-note none prints nothing" '[ $rc -eq 0 ] && [ -z "$out" ]'
+out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/broken --empty-note 2>&1)"; rc=$?
+check "--empty-note never says nothing to fix when a repo was not read" '[ $rc -eq 1 ] && ! grep -q "nothing to fix" <<<"$out"'
 
 out="$(bash "$src/scripts/pipeline-bugs.sh" --bogus 2>&1)"; rc=$?; export rc
 check "bad argument exits 2" '[ $rc -eq 2 ]'
