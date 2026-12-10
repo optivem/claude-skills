@@ -98,7 +98,7 @@ export PATH="$(sed -n 's/^bin //p' "$tmp/setup.txt"):$PATH"
 bash "$tmp/plugin/scripts/dashboard.sh" -C "$(sed -n 's/^home //p' "$tmp/setup.txt")" -o site/index.html
 ```
 
-`dashboard-setup.sh` downloads pinned Linux builds of `jq` and `gh` when they are missing, copies the home repo and clones every `scope.json` repo shallow and blob-less (`--repo <name>` for only some, `--owner` for bare names of another owner). It needs `GH_TOKEN` (or a `gh` login) that reads every repo; when board statuses or implement runs live elsewhere (a Project board, `strategyRepo`), the token must read those too. Plugin settings for the build (e.g. `strategyRepo`, `repoBoard`) go in `$HOME/.claude/optivem.json`; point `HOME` at a throwaway folder so a local run never touches your own.
+`dashboard-setup.sh` downloads pinned Linux builds of `jq` and `gh` when they are missing, copies the home repo and clones every `scope.json` repo shallow and blob-less (`--repo <name>` for only some, `--owner` for bare names of another owner). It needs `GH_TOKEN` (or a `gh` login) that reads every repo; when board statuses or implement runs live elsewhere (a Project board, `homeRepo`), the token must read those too. Plugin settings for the build (e.g. `homeRepo`, `repoBoard`) go in `$HOME/.claude/optivem.json`; point `HOME` at a throwaway folder so a local run never touches your own.
 
 **Publish it on Cloudflare Pages** (free plan: 500 builds a month):
 
