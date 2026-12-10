@@ -42,6 +42,9 @@ pat='(--add-label|issue\.sh"? label |label add|labels -f)[^|;]*deferred|add (the
 writes="$(grep -rnE --include='*.md' --include='*.sh' -- "$pat" "$src/skills" "$src/agents" "$src/scripts" | grep -v '/scripts/tests/' | grep -v 'only when the user says so' | grep -v '\*\*Defer\*\* (Recommended' | grep -v 'un-defer it' || true)"
 if [ -z "$writes" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: something still writes or defers with the deferred label:"; echo "$writes"; fi
 
+# optivem/claude-skills#594: the Diagnosis is appended with the raw-reading append, never a set-body round trip.
+has "implementer appends the Diagnosis safely" '--append-section <file>' "$src/agents/implementer.md"
+
 # optivem/claude-skills#405: a background run keeps its progress in the tracking issue body; it pushes only on a deferral
 # or a stop, never per ticket or per cycle.
 has "background run: progress in the tracking issue body" "routine progress lives in the **tracking issue body** only" "$impl/tracking.md"

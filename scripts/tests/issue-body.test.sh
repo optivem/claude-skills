@@ -109,6 +109,29 @@ ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"; ok "names the new ref o/r#9" "$(grep 
 ok "no write" "$([ ! -e "$STUB_DIR/patches" ]; echo $?)"
 unset STUB_URL
 
+# optivem/claude-skills#594: a pipeline Bug's body (opened by github-actions[bot], which `issue.sh body` may leave out)
+# plus an appended Diagnosis: the body is read raw, so the run link, error tail and marker stay.
+PB='**Run:** https://github.com/o/r/actions/runs/1\n\n```\nerror: boom\n```\n\n<!-- pipeline-bug state=red run=1 sha=abc -->\n'
+printf '## Diagnosis\nRoot cause: a.sh:3\nReproduced: yes\n' > "$tmp/diag.md"
+case=append-section-bot; body "$PB"
+run o/r#5 --append-section "$tmp/diag.md"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "prints recorded" "$(grep -qx 'recorded: o/r#5' <<<"$out"; echo $?)"
+has "**Run:** https://github.com/o/r/actions/runs/1"; has "error: boom"; has "<!-- pipeline-bug state=red run=1 sha=abc -->"
+has "## Diagnosis"; has "Root cause: a.sh:3"
+ok "the Diagnosis comes after the original body" "$([ "$(grep -n -e 'pipeline-bug state' -e '^## Diagnosis' "$STUB_DIR/body" | cut -d: -f1 | tr '\n' ' ')" = "7 9 " ]; echo $?)"
+case=append-section-replace; body '## Why\nx\n\n## Diagnosis\nold guess\n\n## Done when\n- ok\n'
+run o/r#5 --append-section "$tmp/diag.md"
+ok "exit 0 (got $rc)" "$rc"; lacks "old guess"; has "Root cause: a.sh:3"; has "## Done when"; has "- ok"
+ok "one Diagnosis heading" "$([ "$(grep -c '^## Diagnosis' "$STUB_DIR/body")" = 1 ]; echo $?)"
+case=append-section-dropped; body "$PB"; export STUB_DROP=2
+run o/r#5 --append-section "$tmp/diag.md"
+ok "a write dropped twice fails (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; has "error: boom"
+unset STUB_DROP
+case=append-section-bad; body "$PB"; printf 'no heading\n' > "$tmp/nohead.md"
+run o/r#5 --append-section "$tmp/nohead.md"
+ok "a section without a ## heading: exit 1, no write" "$([ "$rc" -eq 1 ] && [ ! -e "$STUB_DIR/patches" ]; echo $?)"
+
 case=bad-args
 run o/r#5; ok "usage names the flags" "$(grep -q -- "--decision" "$tmp/err"; echo $?)"; ok "no change given: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 run notaref --decision x; ok "bad ref: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"

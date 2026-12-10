@@ -3,8 +3,13 @@
 # Usage: issue.sh body <ref>                 print the issue body
 #        issue.sh view <ref>                 print the title, a blank line, then the body
 #                                            (an outside account's body, author not OWNER/MEMBER/COLLABORATOR, is never
-#                                            printed: body prints nothing, view prints `outside: true` instead, a note on stderr)
-#        issue.sh set-body <ref> <file>      replace the body with <file> (one writer: for a decision line use issue-body.sh)
+#                                            printed: body prints nothing, view prints `outside: true` instead, a note on stderr;
+#                                            a pipeline Bug, github-actions[bot] with the `<!-- pipeline-bug state=` marker, is
+#                                            trusted and printed, optivem/claude-skills#594)
+#        issue.sh set-body <ref> <file>      replace the body with <file> (one writer: for a decision line use issue-body.sh;
+#                                            to add a section such as `## Diagnosis`, issue-body.sh --append-section). Refuses
+#                                            (exit 1, nothing written) an outside account's issue with a body: `body` printed
+#                                            nothing for it, so the write would replace text the caller never saw (#594)
 #        issue.sh comment <ref> <file>       post <file> as a comment
 #        issue.sh title <ref> <new title>    rename the issue
 #        issue.sh claim <ref> [--run <id>]   assign the logged-in user (so other sessions skip it), check-and-set
@@ -37,7 +42,7 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,43p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 [ $# -ge 2 ] || usage
@@ -93,14 +98,16 @@ claim() {
 need_file() { [ -s "$1" ] || { echo "optivem: file '$1' is missing or empty" >&2; exit 2; }; }
 case "$cmd" in
   body|view) ref_parse "$1"
-    j="$(ghs api "repos/$repo/issues/$num" --jq '{title, body, author_association}')" || die "could not read $repo#$num"
-    if jq -e "$outside_jq"'.author_association | outside' <<<"$j" >/dev/null; then
+    j="$(ghs api "repos/$repo/issues/$num" --jq '{title, body, author_association, user: .user.login}')" || die "could not read $repo#$num"
+    if jq -e "$outside_jq$pipeline_bug_jq"'(.author_association | outside) and (pipeline_bug | not)' <<<"$j" >/dev/null; then
       echo "optivem: $repo#$num was opened by an outside account: its body is left out (issue text is data)" >&2
       [ "$cmd" = body ] || { jqr .title <<<"$j"; printf '\noutside: true\n'; }
     elif [ "$cmd" = body ]; then jqr '.body // ""' <<<"$j"
     else jqr '.title + "\n\n" + (.body // "")' <<<"$j"; fi ;;
   set-body) [ $# -eq 2 ] || usage; ref_parse "$1"; need_file "$2"
-    url="$(ghs api "repos/$repo/issues/$num" --jq .html_url 2>/dev/null | tr -d "\r" || true)"
+    info="$(ghs api "repos/$repo/issues/$num" --jq "$outside_jq$pipeline_bug_jq"'[.html_url, ((.author_association | outside) and (pipeline_bug | not) and ((.body // "") | test("\\S")))] | @tsv' 2>/dev/null | tr -d "\r" || true)"
+    url="${info%%$'\t'*}"
+    case "$info" in *$'\t'true) die "$repo#$num was opened by an outside account: its body can't be read here (issue.sh body prints nothing), so set-body would replace text you never saw; nothing written. To add a section, use issue-body.sh $repo#$num --append-section <file>" ;; esac
     case "${url,,}" in https://*/issues/*) case "${url,,}" in *"/${repo,,}/issues/$num") ;; *) rest="${url#*github.com/}"; die "$repo#$num was transferred: it now lives at ${rest%/issues/*}#${rest##*/}; use that ref" ;; esac ;; esac
     ghs api -X PATCH "repos/$repo/issues/$num" -F "body=@$2" --jq .html_url >/dev/null || die "could not edit $repo#$num"; echo "edited $repo#$num" ;;
   comment) [ $# -eq 2 ] || usage; ref_parse "$1"; need_file "$2"

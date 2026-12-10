@@ -7,12 +7,18 @@
 # tick an `## Open questions` checkbox, never a hand-made read-modify-write PATCH. The body is normalised to LF line endings.
 #
 # Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"] [--tick "<question text>"]...
+#                      [--append-section <file>]
 #   --draft "<text>"     first remove every draft decision line (`- (draft) ...`) that contains <text>: a debate's
 #                        current leaning is written as `--draft <q> --decision "- (draft) <q>: <leaning>"` and replaced
 #                        the same way by the next leaning or the final answer (optivem/claude-skills#529)
 #   --decision "<line>"  append the line (a `- ...` bullet) at the end of the `## Decisions` section (added at the end of
 #                        the body when there is none)
 #   --tick "<text>"      tick the one open `- [ ]` item whose line contains <text> (repeatable)
+#   --append-section <file>  add the section in <file> (its first line a `## <Heading>`, e.g. `## Diagnosis`) at the end
+#                        of the body, or replace the section with that heading when the body has one. The body is read
+#                        raw from the API (also an issue opened by a bot or an outside account, whose text `issue.sh body`
+#                        leaves out), so the rest of the body is always kept: the write fails when a line of the body read
+#                        before it is missing after it (optivem/claude-skills#594). The section is never printed.
 # Another session may have decided it first: a decision line already in the body, or a --tick item already ticked, prints
 # `already decided elsewhere: <the line>` and the write is skipped (exit 0, nothing of the other session is overwritten).
 # Prints `recorded: <ref>` after a verified write. Fails (exit 1) when --tick matches no item or several, or when the
@@ -20,26 +26,34 @@
 # Exit codes: 0 ok (written, or already decided elsewhere), 1 error, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"] [--tick "<question text>"]...' >&2; exit 2; }
+usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"] [--tick "<question text>"]... [--append-section <file>]' >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
-ref="" decision="" draft="" ticks=()
+ref="" decision="" draft="" section="" ticks=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --decision) [ -n "${2:-}" ] || usage; decision="$(printf '%s' "$2" | tr -d '\r')"; shift 2 ;;
     --tick) [ -n "${2:-}" ] || usage; ticks+=("$2"); shift 2 ;;
     --draft) [ -n "${2:-}" ] || usage; draft="$2"; shift 2 ;;
+    --append-section) [ -n "${2:-}" ] || usage; section="$2"; shift 2 ;;
     -h|--help|-*) usage ;;
     *) if [ -z "$ref" ]; then ref="$1"; else usage; fi; shift ;;
   esac
 done
 [ -n "$ref" ] || usage
-[ -n "$decision" ] || [ -n "$draft" ] || [ "${#ticks[@]}" -gt 0 ] || usage
+[ -n "$decision" ] || [ -n "$draft" ] || [ -n "$section" ] || [ "${#ticks[@]}" -gt 0 ] || usage
 case "$ref" in
   */*#[0-9]*) repo="${ref%#*}"; num="${ref##*#}" ;;
   *) die "'$ref' is not <owner/repo>#<N>" ;;
 esac
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+heading=""
+if [ -n "$section" ]; then
+  [ -s "$section" ] || die "the section file '$section' is missing or empty"
+  tr -d '\r' < "$section" | awk 'NF || started { started = 1; print }' > "$tmp/section"
+  heading="$(head -n1 "$tmp/section" | sed 's/[[:space:]]*$//')"
+  [[ "$heading" =~ ^##[[:space:]]+[^[:space:]] ]] || die "the section file '$section' must start with a '## <Heading>' line (got: ${heading:0:60})"
+fi
 
 # A transferred issue: the old ref redirects, so reads return the new issue and a write to the old ref does not stick (optivem/claude-skills#576).
 check_moved() {
@@ -76,6 +90,31 @@ apply() {
     awk -v t="$t" '!d && index($0, t) && $0 ~ /^[[:space:]]*- \[ \]/ { sub(/- \[ \]/, "- [x]"); d = 1 } { print }' "$tmp/new" > "$tmp/new2"
     mv "$tmp/new2" "$tmp/new"
   done
+  if [ -n "$section" ]; then
+    # Replace the section with the same heading (up to the next `## ` heading), else append it after a blank line.
+    awk -v h="$heading" -v f="$tmp/section" '
+      function emit(  l) { while ((getline l < f) > 0) print l; close(f) }
+      { a[NR] = $0 }
+      END {
+        s = 0
+        for (i = 1; i <= NR; i++) { t = a[i]; sub(/[[:space:]]+$/, "", t); if (t == h) { s = i; break } }
+        if (!s) {
+          last = NR; while (last > 0 && a[last] ~ /^[[:space:]]*$/) last--
+          for (i = 1; i <= last; i++) print a[i]
+          if (last) print ""
+          emit(); exit
+        }
+        e = NR + 1
+        for (i = s + 1; i <= NR; i++) if (a[i] ~ /^## /) { e = i; break }
+        for (i = 1; i < s; i++) print a[i]
+        emit()
+        if (e <= NR) print ""
+        for (i = e; i <= NR; i++) print a[i]
+      }' "$tmp/new" > "$tmp/new2"
+    mv "$tmp/new2" "$tmp/new"
+    # The lines outside the replaced section, to check after the write that nothing else was dropped.
+    awk -v h="$heading" '{ t = $0; sub(/[[:space:]]+$/, "", t) } t == h { in_s = 1; next } in_s && /^## / { in_s = 0 } !in_s && NF { print }' "$tmp/body" > "$tmp/keep"
+  fi
   if [ -n "$decision" ]; then
     if grep -qxF -- "$decision" "$tmp/new"; then skipped="$decision"
     elif [ -n "$skipped" ]; then :   # its question was settled elsewhere: don't add a second answer
@@ -102,6 +141,10 @@ apply() {
 verify() {  # the change is in the re-read body
   read_body
   local t
+  if [ -n "$section" ]; then
+    grep -qxF -- "$heading" "$tmp/body" || return 1
+    while IFS= read -r t; do grep -qxF -- "$t" "$tmp/body" || return 1; done < "$tmp/keep"
+  fi
   [ -z "$decision" ] || grep -qxF -- "$decision" "$tmp/body" || return 1
   local keep=0; case "$decision" in *"(draft)"*"$draft"*) keep=1 ;; esac
   [ "$(drafts_in)" -le "$keep" ] || return 1
