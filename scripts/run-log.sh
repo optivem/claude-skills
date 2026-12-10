@@ -11,6 +11,7 @@
 #        run-log.sh --file <log> post <run ref>        write the full log as the run ticket's `## Run log` section
 #        run-log.sh --file <log> post-ticket <ticket>  comment the ticket's own part on the ticket
 #        run-log.sh --file <log> summary [--top <N>]   one FYI line: the total time and the N slowest steps
+#        run-log.sh --file <log> tokens [--total <tokens>] [--cost <usd>]   one line: tokens per kind of step
 # --file defaults to $OPTIVEM_RUN_LOG. Each line of the file: <epoch> TAB start|end TAB <ticket or -> TAB <step>
 # TAB <result> TAB <tokens>. An `end` closes the newest open `start` of the same step and ticket; an end with no start
 # counts from the line before it. render prints markdown: a `## Run log` heading, the total, and a `<details>` table
@@ -21,21 +22,27 @@
 # summary prints the one-line timing every skill puts in its report's FYI (optivem/claude-skills#644), e.g.
 # `Time: 2m 10s; slowest: pipeline-bug check 38s, board read 25s, labels 12s` (the total from the first to the last
 # line, then the --top slowest finished steps, default 3, with their ticket in brackets when they have one).
+# tokens sums the logged token counts per kind (optivem/claude-skills#674): `workers` (steps worker, inline),
+# `review agents` (review), `read-only subagents` (every other step with a count, e.g. `subagent research`), each with
+# its agent count; with --total (the session's total, e.g. claude -p's JSON) the `orchestrator` is the rest, else
+# `orchestrator not measured`; --cost adds the session's cost. render prints the same line under the total.
 # Tests set RUN_LOG_NOW to an epoch second to fix the clock, RUN_LOG_ISSUE_BODY to stand in for issue-body.sh.
 #
 # Exit codes: 0 ok, 1 error (no log file to render, a GitHub write failed), 2 bad arguments.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-usage() { sed -n '8,13p' "$0" | sed 's/^# //' >&2; exit 2; }
+usage() { sed -n '8,14p' "$0" | sed 's/^# //' >&2; exit 2; }
 
-file="${OPTIVEM_RUN_LOG:-}" ticket="-" top=3 args=()
+file="${OPTIVEM_RUN_LOG:-}" ticket="-" top=3 total="" cost="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --top) [ $# -ge 2 ] || usage; top="$2"; shift 2
       case "$top" in ''|*[!0-9]*) echo "run-log: --top must be a number: $top" >&2; exit 2 ;; esac ;;
     --file) [ $# -ge 2 ] || usage; file="$2"; shift 2 ;;
     --ticket) [ $# -ge 2 ] || usage; ticket="$2"; shift 2 ;;
+    --total) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; total="$2"; shift 2 ;;
+    --cost) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+(\.[0-9]+)?$ ]] || usage; cost="$2"; shift 2 ;;
     -h|--help) usage ;;
     *) args+=("$1"); shift ;;
   esac
@@ -46,9 +53,27 @@ cmd="${args[0]}"
 now() { echo "${RUN_LOG_NOW:-$(date +%s)}"; }
 clean() { printf '%s' "$1" | tr '\t\r\n' '   '; }
 
+# The tokens-per-kind line (awk over the log): `Tokens by kind: workers 84k (1), review agents 12k (1), ...`.
+kinds() {
+  awk -F'\t' -v total="$total" -v cost="$cost" '
+    function k(n) { return n >= 1000 ? sprintf("%dk", int(n / 1000 + 0.5)) : n "" }
+    $2 == "end" && $6 ~ /^[0-9]+$/ {
+      c = ($4 == "worker" || $4 == "inline") ? "w" : ($4 == "review") ? "r" : "s"
+      t[c] += $6; n[c]++; sum += $6
+    }
+    END {
+      line = "Tokens by kind: workers " k(t["w"] + 0) " (" n["w"] + 0 "), review agents " k(t["r"] + 0) " (" n["r"] + 0 "), read-only subagents " k(t["s"] + 0) " (" n["s"] + 0 ")"
+      if (total != "") line = line ", orchestrator " k(total > sum ? total - sum : 0) " (the session total " k(total) " minus the agents)"
+      else line = line ", orchestrator not measured"
+      if (cost != "") line = line "; cost $" cost " for the session"
+      print line
+    }' "$file"
+}
+
 render() { # <ticket filter or ->
   [ -f "$file" ] || { echo "run-log: no log at $file" >&2; return 1; }
-  awk -F'\t' -v want="$1" -v now="$(now)" '
+  local kl=""; [ "$1" != "-" ] || kl="$(kinds)"
+  awk -F'\t' -v want="$1" -v now="$(now)" -v kindline="$kl" '
     function took(s,   h, m) { if (s < 0) s = 0; h = int(s / 3600); m = int((s % 3600) / 60); s = s % 60
       if (h > 0) return sprintf("%dh %02dm", h, m); if (m > 0) return sprintf("%dm %02ds", m, s); return s "s" }
     function hhmm(t) { t = t % 86400; return sprintf("%02d:%02d", int(t / 3600), int((t % 3600) / 60)) }
@@ -72,6 +97,7 @@ render() { # <ticket filter or ->
       line = n " steps, " took(end - first) " from the first to the last line"
       if (running) line = line ", " running " still running"
       print line; print ""
+      if (want == "-") { print kindline; print "" }
       print "<details><summary>Steps</summary>"; print ""
       if (want == "-") { print "| Time (UTC) | Ticket | Step | Took | Result | Tokens |"; print "|---|---|---|---|---|---|" }
       else { print "| Time (UTC) | Step | Took | Result | Tokens |"; print "|---|---|---|---|---|" }
@@ -142,5 +168,9 @@ case "$cmd" in
   summary)
     [ ${#args[@]} -eq 1 ] || usage
     summary ;;
+  tokens)
+    [ ${#args[@]} -eq 1 ] || usage
+    [ -f "$file" ] || { echo "run-log: no log at $file" >&2; exit 1; }
+    kinds ;;
   *) usage ;;
 esac

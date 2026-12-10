@@ -100,5 +100,18 @@ has "summary: an open step is not slowest but counts in the total" "Time: 3m 20s
 bash "$scripts/run-log.sh" --file "$tmp/none.tsv" summary >/dev/null 2>&1; ok "summary of a missing log: exit 1" "$([ $? -eq 1 ] && echo 0 || echo 1)"
 sl summary --top x >/dev/null 2>&1; ok "summary --top must be a number (exit 2)" "$([ $? -eq 2 ] && echo 0 || echo 1)"
 
+# tokens per kind (optivem/claude-skills#674): workers, review agents, read-only subagents, orchestrator
+klog="$tmp/kinds.tsv"
+kl() { bash "$scripts/run-log.sh" --file "$klog" "$@"; }
+kl end worker "done" 84000 --ticket o/r#1; kl end worker "done" 40000 --ticket o/r#2; kl end inline "done" 6000 --ticket o/r#3
+kl end review "ok" 12000 --ticket o/r#1; kl end "subagent research" "3 findings" 9000; kl end gate pass --ticket o/r#1
+got="$(kl tokens)"; ok "tokens exits 0" $?
+has "tokens: per kind, orchestrator not measured" "Tokens by kind: workers 130k (3), review agents 12k (1), read-only subagents 9k (1), orchestrator not measured" "$got"
+has "tokens --total: the orchestrator is the rest" "read-only subagents 9k (1), orchestrator 49k (the session total 200k minus the agents)" "$(kl tokens --total 200000)"
+has "tokens --cost: the session cost" "; cost \$4.20 for the session" "$(kl tokens --total 200000 --cost 4.20)"
+has "render shows the kinds line" "Tokens by kind: workers 130k (3)" "$(kl render)"
+hasnt "a ticket's part has no kinds line" "Tokens by kind" "$(kl render --ticket o/r#1)"
+kl tokens --total x >/dev/null 2>&1; ok "tokens --total must be a number (exit 2)" "$([ $? -eq 2 ] && echo 0 || echo 1)"
+
 echo "run-log: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
