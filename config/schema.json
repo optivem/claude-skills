@@ -248,7 +248,7 @@
         "staleInProgressHours": {
           "type": "integer",
           "minimum": 1,
-          "description": "A ticket marked in progress with no commit or claim in this many hours is stale (scripts/in-progress.sh)"
+          "description": "A ticket marked in progress with no commit or claim in this many hours is stale (scripts/in-progress.sh); also the quiet time after which another account's in-progress ticket is flagged (default 1)"
         }
       }
     },
