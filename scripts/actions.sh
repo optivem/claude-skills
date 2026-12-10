@@ -188,6 +188,6 @@ check() {
 
 list="$(targets)"
 while read -r repo dir; do
-  [ -n "${repo:-}" ] && [ "$repo" != - ] || continue
+  [ -n "${repo:-}" ] || continue
   check "$repo" "$dir"
 done <<<"$list"
