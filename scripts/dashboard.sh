@@ -14,9 +14,12 @@
 #   `is:open` issue search on GitHub (label searches where the label is known; a board status has no search, so it links
 #   to the open issues). Values from issue titles, repo names and errors are HTML-escaped.
 # The data comes from status.sh (which reuses actions.sh and board.sh), one read per repo, all repos in parallel. A repo that can't be read
-#   (or a status whose count can't be read) shows its error on the page; it is never dropped silently.
-# Exit codes: 0 the page was written (also when some repos had errors: they are on the page and one line each on
-#   stderr), 1 the page could not be written, or the scope could not be resolved, 2 bad arguments.
+#   (or a status whose count can't be read) shows its error on the page; it is never dropped silently. With the scope.json scope,
+#   a listed repo with no clone in the workspace is an error too, so the page covers every repo of the file
+#   (optivem/claude-skills#638). A fresh machine or a hosted build sets up its workspace with dashboard-setup.sh first.
+# Exit codes: 0 the page was written with every repo read, 1 the page could not be written, or the scope could not be
+#   resolved, 2 bad arguments, 3 the page was written but has read errors (a repo, a status count, a pipeline or the runs;
+#   they are on the page and one line each on stderr): a build that publishes the page fails on 3.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 status_sh="${OPTIVEM_STATUS_SH:-$here/status.sh}"   # a stub in scripts/tests/dashboard.test.sh
@@ -46,8 +49,10 @@ if [ -n "$tsv" ]; then
   raw="$(cat "$tsv")" || { echo "optivem: dashboard: cannot read $tsv" >&2; exit 1; }
 else
   flags=()
-  sc="$(bash "$here/scope.sh" -C "$dir" $($ws && echo --workspace) "${repos[@]}" 2>&1)"; rc=$?
-  if [ "$rc" -ne 0 ]; then echo "optivem: dashboard: could not resolve the scope: $sc" >&2; exit 1; fi
+  # scope.sh's notes (e.g. a scope.json repo with no clone) go to stderr: keep them out of the listing it prints.
+  sc="$(bash "$here/scope.sh" -C "$dir" $($ws && echo --workspace) "${repos[@]}" 2>"${TMPDIR:-/tmp}/dashboard-scope.$$")"; rc=$?
+  scerr="$(tr -d '\r' <"${TMPDIR:-/tmp}/dashboard-scope.$$")"; rm -f "${TMPDIR:-/tmp}/dashboard-scope.$$"
+  if [ "$rc" -ne 0 ]; then echo "optivem: dashboard: could not resolve the scope: $scerr" >&2; exit 1; fi
   sc="$(tr -d '\r' <<<"$sc")"
   read -r _ kind count file <<<"$(head -n1 <<<"$sc")"
   case "$kind" in
@@ -61,6 +66,15 @@ else
   if [ "$rc" -ne 0 ] || [ -z "$raw" ]; then
     echo "optivem: dashboard: status.sh failed (exit $rc): $err" >&2
     raw="$(printf '(scope)\terror\tstatus.sh failed (exit %s): %s' "$rc" "$err")"
+  fi
+  # scope.json lists a repo that is not cloned: an error entry, never a silently shorter page.
+  if [ "$kind" = scope.json ]; then
+    gone=0
+    while IFS= read -r m; do
+      [ -n "$m" ] || continue
+      raw+=$'\n'"$(printf '%s\terror\tlisted in scope.json but not cloned in the workspace' "$m")"; gone=$((gone+1))
+    done < <(bash "$here/workspace.sh" --scope --missing "$dir" 2>/dev/null | tr -d '\r')
+    scope_text="$((count+gone)) repos from scope.json"
   fi
   # A repo with `actionsStatusCommand` set gets `pipeline custom <command>` from status.sh, which the page can't read:
   # ask actions.sh for its fixed fields instead (optivem/claude-skills#615). On failure the `custom` line stays and the
@@ -215,7 +229,9 @@ if ! jq -r "$render" <<<"$data" | tr -d '\r' >"$out" || [ ! -s "$out" ]; then
   echo "optivem: dashboard: could not write $out" >&2; exit 1
 fi
 if $json; then printf '%s\n' "$data" >"$out.json" || { echo "optivem: dashboard: could not write $out.json" >&2; exit 1; }; fi
-jq -r '.repos[] | select(.errors | length > 0) | "optivem: dashboard: \(.repo): \(.errors | join("; "))"' <<<"$data" >&2
+jq -r '(.repos[] | select(.errors | length > 0) | "optivem: dashboard: \(.repo): \(.errors | join("; "))"), (.runErrors[] | "optivem: dashboard: runs: \(.)")' <<<"$data" >&2
 echo "wrote $out"
 sed -n 's/^<h1>\(.*\)<\/h1>$/\1/p' "$out"
+bad="$(jq '[.repos[] | select(.errors | length > 0)] + .runErrors | length' <<<"$data" | tr -d '\r')"
+[ "${bad:-1}" -eq 0 ] || { echo "optivem: dashboard: $bad read errors (above); the page shows them" >&2; exit 3; }
 exit 0

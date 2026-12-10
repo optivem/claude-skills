@@ -54,7 +54,7 @@ In cloud sessions `gh extension install` is blocked, so the plugin's `scripts/cl
 
 Four main commands carry the workflow: **create** tickets, **triage** the backlog now and then, **refine** the top tickets while you are there to answer, then **implement** them unattended. Utilities cover the rest. Details are in each skill's `SKILL.md`; how a run works is in [How it works](docs/how-it-works.md).
 
-**Dashboard**: `bash scripts/dashboard.sh` (from the plugin folder; add `--workspace` or `--repo <owner/repo>`, `-o <file>`) writes one self-contained `dashboard.html` for your scope with no Claude session and no tokens: red pipelines, tickets per status, what waits on you and the open run, every count linking to the matching open-issue search on GitHub. Open the file in a browser; run the script again to refresh it.
+**Dashboard**: `bash scripts/dashboard.sh` (from the plugin folder; add `--workspace` or `--repo <owner/repo>`, `-o <file>`) writes one self-contained `dashboard.html` for your scope with no Claude session and no tokens: red pipelines, tickets per status, what waits on you and the open run, every count linking to the matching open-issue search on GitHub. Open the file in a browser; run the script again to refresh it. To build it on a fresh machine or publish it, see [Build a workspace dashboard](#build-a-workspace-dashboard).
 
 **When to use which command**: triage → refine → implement: `/optivem:triage` now and then to sort the backlog, `/optivem:refine` while you are there to answer (open topics first, then the top tickets), then `/optivem:implement` unattended.
 
@@ -81,6 +81,34 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:version` | Show the optivem plugin version and whether an update waits |
 
 Plus one agent, `implementer`, that implements one lane of tickets on behalf of `/optivem:implement`.
+
+## Build a workspace dashboard
+
+`scripts/dashboard.sh` builds one page across every repo in your workspace's `scope.json` (in the home repo, `{"repos": [...]}`), reading the repos in parallel. It exits 3 when any repo, status count, pipeline or run could not be read, or a `scope.json` repo has no clone (the page is still written, with the errors on it), so a build that publishes the page can refuse a half page.
+
+**On your machine**, with your repos cloned side by side: `bash "<plugin>/scripts/dashboard.sh" -C <home repo> -o site/index.html`. It uses your `gh` login.
+
+**On a fresh machine or a build server** (no clones, maybe no `gh` or `jq`), set up a workspace with `scripts/dashboard-setup.sh` first, then build in it, from the home repo:
+
+```bash
+tmp="$(mktemp -d)"
+git clone --quiet --depth 1 --branch v<version> https://github.com/optivem/claude-skills "$tmp/plugin"   # a pinned plugin tag
+bash "$tmp/plugin/scripts/dashboard-setup.sh" -C . --into "$tmp/ws" > "$tmp/setup.txt"
+export PATH="$(sed -n 's/^bin //p' "$tmp/setup.txt"):$PATH"
+bash "$tmp/plugin/scripts/dashboard.sh" -C "$(sed -n 's/^home //p' "$tmp/setup.txt")" -o site/index.html
+```
+
+`dashboard-setup.sh` downloads pinned Linux builds of `jq` and `gh` when they are missing, copies the home repo and clones every `scope.json` repo shallow and blob-less (`--repo <name>` for only some, `--owner` for bare names of another owner). It needs `GH_TOKEN` (or a `gh` login) that reads every repo; when board statuses or implement runs live elsewhere (a Project board, `strategyRepo`), the token must read those too. Plugin settings for the build (e.g. `strategyRepo`, `repoBoard`) go in `$HOME/.claude/optivem.json`; point `HOME` at a throwaway folder so a local run never touches your own.
+
+**Publish it on Cloudflare Pages** (free plan: 500 builds a month):
+
+1. In Cloudflare, **Workers & Pages > Create > Pages > Connect to Git**, and pick the home repo.
+2. Build command: a script in the home repo with the steps above, writing `site/index.html`; build output directory: `site`.
+3. **Settings > Variables and secrets**: add `GH_TOKEN` (encrypted), a token that reads the scope repos.
+4. **Settings > Builds > Deploy hooks**: create a hook and store its URL as a repository secret (e.g. `CF_DEPLOY_HOOK`); a scheduled GitHub workflow that POSTs it (e.g. with `optivem/actions/ping-deploy-hook`) refreshes the page.
+5. Optionally, put the page behind Cloudflare Access to keep it private.
+
+A failed build keeps the last good page live, so the build script must stop on exit 1 or 3 rather than publish.
 
 ## Which stage am I in?
 

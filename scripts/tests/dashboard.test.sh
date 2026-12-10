@@ -21,7 +21,7 @@ printf '%s\n' \
 
 out="$tmp/d.html"
 bash "$scripts/dashboard.sh" --from-tsv "$tmp/in.tsv" --scope-text "4 repos from scope.json" --generated "2026-12-09 10:00" -o "$out" --json 2>"$tmp/err"
-ok $? "exit 0 with repo errors"
+[ $? -eq 3 ]; ok $? "exit 3 with repo errors (the page is still written)"
 has "$out" "<h1>1 of 4 repos have red pipelines; 9 tickets are ready; 2 could not be fully read</h1>"
 has "$out" "4 repos from scope.json · generated 2026-12-09 10:00"
 has "$out" '<div class="v">1/2</div><div class="l">Current run</div>'
@@ -43,6 +43,7 @@ has "$tmp/err" 'o/old: could not list the open issues'
 has "$out" '>o/old<' ; has "$out" '>o/none<'
 hasnt "$out" 'http://' ; hasnt "$out" '<script'; hasnt "$out" 'https://fonts'   # self-contained, no external requests
 has "$out.json" '"repo":"o/old"'
+has "$tmp/err" 'read errors (above)'
 
 # The parked label comes from --parked-label.
 bash "$scripts/dashboard.sh" --from-tsv "$tmp/in.tsv" --scope-text s --generated g --parked-label parked -o "$tmp/p.html" 2>/dev/null
@@ -50,14 +51,15 @@ has "$tmp/p.html" 'label%3A%22parked%22'; has "$tmp/p.html" 'Discussion / parked
 
 # All green and no run: a calm title, no run.
 printf 'o/a\tsource\tboard\no/a\tstatus\tReady\tready\t2\no/a\tpipeline\tpass\n' > "$tmp/g.tsv"
-bash "$scripts/dashboard.sh" --from-tsv "$tmp/g.tsv" --scope-text s --generated g -o "$tmp/g.html" 2>/dev/null
+bash "$scripts/dashboard.sh" --from-tsv "$tmp/g.tsv" --scope-text s --generated g -o "$tmp/g.html" 2>/dev/null >/dev/null
+ok $? "exit 0 when every repo was read"
 has "$tmp/g.html" '<h1>All 1 repos have green pipelines; 2 tickets are ready</h1>'; has "$tmp/g.html" '<div class="v">none</div>'
 
-# status.sh fails: the page still says so, with exit 0 and a message.
+# status.sh fails: the page still says so, with exit 3 and a message.
 git -C "$tmp" init -q repo; git -C "$tmp/repo" remote add origin https://github.com/o/r.git
 printf '#!/usr/bin/env bash\necho "boom" >&2; exit 1\n' > "$tmp/status-stub.sh"
 OPTIVEM_STATUS_SH="$tmp/status-stub.sh" bash "$scripts/dashboard.sh" -C "$tmp/repo" -o "$tmp/f.html" 2>"$tmp/ferr" >/dev/null
-ok $? "status.sh failure still writes the page"
+[ $? -eq 3 ]; ok $? "status.sh failure still writes the page, exit 3"
 has "$tmp/f.html" 'status.sh failed (exit 1): boom'; has "$tmp/ferr" 'status.sh failed'
 
 # actionsStatusCommand set: status.sh prints `pipeline custom`; never green unchecked (optivem/claude-skills#615).
@@ -75,6 +77,24 @@ printf '#!/usr/bin/env bash\nprintf "o/r\\tfail\\tCI\\tabc1234\\t1\\thttps://git
 OPTIVEM_STATUS_SH="$tmp/status-custom.sh" OPTIVEM_ACTIONS_SH="$tmp/actions-red.sh" \
   bash "$scripts/dashboard.sh" -C "$tmp/repo" -o "$tmp/r.html" 2>/dev/null >/dev/null
 has "$tmp/r.html" 'class="dot fail"'
+
+# A run that can't be read is a read error too.
+printf 'o/a\tsource\tboard\no/a\tpipeline\tpass\no/a\trun\terror\tcannot list runs\n' > "$tmp/re.tsv"
+bash "$scripts/dashboard.sh" --from-tsv "$tmp/re.tsv" --scope-text s --generated g -o "$tmp/re.html" 2>"$tmp/reerr" >/dev/null
+[ $? -eq 3 ]; ok $? "a run read error exits 3"; has "$tmp/reerr" 'runs: cannot list runs'
+
+# scope.json lists a repo with no clone: an error entry and exit 3, never a shorter page (optivem/claude-skills#638).
+mkdir -p "$tmp/ws"
+for r in home a; do git -C "$tmp/ws" init -q "$r"; git -C "$tmp/ws/$r" remote add origin "https://github.com/o/$r.git"; done
+printf '{"repos": ["home", "a", "gone"]}\n' > "$tmp/ws/home/scope.json"
+printf '#!/usr/bin/env bash\nprintf "o/home\\tsource\\tlabels\\no/home\\tpipeline\\tpass\\no/a\\tsource\\tlabels\\no/a\\tpipeline\\tpass\\n"\n' > "$tmp/status-ws.sh"
+OPTIVEM_STATUS_SH="$tmp/status-ws.sh" bash "$scripts/dashboard.sh" -C "$tmp/ws/home" -o "$tmp/ws.html" 2>"$tmp/wserr" >/dev/null
+[ $? -eq 3 ]; ok $? "a scope.json repo with no clone exits 3"
+has "$tmp/ws.html" 'listed in scope.json but not cloned in the workspace'; has "$tmp/ws.html" '>gone<'
+has "$tmp/ws.html" '3 repos from scope.json'; has "$tmp/wserr" 'gone: listed in scope.json'
+rm -f "$tmp/ws/home/scope.json"; printf '{"repos": ["home", "a"]}\n' > "$tmp/ws/home/scope.json"
+OPTIVEM_STATUS_SH="$tmp/status-ws.sh" bash "$scripts/dashboard.sh" -C "$tmp/ws/home" -o "$tmp/ws2.html" 2>/dev/null >/dev/null
+ok $? "every scope.json repo cloned and read: exit 0"
 
 # Bad arguments.
 bash "$scripts/dashboard.sh" --bogus 2>/dev/null; [ $? -eq 2 ]; ok $? "bad argument exits 2"
