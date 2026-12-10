@@ -50,7 +50,7 @@
     "runStaleHours": {
       "type": "integer",
       "minimum": 1,
-      "default": 6,
+      "default": 2,
       "description": "Hours without an update after which an open run ticket (label run, opened by implement, refine or unblock) counts as stale in /optivem:board: the run died without closing its ticket."
     },
     "directBelow": {
