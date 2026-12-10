@@ -23,7 +23,7 @@ cache="$tmp/cfg/plugins/cache/claude-skills/optivem"
 old="$(copy 2.2.1 "$cache")"; cur="$(copy 2.4.1 "$cache")"; new="$(copy 2.5.0 "$cache")"; clone="$(copy 2.2.1 "$tmp/clone")"
 
 out="$(bash "$old/scripts/stale-hook.sh" "$old" s1)"
-case "$out" in "first	"*"old plugin copy 2.2.1; 2.4.1 is installed"*"/reload-plugins"*) ok ;; *) ko "old copy warns, first: got '$out'" ;; esac
+case "$out" in "first	"*"old plugin copy 2.2.1; 2.4.1 is installed. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again.") ok ;; *) ko "old copy warns, first, with the stop wording (optivem/claude-skills#639): got '$out'" ;; esac
 out2="$(bash "$old/scripts/stale-hook.sh" "$old" s1)"; [ "$out2" = "again	${out#first	}" ] && ok || ko "second call in the same session: again, the same note (optivem/claude-skills#541): got '$out2'"
 out="$(bash "$old/scripts/stale-hook.sh" "$old" s2)"; case "$out" in "first	"*) ok ;; *) ko "a new session warns first again: got '$out'" ;; esac
 out="$(bash "$cur/scripts/stale-hook.sh" "$cur" s3)"; [ -z "$out" ] && ok || ko "current copy is silent: got '$out'"

@@ -23,7 +23,8 @@ inst="$(jq -r '.plugins["optivem@claude-skills"][0].version // empty' \
 [ -n "$own" ] && [ -n "$inst" ] && [ "$own" != "$inst" ] || exit 0
 # Only older than installed (a downgrade or a dev copy ahead of the registry is not stale).
 [ "$(printf '%s\n%s\n' "$own" "$inst" | sort -V | head -n1)" = "$own" ] || exit 0
-note="optivem: this session's guards still run the old plugin copy $own; $inst is installed. Run /reload-plugins (or start a new session) to load it."
+# The same instruction as version.sh --check's stop line (optivem/claude-skills#639): a skill that changes things stops on it.
+note="optivem: this session's guards still run the old plugin copy $own; $inst is installed. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."
 printf '%s\n' "$note" > "$marker" 2>/dev/null || true
 printf 'first\t%s\n' "$note"
 exit 0
