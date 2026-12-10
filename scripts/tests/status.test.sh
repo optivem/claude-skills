@@ -31,6 +31,7 @@ while [ $# -gt 0 ]; do
 done
 case "$path" in
   repos/*/issues/events\?*) f="$STUB_DIR/events.json" ;;
+  repos/*/issues/1/dependencies/blocked_by) f="$STUB_DIR/blockers.json" ;;
   repos/*/issues\?state=all*) f="$STUB_DIR/all.json" ;;
   repos/*/issues\?*) f="$STUB_DIR/issues.json" ;;
   search/issues*) f="$STUB_DIR/search.json" ;;
@@ -53,7 +54,7 @@ JSON
 # Open issues: #1 P1, #2 P0 assigned, #3 a decision (P2), #4 decision P3, #5 deferred (P2), #6 human P1; #7 is a PR; #10 is a run ticket (optivem/claude-skills#597): not counted.
 cat > "$STUB_DIR/issues.json" <<'JSON'
 [
- {"number": 1, "title": "Fix login", "body": "", "status": {"name": "Todo"}, "created_at": "2026-01-03T00:00:00Z", "labels": [{"name": "P1"}], "assignees": []},
+ {"number": 1, "title": "Fix login", "body": "", "issue_dependencies_summary": {"blocked_by": 2}, "status": {"name": "Todo"}, "created_at": "2026-01-03T00:00:00Z", "labels": [{"name": "P1"}], "assignees": []},
  {"number": 2, "title": "Add export", "body": null, "status": {"name": "todo"}, "created_at": "2026-01-02T00:00:00Z", "labels": [{"name": "P0"}], "assignees": [{"login": "a"}]},
  {"number": 3, "title": "Decide: storage", "body": "", "status": {"name": "Backlog"}, "labels": [], "assignees": []},
  {"number": 4, "title": "Talk it over", "body": "", "status": {"name": "Todo"}, "created_at": "2026-01-01T00:00:00Z", "labels": [{"name": "decision"}, {"name": "p3"}], "assignees": []},
@@ -64,6 +65,11 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number": 10, "title": "Refine run 2026-12-09", "body": "", "labels": [{"name": "Run"}, {"name": "P0"}], "assignees": []},
  {"number": 7, "title": "A pull request", "body": "", "labels": [], "assignees": [], "pull_request": {}}
 ]
+JSON
+cat > "$STUB_DIR/blockers.json" <<'JSON'
+[{"number": 3, "state": "open", "repository_url": "https://api.github.com/repos/o/r"},
+ {"number": 9, "state": "open", "repository_url": "https://api.github.com/repos/o/other"},
+ {"number": 4, "state": "closed", "repository_url": "https://api.github.com/repos/o/r"}]
 JSON
 cat > "$STUB_DIR/search.json" <<'JSON'
 {"items": [{"number": 40, "state": "open", "title": "Implement run 2026-12-01", "body": "- [x] a\n- [ ] b\n- [X] c"}]}
@@ -101,6 +107,8 @@ has "status${tab}In progress${tab}inProgress${tab}0"
 has "status${tab}In review${tab}inReview${tab}1"
 has "waiting${tab}review$tab#9${tab}Stale label CRLF"
 has "status${tab}(intake)$tab-${tab}1"
+has "blocked$tab#1${tab}Fix login${tab}o/r#3,o/other#9"
+lacks "blocked$tab#2"
 has "last-run$tab#40${tab}open${tab}2/3${tab}Implement run 2026-12-01"
 has "run${tab}o/r#50${tab}1/2${tab}stale${tab}refine${tab}9h${tab}Refine run"
 has "run-item${tab}o/r#50${tab}open${tab}o/r#6${tab}Import"

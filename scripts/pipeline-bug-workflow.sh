@@ -3,9 +3,8 @@
 # optivem/claude-skills#527): workflow_run.workflows gets the names of the repo's own pipeline workflows (each
 # .github/workflows/*.yml|yaml's top-level `name:`, else its path, as GitHub names it), leaving out the optivem
 # workflows (pipeline-bug, implement, board-move, implement-issues) and reusable ones (only `on: workflow_call`,
-# which never run on their own). The intake: a repo whose statuses live on a board (`board.sh source`) gets that
-# board (`board.sh find`) in its backlog status, with the OPTIVEM_PROJECT_TOKEN secret (else PROJECT_TOKEN, e.g. an org secret); label mode, or a board
-# that can't be read, gets the P0 label alone (no status label counts as backlog). Then lints the result:
+# which never run on their own). The intake is the P0 label alone: no project input and no board token
+# (optivem/claude-skills#281; an issue with no native status counts as backlog). Then lints the result:
 # actionlint when installed, else a YAML parse (python3 with PyYAML), else says it was not linted.
 #
 # Usage: pipeline-bug-workflow.sh [--write | --check] [repo-dir]
@@ -16,7 +15,7 @@
 #              unreadable (...)`: no names found in the caller) or `ok`. A pipeline-bug.yaml counts as the caller too.
 #   repo-dir   the clone (default: the current directory's repo)
 # stderr (render and write): `workflows: <names as JSON>` (or a warn line when the repo has none: the "CI"
-# placeholder stays), `intake: <board owner/number, status | labels>`, and `lint: <tool> ok|failed|skipped`.
+# placeholder stays), `intake: labels`, and `lint: <tool> ok|failed|skipped`.
 #
 # Exit codes: 0 ok, 1 error or lint failed (nothing written), 2 bad arguments.
 set -uo pipefail
@@ -134,23 +133,7 @@ fi
 
 # The intake inputs.
 with="          labels: P0"
-src="$(bash "$here/board.sh" -C "$top" source 2>/dev/null)"
-if [ "$src" = board ]; then
-  found="$(bash "$here/board.sh" -C "$top" find 2>/dev/null)"; rc=$?
-  num="$(sed -n 's/^number=//p' <<<"$found" | head -1)"; owner="$(sed -n 's/^owner=//p' <<<"$found" | head -1)"
-  backlog="$(bash "$here/config.sh" --get statuses.backlog "$top" 2>/dev/null)"
-  if [ "$rc" = 0 ] && [ -n "$num" ] && [ -n "$owner" ] && [ -n "$backlog" ]; then
-    with="$with
-          project: $owner/$num
-          project-status: $(jq -Rn --arg s "$backlog" '$s')
-          project-token: \${{ secrets.OPTIVEM_PROJECT_TOKEN || secrets.PROJECT_TOKEN }}"
-    echo "intake: board $owner/$num, status $backlog (needs the OPTIVEM_PROJECT_TOKEN secret, or a PROJECT_TOKEN one)" >&2
-  else
-    echo "warn intake: the board could not be read (board.sh find exit $rc); the Bug gets the P0 label only (re-run once the board is reachable)" >&2
-  fi
-else
-  echo "intake: labels (P0; no status label counts as backlog)" >&2
-fi
+echo "intake: labels (P0; the issue's native status starts empty: backlog)" >&2
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 out="$tmp/pipeline-bug.yml"

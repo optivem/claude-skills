@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests for scripts/sonar-findings-workflow.sh with board.sh and config.sh stubbed (no network). Run: bash scripts/tests/sonar-findings-workflow.test.sh
+# Tests for scripts/sonar-findings-workflow.sh with config.sh stubbed (no network). Run: bash scripts/tests/sonar-findings-workflow.test.sh
 # Covers: templates/workflows/sonar-findings.yml
-# The scan workflows (reusable and comment-only ones left out), the project keys, the intake (board or labels), the
+# The scan workflows (reusable and comment-only ones left out), the project keys, the intake (a label alone, no project), the
 # severity floor, --write and --check (off, missing, ok, stale) (optivem/claude-skills#619).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -11,11 +11,8 @@ check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "
 
 plugin="$tmp/plugin"; mkdir -p "$plugin/scripts" "$plugin/templates"
 cp "$src/scripts/sonar-findings-workflow.sh" "$plugin/scripts/"; cp -r "$src/templates/workflows" "$plugin/templates/"
-stub_board() { # <source> <find exit>
-  printf '#!/usr/bin/env bash\ncase "$*" in *" source") echo %s ;; *" find") [ %s = 0 ] && printf "number=7\ntitle=b\nowner=o\n"; exit %s ;; esac\n' "$1" "$2" "$2" > "$plugin/scripts/board.sh"
-}
 stub_config() { # <sonar.enabled> <sonar.minSeverity>
-  printf '#!/usr/bin/env bash\ncase "$2" in sonar.enabled) echo %s ;; sonar.minSeverity) echo %s ;; statuses.backlog) echo Backlog ;; esac\n' "$1" "$2" > "$plugin/scripts/config.sh"
+  printf '#!/usr/bin/env bash\ncase "$2" in sonar.enabled) echo %s ;; sonar.minSeverity) echo %s ;; esac\n' "$1" "$2" > "$plugin/scripts/config.sh"
 }
 sfw="$plugin/scripts/sonar-findings-workflow.sh"
 
@@ -31,21 +28,18 @@ printf 'sonar.projectKey=o_props\n' > "$repo/sonar-project.properties"
 printf 'sonar.projectKey=o_ignored\n' > "$repo/notes.txt"
 keys='["o_app-dotnet","o_app-java","o_props","o_tests-ts"]'
 
-stub_board labels 4; stub_config true INFO
+stub_config true INFO
 out="$(bash "$sfw" "$repo" 2>&1)"
 check "render: scan workflows only, reusable and comment-only ones left out" 'grep -q "^    workflows: \[\"Build\",\"Web\"\]" <<<"$out" && grep -qx "workflows: \[\"Build\",\"Web\"\]" <<<"$out"'
 check "render: the project keys, a variable and other file kinds left out" 'grep -qxF "keys: $keys" <<<"$out" && grep -qx "            o_app-dotnet" <<<"$out" && grep -qx "            o_tests-ts" <<<"$out" && ! grep -q "<organization>" <<<"$out" && ! grep -q "o_ignored" <<<"$out"'
-check "render: label mode gets P3 only, no min-severity at INFO" 'grep -q "^          labels: P3$" <<<"$out" && ! grep -q "project:" <<<"$out" && ! grep -q "min-severity" <<<"$out" && grep -q "^intake: labels" <<<"$out"'
+check "render: the P3 label only, no min-severity at INFO" 'grep -q "^          labels: P3$" <<<"$out" && ! grep -q "project:" <<<"$out" && ! grep -q "min-severity" <<<"$out" && grep -q "^intake: labels" <<<"$out"'
 
-stub_board board 0; stub_config true MAJOR
+stub_config true MAJOR
 out="$(bash "$sfw" "$repo" 2>&1)"
-check "render: a board gets project, status and token" 'grep -q "^          project: o/7$" <<<"$out" && grep -q "^          project-status: \"Backlog\"$" <<<"$out" && grep -q "secrets.OPTIVEM_PROJECT_TOKEN" <<<"$out"'
+check "render: no project input and no board token (optivem/claude-skills#281)" '! grep -qE "project:|project-status:|project-token|PROJECT_TOKEN" <<<"$out" && ! grep -q "^warn intake:" <<<"$out"'
 check "render: the severity floor" 'grep -q "^          min-severity: MAJOR$" <<<"$out"'
-stub_board board 5
-out="$(bash "$sfw" "$repo" 2>&1)"
-check "render: an unreadable board warns, labels only" 'grep -q "^warn intake:" <<<"$out" && ! grep -q "project:" <<<"$out"'
 
-stub_board labels 4; stub_config false INFO
+stub_config false INFO
 out="$(bash "$sfw" --check "$repo" 2>&1)"
 check "check: off when sonar.enabled is not true" '[ "$out" = off ]'
 stub_config true INFO

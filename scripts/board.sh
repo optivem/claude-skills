@@ -16,8 +16,6 @@
 #   move <issue> <status>     set the issue's status (PATCH status); BOARD_DRY_RUN=1 prints the request instead
 #   get <issue>               print the issue's status name (empty line: none set)
 #   position <issue> [after]  a no-op (statuses have no rank: the order is priority label, then oldest); exit 0
-#   dep-add <issue>           add an issue to the dependency board (the `dependencyBoard` setting: a project number
-#                             under the repo's owner), with no Status; exit 4 when dependencyBoard is not set
 #
 # <status> is a role key or a native status name (any case): backlog = Backlog, ready = Todo (refined and selected for
 # development), inProgress = In progress, inReview = In review, done = Done.
@@ -26,12 +24,12 @@
 # Statuses are read from `.status.name` of the REST issue (the `status` filter of the issues list is ignored by the
 # API) and written with `status` on PATCH, both with the header X-GitHub-Api-Version: 2026-03-10.
 #
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 4 (dep-add) no dependency board set, 5 the repo isn't attached to this
-# session (cloud session; dep-add: GraphQL blocked).
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 the repo isn't attached to this session (cloud session).
+# No GitHub project is read or written (optivem/claude-skills#281).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 dir=. slug=
@@ -52,7 +50,7 @@ set -- ${args[@]+"${args[@]}"}
 cmd="$1"; shift
 [ "$json" -eq 0 ] || [ "$cmd" = list ] || usage
 case "$cmd:$#" in
-  list:1|move:2|get:1|position:1|position:2|dep-add:1) ;;
+  list:1|move:2|get:1|position:1|position:2) ;;
   *) usage ;;
 esac
 
@@ -113,28 +111,5 @@ case "$cmd" in
     ;;
   position)
     echo "optivem: native statuses have no rank (the order is priority label, then oldest); nothing to do" >&2
-    ;;
-  dep-add)
-    case "$1" in PVTI_*) die "dep-add takes an issue (#N, owner/repo#N, issue URL), not a board item id" ;; esac
-    cfg="$(bash "$here/config.sh" "$dir")"
-    number="$(jqr '.dependencyBoard // empty' <<<"$cfg")"
-    if [ -z "$number" ]; then
-      echo "optivem: the dependencyBoard setting is not set, so there is no dependency board; skip this step" >&2
-      exit 4
-    fi
-    blocked_msg="the dependency board can't be reached from this session (GitHub GraphQL is blocked); skipping it"
-    owner="${slug%%/*}"
-    board="$(ghs api graphql -f owner="$owner" -F number="$number" -f query='
-query($owner:String!,$number:Int!){repositoryOwner(login:$owner){
-  ... on Organization{projectV2(number:$number){id number title closed}}
-  ... on User{projectV2(number:$number){id number title closed}}}}' --jq '.data.repositoryOwner.projectV2 // empty')" \
-      || die "could not read project #$number of $owner (dependencyBoard; check 'gh auth status' has the project scope)"
-    [ -n "$board" ] || die "$owner has no project #$number; fix dependencyBoard (/optivem:setup)"
-    read -r repo num <<<"$(issue_of "$1")"
-    node="$(ghs api "repos/$repo/issues/$num" --jq .node_id)" || die "could not read issue $repo#$num"
-    item="$(ghs api graphql -f project="$(jqr '.id' <<<"$board")" -f content="$node" --jq '.data.addProjectV2ItemById.item.id' -f query='
-mutation($project:ID!,$content:ID!){addProjectV2ItemById(input:{projectId:$project,contentId:$content}){item{id}}}')" \
-      || die "could not add $repo#$num to the dependency board #$number"
-    echo "$item dependency board #$number ($(jqr '.title' <<<"$board"))"
     ;;
 esac

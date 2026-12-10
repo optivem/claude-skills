@@ -14,6 +14,8 @@
 #   pipeline  <actions.sh fields: pass | none | error <msg> | fail <workflow> <sha7> <run-id> <url> tracked <#N,..> <run|title|body-weak|error> | untracked [stale <N>d] | waiting <workflow> <sha7> <run-id> <url> <env> <N>h overdue|ok>
 #   pipeline  custom  <command>                      actionsStatusCommand is set: run it instead
 #   waiting  <decision|deferred|human|review>  #<N>  <title>
+#   blocked  #<N>  <title>  <refs>                  an open issue with open blocked-by links (what blocks what, optivem/claude-skills#281):
+#                the blockers as owner/repo#N, comma-separated; `error` when they can't be read
 #   stability  <closed>  <reopened>  <bugs>  <refs>  post-close stability (optivem/claude-skills#504): of the tickets closed
 #                in the last 7 days, how many were reopened after closing and how many pipeline Bugs ("Pipeline red: "
 #                titles) filed in those days name one of them (#N); <refs> the reopened tickets and the Bugs, comma-
@@ -63,7 +65,7 @@ one() {
   local repo="$1" path="$2" issues role name
   issues="$(ghs api "${status_api[@]}" --paginate "repos/$repo/issues?state=open&per_page=100" \
     --jq '.[] | select(.pull_request | not) | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {number, title, body: (.body // ""), labels: [.labels[].name],
-           assigned: (.assignees | length > 0), status: (.status.name // null), created_at,
+           assigned: (.assignees | length > 0), status: (.status.name // null), created_at, blocked_by: (.issue_dependencies_summary.blocked_by // 0),
            p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}' 2>/dev/null)" \
     || { printf '%s\terror\tcould not list the open issues\n' "$repo"; return; }
   say() { printf '%s\t%s\n' "$repo" "$(IFS=$'\t'; echo "$*")"; }
@@ -113,6 +115,16 @@ one() {
        (select(.labels | index(["deferred"])) | "deferred"),
        (select(.labels | index(["human"])) | "human"))
     | "\($r)\twaiting\t\(.)\t#\($i.number)\t\($i.title)"' <<<"$issues"
+
+  # What blocks what: one dependencies call per open issue the list says is blocked.
+  local n t b
+  while IFS=$'\t' read -r n t; do
+    [ -n "$n" ] || continue
+    b="$(ghs api --paginate "repos/$repo/issues/$n/dependencies/blocked_by" \
+      --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)"' 2>/dev/null)" || b=error
+    b="$(tr -d '\r' <<<"$b" | paste -sd, -)"
+    [ -z "$b" ] || say blocked "#$n" "$t" "$b"
+  done < <(jqr -s '.[] | select(.blocked_by > 0) | "\(.number)\t\(.title)"' <<<"$issues")
 }
 
 list="$(targets)" || { echo "optivem: could not resolve the repo(s) of '$dir'" >&2; exit 1; }

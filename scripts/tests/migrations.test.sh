@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for the migrations under scripts/migrations/ with `gh` stubbed (optivem/claude-skills#258):
 # 001-status-labels.sh: pending while `status: *` labels exist; show names the issues; apply sets each open issue's
-# native status and deletes the labels; an unknown status label stops it. No network.
+# native status and deletes the labels; an unknown status label stops it. 002-removed-settings.sh drops the removed
+# settings keys from both settings files. No network.
 # Covers: scripts/migrations/
 # Run: bash scripts/tests/migrations.test.sh
 set -uo pipefail
@@ -68,6 +69,26 @@ printf '%s\n' "status: ready" > "$STUB_DIR/labels"
 git init -q "$tmp/repo"; git -C "$tmp/repo" remote add origin https://github.com/o/r.git
 out="$(bash "$scripts/migrate.sh" list -C "$tmp/repo" 2>&1)"; rc=$?
 ok "listed as pending" "$(grep -qx 'pending o/r 001-status-labels: 1 status label(s) left: status: ready' <<<"$out"; echo $?)"
+
+# 002-removed-settings.sh (optivem/claude-skills#281): drops repoBoard, dependencyBoard, statusSource and statuses.
+m="$scripts/migrations/002-removed-settings.sh"
+mkdir -p "$tmp/repo/.claude" "$HOME/.claude"
+printf '{"$schema": "x", "repoBoard": "none", "readyTarget": 3}\n' > "$tmp/repo/.claude/optivem.json"
+printf '{"dependencyBoard": 29, "statuses": {"ready": "Todo"}, "homeRepo": "o/home"}\n' > "$HOME/.claude/optivem.json"
+run2() { out="$(bash "$m" "$1" o/r "$tmp/repo" 2>&1)"; rc=$?; }
+case="002 check"; run2 check
+ok "pending (got $rc)" "$rc"
+ok "names both files" "$(grep -q 'removed keys left in 2 file(s)' <<<"$out"; echo $?)"
+case="002 show"; run2 show
+ok "lists the keys" "$(grep -q 'drop from .*optivem.json: dependencyBoard, statuses' <<<"$out" && grep -q ': repoBoard$' <<<"$out"; echo $?)"
+case="002 apply"; run2 apply
+ok "exit 0 (got $rc)" "$rc"
+ok "repo file keeps the rest" "$(jq -e '. == {"$schema": "x", "readyTarget": 3}' "$tmp/repo/.claude/optivem.json" >/dev/null; echo $?)"
+ok "user file keeps the rest" "$(jq -e '. == {"homeRepo": "o/home"}' "$HOME/.claude/optivem.json" >/dev/null; echo $?)"
+case="002 check after apply"; run2 check
+ok "nothing left (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+case="002 invalid JSON"; printf '{' > "$tmp/repo/.claude/optivem.json"; run2 check
+ok "exit 3 (got $rc)" "$([ "$rc" -eq 3 ]; echo $?)"
 
 echo "migrations: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

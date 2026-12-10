@@ -19,7 +19,6 @@ Example `~/.claude/optivem.json` for a custom commit tool:
   "syncCommand": "gh my-tool sync",
   "actionsStatusCommand": "gh my-tool actions status",
   "homeRepo": "my-org/home",
-  "dependencyBoard": 29,
   "repoPriority": ["shop", "gh-optivem", "courses"]
 }
 ```
@@ -28,23 +27,15 @@ Example `~/.claude/optivem.json` for a custom commit tool:
 
 `/optivem:setup` writes these files for you. Ticket status is GitHub's native issue status (Backlog, Todo, In progress, In review, Done; optivem/claude-skills#259), so there is nothing to set for it; old `status: <role>` labels and the removed `statusSource` and `statuses` keys are moved over by `/optivem:migrate`.
 
-Example `<repo>/.claude/optivem.json` for a repo whose board is a review queue that the skills must not touch:
-
-```json
-{ "repoBoard": "none" }
-```
-
 | Key | Default | Meaning |
 |---|---|---|
 | `workspaceRoot` | `null`: the parent folder of the current repo | Folder whose subfolders are the git repos that `--workspace`, `--all` and cross-repo work cover |
-| `repoBoard` | `"auto"` | `"auto"`: use the repo's first open linked project, skipping board steps if there is none. `"none"`: this repo opts out, and skills never read or move items on a board |
 | `branchingStrategy` | `"trunk-based"` | How work reaches `main`; see the table below |
 | `allowedBranches` | `[]`: only the default branch | Trunk-based repos only: branch-name globs (e.g. `["rehearsal/*"]`) that may be created and pushed. [`scripts/ruleset.sh`](../scripts/ruleset.sh) writes them into the branch ruleset's exclude list (as `refs/heads/<glob>`, next to the default branch) and the `guard-branch.sh` hook lets a matching branch through. `*` also matches `/` in the hook, while GitHub's ruleset `*` stops at `/` (use `**` there); prefer a single-level glob such as `rehearsal/*`. |
 | `commitCommand` | `null`: [`scripts/commit.sh`](../scripts/commit.sh) (stage the given paths, commit, then pull and push per `branchingStrategy`) | Custom commit + pull + push command. It must accept `--repo <name>`, `--paths "<paths>"`, `--yes`, `--all` and a message |
 | `syncCommand` | `null`: [`scripts/sync.sh`](../scripts/sync.sh) (pull, then push, per `branchingStrategy`) | Custom command used to sync a repo; `/optivem:triage`, `/optivem:refine` and `/optivem:implement` run it inside each clone with no argument (`cd <clone> && <command>`), so it must sync only the repo it runs in |
 | `actionsStatusCommand` | `null`: [`scripts/actions.sh`](../scripts/actions.sh) (REST: per repo the latest run of each workflow on the default branch, and the open issues tracking each failure) | Custom command used to report CI status across the workspace, for `/optivem:board`'s read-only view (`implement` no longer scans pipelines: it picks up the Bugs the pipeline-bug caller files, optivem/claude-skills#525). It runs through [`scripts/actions-status.sh`](../scripts/actions-status.sh): in single-repo mode as `<command> --repo <repo>` (so the command must accept `--repo`; `preflight.sh` warns when its `--help` does not list it), with a 60 s limit, falling back to `actions.sh` on a timeout or a failure |
 | `homeRepo` | `null`: the run records go to the run's repo | `owner/repo` that receives the run records: the `/optivem:implement` tracking issue and the run tickets of `implement`, `refine` and `unblock` (keep it private when the runs cover private repos: their ticket titles show there). With `null`, they go to the current repo, or for `--workspace` to the first repo by `repoPriority` (else alphabetical; a scope.json scope: the first of its list). `"none"`: no tracking issue and no run tickets. Replaces `strategyRepo` (removed in 2.26.0, optivem/claude-skills#434): strategy, product and client tickets are routed by your own `CLAUDE.md` rule or `/optivem:create --repo`, not by a setting |
-| `dependencyBoard` | `null`: step skipped | Number of an owner-level project that holds every open issue, to show dependencies across repos |
 | `repoPriority` | `null`: alphabetical | Bare repo names (no owner), highest priority first. Tie-break for cross-repo ordering (also the repo order of `/optivem:implement --workspace`) when blocked-by links and board priority do not decide. Repos not listed come after listed ones, in alphabetical order. The default scope from `scope.json` in the home repo keeps that file's order instead (see [how-it-works.md](how-it-works.md)) |
 | `triggerWorkflows` | `true` | `true`: `/optivem:implement` triggers or re-runs any GitHub Actions workflow (`gh workflow run` with inputs, `gh run rerun`), production stages included, without deferring, when that run is the fix for a red pipeline or a ticket; it reports the run URL and never waits for CI. `/optivem:setup` adds the `Bash(gh workflow run*)` and `Bash(gh run rerun*)` allow rules so auto mode doesn't refuse them. `false`: a prod stage or release workflow run is a hard-to-undo choice and defers the ticket with the question, and setup adds no such rules |
 | `pluginAutoUpdate` | `true` | `true`: a stale plugin updates itself at session start, on your computer and in cloud sessions, and prints one line with the old, new and latest versions; the session follows the new copy's skill files. It also installs or upgrades gh-optivem (`gh optivem`), at most once an hour at session start. `false`: pins the installed version and leaves gh-optivem alone; the session-start check only warns (skills always only warn) (update by hand with `/optivem:update`, which also upgrades gh-optivem) |

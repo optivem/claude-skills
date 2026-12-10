@@ -4,9 +4,8 @@
 # (each .github/workflows/*.yml|yaml with a scanner step outside comments, its top-level `name:`, else its path; reusable
 # `workflow_call`-only ones left out, they never run on their own), project-keys the SonarCloud keys the repo publishes to
 # (`sonar.projectKey` and `/k:` in tracked properties, workflow, build and scanner-script files), min-severity the repo's
-# `sonar.minSeverity` (left out at INFO, the action's default). The intake: a repo whose statuses live on a board
-# (`board.sh source`) gets that board (`board.sh find`) in its backlog status, with the OPTIVEM_PROJECT_TOKEN secret (else
-# PROJECT_TOKEN); label mode, or a board that can't be read, gets the P3 label alone. Then lints the result: actionlint when
+# `sonar.minSeverity` (left out at INFO, the action's default). The intake is the P3 label alone: no
+# project input and no board token (optivem/claude-skills#281; no native status counts as backlog). Then lints the result: actionlint when
 # installed, else a YAML parse (python3 with PyYAML), else says it was not linted.
 #
 # Usage: sonar-findings-workflow.sh [--write | --check] [repo-dir]
@@ -18,7 +17,7 @@
 #              no keys found in the caller) or `ok`. A sonar-findings.yaml counts as the caller too.
 #   repo-dir   the clone (default: the current directory's repo)
 # stderr (render and write): `workflows: <names as JSON>`, `keys: <keys as JSON>` (or a warn line each when none is
-# found: the placeholder stays), `intake: <board owner/number, status | labels>`, and `lint: <tool> ok|failed|skipped`.
+# found: the placeholder stays), `intake: labels`, and `lint: <tool> ok|failed|skipped`.
 #
 # Exit codes: 0 ok, 1 error or lint failed (nothing written), 2 bad arguments.
 set -uo pipefail
@@ -172,23 +171,7 @@ with="          labels: P3"
 sev="$(bash "$here/config.sh" --get sonar.minSeverity "$top" 2>/dev/null | tr -d '\r')"
 case "$sev" in BLOCKER|CRITICAL|MAJOR|MINOR) with="$with
           min-severity: $sev" ;; esac
-src="$(bash "$here/board.sh" -C "$top" source 2>/dev/null)"
-if [ "$src" = board ]; then
-  found="$(bash "$here/board.sh" -C "$top" find 2>/dev/null)"; rc=$?
-  num="$(sed -n 's/^number=//p' <<<"$found" | head -1)"; owner="$(sed -n 's/^owner=//p' <<<"$found" | head -1)"
-  backlog="$(bash "$here/config.sh" --get statuses.backlog "$top" 2>/dev/null | tr -d '\r')"
-  if [ "$rc" = 0 ] && [ -n "$num" ] && [ -n "$owner" ] && [ -n "$backlog" ]; then
-    with="$with
-          project: $owner/$num
-          project-status: $(jq -Rn --arg s "$backlog" '$s')
-          project-token: \${{ secrets.OPTIVEM_PROJECT_TOKEN || secrets.PROJECT_TOKEN }}"
-    echo "intake: board $owner/$num, status $backlog (needs the OPTIVEM_PROJECT_TOKEN secret, or a PROJECT_TOKEN one)" >&2
-  else
-    echo "warn intake: the board could not be read (board.sh find exit $rc); the issue gets the P3 label only (re-run once the board is reachable)" >&2
-  fi
-else
-  echo "intake: labels (P3; no status label counts as backlog)" >&2
-fi
+echo "intake: labels (P3; the issue's native status starts empty: backlog)" >&2
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 out="$tmp/sonar-findings.yml"

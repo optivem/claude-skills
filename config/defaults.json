@@ -1,8 +1,6 @@
 {
   "$schema": "./schema.json",
   "workspaceRoot": null,
-  "repoBoard": "auto",
-  "dependencyBoard": null,
   "repoPriority": null,
   "queueLimit": null,
   "refineLimit": null,

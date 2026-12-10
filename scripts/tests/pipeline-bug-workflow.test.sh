@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests for scripts/pipeline-bug-workflow.sh with board.sh and config.sh stubbed (no network). Run: bash scripts/tests/pipeline-bug-workflow.test.sh
+# Tests for scripts/pipeline-bug-workflow.sh (no network). Run: bash scripts/tests/pipeline-bug-workflow.test.sh
 # Covers: templates/workflows/pipeline-bug.yml
-# The watched names (optivem and reusable workflows left out), the intake (board or labels), --write and --check (optivem/claude-skills#527).
+# The watched names (optivem and reusable workflows left out), the intake (a label alone, no project), --write and --check (optivem/claude-skills#527).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -10,10 +10,6 @@ check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "
 
 plugin="$tmp/plugin"; mkdir -p "$plugin/scripts" "$plugin/templates"
 cp "$src/scripts/pipeline-bug-workflow.sh" "$plugin/scripts/"; cp -r "$src/templates/workflows" "$plugin/templates/"
-stub_board() { # <source> <find exit>
-  printf '#!/usr/bin/env bash\ncase "$*" in *" source") echo %s ;; *" find") [ %s = 0 ] && printf "number=7\ntitle=b\nowner=o\n"; exit %s ;; esac\n' "$1" "$2" "$2" > "$plugin/scripts/board.sh"
-}
-printf '#!/usr/bin/env bash\necho Backlog\n' > "$plugin/scripts/config.sh"
 pbw="$plugin/scripts/pipeline-bug-workflow.sh"
 
 repo="$tmp/repo"; mkdir -p "$repo/.github/workflows"; git -C "$repo" init -q
@@ -24,19 +20,13 @@ printf 'name: _shared\non:\n  workflow_call:\n    inputs: {}\n' > "$w/_shared.ym
 printf 'name: lib\non: workflow_call\n' > "$w/lib.yml"
 printf 'name: Implement issues\non: workflow_dispatch\n' > "$w/implement.yml"
 
-stub_board labels 4
 out="$(bash "$pbw" "$repo" 2>&1)"
 check "render: pipeline names only, reusable and optivem ones left out" 'grep -q "^    workflows: \[\"Build\",\"Deploy\"\]" <<<"$out" && grep -qx "workflows: \[\"Build\",\"Deploy\"\]" <<<"$out"'
-check "render: label mode gets P0 only" 'grep -q "^          labels: P0$" <<<"$out" && ! grep -q "project:" <<<"$out" && grep -q "^intake: labels" <<<"$out"'
+check "render: the P0 label only" 'grep -q "^          labels: P0$" <<<"$out" && ! grep -q "project:" <<<"$out" && grep -q "^intake: labels" <<<"$out"'
 
-stub_board board 0
 out="$(bash "$pbw" "$repo" 2>&1)"
-check "render: a board gets project, status and token" 'grep -q "^          project: o/7$" <<<"$out" && grep -q "^          project-status: \"Backlog\"$" <<<"$out" && grep -q "secrets.OPTIVEM_PROJECT_TOKEN" <<<"$out"'
-stub_board board 5
-out="$(bash "$pbw" "$repo" 2>&1)"
-check "render: an unreadable board warns, labels only" 'grep -q "^warn intake:" <<<"$out" && ! grep -q "project:" <<<"$out"'
+check "render: no project input and no board token (optivem/claude-skills#281)" '! grep -qE "project:|project-status:|project-token|PROJECT_TOKEN" <<<"$out" && ! grep -q "^warn intake:" <<<"$out"'
 
-stub_board labels 4
 out="$(bash "$pbw" --check "$repo" 2>&1)"
 check "check: missing" '[ "$out" = missing ]'
 bash "$pbw" --write "$repo" 2>/dev/null
@@ -79,10 +69,6 @@ check "check: a .yaml caller counts and --write rewrites it" '[ "$out" = ok ] &&
 rm -f "$w"/*
 out="$(bash "$pbw" --check "$repo" 2>&1)"
 check "check: no pipeline workflow is none" '[ "$out" = none ]'
-printf '#!/usr/bin/env bash\necho "To do: #1"\n' > "$plugin/scripts/config.sh"; stub_board board 0
-printf 'name: Build\non: push\n' > "$w/ci.yml"
-out="$(bash "$pbw" "$repo" 2>/dev/null)"
-check "render: a status with : and # is quoted" 'grep -q "^          project-status: \"To do: #1\"$" <<<"$out"'
 
 echo "pipeline-bug-workflow.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

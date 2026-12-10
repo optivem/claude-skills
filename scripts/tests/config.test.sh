@@ -32,6 +32,13 @@ ok "statuses: says removed, names /optivem:migrate (optivem/claude-skills#259)" 
 ok "statusSource: says removed, names /optivem:migrate" "$(grep -q '^\$\.statusSource: removed.*native.*/optivem:migrate' <<<"$err"; echo $?)"
 ok "not reported as unknown" "$(grep -q 'unknown key' <<<"$err"; [ $? -ne 0 ]; echo $?)"
 
+case=removed-boards
+run '{"repoBoard":"none","dependencyBoard":29}'
+ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "repoBoard: says removed (optivem/claude-skills#281)" "$(grep -q '^\$\.repoBoard: removed.*no GitHub project.*/optivem:migrate' <<<"$err"; echo $?)"
+ok "dependencyBoard: says removed" "$(grep -q '^\$\.dependencyBoard: removed.*no GitHub project.*/optivem:migrate' <<<"$err"; echo $?)"
+ok "not reported as unknown" "$(grep -q 'unknown key' <<<"$err"; [ $? -ne 0 ]; echo $?)"
+
 case=removed-strategyRepo
 run '{"strategyRepo":"o/hq","homeRepo":"o/home"}'
 ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"

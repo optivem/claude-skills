@@ -15,20 +15,6 @@
       ],
       "description": "Folder whose direct subfolders are the git repos covered by the *-all skills and cross-repo work. null = the parent folder of the current repo."
     },
-    "repoBoard": {
-      "enum": [
-        "auto",
-        "none"
-      ],
-      "description": "auto = use the repo's first open linked GitHub project as its board (skipped when there is none). none = this repo opts out: skills never read or move items on any board."
-    },
-    "dependencyBoard": {
-      "type": [
-        "integer",
-        "null"
-      ],
-      "description": "Number of an owner-level project that holds every open issue to show dependencies across repos. null = skip."
-    },
     "repoPriority": {
       "type": [
         "array",

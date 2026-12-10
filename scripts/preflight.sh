@@ -23,8 +23,8 @@
 #                temp file); exit 1: the file is not valid JSON (left as it is)
 #
 # Checks (the plugin line first): settings files (`config.sh --validate` on ~/.claude/optivem.json and each <repo>/.claude/optivem.json),
-# gh login and token scopes (REST), push access per repo, where statuses live (`board.sh source`: labels -> one
-# `status:` line, naming any status label still to create; board -> its reachability, `board.sh find`: exit 3/4/5),
+# gh login and token scopes (REST), push access per repo, native statuses (`statuses` line: a `warn` while a
+# /optivem:migrate migration is pending, optivem/claude-skills#259; no GitHub project, optivem/claude-skills#281),
 # the commit/sync/close allow rules and one per custom commitCommand/syncCommand (~/.claude/settings.json or
 # <repo>/.claude/settings*.json; missing: `info`, never asked, since /optivem:setup writes them once per computer,
 # optivem/claude-skills#200, #234), the `deferred` label per repo, the branch ruleset of a public trunk-based repo (`ruleset.sh --check`:
@@ -414,8 +414,6 @@ if hdr="$(gh api -i user 2>/dev/null)"; then
   ok "gh: logged in${login:+ as $login}"
   if [ -n "$scopes" ]; then
     grep -qE '(^|, )repo(,|$)' <<<"$scopes" || warn "gh scopes: no 'repo' scope ($scopes); run gh auth refresh -s repo"
-    grep -qE '(^|, )(read:)?project(,|$)' <<<"$scopes" \
-      || warn "gh scopes: no 'project' scope ($scopes); board steps fail; run gh auth refresh -s project"
   fi
 else
   fail "gh: gh api user failed; run gh auth login"

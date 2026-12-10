@@ -40,8 +40,6 @@ For a list or a transcript (a meeting, a voice note, a conversation), run the ph
 
 Settings (docs/settings.md) for the target repo once it is picked: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys, e.g. `sonar.enabled`). Before the target repo is known (Phase 1 routing), read them without a dir. This skill uses:
 
-- `dependencyBoard`: if non-null, every new issue is also added to that owner-level project (Phase 4). If null, skip that step.
-- `repoBoard`: `none` means the target repo opted out of the board workflow (Phase 4).
 
 ## Phase 1: Draft
 
@@ -125,7 +123,7 @@ A failing CI run, a log or a stack trace is filed as a **Bug** straight away, wi
 
 ## Phase 4: Boards and dependencies (right after each create)
 
-A new issue's status is GitHub's native issue status, set to Backlog over REST (optivem/claude-skills#259). If the `dependencyBoard` setting is non-null, that owner-level project shows dependencies across repos; its Status is unused. They are part of creating.
+A new issue's status is GitHub's native issue status, set to Backlog over REST (optivem/claude-skills#259).
 
 1. **Status → Backlog.** Set the new issue's native status:
 
@@ -134,8 +132,7 @@ A new issue's status is GitHub's native issue status, set to Backlog over REST (
    ```
 
    A failure is loud: pass the script's message on; never fall back to another status.
-2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `bash "$S/board.sh" -C <target clone dir> dep-add <owner/repo>#<N>`. It sets no Status. Exit **5**: the dependency board is out of reach from this session; say so once.
-3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
+2. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
 Report in the Report format ([shared-rules.md](../shared-rules.md)), **FYI**: for every ticket, **every parameter**, marked **given** (by an argument) or **deduced** (worked out), with a one-line reason for each deduced one, e.g. `#123  repo: optivem/claude-skills (deduced: the code that changes) · type: Bug (given) · priority: P2 (deduced: no deadline or breakage named)`, so the user sees what was guessed and can correct it by re-running with the parameter or editing the ticket; the parameters are `repo`, `type` and `priority`. Then each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:refine <owner/repo>#<N>` to get this issue ready (it asks its open questions and splits a big issue), then `/optivem:implement <owner/repo>#<N>`. If a board step fails, say so. Never report the issue as on the board when it isn't.
 
