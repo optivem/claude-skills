@@ -82,7 +82,10 @@ Settings (docs/settings.md) for the target repo once it is picked: `bash "$S/con
 
      ## Done when
 
-     <observable end state: a command that passes, a behavior, a file that exists. Testable.>
+     <observable end state: a command that passes, a behavior, a file that exists. Testable by the local gate or CI.
+      A CI or SonarCloud line ("CI passes", "the next SonarCloud analysis no longer reports X") is a CI-checked item,
+      met at the push, never a reason to keep the ticket open. A check neither can run (a person's check, a measured
+      run, a re-audit) is never a line here: file it as its own `human` or `spike` ticket.>
 
      ## Steps
 
