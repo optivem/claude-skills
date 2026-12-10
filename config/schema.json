@@ -115,7 +115,7 @@
         "string",
         "null"
       ],
-      "description": "Custom commit + pull + push command accepting --repo, --paths, --yes, --all and a message. null = plain git."
+      "description": "Custom commit + pull + push command accepting --repo, --paths (always with --repo), --yes, --all and a positional message. null = plain git."
     },
     "syncCommand": {
       "type": [

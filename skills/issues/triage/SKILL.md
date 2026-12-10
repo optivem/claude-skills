@@ -164,7 +164,7 @@ Close = write the comment to a file, then `bash "$S/close.sh" <repo>#<N> <commen
 - **Decision** and **human**: `bash "$S/issue.sh" label <repo>#<N> <decision|human>` for each issue in the report's Labelled decision and Labelled human sections.
 - **Priority**: create the missing labels (`bash "$PRI" -C <target clone dir> create`), then for each issue whose label changes, `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (it removes the old priority label).
 - **Stale in progress**: `bash "$S/in-progress.sh" -C <target clone dir> --tracking <tracking repo> --apply` (unassigns you and moves each stale ticket to ready or backlog, never a `shipped` one; its `moved` lines go under FYI, a `failed` line under Needs your attention).
-- **Delete plan**: for each leftover plan (of an issue closed before, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths (via the `commitCommand` setting, or `scripts/commit.sh` when it is null) as `Remove plans of closed issues (<repo>#N, …)`.
+- **Delete plan**: for each leftover plan (of an issue closed before, or `plans/<N>-*.md` of an issue closed here), delete the file (and `plans/` if then empty) in the target clone and commit the deletions with explicit paths, `--repo <clone path> --paths "<paths>" "<message>"` (via the `commitCommand` setting, or `scripts/commit.sh` when it is null; never `--paths` without `--repo`, optivem/claude-skills#242) as `Remove plans of closed issues (<repo>#N, …)`.
 
 Closed issues get the Done status from `close.sh`.
 
