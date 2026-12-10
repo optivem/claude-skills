@@ -46,7 +46,7 @@ for d in "$@"; do
   id="$(head -n1 <<<"$ids")"
   if $check; then
     if [ -n "$id" ]; then echo "ok ruleset $slug: present (id $id)"
-    else echo "warn ruleset $slug: no branch ruleset; fix: bash scripts/ruleset.sh <clone> (or /optivem:setup)"; fi
+    else echo "warn ruleset $slug: no branch ruleset; fix: bash scripts/ruleset.sh <clone> (or /optivem:setup ruleset)"; fi
     continue
   fi
   if [ -n "$id" ]; then

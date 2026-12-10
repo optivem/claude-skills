@@ -583,7 +583,7 @@ for d in "${dirs[@]}"; do
 
   # A workflow left from before 2.0.0 (renamed implement.yml, optivem/claude-skills#181): with both, two runs can start.
   for old in implement-issues.yml implement-issues.yaml; do
-    [ -f "$top/.github/workflows/$old" ] && warn "workflow $name: .github/workflows/$old is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup replaces it with implement.yml (or delete it)"
+    [ -f "$top/.github/workflows/$old" ] && warn "workflow $name: .github/workflows/$old is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup workflows replaces it with implement.yml (or delete it)"
   done
 
   # The pipeline-Bug caller (optivem/claude-skills#527): implement reads the Bugs it files and scans no pipeline,
@@ -592,8 +592,8 @@ for d in "${dirs[@]}"; do
   case "$pb" in
     ok) ok "pipeline-bug $name: the caller watches every pipeline workflow" ;;
     none) ok "pipeline-bug $name: no pipeline workflow to watch" ;;
-    missing) warn "pipeline-bug $name: no .github/workflows/pipeline-bug.yml, so a red pipeline files no Bug and goes unwatched; fix: /optivem:setup adds it" ;;
-    stale\ *) warn "pipeline-bug $name: the caller is stale (${pb#stale }; a renamed or new workflow), so some red pipelines file no Bug; fix: /optivem:setup rewrites it" ;;
+    missing) warn "pipeline-bug $name: no .github/workflows/pipeline-bug.yml, so a red pipeline files no Bug and goes unwatched; fix: /optivem:setup pipeline-bug adds it" ;;
+    stale\ *) warn "pipeline-bug $name: the caller is stale (${pb#stale }; a renamed or new workflow), so some red pipelines file no Bug; fix: /optivem:setup pipeline-bug rewrites it" ;;
     *) warn "pipeline-bug $name: pipeline-bug-workflow.sh --check failed; run it to see why" ;;
   esac
 
@@ -605,8 +605,8 @@ for d in "${dirs[@]}"; do
   case "$sc" in
     off) ;;
     ok) ok "sonar-caller $name: the caller covers every scan workflow and project key" ;;
-    missing) warn "sonar-caller $name: sonar.enabled is on but there is no .github/workflows/sonar-findings.yml, so no SonarCloud finding is filed from CI; fix: /optivem:setup adds it" ;;
-    stale\ *) warn "sonar-caller $name: the caller is stale (${sc#stale }; a renamed scan workflow or a new project key), so some findings are not filed; fix: /optivem:setup rewrites it" ;;
+    missing) warn "sonar-caller $name: sonar.enabled is on but there is no .github/workflows/sonar-findings.yml, so no SonarCloud finding is filed from CI; fix: /optivem:setup sonar-caller adds it" ;;
+    stale\ *) warn "sonar-caller $name: the caller is stale (${sc#stale }; a renamed scan workflow or a new project key), so some findings are not filed; fix: /optivem:setup sonar-caller rewrites it" ;;
     *) warn "sonar-caller $name: sonar-findings-workflow.sh --check failed; run it to see why" ;;
   esac
 
@@ -615,7 +615,7 @@ for d in "${dirs[@]}"; do
   if [ -z "$missing_rules" ]; then
     ok "allow rules $name: commits, syncs and closes are allowed"
   else
-    info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then defers that ticket, or leaves it open with the close command); fix: /optivem:setup adds them to ~/.claude/settings.json once per computer (docs/how-it-works.md: Allow the commit, sync, close and issue scripts)"
+    info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then defers that ticket, or leaves it open with the close command); fix: /optivem:setup allow-rules adds them to ~/.claude/settings.json once per computer (docs/how-it-works.md: Allow the commit, sync, close and issue scripts)"
   fi
 done
 
@@ -625,10 +625,10 @@ if deny_missing="$(bash "$here/deny-rules.sh" --missing 2>&1)"; then
   if [ -z "$deny_missing" ]; then
     ok "deny rules: download-and-run commands are denied"
   else
-    info "deny rules: $(printf '%s\n' "$deny_missing" | wc -l | tr -d ' ') of the download-and-run deny rules are missing from ~/.claude/settings.json (a pasted \`curl ... | bash\` or PowerShell download-and-run one-liner from an issue or comment would not be refused); fix: /optivem:setup adds them once per computer (docs/how-it-works.md: Security)"
+    info "deny rules: $(printf '%s\n' "$deny_missing" | wc -l | tr -d ' ') of the download-and-run deny rules are missing from ~/.claude/settings.json (a pasted \`curl ... | bash\` or PowerShell download-and-run one-liner from an issue or comment would not be refused); fix: /optivem:setup deny-rules adds them once per computer (docs/how-it-works.md: Security)"
   fi
 else
-  warn "deny rules: can't read ~/.claude/settings.json ($(printf '%s' "$deny_missing" | head -n 1)); fix it, then /optivem:setup adds the download-and-run deny rules"
+  warn "deny rules: can't read ~/.claude/settings.json ($(printf '%s' "$deny_missing" | head -n 1)); fix it, then /optivem:setup deny-rules adds the download-and-run deny rules"
 fi
 
 # Toolchains (cloud only): one line per missing tool, naming the repos that need it. Its download hosts reachable: the run
@@ -646,9 +646,9 @@ for t in dotnet java node docker; do
   # shellcheck disable=SC2046
   blocked="$(blocked_of $(tc_hosts "$t"))"
   if [ -z "$blocked" ]; then
-    info "toolchain: $t is not installed in this cloud session, but $repos needs it ($why); its download hosts ($(tc_hosts "$t" | sed 's/ /, /g')) are reachable, so the run installs it itself before the gate: $(tc_install "$t"); to have it in every session, /optivem:setup adds that line to the cloud environment's setup script"
+    info "toolchain: $t is not installed in this cloud session, but $repos needs it ($why); its download hosts ($(tc_hosts "$t" | sed 's/ /, /g')) are reachable, so the run installs it itself before the gate: $(tc_install "$t"); to have it in every session, /optivem:setup cloud adds that line to the cloud environment's setup script"
   else
-    warn "toolchain: $t is not installed in this cloud session, but $repos needs it ($why), and $blocked can't be reached from here (blocked by the environment's network settings), so its gate can't run; fix: /optivem:setup (proposes the cloud environment change), or by hand: allow $blocked in the cloud environment, and add to its setup script: $(tc_install "$t")"
+    warn "toolchain: $t is not installed in this cloud session, but $repos needs it ($why), and $blocked can't be reached from here (blocked by the environment's network settings), so its gate can't run; fix: /optivem:setup cloud (proposes the cloud environment change), or by hand: allow $blocked in the cloud environment, and add to its setup script: $(tc_install "$t")"
   fi
 done
 
@@ -675,7 +675,7 @@ if command -v docker >/dev/null 2>&1 && [ ${#images[@]} -gt 0 ]; then
          # shellcheck disable=SC2046
          blocked="$(blocked_of $(reg_hosts "$h"))"
          if [ -z "$blocked" ]; then ok "registry: $h reachable (needed by $imgs$via)"
-         else warn "registry: $blocked blocked (needed by $imgs$via), so docker compose can't pull it and $repos's system tests can't run in this session; fix: /optivem:setup (proposes the cloud environment change), or by hand: allow $blocked in the cloud environment's network settings"; fi ;;
+         else warn "registry: $blocked blocked (needed by $imgs$via), so docker compose can't pull it and $repos's system tests can't run in this session; fix: /optivem:setup cloud (proposes the cloud environment change), or by hand: allow $blocked in the cloud environment's network settings"; fi ;;
     esac
   done < <(cut -f1 <<<"$regs" | grep -vx -- - | sort -u)
 fi
@@ -689,7 +689,7 @@ for p in "${pins[@]+"${pins[@]}"}"; do
   pin_ok "$t" "$kind" "$spec" "$have" && continue
   case "$t" in
     python) fix="install Python $spec in the cloud environment's setup script (e.g. with uv or pyenv)" ;;
-    *) fix="install it in the cloud environment's setup script: $(tc_install "$t") (/optivem:setup proposes it)" ;;
+    *) fix="install it in the cloud environment's setup script: $(tc_install "$t") (/optivem:setup cloud proposes it)" ;;
   esac
   warn "toolchain: $t $have is installed in this cloud session, but $repo pins $spec ($src), so its gate may not run; fix: $fix"
 done

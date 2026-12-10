@@ -1,7 +1,7 @@
 ---
 name: setup
 description: Check prerequisites and set up the plugin settings - checks the optivem plugin's prerequisites and writes its settings files (user and repo), working out values from the board and workspace; applies a one-sentence settings change.
-argument-hint: "[repo-dir | --repo <name>... | --workspace] [--user-only | --repo-only] [--loops [list | remove]] | \"<change>\""
+argument-hint: "[repo-dir | --repo <name>... | --workspace] [--user-only | --repo-only] [--loops [list | remove]] | <finding> | \"<change>\""
 disable-model-invocation: true
 ---
 
@@ -9,7 +9,7 @@ Set up the plugin's settings for this user and for the repos in scope (by defaul
 
 **Version first**: follow [version-first.md](../version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is named once at the top of the output and this skill goes on with the loaded copy).
 
-`$ARGUMENTS`: the repos, as the other skills take them ([Scope flags](../../issues/shared-rules.md)): a repo folder (that one repo), `--repo <name|owner/repo|path>` (repeatable), `--workspace`, or nothing: the repos in scope.json when it exists, in its order, else the current repo (optivem/claude-skills#540). Resolve them first with `bash "$S/scope.sh" -C <current repo> [--workspace] [--repo <x>]...` (a folder argument: just that folder, no scope.sh) and name the scope and its source in the report. Several repos: follow [Several repos](#several-repos). `--user-only` or `--repo-only` limit what gets written. An argument that is a sentence rather than a folder or flag is a **change** (e.g. `"turn off In Review, except shop"`): skip to [Change on request](#change-on-request). `--loops` (start the scheduled loops), `--loops list` or `--loops remove`: skip to [Loops](#loops).
+`$ARGUMENTS`: the repos, as the other skills take them ([Scope flags](../../issues/shared-rules.md)): a repo folder (that one repo), `--repo <name|owner/repo|path>` (repeatable), `--workspace`, or nothing: the repos in scope.json when it exists, in its order, else the current repo (optivem/claude-skills#540). Resolve them first with `bash "$S/scope.sh" -C <current repo> [--workspace] [--repo <x>]...` (a folder argument: just that folder, no scope.sh) and name the scope and its source in the report. Several repos: follow [Several repos](#several-repos). `--user-only` or `--repo-only` limit what gets written. An argument that is a sentence rather than a folder or flag is a **change** (e.g. `"turn off In Review, except shop"`): skip to [Change on request](#change-on-request). `--loops` (start the scheduled loops), `--loops list` or `--loops remove`: skip to [Loops](#loops). A **finding** name (`allow-rules`, `deny-rules`, `hook`, `labels`, `board`, `workflows`, `pipeline-bug`, `sonar-caller`, `ruleset`, `cloud`; preflight's fix lines name it, e.g. `/optivem:setup allow-rules`): skip to [One finding](#one-finding).
 
 Validate any settings file before writing it: write its proposed content to a temp file and run `bash "$S/config.sh" --validate <file>` (exit 1 lists each key or type that breaks `config/schema.json`). Fix the proposal; never write a file that fails.
 
@@ -95,6 +95,25 @@ Ask each value you couldn't work out as its own question with a recommended answ
 - Re-run `config.sh`. It must succeed, and the effective settings must match what was approved.
 - A repo-level file is shared with everyone who works on the repo: mention that it should be committed (`/optivem:commit`).
 - If an old `CLAUDE.md` settings section exists, offer to remove it now.
+
+## One finding
+
+For a finding argument (optivem/claude-skills#241): apply that one fix and nothing else. Steps 1 to 3 are skipped except the detection for that finding, no other setting or question is raised (no ATDD, review gate, board or statuses unless the finding is one of them), and the confirm covers only its change. The repos come from the scope flags as usual.
+
+| Finding | Detection (step 3) | Write (step 5) |
+|---|---|---|
+| `allow-rules` | **Allow the commit, sync, close and issue scripts** | **Allow rules** |
+| `deny-rules` | **Deny download-and-run commands** | **Deny rules** |
+| `hook` | **Self-update hook** | **Self-update hook** |
+| `labels` | **Priority, decision, spike, human, deferred and status labels** | **Create the missing labels** |
+| `board` | **Repo board** (a board or status labels) | **Create the board**, the repo settings file |
+| `workflows` | the leftover `implement-issues.yml` and the optional board-move and implement workflows | **Workflow templates** |
+| `pipeline-bug` | the pipeline-Bug caller (`pipeline-bug-workflow.sh --check`) | **Workflow templates**: the pipeline-Bug workflow only |
+| `sonar-caller` | the sonar-findings caller (`sonar-findings-workflow.sh --check`) | **Workflow templates**: the sonar-findings workflow only |
+| `ruleset` | the branch ruleset (`ruleset.sh --check`) | **Branch ruleset** |
+| `cloud` | **Cloud environment** | **Cloud environment** |
+
+Nothing to fix: one line saying so (e.g. `allow-rules: nothing missing`), nothing written. Otherwise show the change and ask once: *"Apply it? (yes / no)"* (recommended: yes); an unanswered confirm is handled as in step 4. An unknown finding name: list the names above and stop. The report is the usual one, limited to that finding.
 
 ## Change on request
 

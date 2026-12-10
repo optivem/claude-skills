@@ -156,7 +156,7 @@ mkdir -p "$repo/.github/workflows"
 printf 'name: Implement issues\non: workflow_dispatch\n' > "$repo/.github/workflows/implement-issues.yml"
 printf 'name: Build\non: push\n' > "$repo/.github/workflows/ci.yml"
 STUB_LATEST=2.1.0 run
-check "leftover workflow: one warn line naming the fix" '[ "$(grep -c "^warn workflow a/b: .github/workflows/implement-issues.yml is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup replaces it" <<<"$out")" -eq 1 ]'
+check "leftover workflow: one warn line naming the fix" '[ "$(grep -c "^warn workflow a/b: .github/workflows/implement-issues.yml is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup workflows replaces it" <<<"$out")" -eq 1 ]'
 out="$(bash "$src/scripts/implement-workflow.sh" "$repo" 2>&1 >/dev/null)"
 check "implement-workflow.sh: leaves implement-issues.yml out of the names" 'grep -qx "workflows: \[\"Build\"\]" <<<"$out"'
 rm -rf "$repo/.github"
@@ -165,14 +165,14 @@ rm -rf "$repo/.github"
 mkdir -p "$repo/.github/workflows"
 printf 'name: Build\non: push\n' > "$repo/.github/workflows/ci.yml"
 STUB_LATEST=2.1.0 run
-check "pipeline-bug: missing caller warns" '[ "$(grep -c "^warn pipeline-bug a/b: no .github/workflows/pipeline-bug.yml, .*fix: /optivem:setup adds it" <<<"$out")" -eq 1 ]'
+check "pipeline-bug: missing caller warns" '[ "$(grep -c "^warn pipeline-bug a/b: no .github/workflows/pipeline-bug.yml, .*fix: /optivem:setup pipeline-bug adds it" <<<"$out")" -eq 1 ]'
 mkdir -p "$plugin/templates"; cp -r "$src/templates/workflows" "$plugin/templates/"
 bash "$plugin/scripts/pipeline-bug-workflow.sh" --write "$repo" 2>/dev/null
 STUB_LATEST=2.1.0 run
 check "pipeline-bug: current caller is ok" 'grep -q "^ok pipeline-bug a/b" <<<"$out" && ! grep -q "^warn pipeline-bug" <<<"$out"'
 printf 'name: Build and test\non: push\n' > "$repo/.github/workflows/ci.yml"
 STUB_LATEST=2.1.0 run
-check "pipeline-bug: renamed workflow warns stale" 'grep -q "^warn pipeline-bug a/b: the caller is stale (missing=\[\"Build\"\] unwatched=\[\"Build and test\"\];.*fix: /optivem:setup rewrites it" <<<"$out"'
+check "pipeline-bug: renamed workflow warns stale" 'grep -q "^warn pipeline-bug a/b: the caller is stale (missing=\[\"Build\"\] unwatched=\[\"Build and test\"\];.*fix: /optivem:setup pipeline-bug rewrites it" <<<"$out"'
 rm -rf "$repo/.github"
 
 # The sonar-findings caller (optivem/claude-skills#619): no line with sonar off; with sonar.enabled, missing and stale
@@ -184,13 +184,13 @@ STUB_LATEST=2.1.0 run
 check "sonar-caller: sonar off, no line" '! grep -q "sonar-caller" <<<"$out"'
 printf '{"sonar":{"enabled":true}}\n' > "$repo/.claude/optivem.json"
 STUB_LATEST=2.1.0 run
-check "sonar-caller: missing caller warns" '[ "$(grep -c "^warn sonar-caller a/b: sonar.enabled is on but there is no .github/workflows/sonar-findings.yml, .*fix: /optivem:setup adds it" <<<"$out")" -eq 1 ]'
+check "sonar-caller: missing caller warns" '[ "$(grep -c "^warn sonar-caller a/b: sonar.enabled is on but there is no .github/workflows/sonar-findings.yml, .*fix: /optivem:setup sonar-caller adds it" <<<"$out")" -eq 1 ]'
 bash "$plugin/scripts/sonar-findings-workflow.sh" --write "$repo" 2>/dev/null
 STUB_LATEST=2.1.0 run
 check "sonar-caller: current caller is ok" 'grep -q "^ok sonar-caller a/b" <<<"$out" && ! grep -q "^warn sonar-caller" <<<"$out"'
 printf 'sonar.projectKey=o_new\n' > "$repo/sonar-project.properties"
 STUB_LATEST=2.1.0 run
-check "sonar-caller: a new key warns stale" 'grep -q "^warn sonar-caller a/b: the caller is stale (missing=\[\] unwatched=\[\] unlisted=\[\"o_new\"\];.*fix: /optivem:setup rewrites it" <<<"$out"'
+check "sonar-caller: a new key warns stale" 'grep -q "^warn sonar-caller a/b: the caller is stale (missing=\[\] unwatched=\[\] unlisted=\[\"o_new\"\];.*fix: /optivem:setup sonar-caller rewrites it" <<<"$out"'
 rm -rf "$repo/.github" "$repo/sonar-project.properties" "$repo/.claude/optivem.json"
 
 # Toolchains (optivem/claude-skills#185): only in a cloud session, inferred from the repo's files; PATH without them.
@@ -215,12 +215,12 @@ rm -f "$tmp/probe.log"; STUB_LATEST=2.1.0 tc
 check "desktop: no toolchain line" '! grep -q " toolchain:" <<<"$out"'
 check "desktop: no host probes" '[ ! -s "$tmp/probe.log" ]'
 CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 tc
-check "cloud, no dotnet, hosts reachable: info line, the run installs it" '[ "$(grep -c "^info toolchain: dotnet is not installed in this cloud session, but a/b needs it .*are reachable, so the run installs it itself before the gate: curl .*dotnet-install.sh.*/optivem:setup adds that line to the cloud environment.s setup script" <<<"$out")" -eq 1 ]'
+check "cloud, no dotnet, hosts reachable: info line, the run installs it" '[ "$(grep -c "^info toolchain: dotnet is not installed in this cloud session, but a/b needs it .*are reachable, so the run installs it itself before the gate: curl .*dotnet-install.sh.*/optivem:setup cloud adds that line to the cloud environment.s setup script" <<<"$out")" -eq 1 ]'
 check "cloud, no dotnet, hosts reachable: no toolchain warn" '! grep -q "^warn toolchain" <<<"$out"'
 check "cloud: each dotnet host probed once" '[ "$(grep -c "^https://builds.dotnet.microsoft.com$" "$tmp/probe.log")" -eq 1 ]'
 rm -f "$tmp/probe.log"
 CLAUDE_CODE_REMOTE=true STUB_BLOCKED=builds.dotnet.microsoft.com STUB_LATEST=2.1.0 tc
-check "cloud, no dotnet, a host blocked: one warn naming that host and a setup-script line" '[ "$(grep -c "^warn toolchain: dotnet is not installed in this cloud session, but a/b needs it (.csproj/.sln), and builds.dotnet.microsoft.com can.t be reached .*fix: /optivem:setup (proposes the cloud environment change), or by hand: allow builds.dotnet.microsoft.com in the cloud environment.*setup script: curl" <<<"$out")" -eq 1 ]'
+check "cloud, no dotnet, a host blocked: one warn naming that host and a setup-script line" '[ "$(grep -c "^warn toolchain: dotnet is not installed in this cloud session, but a/b needs it (.csproj/.sln), and builds.dotnet.microsoft.com can.t be reached .*fix: /optivem:setup cloud (proposes the cloud environment change), or by hand: allow builds.dotnet.microsoft.com in the cloud environment.*setup script: curl" <<<"$out")" -eq 1 ]'
 check "cloud, a host blocked: no info line for dotnet" '! grep -q "^info toolchain: dotnet" <<<"$out"'
 check "cloud, no docker: system tests skipped there" 'grep -q "^info toolchain: docker .*system tests .*skipped in the cloud" <<<"$out"'
 check "cloud: no line for a toolchain the repo does not need" '! grep -qE " toolchain: (java|node)" <<<"$out"'
@@ -269,7 +269,7 @@ CLAUDE_CODE_REMOTE=true STUB_BLOCKED=quay.io STUB_LATEST=2.1.0 tc
 check "registries, no docker: not probed" '! grep -q " registry:" <<<"$out" && ! grep -q quay.io "$tmp/probe.log" 2>/dev/null'
 printf '#!/usr/bin/env bash\n' > "$nobin/docker"; chmod +x "$nobin/docker"
 CLAUDE_CODE_REMOTE=true STUB_BLOCKED=quay.io STUB_LATEST=2.1.0 tc
-check "registry blocked: one warn naming the host, the image and the fix" '[ "$(grep -c "^warn registry: quay.io blocked (needed by quay.io/keycloak/keycloak:26.0), .*fix: /optivem:setup (proposes the cloud environment change), or by hand: allow quay.io in the cloud environment" <<<"$out")" -eq 1 ]'
+check "registry blocked: one warn naming the host, the image and the fix" '[ "$(grep -c "^warn registry: quay.io blocked (needed by quay.io/keycloak/keycloak:26.0), .*fix: /optivem:setup cloud (proposes the cloud environment change), or by hand: allow quay.io in the cloud environment" <<<"$out")" -eq 1 ]'
 check "registry: Docker Hub for images without a host, one line naming its three hosts" '[ "$(grep -c "^ok registry: registry-1.docker.io reachable (needed by nginx, postgres:16; a Docker Hub pull needs registry-1.docker.io, auth.docker.io, production.cloudflare.docker.com)" <<<"$out")" -eq 1 ]'
 check "registry: Docker Hub auth and blob hosts probed" 'grep -qx "https://auth.docker.io" "$tmp/probe.log" && grep -qx "https://production.cloudflare.docker.com" "$tmp/probe.log"'
 check "registry: ghcr.io reachable" 'grep -q "^ok registry: ghcr.io reachable (needed by ghcr.io/o/app:1)" <<<"$out"'
@@ -331,7 +331,7 @@ rm -f "$HOME/.claude/settings.json" "$repo/.claude/settings.json" "$repo/.claude
 rules
 check "--allow-rules, none set: the four script rules and the two workflow rules (optivem/claude-skills#607)" '[ "$out" = "$three" ]'
 STUB_LATEST=2.1.0 run
-check "missing rules: one info line, no warn" 'grep -q "^info allow rules a/b: missing Bash(bash \*/scripts/commit.sh\*), .*fix: /optivem:setup adds them to ~/.claude/settings.json once per computer" <<<"$out" && ! grep -q "^warn allow rules" <<<"$out"'
+check "missing rules: one info line, no warn" 'grep -q "^info allow rules a/b: missing Bash(bash \*/scripts/commit.sh\*), .*fix: /optivem:setup allow-rules adds them to ~/.claude/settings.json once per computer" <<<"$out" && ! grep -q "^warn allow rules" <<<"$out"'
 mkdir -p "$repo/.claude"; printf '{"commitCommand":"gh x commit","syncCommand":"gh x sync"}\n' > "$repo/.claude/optivem.json"
 printf '{"permissions":{"allow":["Bash(bash */scripts/commit.sh*)","Bash(bash */scripts/sync.sh*)","Bash(bash */scripts/close.sh*)","Bash(bash */scripts/issue.sh*)","Bash(gh workflow run*)","Bash(gh run rerun*)"]},"model":"m"}\n' > "$HOME/.claude/settings.json"
 rules
@@ -350,7 +350,7 @@ real deny-rules
 # Download-and-run deny list (optivem/claude-skills#279): once per computer; missing: info with the fix, never a warn.
 STUB_LATEST=2.1.0 run
 n_deny=$(jq length "$plugin/config/deny-rules.json" | tr -d '\r')
-check "deny rules missing: one info line with the fix" 'grep -q "^info deny rules: $n_deny of the download-and-run deny rules are missing .*fix: /optivem:setup" <<<"$out" && ! grep -q "^warn deny rules" <<<"$out"'
+check "deny rules missing: one info line with the fix" 'grep -q "^info deny rules: $n_deny of the download-and-run deny rules are missing .*fix: /optivem:setup deny-rules" <<<"$out" && ! grep -q "^warn deny rules" <<<"$out"'
 bash "$plugin/scripts/deny-rules.sh" --write >/dev/null
 STUB_LATEST=2.1.0 run
 check "deny rules present: ok line" 'grep -q "^ok deny rules: download-and-run commands are denied" <<<"$out"'

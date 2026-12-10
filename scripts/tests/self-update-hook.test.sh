@@ -166,7 +166,7 @@ sum0="$(cksum < "$s")"
 out="$(RULES_OUT= rules --hook)"
 check "rules all there: silent" '[ -z "$out" ]'
 out="$(RULES_OUT='Bash(bash */scripts/close.sh*)' rules --hook | jq -r .systemMessage)"
-check "rule missing, current: says which and to run /optivem:setup" 'printf "%s" "$out" | grep -qF "2.0.0 needs 1 new allow rule (Bash(bash */scripts/close.sh*)): run \`/optivem:setup\`."'
+check "rule missing, current: says which and to run /optivem:setup" 'printf "%s" "$out" | grep -qF "2.0.0 needs 1 new allow rule (Bash(bash */scripts/close.sh*)): run \`/optivem:setup allow-rules\`."'
 out="$(RULES_OUT=$'Bash(a*)\nBash(b*)' rules --hook | jq -r .systemMessage)"
 check "two rules missing: both named" 'printf "%s" "$out" | grep -qF "needs 2 new allow rules (Bash(a*), Bash(b*))"'
 out="$(RULES_FAIL=1 rules --hook | jq -r .systemMessage)"
@@ -188,7 +188,7 @@ esac
 SH
 printf '#!/usr/bin/env bash\necho "{\\"version\\":\\"2.1.0\\"}"\n' > "$tmp/bin/curl"
 out="$(RULES_OUT='Bash(bash */scripts/new.sh*)' rules --hook | jq -r .systemMessage)"
-check "after an update: the new version's missing rule is said in the same message" 'printf "%s" "$out" | grep -q "^optivem plugin updated from 2.0.0 to 2.1.0" && printf "%s" "$out" | grep -qF "2.1.0 needs 1 new allow rule (Bash(bash */scripts/new.sh*)): run \`/optivem:setup\`."'
+check "after an update: the new version's missing rule is said in the same message" 'printf "%s" "$out" | grep -q "^optivem plugin updated from 2.0.0 to 2.1.0" && printf "%s" "$out" | grep -qF "2.1.0 needs 1 new allow rule (Bash(bash */scripts/new.sh*)): run \`/optivem:setup allow-rules\`."'
 
 echo "self-update-hook: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

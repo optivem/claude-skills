@@ -134,10 +134,10 @@ rules_note() { # <scripts dir> <version>
   else out="$(bash "$1/preflight.sh" --allow-rules 2>&1)" || rc=$?; fi
   out="$(printf '%s\n' "$out" | tr -d '\r')"
   if [ "$rc" -ne 0 ]; then
-    printf 'could not check for new allow rules (preflight.sh --allow-rules failed with exit %s: %s); run `/optivem:setup` to check.' "$rc" "$(printf '%s' "$out" | tail -n1)"
+    printf 'could not check for new allow rules (preflight.sh --allow-rules failed with exit %s: %s); run `/optivem:setup allow-rules` to check.' "$rc" "$(printf '%s' "$out" | tail -n1)"
   elif [ -n "$out" ]; then
     n="$(printf '%s\n' "$out" | grep -c .)"
-    printf '%s needs %s new allow rule%s (%s): run `/optivem:setup`.' "$2" "$n" "$([ "$n" -gt 1 ] && echo s)" "$(printf '%s' "$out" | paste -sd, - | sed 's/,/, /g')"
+    printf '%s needs %s new allow rule%s (%s): run `/optivem:setup allow-rules`.' "$2" "$n" "$([ "$n" -gt 1 ] && echo s)" "$(printf '%s' "$out" | paste -sd, - | sed 's/,/, /g')"
   fi
 }
 
