@@ -532,10 +532,14 @@ for d in "${dirs[@]}"; do
       # An unreadable PR list leaves the list empty: every branch is then checked as before.
       prb="$(gh api --paginate "repos/$slug/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$slug"'") | .head.ref' 2>/dev/null | tr -d '\r' || true)"
       pr_n=0 reh_n=0
+      # Branches a repo keeps on purpose (optivem/claude-skills#406): the keepBranches globs (* also crosses /), default rehearsal/*.
+      cfg keep keepBranches "$top"
+      keepv=(); if [ -n "$keep" ]; then mapfile -t keepv < <(jq -r '.[]' <<<"$keep" 2>/dev/null | tr -d '\r'); else keepv=('rehearsal/*'); fi
       while IFS= read -r sb; do
         [ -n "$sb" ] && [ "$sb" != "$main" ] || continue
-        # rehearsal/* branches (course-exercise rehearsals) are kept on purpose: skipped, counted in one info line (optivem/claude-skills#537).
-        case "$sb" in rehearsal/*) reh_n=$((reh_n + 1)); continue ;; esac
+        # Kept on purpose (e.g. rehearsal/*, optivem/claude-skills#537, #406): skipped, counted in one info line.
+        kept=false; for kg in "${keepv[@]}"; do [[ "$sb" == $kg ]] && { kept=true; break; }; done
+        if $kept; then reh_n=$((reh_n + 1)); continue; fi
         if [ -n "$prb" ] && grep -qxF -- "$sb" <<<"$prb"; then pr_n=$((pr_n + 1)); continue; fi
         if ahead="$(gh api "repos/$slug/compare/$main...$sb" --jq .ahead_by 2>/dev/null | tr -d '\r')" && [[ "$ahead" =~ ^[0-9]+$ ]]; then
           if [ "$ahead" -eq 0 ]; then
@@ -548,7 +552,7 @@ for d in "${dirs[@]}"; do
         fi
       done <<<"$stray"
       [ "$pr_n" -eq 0 ] || info "stray-branch $name: $pr_n branch(es) belong to open PRs (e.g. Dependabot), not reported as stray"
-      [ "$reh_n" -eq 0 ] || info "stray-branch $name: $reh_n rehearsal/* branch(es) kept on purpose, not reported as stray"
+      [ "$reh_n" -eq 0 ] || info "stray-branch $name: $reh_n branch(es) matching keepBranches (${keepv[*]}) kept on purpose, not reported as stray"
     fi
   fi
 

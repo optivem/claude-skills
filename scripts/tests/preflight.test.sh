@@ -142,7 +142,12 @@ check "open-PR branches: one info line with the count" '[ "$(grep -c "^info stra
 # rehearsal/* branches (optivem/claude-skills#537): kept on purpose, one info line with the count; others still warn.
 STUB_STRAY="rehearsal/a rehearsal/b work/y" STUB_LATEST=2.1.0 run
 check "rehearsal branches: only the other branch warns" '[ "$(grep -c "^warn stray-branch " <<<"$out")" -eq 1 ] && grep -q "origin has branch work/y" <<<"$out" && ! grep -q "warn stray-branch.*rehearsal" <<<"$out"'
-check "rehearsal branches: one info line with the count" '[ "$(grep -c "^info stray-branch a/b: 2 rehearsal/\* branch(es) kept on purpose" <<<"$out")" -eq 1 ]'
+check "rehearsal branches: one info line with the count" '[ "$(grep -c "^info stray-branch a/b: 2 branch(es) matching keepBranches (rehearsal/\*) kept on purpose" <<<"$out")" -eq 1 ]'
+# keepBranches (optivem/claude-skills#406): the repo's own globs replace the default.
+mkdir -p "$repo/.claude"; printf '{"keepBranches":["work/*","demo-*"]}\n' > "$repo/.claude/optivem.json"
+STUB_STRAY="work/y demo-1 rehearsal/a" STUB_LATEST=2.1.0 run
+check "keepBranches: matching branches kept, the rest warns" '[ "$(grep -c "^warn stray-branch " <<<"$out")" -eq 1 ] && grep -q "origin has branch rehearsal/a" <<<"$out" && grep -q "^info stray-branch a/b: 2 branch(es) matching keepBranches (work/\* demo-\*) kept on purpose" <<<"$out"'
+rm -f "$repo/.claude/optivem.json"
 mkdir -p "$repo/.claude"; printf '{"branchingStrategy":"scaled-trunk-based"}
 ' > "$repo/.claude/optivem.json"
 STUB_STRAY="merged-x" STUB_LATEST=2.1.0 run
