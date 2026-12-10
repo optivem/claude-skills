@@ -132,5 +132,48 @@ rm -f "$tmp"/optivem-version-*; STUB_LATEST=""
 settings; run done --once
 ok "offline: says so, no warning" "$(grep -q 'latest unknown (offline) on main' <<<"$out" && ! grep -q warning <<<"$out"; echo $?)"
 
+# Watch mode (optivem/claude-skills#417): a sleep stub logs each wait; a gate stub reads the queue from
+# $STUB_DIR/gate (one exit code per line, consumed in order; none left: 1, empty).
+cat > "$tmp/bin/sleep" <<'SH'
+#!/usr/bin/env bash
+echo "$1" >> "$STUB_DIR/sleep"
+SH
+cat > "$tmp/bin/gate" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_DIR/gate-calls"
+code="$(head -n1 "$STUB_DIR/gate" 2>/dev/null)"; sed -i '1d' "$STUB_DIR/gate" 2>/dev/null
+[ -n "$code" ] || code=1
+[ "$code" -eq 0 ] && echo "work: o/r#9" || echo "no ready ticket"
+exit "$code"
+SH
+chmod +x "$tmp/bin/sleep" "$tmp/bin/gate"
+export OPTIVEM_GATE_SH="$tmp/bin/gate"
+watch_reset() { rm -f "$STUB_DIR/sleep" "$STUB_DIR/gate-calls"; printf '%s\n' "$@" > "$STUB_DIR/gate"; }
+
+case="--watch: waits on an empty queue, re-checks, stops at the daily cap"
+settings '"dailyBudgetUsd": 50, "watchWaitMinutes": 3'; watch_reset 1 3 0; run done --watch
+ok "two cycles ran (cap 50, 25 a cycle)" "$(grep -c 'cycle [12] (watch) finished' <<<"$out" | grep -qx 2 && ! grep -q 'cycle 3' <<<"$out"; echo $?)"
+ok "waited 3 times, 180 s each" "$(grep -c '^180$' "$STUB_DIR/sleep" | grep -qx 3; echo $?)"
+ok "queue checked by the script, not claude" "$(grep -c '^implement -C \.$' "$STUB_DIR/gate-calls" | grep -qx 3; echo $?)"
+ok "a queue it can't read is not read as empty or ready" "$(grep -q 'could not read the ready queue (exit 3' <<<"$out"; echo $?)"
+ok "stops on the cap" "$(grep -q 'optivem: stopped: it reached the daily cap (spent 50.00 of 50 USD' <<<"$out"; echo $?)"
+ok "stop notice posted with the reason" "$(grep -q 'daily cap' "$STUB_DIR/comment-40"; echo $?)"
+ok "maxCycles (2) does not stop it" "$(! grep -q 'maxCycles' <<<"$out"; echo $?)"
+
+case="--watch --until: stops at the end time"
+settings; watch_reset; OPTIVEM_MORNING_NOW=07:00:00 run done --watch --until 07:00
+ok "no cycle ran" "$(! grep -q 'finished' <<<"$out"; echo $?)"
+ok "stops at the end time" "$(grep -q 'optivem: stopped: it reached the end time (07:00)' <<<"$out"; echo $?)"
+ok "stop notice posted with the reason" "$(grep -q 'end time (07:00)' "$STUB_DIR/comment-40"; echo $?)"
+settings; watch_reset; OPTIVEM_MORNING_NOW=06:30:00 run no-progress --watch --until 07:00
+ok "before the end time: a cycle runs" "$(grep -q 'cycle 1 (watch) finished' <<<"$out"; echo $?)"
+ok "no-progress still stops it" "$(grep -q 'stopped on no-progress' <<<"$out" && grep -q 'no-progress' "$STUB_DIR/comment-40"; echo $?)"
+
+case="--watch argument checks"
+out="$(bash "$scripts/morning.sh" -C "$repo" --watch --once 2>&1)"; ok "--watch --once refused" "$([ $? -eq 2 ]; echo $?)"
+out="$(bash "$scripts/morning.sh" -C "$repo" --until 07:00 2>&1)"; ok "--until without --watch refused" "$([ $? -eq 2 ]; echo $?)"
+settings; run done --watch --dry-run
+ok "dry run names the watch loop" "$(grep -q '^# watch: cycles until the daily cap (100 USD)' <<<"$out"; echo $?)"
+
 echo "morning: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

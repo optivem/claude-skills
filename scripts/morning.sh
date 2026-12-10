@@ -2,13 +2,19 @@
 # Run unattended /optivem:implement cycles (e.g. from a morning cron job or Windows Task Scheduler), each in a
 # fresh `claude -p` session with stop conditions, and save each cycle's output to a log file.
 #
-# Usage: morning.sh [-C <clone-dir>] [--once] [--max-turns N] [--max-budget-usd X] [--log-dir D] [--tracking <owner/repo#N>]
-#                   [--dry-run] [implement args...]
+# Usage: morning.sh [-C <clone-dir>] [--once | --watch [--until HH:MM]] [--max-turns N] [--max-budget-usd X] [--log-dir D]
+#                   [--tracking <owner/repo#N>] [--dry-run] [implement args...]
 #        morning.sh --install [bin-dir]   copy this script to <bin-dir>/optivem-morning (default ~/.local/bin): a
 #                                         launcher with a stable path for cron or Task Scheduler
 #   -C <clone-dir>       the repo to run in (default: the current directory)
 #   --once               run one cycle; without it, cycles repeat until a cycle's last line is
 #                        `optivem-cycle: done` or `no-progress` (or is missing), or the maxCycles setting (default 5)
+#   --watch              all day (optivem/claude-skills#417): no maxCycles; when the ready queue is empty (`done`) it
+#                        waits (watchWaitMinutes setting, default 10), checks the queue with gate.sh implement (a
+#                        script, no model tokens) and starts a cycle once a ticket is ready. Stops at --until, at the
+#                        dailyBudgetUsd setting (default 100; each cycle counts its cost, else its --max-budget-usd), or
+#                        on `no-progress` (or a missing outcome), each with a stop notice
+#   --until HH:MM        with --watch: stop at this local time (default none; earlier than now means tomorrow)
 #   --max-turns N        per cycle: stop after N agentic turns (default 300)
 #   --max-budget-usd X   per cycle: stop once the estimated spend passes X dollars (default 25; a client-side
 #                        estimate that can overshoot; subagent spend counts)
@@ -38,7 +44,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 if [ "${1:-}" = --install ]; then
   bin="${2:-$HOME/.local/bin}"
@@ -57,6 +63,7 @@ if [ ! -f "$here/../.claude-plugin/plugin.json" ] && [ -z "${OPTIVEM_MORNING_RES
 fi
 
 dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false tracking="" tracking_given=false args=()
+watch=false until=
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
@@ -66,11 +73,15 @@ while [ $# -gt 0 ]; do
     --tracking) [[ "${2:-}" =~ ^[^/[:space:]]+/[^#[:space:]]+#[0-9]+$ ]] || usage; tracking="$2"; tracking_given=true; shift 2 ;;
     --dry-run) dry=true; shift ;;
     --once) once=true; shift ;;
+    --watch) watch=true; shift ;;
+    --until) [[ "${2:-}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage; until="$2"; shift 2 ;;
     -h|--help) usage ;;
     *) args+=("$1"); shift ;;
   esac
 done
 
+if $watch && $once; then echo "optivem: --watch and --once don't go together" >&2; exit 2; fi
+if [ -n "$until" ] && ! $watch; then echo "optivem: --until needs --watch" >&2; exit 2; fi
 command -v claude >/dev/null 2>&1 || { echo "optivem: claude is not on PATH (a scheduled task may have a shorter PATH; use its full path)" >&2; exit 1; }
 cd "$dir" || { echo "optivem: cannot cd to $dir" >&2; exit 1; }
 
@@ -93,7 +104,34 @@ fi
 cycles="$(bash "$here/config.sh" --get maxCycles . 2>/dev/null || true)"
 [[ "$cycles" =~ ^[1-9][0-9]*$ ]] || cycles=5
 if $once; then cycles=1; fi
+# Watch mode (optivem/claude-skills#417): the end time and the daily cap stop it, not maxCycles.
+wait_min="$(bash "$here/config.sh" --get watchWaitMinutes . 2>/dev/null || true)"
+[[ "$wait_min" =~ ^[0-9]+$ ]] || wait_min=10
+cap="$(bash "$here/config.sh" --get dailyBudgetUsd . 2>/dev/null || true)"
+[[ "$cap" =~ ^[0-9]+(\.[0-9]+)?$ ]] || cap=100
+deadline=""
+if [ -n "$until" ]; then
+  # OPTIVEM_MORNING_NOW (HH:MM:SS) stands in for the time of day in the tests.
+  IFS=: read -r nh nm ns <<<"${OPTIVEM_MORNING_NOW:-$(date +%H:%M:%S)}"
+  delta=$(( ( (10#${until%:*} * 60 + 10#${until#*:}) - (10#$nh * 60 + 10#$nm) + 1440 ) % 1440 * 60 - 10#$ns ))
+  deadline=$(( $(date +%s) + delta ))
+fi
+spent=0
+# Adds a cycle's cost to the day's spend; $1: dollars.
+add_spent() { spent="$(awk -v a="$spent" -v b="$1" 'BEGIN { printf "%.2f", a + b }')"; }
+# Prints why watch mode must stop now, or nothing.
+watch_stop() {
+  if [ -n "$deadline" ] && [ "$(date +%s)" -ge "$deadline" ]; then echo "it reached the end time ($until)"; return; fi
+  if awk -v a="$spent" -v b="$cap" 'BEGIN { exit !(a >= b) }'; then
+    echo "it reached the daily cap (spent $spent of $cap USD, dailyBudgetUsd)"
+  fi
+}
 
+if $dry && $watch; then
+  echo "# watch: cycles until ${until:+$until or }the daily cap ($cap USD) or no-progress; an empty queue is re-checked every $wait_min min (gate.sh implement):"
+  printf '%q ' "${cmd[@]}"; echo
+  exit 0
+fi
 if $dry; then
   echo "# up to $cycles cycle(s), each a fresh session, until optivem-cycle: done or no-progress:"
   printf '%q ' "${cmd[@]}"; echo
@@ -143,37 +181,62 @@ notify() (
   true
 )
 
+# Between cycles, in the plugin's own repo: update the installed plugin when the clone validates (see the header).
+update_plugin() {
+  $own_repo || return 0
+  if claude plugin validate . >>"$log" 2>&1; then
+    # A no-op when the installed plugin is current; `claude plugin update` decides, not this copy's manifest.
+    bash "$here/version.sh" update >>"$log" 2>&1 \
+      || echo "optivem: plugin update failed (see $log); the next cycle runs the installed version"
+  else
+    echo "optivem: claude plugin validate . failed; not updating the plugin (see $log)"
+  fi
+}
+gate_sh="${OPTIVEM_GATE_SH:-$here/gate.sh}"   # a stub in scripts/tests/morning.test.sh
+
 mkdir -p "$logdir"
-rc=0 n=0 outcome=""
-while [ "$n" -lt "$cycles" ]; do
-  n=$((n + 1))
+rc=0 n=0 outcome="" stop="" log="$logdir/implement-$(date +%Y-%m-%d-%H%M%S)-c0.log"
+while $watch || [ "$n" -lt "$cycles" ]; do
+  if $watch; then stop="$(watch_stop)"; [ -z "$stop" ] || break; fi
+  n=$((n + 1)) of="of up to $cycles"
+  $watch && of="(watch)"
   log="$logdir/implement-$(date +%Y-%m-%d-%H%M%S)-c$n.log"
-  { echo "# $(date -Iseconds) in $(pwd), cycle $n of up to $cycles"; printf '# %q ' "${cmd[@]}"; echo; } >"$log"
+  { echo "# $(date -Iseconds) in $(pwd), cycle $n $of"; printf '# %q ' "${cmd[@]}"; echo; } >"$log"
   rc=0
   "${cmd[@]}" </dev/null >>"$log" 2>&1 || rc=$?
   outcome="$(grep -oE 'optivem-cycle: *(continue|done|no-progress)' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
   # The run names its tracking issue (optivem/claude-skills#156); an explicit --tracking wins.
   seen="$(grep -oE 'optivem-tracking: *[^/[:space:]]+/[^#[:space:]]+#[0-9]+' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
   if [ -n "$seen" ] && ! $tracking_given; then tracking="$seen"; fi
+  add_spent "$budget"
   echo "# $(date -Iseconds) exit $rc, outcome ${outcome:-none}" >>"$log"
-  echo "optivem: cycle $n of up to $cycles finished (exit $rc, outcome ${outcome:-none}); log: $log"
-  [ "$rc" -eq 0 ] && [ "$outcome" = continue ] || break
-  [ "$n" -lt "$cycles" ] || break
-  if $own_repo; then
-    if claude plugin validate . >>"$log" 2>&1; then
-      # A no-op when the installed plugin is current; `claude plugin update` decides, not this copy's manifest.
-      bash "$here/version.sh" update >>"$log" 2>&1 \
-        || echo "optivem: plugin update failed (see $log); the next cycle runs the installed version"
-    else
-      echo "optivem: claude plugin validate . failed; not updating the plugin (see $log)"
-    fi
+  echo "optivem: cycle $n $of finished (exit $rc, outcome ${outcome:-none}); log: $log"
+  if $watch && [ "$rc" -eq 0 ] && [ "$outcome" = done ]; then
+    # The ready queue is empty: re-check it with a script (no model tokens) until a ticket is ready.
+    update_plugin
+    while :; do
+      stop="$(watch_stop)"; [ -z "$stop" ] || break 2
+      echo "optivem: the ready queue is empty; checking it again in $wait_min min"
+      sleep $((wait_min * 60))
+      stop="$(watch_stop)"; [ -z "$stop" ] || break 2
+      g=0; gout="$(bash "$gate_sh" implement -C . 2>&1)" || g=$?
+      [ "$g" -eq 0 ] && break
+      [ "$g" -eq 1 ] || echo "optivem: could not read the ready queue (exit $g: $(tail -n1 <<<"$gout")); checking again later"
+    done
+    continue
   fi
+  [ "$rc" -eq 0 ] && [ "$outcome" = continue ] || break
+  $watch || [ "$n" -lt "$cycles" ] || break
+  update_plugin
 done
-if [ "$outcome" = continue ] && [ "$n" -ge "$cycles" ]; then
+if [ -n "$stop" ]; then
+  echo "optivem: stopped: $stop"
+  notify "$stop" "$log"
+elif ! $watch && [ "$outcome" = continue ] && [ "$n" -ge "$cycles" ]; then
   echo "optivem: stopped at maxCycles ($cycles); work is left for the next run"
   $once || notify "it reached maxCycles ($cycles) while cycle $n still had work (optivem-cycle: continue)" "$log"
 elif [ "$outcome" = no-progress ]; then
   echo "optivem: stopped on no-progress; work is left for the next run"
-  notify "cycle $n of up to $cycles closed nothing (optivem-cycle: no-progress)" "$log"
+  notify "cycle $n $of closed nothing (optivem-cycle: no-progress)" "$log"
 fi
 exit "$rc"
