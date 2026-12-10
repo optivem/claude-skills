@@ -174,7 +174,7 @@ has "--once is kept as a no-op alias" "\`--once\` is kept as a no-op alias of th
 
 # optivem/claude-skills#631: every run keeps a run log, posted to the run ticket and each ticket's part to the ticket.
 has "tracking: the run log" "## Run log" "$impl/tracking.md"
-has "run log: posted to the run ticket" 'run-log.tsv` post <run ref>' "$impl/tracking.md"
+has "run log: posted to the run ticket" "run-log.tsv post <run ref>" "$impl/tracking.md"
 has "run log: each ticket's part as a comment" 'post-ticket <owner/repo#N>' "$impl/tracking.md"
 has "pipelines step is logged" "start pipelines" "$impl/pipelines.md"
 has "sonar step is logged" "start sonar" "$impl/sonar.md"
