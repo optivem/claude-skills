@@ -139,6 +139,11 @@ expect block 'pwsh -e ZwBoACAAYQBwAGkAIAByAGUAcABvAHMALwBvAC8AcgAvAGMAbwBuAHQAZQ
 expect allow 'pwsh -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIABoAGkA'
 expect block 'pwsh -EncodedCommand !!!'
 expect block 'pwsh -EncodedCommand A'
+# optivem/claude-skills#588: `pwsh` in heredoc text or a quoted string is no pwsh command, even with a later -e argument.
+expect allow "python3 - <<'EOF'${nl}print('run pwsh later')${nl}x = ['-e', 'abc!!']${nl}EOF"
+expect allow "cat > f <<'EOF'${nl}pwsh -e !!!${nl}EOF"
+expect allow "echo 'pwsh -e !!!'"
+expect allow "echo pwsh; grep -e foo f"
 
 # gh api /contents/ inside a -c / eval payload.
 expect block "bash -c 'gh api repos/o/r/contents/x'"

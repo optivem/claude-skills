@@ -329,16 +329,25 @@ check_download_run() {
 # `pwsh -EncodedCommand <base64>`: the payload is UTF-16LE text; decode it (ASCII is enough: drop the
 # NULs) and check it as code too. A payload that can't be decoded is blocked.
 decoded=""
-enc_re='(^|[[:space:];&|(])([^[:space:]]*[/\\])?(pwsh|powershell)(\.exe)?[[:space:]]([^[:space:]]+[[:space:]]+)*-(e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)[[:space:]]+["'"'"']?([^[:space:]"'"'"';&|)]+)'
+# Only a `pwsh` / `powershell` that is the command being run counts, with its -e flag on the same line: not the word in a
+# heredoc body, a comment or a quoted string (optivem/claude-skills#588). `code` has those removed; the payload itself is
+# read from the quote-keeping text, since it may be quoted.
+sp='[ '$'\t'']'
+enc_flag='-(e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)'
+enc_pre='(^|[ '$'\t'';&|(])([^[:space:]]*[/\\])?(pwsh|powershell)(\.exe)?'
+enc_re="${enc_pre}${sp}([^[:space:]]+${sp}+)*${enc_flag}${sp}+[\"']?([^[:space:]\"';&|)]+)"
+enc_any_re="${enc_pre}${sp}([^[:space:]]+${sp}+)*${enc_flag}([[:space:]]|\$)"
 shopt -s nocasematch
-tail_cmd="$cmd"
-while [[ "$tail_cmd" =~ $enc_re ]]; do
-  b64="${BASH_REMATCH[7]}"
-  plain="$(printf '%s' "$b64" | base64 -d 2>/dev/null | tr -d '\0')" || plain=""
-  [ -n "$plain" ] || block "\`pwsh -EncodedCommand\` payload can't be decoded, so it can't be checked. Pass the command as plain -Command text."
-  decoded+="$plain"$'\n'
-  tail_cmd="${tail_cmd#*"${BASH_REMATCH[0]}"}"
-done
+if code_enc="$(sanitize "$cmd")" && [[ "$code_enc" =~ $enc_any_re ]]; then
+  tail_cmd="$(keep_quotes=1; sanitize "$cmd")" || tail_cmd="$cmd"
+  while [[ "$tail_cmd" =~ $enc_re ]]; do
+    b64="${BASH_REMATCH[7]}"
+    plain="$(printf '%s' "$b64" | base64 -d 2>/dev/null | tr -d '\0')" || plain=""
+    [ -n "$plain" ] || block "\`pwsh -EncodedCommand\` payload can't be decoded, so it can't be checked. Pass the command as plain -Command text."
+    decoded+="$plain"$'\n'
+    tail_cmd="${tail_cmd#*"${BASH_REMATCH[0]}"}"
+  done
+fi
 shopt -u nocasematch
 [ -z "$decoded" ] || cmd+=$'\n'"$decoded"
 
