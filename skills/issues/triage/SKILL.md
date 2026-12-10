@@ -9,7 +9,7 @@ Sort the backlog: triage **every open issue** of a repo, whether or not it has a
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys). Questions follow `/optivem:refine`'s rules (`${CLAUDE_SKILL_DIR}/../refine/SKILL.md`: **Always surface a recommended answer**, **Ask one by one**); the report, defaults and plugin gaps follow the [shared rules](../shared-rules.md) (**Report format**, **Stage prefix and Next line**, **Defaults, not questions**, **Decision tickets**, **Human tickets**, **No watch tickets**, **Plugin gaps**).
 
-**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is named once at the top of the output and this skill goes on with the loaded copy).
+**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin stops this skill before any other work, with the line).
 
 ## Run
 

@@ -6,7 +6,7 @@ argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | l
 
 Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-off, a list or a transcript into GitHub issues, each in the repo that will do the work. One input can become several tickets (batch mode). Drafts each issue, checks for duplicates, and creates it without asking for approval (a default) and reports it; only questions that decide which tickets exist are asked first, the rest are written onto the ticket for `/optivem:refine` to ask. No code changes and no plan file: the issue is the single source of truth for the work. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`; questions show a recommended answer (`refine` rules), defaults are not asked, and plugin gaps are proposed as improvement tickets and filed on the user's yes ([shared rules](../shared-rules.md)).
 
-**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is named once at the top of the output and this skill goes on with the loaded copy).
+**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin stops this skill before any other work, with the line).
 
 **Pull first**: before reading any code, bring the target clone up to date with `bash "$S/sync.sh" <clone dir>` (or the `syncCommand` setting, run inside that clone with no argument: `cd <clone dir> && <syncCommand>`), never a raw `git pull` (the guard blocks it). A clone with uncommitted changes is reported, never stashed by hand.
 
