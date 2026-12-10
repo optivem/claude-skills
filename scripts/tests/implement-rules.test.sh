@@ -45,6 +45,13 @@ if [ -z "$writes" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAI
 # optivem/claude-skills#594: the Diagnosis is appended with the raw-reading append, never a set-body round trip.
 has "implementer appends the Diagnosis safely" '--append-section <file>' "$src/agents/implementer.md"
 
+# optivem/claude-skills#598: the tracking issue is the run ticket: opened, commented, ticked and closed with run-ticket.sh.
+has "tracking: opened as the run ticket" 'run-ticket.sh" -C <clone dir> open implement' "$impl/tracking.md"
+has "tracking: In run comment per ticket" 'comment <run ref> <owner/repo>#<N>` posts `In run <run ref>`' "$impl/tracking.md"
+has "tracking: item ticked with the outcome" 'tick <run ref> <owner/repo>#<N> "<outcome>"' "$impl/tracking.md"
+has "tracking: a failed run is left open" 'close <run ref> --failed' "$impl/tracking.md"
+has "claim posts the In run comment" 'run-ticket.sh" -C <clone dir> comment <run ref>' "$impl/SKILL.md"
+
 # optivem/claude-skills#405: a background run keeps its progress in the tracking issue body; it pushes only on a deferral
 # or a stop, never per ticket or per cycle.
 has "background run: progress in the tracking issue body" "routine progress lives in the **tracking issue body** only" "$impl/tracking.md"
