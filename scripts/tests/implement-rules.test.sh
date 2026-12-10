@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The implement rules that live only in skill text (implement/SKILL.md, reviewer.md, improvements.md, the implementer
 # agent; refine, triage and the shared rules where they feed implement) are still stated, so an edit can't drop one silently. No network. Run: bash scripts/tests/implement-rules.test.sh
-# Covers: skills/issues/implement/ agents/implementer.md skills/issues/refine/ skills/issues/triage/ skills/issues/shared-rules.md skills/issues/create/SKILL.md docs/settings.md
+# Covers: skills/issues/implement/ skills/maintenance/setup/SKILL.md agents/implementer.md skills/issues/refine/ skills/issues/triage/ skills/issues/shared-rules.md skills/issues/create/SKILL.md docs/settings.md
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 impl="$src/skills/issues/implement"
@@ -151,6 +151,16 @@ echo '{"implement":{"maxTickets":12}}' > "$tmpc/.claude/optivem.json"
 got="$(HOME="$tmpc/home" bash "$src/scripts/config.sh" --get implement.maxTickets "$tmpc" | tr -d '\r')"; kept="$(HOME="$tmpc/home" bash "$src/scripts/config.sh" --get implement.maxRetries "$tmpc" | tr -d '\r')"
 if [ "$got" = 12 ] && [ "$kept" = 2 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: the repo setting changes maxTickets (got '$got') and keeps the other implement keys (maxRetries '$kept')"; fi
 rm -rf "$tmpc"
+
+# optivem/claude-skills#643: the plugin is disconnected from gh-optivem's ATDD engine: an atdd: true repo closes at the push.
+hasnt() { if grep -qF -- "$2" "$3"; then fail=$((fail + 1)); echo "FAIL: $1 (${3#"$src"/} still has: $2)"; else pass=$((pass + 1)); fi; }
+has "auto-close: an atdd repo closes at the push" "A repo with \`atdd: true\` is no exception: its ticket closes at the push" "$impl/auto-close.md"
+hasnt "auto-close: no gh-optivem hand-off" "gh-optivem moves and closes it" "$impl/auto-close.md"
+hasnt "rare-paths: no stop at the push for gh-optivem" "gh-optivem's pipeline sets In Acceptance" "$impl/rare-paths.md"
+hasnt "setup: no engine layout check" "**Engine layout**" "$src/skills/maintenance/setup/SKILL.md"
+hasnt "setup: gh-optivem not needed by atdd" "needed by \`atdd: true\`" "$src/skills/maintenance/setup/SKILL.md"
+has "atdd still drives red then green" "two commits, red then green" "$impl/SKILL.md"
+has "atdd still drives Gherkin at refine" "Gherkin scenarios" "$refine/SKILL.md"
 
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
