@@ -68,10 +68,10 @@ pipeline_bug_jq='def pipeline_bug: ((.user | if type == "object" then .login els
 # jq: `no_longer_decision` is true for an issue body whose `## Decisions` section has a line saying *No longer a
 # decision*: a `decision`-labelled ticket with a stale label, worked as a normal ticket (optivem/claude-skills#366, #336).
 # (The old `discussion` label and wording still count until a repo is migrated: priority.sh create renames the label, optivem/claude-skills#534.)
-# `held($labels; $body)` is true when a label keeps the ticket from a worker: `deferred` (or the old `parked`), `human`, `run` (a skill run's ticket, optivem/claude-skills#597), or `decision` (unless the
+# `held($labels; $body)` is true when a label keeps the ticket from a worker: `deferred` (or the old `parked`), `stuck` (implement couldn't work it: refine takes it, optivem/claude-skills#624), `human`, `run` (a skill run's ticket, optivem/claude-skills#597), or `decision` (unless the
 # body says it is no longer one). Prepend "$nld_jq".
 nld_jq='def no_longer_decision: reduce ((. // "") | gsub("\r"; "") | split("\n")[]) as $l ({in: false, hit: false};
     if ($l | test("^#{1,2}[ \t]+Decisions([^A-Za-z0-9].*)?$"; "i")) then .in = true
     elif ($l | test("^#{1,2}[ \t]")) then .in = false
     elif .in and ($l | test("no longer a (decision|discussion)"; "i")) then .hit = true else . end) | .hit;
-  def held($l; $b): any($l[]; ascii_downcase | IN("deferred", "parked", "human", "run")) or (any($l[]; ascii_downcase | IN("decision", "discussion")) and ($b | no_longer_decision | not)); '
+  def held($l; $b): any($l[]; ascii_downcase | IN("deferred", "parked", "stuck", "human", "run")) or (any($l[]; ascii_downcase | IN("decision", "discussion")) and ($b | no_longer_decision | not)); '

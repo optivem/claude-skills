@@ -26,14 +26,27 @@ has "worker brief names the protected paths" "its globs as \`Protected paths:\`"
 has "implementer leaves protected paths alone" "**Protected paths**" "$src/agents/implementer.md"
 
 # optivem/claude-skills#513: deferral comments and plugin-gap drafts name the failing layer.
-has "deferral comment names the layer" "Layer: skill text | context | script | loop | setting" "$impl/defer.md"
+has "stuck comment names the layer" "Layer: skill text | context | script | loop | setting" "$impl/stuck.md"
 has "plugin-gap draft names the layer" "Layer: skill text | context | script | loop | setting" "$impl/improvements.md"
+
+# optivem/claude-skills#624: only the user defers; implement marks a ticket it can't work `stuck`, never `deferred`.
+has "stuck.md: the run never sets deferred" "**Never set \`deferred\`**" "$impl/stuck.md"
+has "stuck.md: the stuck label, back through refine" "add the \`stuck\` label" "$impl/stuck.md"
+has "shared rules: only the user defers" "**Only the user defers**" "$src/skills/issues/shared-rules.md"
+has "create: deferred only when the user says so" "Add \`deferred\` only when the user says so in that same request" "$src/skills/issues/create/SKILL.md"
+has "refine takes stuck tickets" "**Stuck tickets**" "$refine/SKILL.md"
+has "hand-back: a P0 the run could not work comes first" "first every \`P0\` ticket the run could not work" "$impl/end-of-run.md"
+# No skill, agent or script writes the deferred label on its own: no label call or "add the `deferred` label" text,
+# except where the user's own answer asks for it (create: the request says so; unblock: the user picks **Defer**).
+pat='(--add-label|issue\.sh"? label |label add|labels -f)[^|;]*deferred|add (the )?`deferred`|defer (it|the ticket|them)( |$|[.,:;)])'
+writes="$(grep -rnE --include='*.md' --include='*.sh' -- "$pat" "$src/skills" "$src/agents" "$src/scripts" | grep -v '/scripts/tests/' | grep -v 'only when the user says so' | grep -v '\*\*Defer\*\* (Recommended' | grep -v 'un-defer it' || true)"
+if [ -z "$writes" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: something still writes or defers with the deferred label:"; echo "$writes"; fi
 
 # optivem/claude-skills#405: a background run keeps its progress in the tracking issue body; it pushes only on a deferral
 # or a stop, never per ticket or per cycle.
 has "background run: progress in the tracking issue body" "routine progress lives in the **tracking issue body** only" "$impl/tracking.md"
 has "background run: no per-cycle print or push" "Nothing is printed or pushed per ticket or per cycle" "$impl/tracking.md"
-has "background run: push only on a deferral or a stop" "only when **a ticket is deferred** (at that ticket's end" "$impl/tracking.md"
+has "background run: push only on a stuck ticket or a stop" "only when **a ticket is stuck** (at that ticket's end" "$impl/tracking.md"
 
 # optivem/claude-skills#543: refine writes a Touches: line; prework.sh exposes it; implement forms lanes from it.
 has "refine pre-flight drafts the Touches: line" "draft one \`Touches: <likely files / build unit>\` line" "$refine/SKILL.md"

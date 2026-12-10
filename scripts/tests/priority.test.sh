@@ -77,7 +77,8 @@ ok "open-list: unknown option exits 2" "$([ $? -eq 2 ]; echo $?)"
 
 # spike label (optivem/claude-skills#280): missing and create --dry-run name it, next to decision
 miss="$(bash "$scripts/priority.sh" -C "$tmp/clone" missing 2>&1)"
-ok "missing: the spike and run labels are the missing labels" "$([ "$miss" = "$(printf 'spike
+ok "missing: the spike, stuck and run labels are the missing labels" "$([ "$miss" = "$(printf 'spike
+stuck
 run')" ]; echo $?)"
 dry="$(bash "$scripts/priority.sh" -C "$tmp/clone" create --dry-run 2>&1)"
 ok "create --dry-run: would create the spike label" "$(grep -q "would create o/r label spike" <<<"$dry"; echo $?)"

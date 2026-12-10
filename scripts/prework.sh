@@ -18,10 +18,10 @@
 #    line), "refined":bool (done_when and open_questions 0)
 #    "prose_wait":null|"<line>" (no `Not before:` line, but a line that waits on a release in prose, e.g. "waits on the
 #    1.1.10 release": write it as a `Not before:` line or a blocked-by link, optivem/claude-skills#538)
-#    "redeferred":bool (the latest own-people comment is a "Not refined"/"Deferred" comment newer than the last body edit:
-#    the ticket came back to ready unchanged, so defer it again without reading it; false when undeferred),
-#    "undeferred":bool (an `unlabeled deferred` (or the old `parked`) event is newer than the latest own-people deferral comment: the user removed the
-#    label to have it worked, so it is never deferred again), "removed_labels":[...] (labels whose latest event is
+#    "restuck":bool (the latest own-people comment is a "Stuck"/"Not refined" comment (or an older run's "Deferred"/"Parked") newer than
+#    the last body edit: the ticket came back to ready unchanged, so mark it `stuck` again without reading it; false when unstuck),
+#    "unstuck":bool (an `unlabeled stuck` (or an older run's `deferred`/`parked`) event is newer than the latest own-people stuck comment:
+#    refine or the user cleared it, optivem/claude-skills#624), "removed_labels":[...] (labels whose latest event is
 #    `unlabeled` and that it lacks now: a label someone removed, never added back)
 #    "touches":null|"<text>" (the body's `Touches:` line written by /optivem:refine, optivem/claude-skills#543: the
 #    likely files / build unit, which implement forms lanes from; a bold `**Touches**:` too; null when absent)
@@ -33,7 +33,7 @@
 #    remove); both [] for an outside account's ticket
 # A ticket with open_questions > 0 and decisions true needs the judgment of whether its Decisions answer them in other words.
 # What stays judgment (the caller's): already done, size, lanes, whether the Done when is testable. Comments are read here only for
-# `redeferred`/`undeferred` (own people, one call, only for a ticket with comments), events for `undeferred`/`removed_labels` (one call); anything else is comments.sh. A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
+# `restuck`/`unstuck` (own people, one call, only for a ticket with comments), events for `unstuck`/`removed_labels` (one call); anything else is comments.sh. A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
 #
 # Exit codes: 0 ok, 1 a ticket could not be read, 2 bad arguments, 5 a repo isn't attached to this session (cloud session).
 set -euo pipefail
@@ -89,14 +89,14 @@ one() {
     --jq '[.[] | select(.state == "open") | ((.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring))]' 2>/dev/null | jq -sc 'add // []')" || blockers='[]'
   [ -n "$blockers" ] || blockers='[]'
 
-  # redeferred (optivem/claude-skills#384): the latest comment by the repo's own people is a "Not refined"/"Deferred" deferral
-  # comment newer than the last body edit, so the ticket came back to ready unchanged. One comments call, and only when
-  # the ticket has comments; one GraphQL call (REST has no body-edit time), and only when that comment is a deferral.
-  # undeferred (optivem/claude-skills#435): an `unlabeled deferred` (or the old `parked`) event newer than the latest own-people deferral comment: the
-  # user removed the label to have it worked (the user and Claude may share one account, so the actor tells nothing), and
-  # it is never redeferred. removed_labels: the labels whose latest label event is `unlabeled` and that are not on it now,
+  # restuck (optivem/claude-skills#384, #624): the latest comment by the repo's own people is a "Stuck"/"Not refined" comment
+  # (or an older run's "Deferred"/"Parked" one) newer than the last body edit, so the ticket came back to ready unchanged. One
+  # comments call, and only when the ticket has comments; one GraphQL call (REST has no body-edit time), and only when that
+  # comment is a stuck one. unstuck (optivem/claude-skills#435): an `unlabeled stuck` (or an older run's `deferred`/`parked`)
+  # event newer than the latest own-people stuck comment: refine or the user cleared it (the user and Claude may share one
+  # account, so the actor tells nothing), and it is not restuck. removed_labels: the labels whose latest label event is `unlabeled` and that are not on it now,
   # never added back. One events call per ticket.
-  redeferred=false; undeferred=false
+  restuck=false; unstuck=false
   if ! events="$(ghs api --paginate "repos/$repo/issues/$num/events" \
       --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: (.label.name // ""), at: .created_at}' \
       2>"$errf" | jq -sc '.')"; then
@@ -110,24 +110,24 @@ one() {
         2>"$errf" | jq -sc '.')"; then
       jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the comments"}'; return 1
     fi
-    defer_re='^[[:space:]]*(Not refined|Deferred|Parked)'
+    defer_re='^[[:space:]]*(Stuck|Not refined|Deferred|Parked)'
     lastdefer="$(jq -r --arg re "$defer_re" '[.[] | select(.body | test($re; "i")) | .at] | max // ""' <<<"$own")"
-    if [ -n "$lastdefer" ] && jq -e --arg p "$lastdefer" 'any(.[]; .event == "unlabeled" and (.label | IN("deferred", "parked")) and .at > $p)' <<<"$events" >/dev/null; then
-      undeferred=true
+    if [ -n "$lastdefer" ] && jq -e --arg p "$lastdefer" 'any(.[]; .event == "unlabeled" and (.label | IN("stuck", "deferred", "parked")) and .at > $p)' <<<"$events" >/dev/null; then
+      unstuck=true
     fi
     last="$(jq -c 'last // empty' <<<"$own")"
-    if [ "$undeferred" = false ] && [ -n "$last" ] && jq -e --arg re "$defer_re" '.body | test($re; "i")' <<<"$last" >/dev/null; then
+    if [ "$unstuck" = false ] && [ -n "$last" ] && jq -e --arg re "$defer_re" '.body | test($re; "i")' <<<"$last" >/dev/null; then
       owner="${repo%%/*}"; name="${repo#*/}"
       if ! edited="$(ghs api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){lastEditedAt}}}' \
           -f o="$owner" -f r="$name" -F n="$num" --jq '.data.repository.issue.lastEditedAt // ""' 2>"$errf")"; then
         jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the last body edit"}'; return 1
       fi
       base="$(printf %s "$edited" | tr -d '[:cntrl:]')"; [ -n "$base" ] || base="$(jq -r .created_at <<<"$issue")"
-      jq -e --arg base "$base" '.at > $base' <<<"$last" >/dev/null && redeferred=true
+      jq -e --arg base "$base" '.at > $base' <<<"$last" >/dev/null && restuck=true
     fi
   fi
 
-  line="$(jq -c --arg ref "$ref" --argjson redeferred "$redeferred" --argjson undeferred "$undeferred" --argjson removed "$removed" --argjson blockers "$blockers" "$nb_jq$pipeline_bug_jq"'
+  line="$(jq -c --arg ref "$ref" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson removed "$removed" --argjson blockers "$blockers" "$nb_jq$pipeline_bug_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     # The lines under heading t, up to the next heading.
@@ -174,7 +174,7 @@ one() {
        outside: (($pb | not) and ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not)),
        blockers: $blockers, nb: (.body | not_before), nbr: (.body | not_before_repo),
        done_when: $dw, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
-       refined: ($pb or ($dw and $nq == 0)), redeferred: $redeferred, undeferred: $undeferred, removed_labels: $removed,
+       refined: ($pb or ($dw and $nq == 0)), restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
        touches: $touches,
        stale_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "stale") | del(.k)] end),
        unclear_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "unclear") | del(.k)] end),

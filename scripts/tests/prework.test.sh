@@ -58,7 +58,7 @@ case "$path" in
   repos/o/r/issues/10|repos/o/r/issues/11) issue "${path##*/}" $'## Done when
 - ok
 ' open "" '[]' '[]' ;;
-  repos/o/r/issues/10/events) echo '[{"event":"labeled","label":{"name":"deferred"},"created_at":"2026-01-02T00:00:01Z"},{"event":"unlabeled","label":{"name":"deferred"},"created_at":"2026-01-03T00:00:00Z"},{"event":"assigned","created_at":"2026-01-03T00:00:00Z"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/10/events) echo '[{"event":"labeled","label":{"name":"stuck"},"created_at":"2026-01-02T00:00:01Z"},{"event":"unlabeled","label":{"name":"stuck"},"created_at":"2026-01-03T00:00:00Z"},{"event":"assigned","created_at":"2026-01-03T00:00:00Z"}]' | jq -c "$filter" ;;
   repos/o/r/issues/11/events) echo '[{"event":"unlabeled","label":{"name":"deferred"},"created_at":"2026-01-01T13:00:00Z"},{"event":"labeled","label":{"name":"decision"},"created_at":"2026-01-01T01:00:00Z"},{"event":"unlabeled","label":{"name":"decision"},"created_at":"2026-01-01T02:00:00Z"},{"event":"unlabeled","label":{"name":"P1"},"created_at":"2026-01-01T02:00:00Z"},{"event":"labeled","label":{"name":"P1"},"created_at":"2026-01-01T03:00:00Z"}]' | jq -c "$filter" ;;
   repos/o/r/issues/*/events) echo '[]' | jq -c "$filter" ;;
   repos/o/r/issues/7/comments|repos/o/r/issues/8/comments|repos/o/r/issues/10/comments|repos/o/r/issues/11/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-01T12:00:00Z","body":"Resume notes: x"},{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: big, not split."},{"author_association":"NONE","created_at":"2026-01-04T00:00:00Z","body":"outside noise"}]' | jq -c "$filter" ;;
@@ -130,13 +130,14 @@ ok "bold headings: #6 **Touches**: line" "$([ "$(field 2 .touches)" = 'lib/ (one
 ok "bold headings: #6 refined, Steps checkbox not counted" "$([ "$(field 2 '[.done_when,.open_questions,.refined]|join("|")')" = 'true|0|true' ]; echo $?)"
 
 run 7 8 9 1
-ok "redeferred: #7 deferral comment, never edited" "$([ "$(field 1 .redeferred)" = true ]; echo $?)"
-ok "not redeferred: #8 body edited after the deferral comment" "$([ "$(field 2 .redeferred)" = false ]; echo $?)"
-ok "not redeferred: #9 latest comment is not a deferral; #1 has no comments" "$([ "$(field 3 .redeferred)|$(field 4 .redeferred)" = 'false|false' ]; echo $?)"
+ok "restuck: #7 stuck comment, never edited" "$([ "$(field 1 .restuck)" = true ]; echo $?)"
+ok "not restuck: #8 body edited after the stuck comment" "$([ "$(field 2 .restuck)" = false ]; echo $?)"
+ok "not restuck: #9 latest comment is not a stuck one; #1 has no comments" "$([ "$(field 3 .restuck)|$(field 4 .restuck)" = 'false|false' ]; echo $?)"
+ok "no deferred fields: the run never calls its own stuck tickets deferred (optivem/claude-skills#624)" "$([ "$(field 1 '[has("redeferred"), has("undeferred")]|join("|")')" = 'false|false' ]; echo $?)"
 
 run 10 11
-ok "undeferred, not redeferred: #10 deferred label removed after the deferral comment (got $out)" "$([ "$(field 1 '[.undeferred,.redeferred]|join("|")')" = 'true|false' ]; echo $?)"
-ok "redeferred: #11 deferred label removed before the deferral comment" "$([ "$(field 2 '[.undeferred,.redeferred]|join("|")')" = 'false|true' ]; echo $?)"
+ok "unstuck, not restuck: #10 stuck label removed after the stuck comment (got $out)" "$([ "$(field 1 '[.unstuck,.restuck]|join("|")')" = 'true|false' ]; echo $?)"
+ok "restuck: #11 an older run's deferred label removed before the comment" "$([ "$(field 2 '[.unstuck,.restuck]|join("|")')" = 'false|true' ]; echo $?)"
 ok "removed_labels: #11 decision and deferred removed, P1 re-added" "$([ "$(field 2 '.removed_labels|join(",")')" = 'decision,deferred' ]; echo $?)"
 ok "removed_labels: #1 none" "$(run 1; [ "$(field 1 '.removed_labels|length')" = 0 ]; echo $?)"
 

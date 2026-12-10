@@ -167,6 +167,16 @@ run --skip-unchanged; rc_is 0 "all unchanged"
 [ "$(grep -c "${tab}unchanged${tab}" <<<"$out")" -eq 5 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: all five candidates are listed as unchanged: $out"; }
 rm "$STUB_DIR/unchanged.jsonl"
 
+# stuck (optivem/claude-skills#624): implement couldn't work it, so refine takes it (not workable for implement); a stuck
+# ticket that is also deferred, assigned or outside is not a candidate.
+cat > "$STUB_DIR/board.jsonl" <<'J'
+{"number":21,"title":"stuck","priority":"P1","created_at":"2026-01-01T00:00:00Z","ref":"o/r#21","workable":false,"labels":["stuck"],"assignees":[]}
+{"number":22,"title":"stuck and deferred","priority":"P0","created_at":"2026-01-01T00:00:00Z","ref":"o/r#22","workable":false,"labels":["stuck","deferred"],"assignees":[]}
+{"number":23,"title":"stuck and assigned","priority":"P0","created_at":"2026-01-01T00:00:00Z","ref":"o/r#23","workable":false,"labels":["stuck"],"assignees":["me"]}
+{"number":24,"title":"stuck outsider","priority":"P0","created_at":"2026-01-01T00:00:00Z","ref":"o/r#24","workable":false,"labels":["Stuck"],"assignees":[],"outside":true}
+J
+run; rc_is 0 "stuck candidates"; want "a stuck ticket is a refine candidate, unless another label, an assignee or an outside author holds it" "o/r#21${tab}P1${tab}stuck"
+
 : > "$STUB_DIR/board.jsonl"; run; rc_is 0 "empty backlog"; want "empty backlog prints nothing" ""
 
 printf '%s passed, %s failed\n' "$pass" "$fail"

@@ -25,7 +25,8 @@
 # Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title> (an unchanged one: + `unchanged` + its questions). None: no output, exit 0. Reasons:
 # "split parent (N open sub-issues)", "blocked by <owner/repo#M>" (an open issue outside the run), "blocked by <ref>,
 # itself skipped" (a dropped candidate), "deferred" (labelled `deferred` or the old `parked`: never a candidate, never
-# read, listed after the first pass's skips, optivem/claude-skills#610).
+# read, listed after the first pass's skips, optivem/claude-skills#610). A `stuck` ticket (implement tried and couldn't,
+# optivem/claude-skills#624) is a candidate: refine resolves it and removes the label, unless another label holds it.
 # Exit codes: 0 ok, 1 error (a script failed: the message says which), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -77,7 +78,11 @@ esac
 out="$(tr -d '\r' <<<"$out")"
 [ -n "$out" ] || exit 0
 repo="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its origin remote"
-cands="$(jq -c -s --arg r "$repo" 'map(select(.workable == true and ((.labels // []) | map(ascii_downcase) | index(["run"]) | not))) | sort_by([.priority, .created_at]) | .[]
+# A stuck ticket is not workable for implement, but it is refine's: unassigned, not outside, and no other holding label.
+cands="$(jq -c -s --arg r "$repo" 'def stuck_only: ((.labels // []) | map(ascii_downcase)) as $l
+    | ($l | index(["stuck"])) != null and ($l | any(IN("deferred", "parked", "human", "run", "decision", "discussion")) | not)
+      and .outside != true and ((.assignees // []) | length) == 0;
+  map(select((.workable == true or stuck_only) and ((.labels // []) | map(ascii_downcase) | index(["run"]) | not))) | sort_by([.priority, .created_at]) | .[]
   | {ref: (.ref // "\($r)#\(.number)"), priority, title}' <<<"$out" | tr -d '\r')" \
   || die "could not read the ticket list (jq failed)"
 # The deferred tickets: never candidates (not workable), listed with --with-skipped so refine can name them.
