@@ -51,4 +51,6 @@ Explain its non-zero exits: **6** a conflict (the rebase or merge was aborted, t
 
 ## Report
 
+**Step timings** ([shared-rules.md](../../issues/shared-rules.md) → **Step timings**, optivem/claude-skills#644): with several repos, time each repo's commit and push with `run-log.sh` (`<scratchpad>/commit-run-log.tsv`); the `run-log.sh ... summary` timing line ends the **FYI**.
+
 In the Report format ([shared-rules.md](../../issues/shared-rules.md)), **FYI**: which repos were committed and pushed, which were already clean, and any that were skipped or failed (with the reason).

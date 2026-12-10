@@ -134,6 +134,8 @@ A new issue's status is GitHub's native issue status, set to Backlog over REST (
    A failure is loud: pass the script's message on; never fall back to another status.
 2. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
+**Step timings** ([shared-rules.md](../shared-rules.md) → **Step timings**, optivem/claude-skills#644): time each phase with `run-log.sh` (`<scratchpad>/create-run-log.tsv`); the `run-log.sh ... summary` timing line ends the **FYI**.
+
 Report in the Report format ([shared-rules.md](../shared-rules.md)), **FYI**: for every ticket, **every parameter**, marked **given** (by an argument) or **deduced** (worked out), with a one-line reason for each deduced one, e.g. `#123  repo: optivem/claude-skills (deduced: the code that changes) · type: Bug (given) · priority: P2 (deduced: no deadline or breakage named)`, so the user sees what was guessed and can correct it by re-running with the parameter or editing the ticket; the parameters are `repo`, `type` and `priority`. Then each URL, its board and status (or that board steps were skipped, and why), and any links. Then give the next step: `/optivem:refine <owner/repo>#<N>` to get this issue ready (it asks its open questions and splits a big issue), then `/optivem:implement <owner/repo>#<N>`. If a board step fails, say so. Never report the issue as on the board when it isn't.
 
 ## Rules

@@ -33,4 +33,6 @@ Explain its non-zero exits: **6** a conflict (aborted, nothing changed; the user
 
 ## Report
 
+**Step timings** ([shared-rules.md](../../issues/shared-rules.md) → **Step timings**, optivem/claude-skills#644): with several repos, time each repo's pull and push with `run-log.sh` (`<scratchpad>/sync-run-log.tsv`); the `run-log.sh ... summary` timing line ends the **FYI**.
+
 In the Report format ([shared-rules.md](../../issues/shared-rules.md)), **FYI**: which repos were pulled or pushed, which were already up to date, and which were skipped or failed (with the reason).

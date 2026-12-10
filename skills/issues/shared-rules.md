@@ -8,11 +8,18 @@ Every final summary, hand-back and tracking-issue comment opens with three parts
 
 1. **Verdict**: one line: *all fine*, *fine, N items for you*, or *failed: <why>*.
 2. **Needs your attention**: numbered, each item with its recommended answer and one line of why, so "1 yes, 2 as recommended" answers it; or the word *nothing*.
-3. **FYI**: the details (per-ticket table, defaults taken, tickets closed, improvement tickets filed, usage).
+3. **FYI**: the details (per-ticket table, defaults taken, tickets closed, improvement tickets filed, usage, and the **timing line** of **Step timings** below).
 
 Numbers are explained in plain terms: good or bad, compared with what (e.g. "~40k tokens per ticket, half the previous run's ~80k"; "3 of 5 done, 2 deferred on decisions"), never a bare figure.
 
 **Script output for the user goes in the message text** (optivem/claude-skills#502): the Claude Code terminal collapses a Bash result longer than a few lines (`… +N lines (ctrl+o to expand)`), so a table or report a script renders for the user to read (implement's progress table from `progress.sh`, `help.sh`, a report built from `status.sh` lines) is never left only in the Bash result. Each time it is shown, copy the script's output verbatim into the assistant's own message (a markdown table as markdown, other text in a code block), every line of it, so it is visible without ctrl+o. Output the session only reads for itself (facts it acts on) stays in the Bash result.
+
+## Step timings
+
+So a slow step is visible in any skill (optivem/claude-skills#644), every skill that runs more than a few steps (`setup`, `triage`, `refine`, `create`, `implement`, `board`, and `commit` or `sync` across several repos) times its main steps with `scripts/run-log.sh`, the writer `implement`'s run log uses:
+
+- **Log each main step** as it starts and ends: `bash "$S/run-log.sh" --file <scratchpad>/<skill>-run-log.tsv start "<step>"` and `... end "<step>" "<result in one phrase>"` (the step's name in a few words, e.g. `board read`, `pipeline-bug check`; steps only, never every tool call; `--file` on every call, since the shell keeps no variable between calls). Start a fresh file per run: remove it at the skill's start. `implement` keeps its own `run-log.tsv` ([implement/tracking.md](implement/tracking.md) → **Run log**).
+- **Report the timing line** as the last line of the report's **FYI**: `bash "$S/run-log.sh" --file <that file> summary` prints it, e.g. `Time: 2m 10s; slowest: pipeline-bug check 38s, board read 25s, labels 12s` (the total and the 3 slowest steps). Copy it verbatim. Outside `implement` the timing goes only in this line, never in a GitHub comment.
 
 ## Stage prefix and Next line
 

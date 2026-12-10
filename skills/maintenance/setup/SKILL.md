@@ -148,4 +148,6 @@ Plugin gaps setup hits are proposed as improvement tickets and filed on the user
 
 Setup always ends with this report, also when it stops on a question with no answer (see **An unanswered confirm**: the verdict is *"nothing written: waiting on <questions>"* plus the pending changes). When a later message assumes setup ran (e.g. "I've run setup") and this session has no report saying it wrote something, re-check the state first (`config.sh`, `preflight.sh --allow-rules`, `deny-rules.sh --missing`, `self-update-hook.sh --check`, `priority.sh missing`) and answer with what is and isn't applied, never with what setup would have done (optivem/claude-skills#240).
 
+**Step timings** ([shared-rules.md](../../issues/shared-rules.md) → **Step timings**, optivem/claude-skills#644): time each numbered step (and the per-repo workflow-state checks) with `run-log.sh` (`<scratchpad>/setup-run-log.tsv`); the `run-log.sh ... summary` timing line ends the **FYI**.
+
 In the Report format ([shared-rules.md](../../issues/shared-rules.md)): **Needs your attention** is the prerequisites still missing, **FYI** (the scope: the repos covered and, for the default scope, that they came from scope.json; the files written, per repo; the effective settings), and the next step (e.g. `/optivem:implement` once the board is set up).
