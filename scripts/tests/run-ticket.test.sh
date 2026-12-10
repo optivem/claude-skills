@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/run-ticket.sh (optivem/claude-skills#597) with `gh` stubbed: open (label created when missing,
-# body, repo choice), add, comment, tick, and close with a summary or left open when the run failed.
+# body, repo choice), add, comment (with the heartbeat), tick, close with a summary or left open when the run failed,
+# runs, and dead runs whose tickets are returned (optivem/claude-skills#602).
 # Throwaway git clone, no network. Run: bash scripts/tests/run-ticket.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,18 +16,23 @@ unset CLAUDE_SESSION_ID
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" | head -n1 >> "$STUB_DIR/calls"
-filter="" path="" method=GET declare_f=()
+filter="" path="" method=GET declare_f=() gn=""
+
 while [ $# -gt 0 ]; do
   case "$1" in --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;; -f|-F) declare_f+=("$2"); shift 2 ;; api|--paginate) shift ;; *) path="$1"; shift ;; esac
 done
-for f in "${declare_f[@]}"; do
+for f in ${declare_f[@]+"${declare_f[@]}"}; do
   case "$f" in
+    n=*) gn="${f#n=}" ;;
     body=*) printf '%s' "${f#body=}" > "$STUB_DIR/lastbody"; [ "$method" != PATCH ] || printf '%s' "${f#body=}" > "$STUB_DIR/patched" ;;
     labels\[\]=*|title=*|name=*|state=*|state_reason=*) printf '%s\n' "$f" >> "$STUB_DIR/fields" ;;
   esac
 done
 [ "$method" != GET ] || [ ${#declare_f[@]} -eq 0 ] || method=POST
 case "$method $path" in
+  "POST graphql") jq -r "$filter" <<<"$(cat "$STUB_DIR/write-$gn.json")" ;;
+  "GET user") jq -r "$filter" <<<'{"login":"me"}' ;;
+  "GET repos/o/r/issues/"[0-9]*) jq -r "$filter" <<<"$(cat "$STUB_DIR/issue-${path##*/}.json")" ;;
   "GET repos/"*/issues\?state=open*) jq -c "$filter" <<<"$(cat "$STUB_DIR/runs.json")" ;;
   "GET repos/"*/labels\?*) cat "$STUB_DIR/labels" ;;
   "POST repos/"*/labels) ;;
@@ -84,6 +90,7 @@ case="comment"
 run comment o/hq#77 o/r#5
 ok "exit 0" "$rc"
 ok "In run comment on the ticket" "$(called 'api repos/o/r/issues/5/comments -f body=In run o/hq#77')"
+ok "heartbeat on the run ticket (optivem/claude-skills#602)" "$(called 'api repos/o/hq/issues/77/comments -f body=Started o/r#5')"
 
 printf 'Run kind: refine\n\n## Tickets\n- [ ] o/r#5 Export retry\n- [ ] o/r#55 Other\n- [x] o/r#6 Import - done\n' > "$STUB_DIR/body"
 case="tick"
@@ -133,25 +140,74 @@ Started: 2026-12-09T08:00:00Z
 - [ ] o/r#6 Import'
 b2='Run kind: implement\n- [ ] o/r#1 One'
 jq -n --arg b1 "$(printf '%b' "$body1")" --arg b2 "$(printf '%b' "$b2")" '[{number:70,title:"Refine run 2026-12-09",updated_at:"2026-12-09T09:00:00Z",body:$b1},{number:71,title:"Implement run 2026-12-08",updated_at:"2026-12-09T01:00:00Z",body:$b2},{number:72,title:"a PR",pull_request:{},updated_at:"2026-12-09T01:00:00Z",body:""}]' > "$STUB_DIR/runs.json"
-export RUN_TICKET_NOW="$(date -u -d 2026-12-09T12:00:00Z +%s)"
+export RUN_TICKET_NOW="$(date -u -d 2026-12-09T10:00:00Z +%s)"
 run runs --json
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "one query for the list" "$([ "$(grep -c 'state=open&labels=run' "$STUB_DIR/calls")" -eq 1 ]; echo $?)"
 ok "two runs, the PR dropped" "$([ "$(wc -l <<<"$out")" -eq 2 ]; echo $?)"
-ok "fresh run (3h, default 6h): not stale, with its checklist" "$(jq -e -s '.[0] | .ref == "o/r#70" and .kind == "refine" and .session == "s" and .computer == "pc" and .age_hours == 3 and .stale == false and .ticked == 1 and .total == 2 and .items[0].outcome == "moved to ready" and .items[0].done == true and .items[1].done == false' <<<"$out" >/dev/null; echo $?)"
-ok "run with no update for 11h: stale" "$(jq -e -s '.[1] | .ref == "o/r#71" and .stale == true and .age_hours == 11' <<<"$out" >/dev/null; echo $?)"
-run runs --json --stale-hours 2
-ok "--stale-hours 2: the 3h run is stale too" "$(jq -e -s 'all(.stale)' <<<"$out" >/dev/null; echo $?)"
+ok "fresh run (1h, default 2h): not stale, with its checklist" "$(jq -e -s '.[0] | .ref == "o/r#70" and .kind == "refine" and .session == "s" and .computer == "pc" and .age_hours == 1 and .stale == false and .ticked == 1 and .total == 2 and .items[0].outcome == "moved to ready" and .items[0].done == true and .items[1].done == false' <<<"$out" >/dev/null; echo $?)"
+ok "run with no update for 9h: stale" "$(jq -e -s '.[1] | .ref == "o/r#71" and .stale == true and .age_hours == 9' <<<"$out" >/dev/null; echo $?)"
+run runs --json --stale-hours 0
+ok "--stale-hours 0: the 1h run is stale too" "$(jq -e -s 'all(.stale)' <<<"$out" >/dev/null; echo $?)"
 printf '{"runStaleHours":24}' > "$HOME/.claude/optivem.json"
 run runs --json
 ok "runStaleHours setting 24: none stale" "$(jq -e -s 'all(.stale | not)' <<<"$out" >/dev/null; echo $?)"
 rm -f "$HOME/.claude/optivem.json"
 run runs
-ok "text: run line" "$(grep -qP '^run	o/r#70	1/2	ok	refine	3h	Refine run' <<<"$out"; echo $?)"
-ok "text: stale flag" "$(grep -qP '^run	o/r#71	0/1	stale	implement	11h' <<<"$out"; echo $?)"
+ok "text: run line" "$(grep -qP '^run	o/r#70	1/2	ok	refine	1h	Refine run' <<<"$out"; echo $?)"
+ok "text: stale flag" "$(grep -qP '^run	o/r#71	0/1	stale	implement	9h' <<<"$out"; echo $?)"
 ok "text: item lines" "$(grep -qP '^item	o/r#70	done	o/r#5	Export retry - moved to ready$' <<<"$out" && grep -qP '^item	o/r#70	open	o/r#6	Import$' <<<"$out"; echo $?)"
 printf '' > "$STUB_DIR/runs.json"
 run runs; ok "no open runs: empty, exit 0 (got $rc)" "$([ "$rc" -eq 0 ] && [ -z "$out" ]; echo $?)"
+
+case="dead runs (optivem/claude-skills#602)"
+# o/r#80: last own write 4h ago (its updated_at is fresh: a transfer), so dead past the 2h default. Its unticked tickets:
+# #11 in progress with a Done when (back to ready), #12 in progress without (back to backlog), #13 in progress with a
+# pushed commit (shipped, left), #15 in Todo (left), #17 closed (left); #14 is ticked. o/r#81 wrote 30 minutes ago: live.
+export RUN_TICKET_NOW="$(date -u -d 2026-12-09T12:00:00Z +%s)"
+b80='Run kind: implement\n\n## Tickets\n- [ ] o/r#11 A\n- [ ] o/r#12 B\n- [ ] o/r#13 C\n- [x] o/r#14 D - done abc\n- [ ] o/r#15 E\n- [ ] o/r#17 G'
+jq -n --arg b80 "$(printf '%b' "$b80")" '[{number:80,title:"Implement run 2026-12-08",updated_at:"2026-12-09T11:59:00Z",body:$b80},{number:81,title:"Refine run 2026-12-09",updated_at:"2026-12-09T01:00:00Z",body:"- [ ] o/r#16 F"}]' > "$STUB_DIR/runs.json"
+echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-08T00:00:00Z","lastEditedAt":"2026-12-09T08:00:00Z","comments":{"nodes":[{"createdAt":"2026-12-09T07:00:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-80.json"
+echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-09T01:00:00Z","lastEditedAt":null,"comments":{"nodes":[{"createdAt":"2026-12-09T11:30:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-81.json"
+for n in 11 13 15; do printf '{"state":"open","body":"## Done when\\n- ok","assignees":[{"login":"me"}]}' > "$STUB_DIR/issue-$n.json"; done
+printf '{"state":"open","body":"just an idea","assignees":[{"login":"me"}]}' > "$STUB_DIR/issue-12.json"
+printf '{"state":"closed","body":"x","assignees":[]}' > "$STUB_DIR/issue-17.json"
+printf '{"state":"open","body":"x","assignees":[]}' > "$STUB_DIR/issue-16.json"
+cat > "$tmp/bin/board.sh" <<'SH'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do case "$1" in -C) shift 2 ;; *) break ;; esac; done
+case "$1" in
+  get) if [ "$2" = o/r#15 ]; then echo Todo; else echo "In progress"; fi ;;
+  move) echo "$2 $3" >> "$STUB_DIR/moves"; echo "$2 $3" ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/board.sh"; export OPTIVEM_BOARD_SH="$tmp/bin/board.sh"
+git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Add C (o/r#13)"
+git -C "$tmp/clone" update-ref refs/remotes/origin/main HEAD
+s13="$(git -C "$tmp/clone" log --format=%h -n1)"
+has() { grep -qxF -- "$1" <<<"$out"; echo $?; }
+run dead --repo o/hq
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "the quiet run is dead, from its own writes, not updated_at" "$(has 'dead o/hq#80 2026-12-09T08:00:00Z')"
+ok "the run that wrote 30 minutes ago is not" "$(grep -q 'o/hq#81' <<<"$out"; [ $? = 1 ]; echo $?)"
+ok "in progress with a Done when: back to ready" "$(has 'return o/hq#80 o/r#11 ready')"
+ok "in progress without one: back to backlog" "$(has 'return o/hq#80 o/r#12 backlog')"
+ok "a shipped ticket is not returned" "$(has "shipped o/hq#80 o/r#13 $s13")"
+ok "a ticket not in progress is left" "$(has 'left o/hq#80 o/r#15 - status Todo, not in progress')"
+ok "a closed ticket is left" "$(has 'left o/hq#80 o/r#17 - closed')"
+ok "a ticked ticket is not listed" "$(grep -q 'o/r#14' <<<"$out"; [ $? = 1 ]; echo $?)"
+ok "nothing changed without --apply" "$([ ! -f "$STUB_DIR/moves" ] && [ ! -f "$STUB_DIR/fields" ]; echo $?)"
+run dead --repo o/hq --apply
+ok "--apply: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "--apply: moves only the returned tickets" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#11 ready' 'o/r#12 backlog')" ]; echo $?)"
+ok "--apply: unassigns them" "$(called 'api -X DELETE repos/o/r/issues/11/assignees' ; )"
+ok "--apply: comments on each returned ticket" "$(called 'repos/o/r/issues/12/comments -f body=Run o/hq#80 ended without finishing; returned to backlog')"
+ok "--apply: the shipped ticket is not touched" "$([ "$(called 'repos/o/r/issues/13/')" -ne 0 ] || ! grep -q 'issues/13/comments\|issues/13/assignees' "$STUB_DIR/calls"; echo $?)"
+ok "--apply: the run gets the cut-off note" "$(called 'repos/o/hq/issues/80/comments -f body=Run cut off: no write since 2026-12-09T08:00:00Z (more than 2 hours), closed as not completed. Returned: o/r#11 (ready), o/r#12 (backlog). Left: o/r#13 (shipped in')"
+ok "--apply: closed as not completed" "$(field 'state_reason=not_planned')"
+ok "--apply: the live run is not closed" "$([ "$(called 'repos/o/hq/issues/81')" -ne 0 ]; echo $?)"
+rm -f "$STUB_DIR/moves"
 unset RUN_TICKET_NOW
 
 echo "run-ticket: $pass passed, $fail failed"

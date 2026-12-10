@@ -89,8 +89,8 @@ ok "nothing moved without --apply" "$([ ! -f "$STUB_DIR/moves" ]; echo $?)"
 
 case="a dead run holds nothing (optivem/claude-skills#650)"
 ok "a run that wrote 5 minutes ago: live" "$(has 'live o/r#1 - unticked in the open run o/r#40 - T1')"
-ok "a run quiet past runStaleHours: stale, names the run and its last write" "$(has 'stale o/r#13 backlog - its run o/r#42 is quiet, last write 2020-01-02T00:00:00Z (more than 6 hours ago) - T13')"
-ok "a quiet run whose updated_at is recent (a transfer): still stale" "$(has 'stale o/r#14 backlog - its run o/r#43 is quiet, last write 2020-01-02T00:00:00Z (more than 6 hours ago) - T14')"
+ok "a run quiet past runStaleHours: stale, names the run and its last write" "$(has 'stale o/r#13 backlog - its run o/r#42 is quiet, last write 2020-01-02T00:00:00Z (more than 2 hours ago) - T13')"
+ok "a quiet run whose updated_at is recent (a transfer): still stale" "$(has 'stale o/r#14 backlog - its run o/r#43 is quiet, last write 2020-01-02T00:00:00Z (more than 2 hours ago) - T14')"
 
 case="shipped, not verified (#436)"
 ok "a pushed commit names it: shipped" "$(has "shipped o/r#7 $s7 - no running implement run holds it, but commit $s7 on origin/main names it - T7")"

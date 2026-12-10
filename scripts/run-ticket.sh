@@ -4,31 +4,47 @@
 # Usage: run-ticket.sh [-C <dir>] open <kind> [--repo <owner/repo>] [--session <id>] [--computer <name>]
 #                      [--item "<owner/repo#N> <title>"]...
 #        run-ticket.sh [-C <dir>] add <run> "<owner/repo#N> <title>"
-#        run-ticket.sh [-C <dir>] comment <run> <ticket>        post `In run <run>` on the ticket
+#        run-ticket.sh [-C <dir>] comment <run> <ticket>        post `In run <run>` on the ticket and `Started <ticket>` on
+#                                                               the run ticket (the heartbeat at each ticket start)
 #        run-ticket.sh [-C <dir>] tick <run> <ticket> <outcome> tick the ticket's item, ending it with ` - <outcome>`
 #        run-ticket.sh [-C <dir>] close <run> --summary <text>  comment the summary, then close the run ticket
 #        run-ticket.sh [-C <dir>] close <run> --failed <what>   comment what failed or cut the run off, leave it open
 #        run-ticket.sh [-C <dir>] runs [--json] [--repo <owner/repo>] [--stale-hours <N>]
 #                                                               the open run tickets with their tickets (one query)
+#        run-ticket.sh [-C <dir>] dead [--apply] [--repo <owner/repo>] [--stale-hours <N>]
+#                                                               the dead runs and what to do with their tickets
 # <kind> is implement, refine or unblock; the title is `<Kind> run <date>` and the body lists the run kind, session,
 # computer, start time and the checklist of tickets (`- [ ] <owner/repo#N> <title>`). <run> and <ticket> are owner/repo#N.
 # open prints the run's ref (<owner/repo>#N). The repo is --repo, else the homeRepo setting, else the clone's own repo; homeRepo `none` means no run tickets (exit 3). The `run` label is
 # created in that repo when missing. The session defaults to $CLAUDE_SESSION_ID (the body says `not known` without
 # one), the computer to the host name. A run that fails or is cut off is never closed as if finished: close --failed.
 # runs lists the open `run` tickets of the run-record repo in one REST query, each with its checklist and a stale flag:
-# no update for more than --stale-hours (default: the runStaleHours setting, 6): a run that died without closing.
+# no update for more than --stale-hours (default: the runStaleHours setting, 2): a run that died without closing.
 # --json: one object per run {ref, title, kind, session, computer, started, updated_at, age_hours, stale, ticked,
 # total, items: [{ref, title, done, outcome}]}; the text form (the board's "In a run" section, optivem/claude-skills#600):
 #   run<TAB><run ref><TAB><ticked>/<total><TAB>stale|ok<TAB><kind><TAB><age>h<TAB><title>
 #   item<TAB><run ref><TAB>done|open<TAB><ticket ref><TAB><title and outcome>
-# (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api). The links are a checklist and comments, not sub-issues.
+# dead (optivem/claude-skills#602): an open run ticket with no write of its own (its creation, a body edit or a comment,
+# read with one GraphQL call per run; never updated_at, which a transfer, label or cross-reference bumps) for longer than
+# --stale-hours (default: runStaleHours) is a run that died without closing. Every run kind runs it at its start.
+# Per dead run `dead <run> <last write>`, then per unticked ticket of it one line:
+#   return <run> <ticket> <ready|backlog>   in progress, nothing shipped: back to ready (its body has a Done when) or backlog
+#   shipped <run> <ticket> <sha>            a commit on the upstream default branch names it: left for implement to verify
+#   left <run> <ticket> - <why>             closed, not in progress, or no clone of its repo to check for a shipped commit
+# --apply: each `return` ticket is unassigned from the current account, moved (board.sh) and commented `Run <run> ended
+# without finishing; returned to <status>` (`returned <ticket> <status>`); then the run ticket gets a comment (cut off,
+# last write, the tickets returned and left) and is closed as not completed (`closed <run>`). A ticket that fails prints
+# `failed <ticket> <why>` (exit 1) and its run stays open for the next run to retry.
+# (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api), but for dead's last-write read.
+# The links are a checklist and comments, not sub-issues.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 run tickets are off (homeRepo: none), 5 as lib.sh (session block).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/run-ticket.test.sh
 
 dir=.
 if [ "${1:-}" = -C ]; then [ $# -ge 2 ] || usage; dir="$2"; shift 2; fi
@@ -46,6 +62,33 @@ run_repo() {
   [ "$v" != null ] || v=""
   if [ "$v" = none ]; then echo "optivem: run tickets are off (the homeRepo setting is \"none\")" >&2; exit 3; fi
   if [ -n "$v" ]; then echo "$v"; else repo_of "$dir" || die "could not resolve the repo of '$dir' from its origin remote"; fi
+}
+
+# The run ticket's last own write: the newest of its creation, its last body edit and its last comment (ISO time).
+last_write() {
+  ghs api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){createdAt lastEditedAt comments(last:1){nodes{createdAt lastEditedAt}}}}}' \
+    -f o="${1%%/*}" -f r="${1#*/}" -F n="$2" \
+    --jq '.data.repository.issue | [.createdAt, .lastEditedAt, (.comments.nodes[]? | .createdAt, .lastEditedAt)] | map(select(. != null and . != "")) | max // ""' | tr -d '\r'
+}
+
+# The short SHA of the newest commit on the clone's upstream default branch (as last fetched) naming <ref>, or nothing.
+# A WIP, `Bump to` or partial (`(partial, o/r#N)`) commit doesn't count.
+shipped_sha() {
+  local c="$1" ref="$2" n="${2#*#}" r pat up sha
+  r="$(repo_of "$c" 2>/dev/null || true)"
+  pat="${ref%%#*}#${n}([^0-9]|\$)"
+  [ "${ref%%#*}" != "$r" ] || pat="$pat|(^|[^0-9A-Za-z/_.-])#${n}([^0-9]|\$)"
+  for up in "$(git -C "$c" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master; do
+    [ -n "$up" ] && git -C "$c" rev-parse -q --verify "$up^{commit}" >/dev/null 2>&1 || continue
+    sha="$(git -C "$c" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' | grep -viE '\([^)]*partial[^)]*\)' | head -n1 | cut -d' ' -f1 || true)"
+    if [ -n "$sha" ]; then echo "$sha"; return 0; fi
+  done
+}
+
+# The clone of <owner/repo>: -C when it is that repo, else workspace.sh's path, else empty.
+clone_of() {
+  if [ "$(repo_of "$dir" 2>/dev/null || true)" = "$1" ]; then echo "$dir"; return; fi
+  bash "$here/workspace.sh" "$dir" 2>/dev/null | tr -d '\r' | awk -v r="$1" '$1 == r { print $2; exit }' || true
 }
 
 ensure_label() {
@@ -97,6 +140,9 @@ case "$cmd" in
     [ $# -eq 2 ] || usage
     check_ref "$1"; check_ref "$2"
     ghs api "repos/${2%%#*}/issues/${2#*#}/comments" -f "body=In run $1" >/dev/null || die "could not comment on $2"
+    # The heartbeat (optivem/claude-skills#602): a live run writes on its run ticket at each ticket start, so a long single
+    # ticket is never taken for a dead run.
+    ghs api "repos/${1%%#*}/issues/${1#*#}/comments" -f "body=Started $2" >/dev/null || die "could not comment on the run ticket $1"
     echo "commented on $2"
     ;;
   tick)
@@ -190,6 +236,86 @@ case "$cmd" in
       jq -r '"run\t\(.ref)\t\(.ticked)/\(.total)\t\(if .stale then "stale" else "ok" end)\t\(.kind // "?")\t\(.age_hours)h\t\(.title)",
         (.ref as $r | .items[] | "item\t\($r)\t\(if .done then "done" else "open" end)\t\(.ref)\t\(.title)\(if .outcome then " - " + .outcome else "" end)")' <<<"$out" | tr -d '\r'
     fi
+    ;;
+  dead)
+    apply=0 repo="" hours=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --apply) apply=1; shift ;;
+        --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
+        --stale-hours) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; hours="$2"; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    [ -n "$repo" ] || repo="$(run_repo)"
+    if [ -z "$hours" ]; then
+      hours="$(bash "$here/config.sh" --get runStaleHours "$dir" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
+      [[ "$hours" =~ ^[0-9]+$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours"
+    fi
+    raw="$(ghs api --paginate "repos/$repo/issues?state=open&labels=run&per_page=100" \
+      --jq '.[] | select(.pull_request | not) | {number, body: (.body // "")}')" \
+      || die "could not list the open run tickets of $repo"
+    [ -n "$raw" ] || exit 0
+    now="${RUN_TICKET_NOW:-0}"; [ "$now" != 0 ] || now="$(date +%s)"
+    me="" err=0
+    mapfile -t runs_json <<<"$(tr -d '\r' <<<"$raw")"
+    for j in "${runs_json[@]}"; do
+      [ -n "$j" ] || continue
+      num="$(jqr .number <<<"$j")"; run="$repo#$num"
+      last="$(last_write "$repo" "$num")" || die "could not read the last write of the run $run"
+      t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
+      [ "$t" -gt 0 ] || die "could not read the last write of the run $run (got '$last')"
+      [ $(( now - t )) -ge $(( hours * 3600 )) ] || continue
+      echo "dead $run $last"
+      done_list="" left_list="" bad=0
+      mapfile -t open_refs < <(jqr .body <<<"$j" | sed -nE 's/^[[:space:]]*- \[ \] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/\1/p')
+      for ref in ${open_refs[@]+"${open_refs[@]}"}; do
+        [ -n "$ref" ] || continue
+        ir="${ref%%#*}" in="${ref#*#}"
+        if ! issue="$(ghs api "repos/$ir/issues/$in" --jq '{state, body: (.body // ""), assignees: [.assignees[]?.login]}')"; then
+          echo "failed $ref could not read it"; err=1; bad=1; continue
+        fi
+        if [ "$(jqr .state <<<"$issue")" != open ]; then
+          echo "left $run $ref - closed"; left_list+="${left_list:+, }$ref (closed)"; continue
+        fi
+        if ! st="$(bash "$board_sh" -C "$dir" get "$ref" 2>/dev/null | tr -d '\r')"; then
+          echo "failed $ref could not read its status"; err=1; bad=1; continue
+        fi
+        if [ "$st" != "In progress" ]; then
+          echo "left $run $ref - status ${st:-none}, not in progress"; left_list+="${left_list:+, }$ref (${st:-no status})"; continue
+        fi
+        c="$(clone_of "$ir")"
+        if [ -z "$c" ]; then
+          echo "left $run $ref - in progress, but no clone of $ir to check for a shipped commit"
+          left_list+="${left_list:+, }$ref (no clone to check)"; continue
+        fi
+        sha="$(shipped_sha "$c" "$ref")"
+        if [ -n "$sha" ]; then
+          echo "shipped $run $ref $sha"; left_list+="${left_list:+, }$ref (shipped in $sha, for implement to verify)"; continue
+        fi
+        if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(jqr .body <<<"$issue")"; then to=ready; else to=backlog; fi
+        echo "return $run $ref $to"
+        [ "$apply" -eq 1 ] || continue
+        [ -n "$me" ] || me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the current account (gh api user)"
+        if jq -e --arg me "$me" '.assignees | index($me)' <<<"$issue" >/dev/null; then
+          ghs api -X DELETE "repos/$ir/issues/$in/assignees" -f "assignees[]=$me" >/dev/null \
+            || { echo "failed $ref could not unassign $me"; err=1; bad=1; continue; }
+        fi
+        if ! out="$(bash "$board_sh" -C "$dir" move "$ref" "$to" 2>&1)"; then
+          echo "failed $ref $(tr -d '\r' <<<"$out" | tail -n1)"; err=1; bad=1; continue
+        fi
+        ghs api "repos/$ir/issues/$in/comments" -f "body=Run $run ended without finishing; returned to $to" >/dev/null \
+          || { echo "failed $ref could not comment"; err=1; bad=1; continue; }
+        echo "returned $ref $to"; done_list+="${done_list:+, }$ref ($to)"
+      done
+      [ "$apply" -eq 1 ] && [ "$bad" -eq 0 ] || continue
+      note="Run cut off: no write since $last (more than $hours hours), closed as not completed. Returned: ${done_list:-none}. Left: ${left_list:-none}."
+      ghs api "repos/$repo/issues/$num/comments" -f "body=$note" >/dev/null || { echo "failed $run could not comment"; err=1; continue; }
+      ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f state_reason=not_planned >/dev/null \
+        || { echo "failed $run could not close"; err=1; continue; }
+      echo "closed $run"
+    done
+    exit "$err"
     ;;
   *) usage ;;
 esac

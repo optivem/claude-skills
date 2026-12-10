@@ -44,7 +44,7 @@ check "a tracked change next to the untracked file: still an FYI" '[[ "$out" == 
 g checkout -q -- a.txt
 
 # The clone's owner marker (optivem/claude-skills#587): --own, --owner, --release, a stale marker, and lock.sh's note.
-export HOME="$tmp/home"; mkdir -p "$HOME"   # runStaleHours from the plugin defaults (6), not the real settings
+export HOME="$tmp/home"; mkdir -p "$HOME"   # runStaleHours from the plugin defaults (2), not the real settings
 own() { bash "$scripts/claimed.sh" "$@" -C "$tmp/r" 2>&1; }
 out="$(own --owner)"; check "no marker is free" '[ "$out" = free ]'
 out="$(own --own "implement run o/hq#1")"; rc=$?

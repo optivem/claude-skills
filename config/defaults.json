@@ -5,7 +5,7 @@
   "queueLimit": null,
   "refineLimit": null,
   "readyTarget": 5,
-  "runStaleHours": 6,
+  "runStaleHours": 2,
   "directBelow": 5,
   "maxCycles": 5,
   "watchWaitMinutes": 10,

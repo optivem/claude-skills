@@ -41,7 +41,7 @@ if [ -n "$mode" ]; then
     || { echo "optivem: $dir is not a git clone" >&2; exit 1; }
   f="$gd/optivem-owner" now="$(date +%s)"
   hours="$(bash "$here/config.sh" --get runStaleHours "$dir" 2>/dev/null | tr -d '\r')" || hours=""
-  [[ "$hours" =~ ^[0-9]+$ ]] || hours=6
+  [[ "$hours" =~ ^[0-9]+$ ]] || hours=2
   cur="" age=0
   if [ -f "$f" ]; then
     cur="$(sed -n 1p "$f" | tr -d '\r')"; since="$(sed -n 2p "$f" | tr -d '\r')"
