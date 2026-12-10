@@ -85,6 +85,7 @@ Which one when:
   Do the work (unattended)                 /optivem:implement
   Where things stand                       /optivem:board
   How far the running implement run is     /optivem:progress
+  Where given tickets stand                /optivem:progress <ref>...
   Questions and things only you can do     /optivem:unblock
   Save work / end the session              /optivem:commit, /optivem:wrap-up
   Pull and push without committing         /optivem:sync [--all]
