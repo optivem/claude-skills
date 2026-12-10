@@ -81,15 +81,15 @@ case "$cmd" in
     intake=0
     if [ "$1" = intake ]; then intake=1; name=Backlog; else name="$(status_of "$1")"; fi
     items="$(ghs api "${status_api[@]}" -X GET --paginate "repos/$slug/issues" -f state=open -f per_page=100 \
-      --jq '.[] | select(.pull_request | not) | {number, title, body, created_at, updated_at, labels: [.labels[].name], author_association,
+      --jq '.[] | select(.pull_request | not) | {number, title, body, created_at, updated_at, labels: [.labels[].name], author_association, user: .user.login,
               assignees: [.assignees[].login], status: (.status.name // null),
               p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
       || die "could not list the open issues of $slug"
-    [ -z "$items" ] || jqr -s --arg r "$slug" --arg s "$name" --argjson i "$intake" --argjson j "$json" "$nb_jq$outside_jq$nld_jq"'
+    [ -z "$items" ] || jqr -s --arg r "$slug" --arg s "$name" --argjson i "$intake" --argjson j "$json" "$nb_jq$outside_jq$nld_jq$pipeline_bug_jq"'
       map(select(([.labels[] | ascii_downcase] | index(["run"]) | not)
         and (((.status // "") | ascii_downcase) == ($s | ascii_downcase) or ($i == 1 and .status == null))))
       | sort_by([.p, .created_at]) | .[]
-      | if $j == 1 then (.author_association | outside) as $o | {number, title, priority: .p, labels, assignees, created_at, updated_at, ref: "\($r)#\(.number)",
+      | if $j == 1 then ((pipeline_bug | not) and (.author_association | outside)) as $o | {number, title, priority: .p, labels, assignees, created_at, updated_at, ref: "\($r)#\(.number)",
           status, workable: (($o | not) and (.assignees | length) == 0 and (held(.labels; .body) | not)),
           not_before: (if $o then null else .body | not_before end), author_association: (.author_association // null), outside: $o} | tojson
         else "\($r)#\(.number) #\(.number) \(.title)" end' <<<"$items"

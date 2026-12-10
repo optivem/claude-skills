@@ -37,6 +37,7 @@ cat <<'JSON' | jq -r "$filter"
  {"number":8,"title":"Implement run","author_association":"MEMBER","status":{"name":"Todo"},"labels":[{"name":"run"}],"assignees":[],"created_at":"2026-06-02T00:00:00Z","updated_at":"2026-11-08T00:00:00Z"},
  {"number":9,"title":"in backlog","author_association":"MEMBER","status":{"name":"Backlog"},"labels":[],"assignees":[],"created_at":"2026-06-03T00:00:00Z","updated_at":"2026-11-09T00:00:00Z"},
  {"number":10,"title":"no status","author_association":"NONE","status":null,"labels":[],"assignees":[],"created_at":"2026-06-04T00:00:00Z","updated_at":"2026-11-10T00:00:00Z"},
+ {"number":12,"title":"Pipeline red: supply-chain","author_association":"NONE","user":{"login":"github-actions[bot]"},"body":"<!-- pipeline-bug state=open -->\nrun","status":{"name":"Todo"},"labels":[],"assignees":[],"created_at":"2026-07-01T00:00:00Z","updated_at":"2026-11-12T00:00:00Z"},
  {"number":11,"title":"working","author_association":"MEMBER","status":{"name":"In progress"},"labels":[],"assignees":[],"created_at":"2026-06-05T00:00:00Z","updated_at":"2026-11-11T00:00:00Z"}
 ]
 JSON
@@ -48,13 +49,14 @@ b() { bash "$scripts/board.sh" -C "$tmp/clone" "$@"; }
 
 out="$(b list ready --json 2>"$tmp/err")"; rc=$?
 ok "json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "json: only Todo, PR and run ticket dropped" "$(jq -e -s 'length == 6 and all(type == "object") and all(.status == "Todo")' <<<"$out" >/dev/null; echo $?)"
-ok "json: order P0, then P2 oldest" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 5 6 7 ' ]; echo $?)"
+ok "json: only Todo, PR and run ticket dropped" "$(jq -e -s 'length == 7 and all(type == "object") and all(.status == "Todo")' <<<"$out" >/dev/null; echo $?)"
+ok "json: order P0, then P2 oldest" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 5 6 7 12 ' ]; echo $?)"
 ok "json: fields carried" "$(jq -e -s '.[0].priority == "P0" and .[0].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z" and (.[0].labels | index("P0")) and .[0].ref == "o/r#2"' <<<"$out" >/dev/null; echo $?)"
-ok "json: workable false when assigned, deferred, human or decision; true for a stale decision label (#7)" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 7 ' ]; echo $?)"
-ok "json: not_before from the body, else null; no body carried" "$(jq -e -s 'map([.number, .not_before]) == [[2, null], [1, "3.0.0"], [4, null], [5, null], [6, null], [7, null]] and all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
+ok "json: workable false when assigned, deferred, human or decision; true for a stale decision label (#7) and a bot-filed pipeline Bug (#12)" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 7 12 ' ]; echo $?)"
+ok "json: not_before from the body, else null; no body carried" "$(jq -e -s 'map([.number, .not_before]) == [[2, null], [1, "3.0.0"], [4, null], [5, null], [6, null], [7, null], [12, null]] and all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
 ok "json: the status filter is not sent to the API (it is ignored there)" "$(! grep -q 'status=' "$STUB_LOG"; echo $?)"
 ok "json: the API version header is sent" "$(grep -q 'X-GitHub-Api-Version: 2026-03-10' "$STUB_LOG"; echo $?)"
+ok "json: a pipeline Bug filed by the Actions bot is not outside and is workable (#706)" "$(b list ready --json 2>/dev/null | jq -e -s '.[] | select(.number == 12) | .outside == false and .workable == true' >/dev/null; echo $?)"
 out="$(b list ready 2>&1)"
 ok "text output" "$([ "$(head -1 <<<"$out")" = 'o/r#2 #2 urgent' ]; echo $?)"
 out="$(b list Todo 2>&1)"
