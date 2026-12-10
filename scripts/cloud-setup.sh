@@ -13,8 +13,17 @@
 #      environment's setup script starts, and its subfolders) that has `.claude/cloud-setup.sh` gets it run, from the
 #      repo's root (e.g. a .NET repo installs its SDK there). A failing repo script doesn't stop the others.
 #
+#   3. `draft <clone> [--write]` (optivem/claude-skills#712, for /optivem:setup; not part of the environment's run):
+#      drafts the repo's own `.claude/cloud-setup.sh` from its build files, the toolchains its gate needs as
+#      `preflight.sh --needs` detects them (dotnet, java, node; docker is named in a comment, it can't run in a cloud
+#      session), each with preflight's install line (at the version the repo pins), run when `command -v` doesn't find it,
+#      and the download hosts the environment must allow. Prints the script; with --write, writes it to <clone>/.claude/ when
+#      that file is missing (an existing one is never overwritten: `cloud-setup: ... exists, left as it is`).
+#      No toolchain found: one `cloud-setup: ... nothing to draft` line, nothing written.
+#
 # Usage: cloud-setup.sh [<dir>...]     both steps
 #        cloud-setup.sh gh-optivem      only step 1
+#        cloud-setup.sh draft <clone> [--write]
 # Prints one `cloud-setup: ...` line per step; exit 0 when every step worked, 1 when one failed (each failure names
 # what failed). Tested by scripts/tests/cloud-setup.test.sh (gh, git and go stubbed).
 set -uo pipefail
@@ -71,8 +80,40 @@ repo_scripts() {
   [ "$found" = 1 ] || echo "cloud-setup: no repo with .claude/cloud-setup.sh in: $*"
 }
 
+draft() { # <clone> [--write]
+  local clone="${1:-}" write=false needs t line pins pin hosts="" body="" docker=false f nl=$'\n'
+  [ "${2:-}" = --write ] && write=true
+  [ -n "$clone" ] && { [ "$#" = 1 ] || { [ "$#" = 2 ] && $write; }; } || { echo "Usage: cloud-setup.sh draft <clone> [--write]" >&2; exit 2; }
+  # Host probes are skipped (OPTIVEM_PROBE_CURL=true): the draft only needs the toolchains, their install lines and hosts.
+  needs="$(OPTIVEM_PROBE_CURL=true bash "$(dirname "${BASH_SOURCE[0]}")/preflight.sh" --needs "$clone" 2>/dev/null)" \
+    || { fail "draft: $clone is not a git clone"; return; }
+  pins="$(grep '^pin ' <<<"$needs" || true)"
+  while read -r _ t _ line; do
+    [ -n "$t" ] || continue
+    if [ "$t" = docker ]; then docker=true; continue; fi
+    pin="$(awk -v t="$t" '$2 == t {print $3 " (" $4 ")"; exit}' <<<"$pins")"
+    hosts="$hosts $(awk -v t="toolchain:$t" '$1 == "host" && $4 == t {printf "%s ", $2}' <<<"$needs")"
+    body+="$nl# $t${pin:+, the repo pins $pin}${nl}command -v $t >/dev/null 2>&1 || { $line; }$nl"
+  done < <(grep '^toolchain ' <<<"$needs" || true)
+  f="$clone/.claude/cloud-setup.sh"
+  [ -n "$body" ] || { echo "cloud-setup: $clone: no toolchain to install, nothing to draft"; return; }
+  $docker && body+="$nl# docker: the repo has compose files, but Docker can't run in a cloud session; its system tests run in CI.$nl"
+  hosts="$(tr ' ' '\n' <<<"$hosts" | sed '/^$/d' | sort -u | paste -sd' ' -)"
+  body="#!/usr/bin/env bash
+# This repo's own cloud session setup, drafted by /optivem:setup from its build files (optivem/claude-skills#712).
+# The cloud environment's setup script runs it from the repo root through the plugin's scripts/cloud-setup.sh;
+# edit and review it like code. The environment's network settings must allow: ${hosts:-no extra host}.
+set -euo pipefail
+$body"
+  if ! $write; then printf '%s' "$body"; return; fi
+  if [ -e "$f" ]; then echo "cloud-setup: $f exists, left as it is"; return; fi
+  mkdir -p "$clone/.claude" && printf '%s' "$body" > "$f" && chmod +x "$f" || { fail "draft: could not write $f"; return; }
+  echo "cloud-setup: wrote $f"
+}
+
 case "${1:-}" in
-  gh-optivem) [ "$#" = 1 ] || { echo "Usage: cloud-setup.sh [<dir>...] | cloud-setup.sh gh-optivem" >&2; exit 2; }; gh_optivem ;;
+  draft) shift; draft "$@" ;;
+  gh-optivem) [ "$#" = 1 ] || { echo "Usage: cloud-setup.sh [<dir>...] | cloud-setup.sh gh-optivem | cloud-setup.sh draft <clone> [--write]" >&2; exit 2; }; gh_optivem ;;
   -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
   *) gh_optivem; if [ "$#" = 0 ]; then repo_scripts .; else repo_scripts "$@"; fi ;;
 esac
