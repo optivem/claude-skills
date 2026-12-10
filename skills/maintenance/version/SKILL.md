@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Print the plugin version. Read-only: never update, never ask.
 
-Run `S="${CLAUDE_SKILL_DIR}/../../../scripts"; bash "$S/version.sh"`. It prints `installed=<v>` (the copy this session loaded), `on_disk=<v>` only when a newer install is already on disk, `latest=<v>` (main) and `status=up-to-date|update-available`, then `gh_optivem=<v|none>` (the installed gh-optivem, the `gh optivem` extension; empty when gh can't be read) and `gh_optivem_latest=<tag>` (its latest release; empty when unknown). If it fails (offline), read `version` from `${CLAUDE_SKILL_DIR}/../../../.claude-plugin/plugin.json` and say main couldn't be checked.
+Run `S="${CLAUDE_SKILL_DIR}/../../../scripts"; bash "$S/version.sh"`. It prints `installed=<v>` (the copy this session loaded), `on_disk=<v>` only when a newer install is already on disk, `latest=<v>` (main) and `status=up-to-date|update-available`, then `gh_optivem=<v|none|dev>` (`dev` with `gh_optivem_path=<linked clone>` for a local dev link) (the installed gh-optivem, the `gh optivem` extension; empty when gh can't be read) and `gh_optivem_latest=<tag>` (its latest release; empty when unknown). If it fails (offline), read `version` from `${CLAUDE_SKILL_DIR}/../../../.claude-plugin/plugin.json` and say main couldn't be checked.
 
 Reply with the plugin line, then the gh-optivem line, nothing else. The plugin line:
 
