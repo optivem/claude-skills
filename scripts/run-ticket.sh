@@ -21,8 +21,10 @@
 # created in that repo when missing. The session defaults to $CLAUDE_SESSION_ID (the body says `not known` without
 # one), the computer to the host name. A run that fails or is cut off is never closed as if finished: close --failed.
 # runs lists the open `run` tickets of the run-record repo in one REST query, each with its checklist and a stale flag:
-# no update for more than --stale-hours (default: the runStaleHours setting, 2): a run that died without closing.
-# --json: one object per run {ref, title, kind, session, computer, started, updated_at, age_hours, stale, ticked,
+# no write of its own for more than --stale-hours (default: the runStaleHours setting, 2): a run that died without
+# closing. The age is counted from the run ticket's latest own write (creation, body edit or comment, as `dead` reads it;
+# optivem/claude-skills#686), never updated_at, which a label or cross-reference bumps.
+# --json: one object per run {ref, title, kind, session, computer, started, updated_at, last_write, age_hours, stale, ticked,
 # total, items: [{ref, title, done, outcome}]}; the text form (the board's "In a run" section, optivem/claude-skills#600):
 #   run<TAB><run ref><TAB><ticked>/<total><TAB>stale|ok<TAB><kind><TAB><age>h<TAB><title>
 #   item<TAB><run ref><TAB>done|open<TAB><ticket ref><TAB><title and outcome>
@@ -217,6 +219,16 @@ case "$cmd" in
       --jq '.[] | select(.pull_request | not) | {number, title, updated_at, body: (.body // "")}')" \
       || die "could not list the open run tickets of $repo"
     [ -n "$raw" ] || exit 0
+    # The age is that of the run ticket's own latest write (last_write: creation, body edit or comment), never updated_at,
+    # which a label, transfer or cross-reference bumps (optivem/claude-skills#686); the same rule as `dead`.
+    withw=""
+    while IFS= read -r j; do
+      [ -n "$j" ] || continue
+      lw="$(last_write "$repo" "$(jqr .number <<<"$j")")" || die "could not read the last write of the run $repo#$(jqr .number <<<"$j")"
+      [[ "$lw" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2} ]] || lw="$(jqr .updated_at <<<"$j")"
+      withw+="$(jq -c --arg w "$lw" '. + {last_write: $w}' <<<"$j")"$'\n'
+    done <<<"$(tr -d '\r' <<<"$raw")"
+    raw="$withw"
     out="$(jq -c -s --arg r "$repo" --argjson h "$hours" --argjson now "${RUN_TICKET_NOW:-0}" '
       def epoch: capture("^(?<y>[0-9]+)-(?<m>[0-9]+)-(?<d>[0-9]+)T(?<H>[0-9]+):(?<M>[0-9]+):(?<S>[0-9]+)") | map_values(tonumber)
         | (if .m <= 2 then .y - 1 else .y end) as $y | (if .m <= 2 then .m + 9 else .m - 3 end) as $mp
@@ -229,9 +241,9 @@ case "$cmd" in
       | .[] | (.body | gsub("\r"; "")) as $b
       | [$b | split("\n")[] | capture("^[[:space:]]*- \\[(?<m>[ xX])\\] (?<ref>[^/[:space:]]+/[^#[:space:]]+#[0-9]+)(?: (?<rest>.*))?$")
           | {ref, done: (.m != " "), rest: (.rest // "")}] as $i
-      | (($t - (.updated_at | epoch)) / 3600 | floor) as $age
+      | (($t - (.last_write | epoch)) / 3600 | floor) as $age
       | {ref: "\($r)#\(.number)", title, kind: field($b; "Run kind"), session: field($b; "Session"), computer: field($b; "Computer"),
-         started: field($b; "Started"), updated_at, age_hours: $age, stale: ($age > $h),
+         started: field($b; "Started"), updated_at, last_write, age_hours: $age, stale: ($age > $h),
          ticked: ($i | map(select(.done)) | length), total: ($i | length),
          items: ($i | map({ref, done, title: (.rest | sub(" - [^-]*$"; "")),
                            outcome: (if .done and (.rest | test(" - ")) then (.rest | sub("^.* - "; "")) else null end)}))}' <<<"$raw" | tr -d '\r')" \

@@ -139,14 +139,18 @@ Started: 2026-12-09T08:00:00Z
 - [x] o/r#5 Export retry - moved to ready
 - [ ] o/r#6 Import'
 b2='Run kind: implement\n- [ ] o/r#1 One'
-jq -n --arg b1 "$(printf '%b' "$body1")" --arg b2 "$(printf '%b' "$b2")" '[{number:70,title:"Refine run 2026-12-09",updated_at:"2026-12-09T09:00:00Z",body:$b1},{number:71,title:"Implement run 2026-12-08",updated_at:"2026-12-09T01:00:00Z",body:$b2},{number:72,title:"a PR",pull_request:{},updated_at:"2026-12-09T01:00:00Z",body:""}]' > "$STUB_DIR/runs.json"
+jq -n --arg b1 "$(printf '%b' "$body1")" --arg b2 "$(printf '%b' "$b2")" '[{number:70,title:"Refine run 2026-12-09",updated_at:"2026-12-09T09:00:00Z",body:$b1},{number:71,title:"Implement run 2026-12-08",updated_at:"2026-12-09T09:30:00Z",body:$b2},{number:72,title:"a PR",pull_request:{},updated_at:"2026-12-09T01:00:00Z",body:""}]' > "$STUB_DIR/runs.json"
+# Own writes: #70 commented at 09:00 (fresh); #71 last wrote at 01:00 while its updated_at is bumped to 09:30 by a label
+# (optivem/claude-skills#686), so it is stale.
+echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-09T08:00:00Z","lastEditedAt":null,"comments":{"nodes":[{"createdAt":"2026-12-09T09:00:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-70.json"
+echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-08T22:00:00Z","lastEditedAt":"2026-12-09T01:00:00Z","comments":{"nodes":[]}}}}}' > "$STUB_DIR/write-71.json"
 export RUN_TICKET_NOW="$(date -u -d 2026-12-09T10:00:00Z +%s)"
 run runs --json
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "one query for the list" "$([ "$(grep -c 'state=open&labels=run' "$STUB_DIR/calls")" -eq 1 ]; echo $?)"
 ok "two runs, the PR dropped" "$([ "$(wc -l <<<"$out")" -eq 2 ]; echo $?)"
 ok "fresh run (1h, default 2h): not stale, with its checklist" "$(jq -e -s '.[0] | .ref == "o/r#70" and .kind == "refine" and .session == "s" and .computer == "pc" and .age_hours == 1 and .stale == false and .ticked == 1 and .total == 2 and .items[0].outcome == "moved to ready" and .items[0].done == true and .items[1].done == false' <<<"$out" >/dev/null; echo $?)"
-ok "run with no update for 9h: stale" "$(jq -e -s '.[1] | .ref == "o/r#71" and .stale == true and .age_hours == 9' <<<"$out" >/dev/null; echo $?)"
+ok "run with no own write for 9h (updated_at bumped by a label to 30 min ago): stale" "$(jq -e -s '.[1] | .ref == "o/r#71" and .stale == true and .age_hours == 9 and .updated_at == "2026-12-09T09:30:00Z" and .last_write == "2026-12-09T01:00:00Z"' <<<"$out" >/dev/null; echo $?)"
 run runs --json --stale-hours 0
 ok "--stale-hours 0: the 1h run is stale too" "$(jq -e -s 'all(.stale)' <<<"$out" >/dev/null; echo $?)"
 printf '{"runStaleHours":24}' > "$HOME/.claude/optivem.json"
