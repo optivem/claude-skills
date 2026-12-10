@@ -7,9 +7,21 @@
 # The lock is the file optivem.lock/pid, created with bash's noclobber (an exclusive create done by bash itself),
 # never mkdir's exit code: uutils coreutils' mkdir (Ubuntu 26.04) also succeeds when another process created the
 # directory at the same moment, so two runs held the lock at once (optivem/claude-skills#251).
+# The clone's owner marker (optivem/claude-skills#587): <git dir>/optivem-owner, written by `claimed.sh --own` for an
+# implement run whose workers own the clone (line 1 who, line 2 the epoch it was set). lock() tells every commit and
+# sync of another session (OPTIVEM_OWNER unset or different) which run owns the clone, on stderr; it never refuses.
+owner_note() {
+  local gd f who since
+  gd="$(cd "$d" && cd "$(git rev-parse --git-common-dir)" && pwd)" 2>/dev/null || return 0
+  f="$gd/optivem-owner"; [ -f "$f" ] || return 0
+  who="$(sed -n 1p "$f" | tr -d '\r')"; since="$(sed -n 2p "$f" | tr -d '\r')"
+  [ -n "$who" ] && [ "$who" != "${OPTIVEM_OWNER:-}" ] || return 0
+  echo "optivem: this clone is owned by $who ($(( ($(date +%s) - ${since:-0}) / 60 )) min ago): unless that is your run, commit only your own files or wait for it (claimed.sh --owner), or work elsewhere" >&2
+}
 lock_dir=""
 lock() {
   local gd start pid
+  owner_note
   gd="$(cd "$d" && cd "$(git rev-parse --git-common-dir)" && pwd)" || return 0
   lock_dir="$gd/optivem.lock"; start="$(date +%s)"
   until mkdir -p "$lock_dir" 2>/dev/null && (set -C; echo "$$" >"$lock_dir/pid") 2>/dev/null; do

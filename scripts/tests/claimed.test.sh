@@ -43,5 +43,29 @@ out="$(run o/r#8)"
 check "a tracked change next to the untracked file: still an FYI" '[[ "$out" == fyi* ]]'
 g checkout -q -- a.txt
 
+# The clone's owner marker (optivem/claude-skills#587): --own, --owner, --release, a stale marker, and lock.sh's note.
+export HOME="$tmp/home"; mkdir -p "$HOME"   # runStaleHours from the plugin defaults (6), not the real settings
+own() { bash "$scripts/claimed.sh" "$@" -C "$tmp/r" 2>&1; }
+out="$(own --owner)"; check "no marker is free" '[ "$out" = free ]'
+out="$(own --own "implement run o/hq#1")"; rc=$?
+check "--own marks the clone" '[ "$rc" -eq 0 ] && [ "$out" = "owned implement run o/hq#1" ] && [ -f "$tmp/r/.git/optivem-owner" ]'
+out="$(own --owner)"; check "--owner names the run" '[[ "$out" == "owner implement run o/hq#1 ("* ]]'
+out="$(own --own "implement run o/hq#2")"; rc=$?
+check "another run can't take a live marker (exit 3, names the owner)" '[ "$rc" -eq 3 ] && [[ "$out" == "taken implement run o/hq#1"* ]]'
+out="$(own --release "implement run o/hq#2")"; rc=$?
+check "another run can't release it" '[ "$rc" -eq 3 ] && [ -f "$tmp/r/.git/optivem-owner" ]'
+out="$( (d="$tmp/r"; . "$scripts/lock.sh"; owner_note) 2>&1)"
+check "lock.sh tells another session which run owns the clone" '[[ "$out" == *"owned by implement run o/hq#1"* ]]'
+out="$( (d="$tmp/r"; . "$scripts/lock.sh"; OPTIVEM_OWNER="implement run o/hq#1" owner_note) 2>&1)"
+check "lock.sh says nothing to the owning run" '[ -z "$out" ]'
+out="$(own --release "implement run o/hq#1")"; check "the owner releases it" '[ "$out" = released ] && [ ! -f "$tmp/r/.git/optivem-owner" ]'
+out="$( (d="$tmp/r"; . "$scripts/lock.sh"; owner_note) 2>&1)"; check "no note without a marker" '[ -z "$out" ]'
+printf 'implement run o/hq#1\n%s\n' "$(( $(date +%s) - 7 * 3600 ))" > "$tmp/r/.git/optivem-owner"
+out="$(own --owner)"; check "a marker older than runStaleHours is stale" '[[ "$out" == "stale implement run o/hq#1"* ]]'
+out="$(own --own "implement run o/hq#2")"; rc=$?
+check "a stale marker is taken over" '[ "$rc" -eq 0 ] && [[ "$out" == *"took over a stale marker of implement run o/hq#1"* ]]'
+out="$(own --own)"; rc=$?; check "--own without who is a usage error" '[ "$rc" -eq 2 ]'
+out="$(own --owner o/r#1)"; rc=$?; check "--owner with a ref is a usage error" '[ "$rc" -eq 2 ]'
+
 echo "claimed.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
