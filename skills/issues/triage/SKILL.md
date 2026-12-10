@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 Sort the backlog: triage **every open issue** of a repo, whether or not it has a board: classify each as done, obsolete, duplicate/merge, or still-valid by comparing against current repo state, then close each **proven done** one (a commit naming it and every Done-when line shown met: implement's **Auto-close** bar) as a default, with the evidence in the closing comment, ask before closing each other done, obsolete or duplicate one (with the evidence and a recommended answer) and set priorities (a default). Triage closes no other ticket without the user's approval. Its own command: a full pass costs about 1k tokens per open issue and runs weekly (or unattended); a pass in between re-reads only what changed since the last pass, so it is cheap and fine to run before each `/optivem:refine`. Triage never moves a ticket to the ready queue: only `/optivem:refine` does, taking the top-priority backlog tickets this sets. The one exception is a stale in-progress ticket (Process step 14), which goes back where it came from.
 
-Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys). Questions follow `/optivem:refine`'s rules (`${CLAUDE_SKILL_DIR}/../refine/SKILL.md`: **Always surface a recommended answer**, **Ask one by one**); the report, defaults and plugin gaps follow the [shared rules](../shared-rules.md) (**Report format**, **Stage prefix and Next line**, **Defaults, not questions**, **Decision tickets**, **Human tickets**, **Plugin gaps**).
+Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys). Questions follow `/optivem:refine`'s rules (`${CLAUDE_SKILL_DIR}/../refine/SKILL.md`: **Always surface a recommended answer**, **Ask one by one**); the report, defaults and plugin gaps follow the [shared rules](../shared-rules.md) (**Report format**, **Stage prefix and Next line**, **Defaults, not questions**, **Decision tickets**, **Human tickets**, **No watch tickets**, **Plugin gaps**).
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is named once at the top of the output and this skill goes on with the loaded copy).
 
@@ -56,6 +56,7 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
    - **duplicate/merge**: overlaps with another issue. Name the other issue number and what to merge into what.
    - **still-valid**: work remains. One-line reason.
    - **unclear**: body is too vague to judge, or you'd need to ask the user. List the question.
+   - **watch**: kept open only to watch for a recurrence, its fix shipped or nothing left but to wait ([shared rules](../shared-rules.md) → **No watch tickets**): closed as not planned, a default, with the *refile if it recurs* comment. Never a `deferred`, `human` or decision ticket.
 5. **Be conservative with "done" and "obsolete".** A missing keyword is not proof of absence: check multiple spellings, synonyms, and related paths before concluding. If in doubt, mark **unclear**, not done.
 6. **Leftover plans.** In the target repo's clone, list `plans/<N>-*.md` files (skip names that don't start with a number) whose issue #N is not in the open-issue list from step 1 (so it is closed; no extra `gh` call). Plans of issues closed in this run count too.
 7. **Duplicate detection.** After classifying individually, do one pass looking for overlaps across the full list, especially issues filed months apart that describe the same thing.
@@ -88,7 +89,7 @@ A single markdown report with these sections:
 - Total open: N (every open issue, deferred backlog ones included)
 - Deferred (not shown): N
 - In flight, left to implement: N — #NN <title>, #MM <title> (not triaged, Process step 2; also under FYI)
-- Done: N   Code done, live check left: N   Obsolete: N   Duplicate: N   Still-valid: N   Unclear: N (a deferred backlog issue counts in "Total open" and "Deferred (not shown)", and an in-flight one in "Total open" and "In flight", never in Still-valid or Unclear: no double count; one found done, obsolete or duplicate counts in that bucket, not in "Deferred (not shown)")
+- Done: N   Code done, live check left: N   Obsolete: N   Duplicate: N   Watch: N   Still-valid: N   Unclear: N (a deferred backlog issue counts in "Total open" and "Deferred (not shown)", and an in-flight one in "Total open" and "In flight", never in Still-valid or Unclear: no double count; one found done, obsolete or duplicate counts in that bucket, not in "Deferred (not shown)")
 
 ## Done, proven (closed by default: a commit naming it, every Done-when line met)
 - #NN — <title> — <sha> — <each Done-when line: its evidence>
@@ -104,6 +105,9 @@ A single markdown report with these sections:
 
 ## Duplicate / Merge (close: ask, with the overlap)
 - #NN — <title> → merge into #MM — <title of #MM> — <what overlaps>
+
+## Watch (closed by default as not planned: refile if it recurs)
+- #NN — <title> — <what it waits for: a recurrence>
 
 ## Still-valid (keep open)
 - #NN — <title> — P<n> (proposed | kept) — <one-line reason>
@@ -150,7 +154,7 @@ Keep each bullet to one line. Do not pad. Every bullet names its ticket with its
 
 ## Apply
 
-**Defaults** (not asked, listed in the report): the proven-done closes, the live-check splits (creating the `human` child, not closing the code ticket), the `decision` and `human` labels, creating missing plugin labels, priority labels (drift included), re-pointing or removing stale blockers, returning stale in-progress tickets, and deleting leftover plans (listed under FYI). A decision ticket (label `decision` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for refine's decision queue (`/optivem:refine`). **Every other close is asked**: triage closes a ticket that is not proven done only after the user's yes to its question.
+**Defaults** (not asked, listed in the report): the proven-done closes, the watch closes, the live-check splits (creating the `human` child, not closing the code ticket), the `decision` and `human` labels, creating missing plugin labels, priority labels (drift included), re-pointing or removing stale blockers, returning stale in-progress tickets, and deleting leftover plans (listed under FYI). A decision ticket (label `decision` or a `Decide:` title) is never closed, commented or moved by triage: one found done, obsolete or a duplicate gets that finding in the report, for refine's decision queue (`/optivem:refine`). **Every other close is asked**: triage closes a ticket that is not proven done only after the user's yes to its question.
 
 Apply the defaults and the approved rest (a proven-done close as a default, also in `--unattended`; any other close only with its yes, none in `--unattended`):
 
@@ -159,6 +163,7 @@ Close = write the comment to a file, then `bash "$S/close.sh" <repo>#<N> <commen
 - **Done**: reason `completed`, comment `Done: <evidence>`; a proven-done close (a default) puts the whole proof in it: `Done in <sha>. <each Done-when line>: <its evidence>.`
 - **Obsolete, not for now, or Defer permanently** (the user's answer): reason `not_planned`, comment `<why>` (one line; for a deferral: `Deferred permanently: <why>`).
 - **Deferred review** (the user's answer per ticket): *Keep deferred*: nothing. *Un-defer*: `bash "$S/issue.sh" unlabel <repo>#<N> deferred`, then `bash "$PRI" -C <target clone dir> set <repo>#<N> P<n>` (the ticket stays in the backlog, for refine). *Close as not planned*: reason `not_planned`, comment `Deferred permanently: <why>`.
+- **Watch** (a default): reason `not_planned`, comment `Closed: no watch tickets (optivem/claude-skills#629). Refile as a new Bug if it recurs, with its fresh evidence.`
 - **Duplicate**: reason `not_planned`, comment `Duplicate of <owner/repo>#M`, after merging any missing detail into #M (done only once the close is approved).
 - **Code done, live check left**: create the live check as its own ticket, `bash "$S/issue.sh" create <repo> "Check live: <what>" <file> human` (body: the check's steps and its Done when, `Split from <repo>#<N>`), link it, `bash "$S/link.sh" sub-issue <repo>#<N> <repo>#<child>`, then, once the user approved it, close the code ticket as **Done** with the comment `Code done: <evidence>. The live check continues in <repo>#<child>.` The child stays open and linked until the user confirms it (`/optivem:unblock`).
 - **Stale blocker** (the one exception to "triage never edits issue text"): with a replacement #R, add the new link first (`bash "$S/link.sh" blocked-by <repo>#<N> <repo-of-R>#<R>`), then remove the old (`bash "$S/link.sh" unblock <repo>#<N> <blocker-ref>`); rewrite only the line of the body naming the old blocker (`waits on #OLD` becomes `waits on #R`; `bash "$S/issue.sh" set-body <repo>#<N> <file>`, the rest of the body unchanged) and comment `Blocker <old> was closed (<evidence>); now waits on <new>`. Without a replacement (closed as completed): `unblock` only, with the same comment. List each under FYI with the evidence. Keep the text and the link in agreement: if either call fails, report it under Needs your attention.
@@ -171,9 +176,9 @@ Closed issues move to the done status through the board's "Item closed" workflow
 
 ## Rules
 
-- Never close a ticket without the user's approval, except a proven-done one (a default, also `--unattended`); `--unattended` closes nothing else.
+- Never close a ticket without the user's approval, except a proven-done or a watch one (a default, also `--unattended`); `--unattended` closes nothing else.
 - Never touch an in-flight ticket (Process step 2).
-- Read-only until Apply. Then run only the approved closes (with their closing comment), duplicate merges, live-check splits (the `human` child and its sub-issue link), stale-blocker re-points, plan deletions, label creation, `decision`, `human` and priority labels, the return of stale in-progress tickets, and the answered deferred review (removing `deferred` and setting a priority, or the close). Triage moves no other Status. Never add other comments, edit other bodies (except the one blocker line of a stale blocker) or change other labels.
+- Read-only until Apply. Then run only the approved closes and the default ones (with their closing comment), duplicate merges, live-check splits (the `human` child and its sub-issue link), stale-blocker re-points, plan deletions, label creation, `decision`, `human` and priority labels, the return of stale in-progress tickets, and the answered deferred review (removing `deferred` and setting a priority, or the close). Triage moves no other Status. Never add other comments, edit other bodies (except the one blocker line of a stale blocker) or change other labels.
 - Never use `gh api` to read external repo file contents. Use local clones under the workspace root.
 - Do not create plan files or intermediate docs. Return the report inline.
 

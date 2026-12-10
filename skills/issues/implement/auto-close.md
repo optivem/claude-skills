@@ -10,6 +10,8 @@ printf '%s\n' "Done in <sha(s)>, released in v<version>." > <scratchpad>/close-<
 bash "$S/close.sh" <owner/repo>#<N> <scratchpad>/close-<N>.md
 ```
 
+**Watch tickets** ([shared rules](../shared-rules.md) → **No watch tickets**, optivem/claude-skills#629): a ticket in scope found open only to watch for a recurrence (a shipped one or a ready one alike) is closed as a default, reason `not_planned`, with the comment `Closed: no watch tickets (optivem/claude-skills#629). Refile as a new Bug if it recurs, with its fresh evidence.` (`bash "$S/close.sh" <owner/repo>#<N> <file> --reason not_planned`), listed under FYI; never a `deferred`, `human` or decision ticket. Implement never leaves a ticket open, `stuck` or in progress to watch for a recurrence.
+
 **Close denied** (a permission refusal, or a denial-log line for it): the ticket stays open; list it under **Needs your attention** with the ready-to-run command (`bash "<absolute path of $S>/close.sh" <owner/repo>#<N> <file>`, the comment text beside it) and the fix (docs/how-it-works.md → Allow the commit, sync and close scripts). Never defer a finished ticket for it.
 
 If the board has an "Item closed" workflow it moves the item to the done status; if it still shows it active, set it to `statuses.done` yourself. In label mode `close.sh` swaps the `status:` label to `statuses.done` itself, so no closed ticket keeps `status: in-progress` (no board and no labels: skip). List each close under FYI.
