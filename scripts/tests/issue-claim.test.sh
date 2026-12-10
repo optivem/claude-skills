@@ -3,7 +3,8 @@
 # the issue's assignees, native status, claim comments and events. Covers a free ticket, an already assigned or
 # in-progress one (exit 4), a rival claim posted first (only one wins), two concurrent claims (exactly one wins),
 # a stale claim comment (older than the last unassignment) that never wins, a re-claim by the same run, and a
-# pipeline Bug assigned only by its filer, which counts as unclaimed (optivem/claude-skills#636).
+# pipeline Bug assigned only by its filer, which counts as unclaimed (optivem/claude-skills#636), and an In progress
+# ticket marked only by this run's own `In run` comment, which a retry takes (optivem/claude-skills#658).
 # No network. Run: bash scripts/tests/issue-claim.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -69,6 +70,19 @@ ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "no assignment, no comment
 
 case="native status In progress"; reset; echo 'In progress' > "$STUB_DIR/status"; run --run r1
 ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "says in progress" "$([[ "$err" == *"already in progress"* ]]; echo $?)"
+
+# A stray In progress left by this run after a failed claim (optivem/claude-skills#658): its own `In run` marker only.
+case="own stray marker"; reset; echo 'In progress' > "$STUB_DIR/status"
+echo '[{"id":1,"user":{"login":"me"},"body":"In run o/home#9\n\nmore","created_at":"2026-01-01T00:00:00Z"}]' > "$STUB_DIR/comments"
+run --run o/home#9
+ok "exit 0, claimed (got $rc: $err)" "$rc"; ok "says it is this run's own marker" "$([[ "$err" == *"only this run's own marker"* ]]; echo $?)"
+ok "assigned, claim comment posted" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null && [ "$(claims)" = 1 ]; echo $?)"
+case="another run's marker"; reset; echo 'In progress' > "$STUB_DIR/status"
+echo '[{"id":1,"user":{"login":"me"},"body":"In run o/home#8","created_at":"2026-01-01T00:00:00Z"}]' > "$STUB_DIR/comments"
+run --run o/home#9; ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
+case="own marker but assigned"; reset; echo 'In progress' > "$STUB_DIR/status"; echo '["other"]' > "$STUB_DIR/assignees"
+echo '[{"id":1,"user":{"login":"me"},"body":"In run o/home#9","created_at":"2026-01-01T00:00:00Z"}]' > "$STUB_DIR/comments"
+run --run o/home#9; ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
 
 case="native status In review"; reset; echo 'In review' > "$STUB_DIR/status"; run --run r1
 ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"

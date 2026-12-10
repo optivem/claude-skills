@@ -16,7 +16,9 @@
 #                                            (optivem/claude-skills#555): exit 4 `taken` when the ticket is already
 #                                            assigned (to anyone, this login too) or in progress (its native status
 #                                            In progress or In review), except a pipeline Bug assigned only by its
-#                                            filer with no live claim comment (unclaimed, #636); else it assigns, posts an
+#                                            filer with no live claim comment (unclaimed, #636), and an In progress one
+#                                            with no assignee and no live claim whose latest `In run <ref>` comment names
+#                                            <id> (this run's own status move after a failed claim, #658); else it assigns, posts an
 #                                            `optivem-claim: run <id>` comment, waits OPTIVEM_CLAIM_DELAY seconds
 #                                            (default 3) and re-reads: the earliest live claim comment wins, a later one
 #                                            deletes its comment, unassigns (unless the winner is the same login) and
@@ -43,7 +45,7 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,43p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 [ $# -ge 2 ] || usage
@@ -76,6 +78,15 @@ filer_assigned() {
     grep -qxF "$a $2" <<<"$ev" || return 1
   done <<<"$1"
 }
+# True when $repo#$num's latest `In run <ref>` comment (run-ticket.sh comment) names run $1: the ticket's In progress
+# status is this run's own stray marker, left by a status move after a claim that failed (optivem/claude-skills#658).
+own_marker() {
+  local last
+  last="$(ghs api --paginate "repos/$repo/issues/$num/comments" \
+    --jq '.[] | select((.body // "") | startswith("In run ")) | .body | split("\n")[0]' | tr -d '\r' | tail -n 1)" \
+    || die "could not read the comments of $repo#$num"
+  [ -n "$last" ] && [ "$last" = "In run $1" ]
+}
 claim() {
   local run="${OPTIVEM_RUN_ID:-}" login j who inprog st mine first claims
   while [ $# -gt 0 ]; do case "$1" in --run) [ -n "${2:-}" ] || usage; run="$2"; shift 2 ;; *) usage ;; esac; done
@@ -95,6 +106,10 @@ claim() {
     if [ "$inprog" = 0 ] && [ -z "$claims" ] && [ "$(jqr .pbug <<<"$j")" = true ] \
       && filer_assigned "$(jqr '.assignees[]' <<<"$j")" "$(jqr .author <<<"$j")"; then
       echo "optivem: $repo#$num is assigned to $who by its filer only (a pipeline Bug, no claim): claiming it" >&2
+    # In progress with no assignee and no live claim, marked by this run's own `In run` comment: a status move left
+    # by this run after its claim failed (e.g. HTTP 503); the retry takes it (optivem/claude-skills#658).
+    elif [ -z "$who" ] && [ -z "$claims" ] && own_marker "$run"; then
+      echo "optivem: $repo#$num is in progress with only this run's own marker (no claim comment, no assignee): claiming it" >&2
     else
       [ -z "$who" ] || taken "assigned to $who"
       taken "already in progress"
