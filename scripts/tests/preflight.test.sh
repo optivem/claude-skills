@@ -382,6 +382,20 @@ out="$(bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
 check "a live run's push hold: an info line, no warn" 'grep -q "^info push-hold a/b: pushes held by implement run o/hq#1 (a live run" <<<"$out" && ! grep -q "^warn push-hold" <<<"$out"'
 rm -f "$up/.git/optivem-push-hold" "$up/.git/optivem-owner"
 
+# jq 1.7+ (optivem/claude-skills#612): a jq 1.6 that can't parse a date (as on Windows) is a warn line with the upgrade
+# command; the jq running the tests (1.7+) gives no jq line.
+check "jq 1.7+: no jq line" '! grep -q "^warn jq:" <<<"$out"'
+realjq="$(command -v jq)"; mkdir -p "$tmp/oldjq"
+cat > "$tmp/oldjq/jq" <<SH
+#!/usr/bin/env bash
+[ "\$1" = --version ] && { echo jq-1.6; exit 0; }
+case "\$*" in *fromdateiso8601*) echo "jq: error: fromdateiso8601/0 is not implemented on this platform" >&2; exit 5 ;; esac
+exec "$realjq" "\$@"
+SH
+chmod +x "$tmp/oldjq/jq"
+out="$(PATH="$tmp/oldjq:$PATH" bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
+check "jq 1.6: one warn jq line with the version, the date failure and the upgrade command" '[ "$(grep -c "^warn jq:" <<<"$out")" -eq 1 ] && grep -q "^warn jq: jq-1.6 is installed and can.t parse a date (needs jq 1.7 or later); fix: .*choco upgrade jq -y.*winget install jqlang.jq" <<<"$out"'
+
 # Branch ruleset (optivem/claude-skills#357): a public trunk-based repo without the ruleset gets a warn line with the fix;
 # present: ok; private: an info line (ruleset.sh's own, no warn); a failed check: an info line naming it, never silent.
 cat > "$tmp/bin/gh" <<'SH'

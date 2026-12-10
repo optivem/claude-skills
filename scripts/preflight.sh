@@ -45,6 +45,7 @@
 # commit: the run's first push would send them too, optivem/claude-skills#351),
 # a push hold (sync.sh --hold) that no live run owns (no fresh owner marker of the same run: `warn push-hold` with the
 # sync.sh --release fix; a live run's hold: `info`, optivem/claude-skills#606),
+# jq older than 1.7 or unable to parse a date (`warn jq` with the upgrade command, optivem/claude-skills#612),
 # the commands the repo's gate source names (`repo-rules.sh --check-gate`: a missing script or tool is `warn gate`, optivem/claude-skills#516),
 # that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
 # that a custom commitCommand lists --no-push and --files-only in its `--help` (`warn commitCommand`, optivem/claude-skills#573),
@@ -380,6 +381,20 @@ case "$(sed -n 's/^status=//p' <<<"$v")" in
 esac
 
 for t in gh jq git; do command -v "$t" >/dev/null 2>&1 || fail "tool: $t is not installed"; done
+
+# jq 1.7+ (optivem/claude-skills#612): jq 1.6 (what Chocolatey still installs on Windows) can't parse dates there
+# (`fromdateiso8601`: "not implemented on this platform"), which breaks every date check with no hint of the cause.
+if command -v jq >/dev/null 2>&1; then
+  jqv="$(jq --version 2>/dev/null | tr -d '\r')"; jqn="${jqv#jq-}"
+  jq_old=false
+  if [[ "$jqn" =~ ^([0-9]+)\.([0-9]+) ]]; then
+    { [ "${BASH_REMATCH[1]}" -lt 1 ] || { [ "${BASH_REMATCH[1]}" -eq 1 ] && [ "${BASH_REMATCH[2]}" -lt 7 ]; }; } && jq_old=true
+  fi
+  jq_date=true; [ "$(jq -n '"2020-01-02T03:04:05Z" | fromdateiso8601' 2>/dev/null | tr -d '\r')" = 1577934245 ] || jq_date=false
+  if $jq_old || ! $jq_date; then
+    warn "jq: ${jqv:-an unknown version} is installed$($jq_date || echo " and can't parse a date") (needs jq 1.7 or later); fix: on Windows, choco upgrade jq -y in an elevated shell, or remove the Chocolatey copy and winget install jqlang.jq; elsewhere, install jq 1.7+ from https://jqlang.org/download/"
+  fi
+fi
 
 # Settings files.
 check_settings() {
