@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/next-refine.sh (optivem/claude-skills#367) with board.sh and priority.sh stubbed
 # (OPTIVEM_BOARD_SH, OPTIVEM_PRIORITY_SH): workable only, priority then oldest, the --top and refineLimit cut, the
-# priority fallback on board exit 3/4/5, a failing script is an error, and the first pass that drops split parents and
+# priority fallback on board exit 5, a failing script is an error, and the first pass that drops split parents and
 # blocked tickets (transitively) before the cut, with gh stubbed on PATH (optivem/claude-skills#437). No network. Run: bash scripts/tests/next-refine.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -84,12 +84,12 @@ echo '{"refineLimit": 3}' > "$repo/.claude/optivem.json"
 run; rc_is 0 "refineLimit"; want "refineLimit 3 cuts" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two\no/r#6${tab}P1${tab}six"
 run --top 1; want "--top overrides refineLimit" "o/r#4${tab}P0${tab}four"
 rm "$repo/.claude/optivem.json"
-for rcb in 3 4 5; do
+for rcb in 5; do
   STUB_BOARD_RC=$rcb run; rc_is 0 "board exit $rcb falls back"
   want "board exit $rcb: open-list, ref from the origin" "o/r#8${tab}P0${tab}eight\no/r#7${tab}P1${tab}seven"
 done
 STUB_BOARD_RC=1 run; rc_is 1 "board error"
-STUB_BOARD_RC=4 STUB_PRIORITY_RC=1 run; rc_is 1 "fallback error"
+STUB_BOARD_RC=5 STUB_PRIORITY_RC=1 run; rc_is 1 "fallback error"
 run --top 0; rc_is 2 "--top 0"
 run --top x; rc_is 2 "--top x"
 # First pass: #2 is a split parent, #6 is blocked by an open issue outside the run, #1 by #6 (itself dropped), #5 by #4
@@ -144,7 +144,7 @@ run --to-target; rc_is 0 "full queue"; want "full queue prints nothing" ""
 grep -q "ready queue full (4 of 4)" "$tmp/err" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: full queue says so on stderr, got: $(cat "$tmp/err")"; }
 [ ! -f "$STUB_DIR/board.args" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: full queue must not list the backlog"; }
 rm -f "$STUB_DIR/gh-fail" "$repo/.claude/optivem.json"
-STUB_READY_RC=4 run --to-target; rc_is 0 "--to-target with no board"; want "no board: the cut is readyTarget" "o/r#4${tab}P0${tab}four
+STUB_READY_RC=5 run --to-target; rc_is 0 "--to-target with the repo not attached"; want "not attached: the cut is readyTarget" "o/r#4${tab}P0${tab}four
 o/r#5${tab}P2${tab}five"
 STUB_READY_RC=1 run --to-target; rc_is 1 "a failed ready count is an error"
 echo '{"readyTarget": 0}' > "$repo/.claude/optivem.json"; run --to-target; rc_is 1 "readyTarget 0 is an error"; rm "$repo/.claude/optivem.json"

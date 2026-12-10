@@ -3,7 +3,7 @@
 #
 # Usage: in-progress.sh [-C <clone>] [--tracking <owner/repo|none>] [--ending <owner/repo#N>] [--recent <hours>]
 #                       [--me <login>] [--apply]
-#   -C <clone>          the clone whose board or status labels are read (default: the current directory)
+#   -C <clone>          the clone whose ticket statuses are read (default: the current directory)
 #   --tracking <repo>   where `Implement run` tracking issues live (default: the homeRepo setting; null: the
 #                       clone's repo; none: no tracking issues)
 #   --ending <ref>      the tracking issue of the run that is handing back now: its unticked tickets are no longer
@@ -44,7 +44,7 @@
 #                                             ready ticket; an assignment with no run claim is the user's and is not listed
 # With --apply each stale-ready line is followed by `unassigned <ref>` (it stays in Ready); each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
 #
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 3/4/5 as board.sh (opted out, no board, unreachable: nothing checked).
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 as board.sh (the repo isn't attached to this session: nothing checked).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests/in-progress.test.sh

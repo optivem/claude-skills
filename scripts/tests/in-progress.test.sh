@@ -138,9 +138,9 @@ case="no tracking issues"
 out="$(bash "$scripts/in-progress.sh" -C "$tmp/clone" --tracking none --me me 2>&1 | tr -d '\r')"
 ok "an unheld ticket is stale" "$(has 'stale o/r#1 ready - no running implement run holds it - T1')"
 
-case="no board"
-echo 4 > "$STUB_DIR/rc"; run
-ok "board exit passed on" "$([ "$rc" = 4 ]; echo $?)"
+case="repo not attached"
+echo 5 > "$STUB_DIR/rc"; run
+ok "board exit passed on" "$([ "$rc" = 5 ]; echo $?)"
 rm -f "$STUB_DIR/rc"
 
 case="staleInProgressHours setting (optivem/claude-skills#548)"

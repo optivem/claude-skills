@@ -7,8 +7,7 @@
 #              was opened since the last pass (its anchor); issues opened by an outside account don't count
 #   refine     the ready queue is below the readyTarget setting and the backlog has workable tickets
 #              (next-refine.sh --to-target prints at least one)
-#   implement  the ready queue has a workable ticket (board.sh list ready --json); with no board (board exit 3 or 4)
-#              a workable open issue (priority.sh open-list), as /optivem:implement then works the open list
+#   implement  the ready queue has a workable ticket (board.sh list ready --json)
 #   -C <clone> the clone (default: the current directory)
 #   --skip <refs>  implement only: refs (owner/repo#N, or a bare number) pre-work skipped; they don't count as workable
 #   units      a ticket's verification gate for its changed files (optivem/claude-skills#580): the repo's gateUnits
@@ -16,7 +15,7 @@
 #              (settings order, each once), or one `full <why>` line when gateUnits is empty or a file matches no unit:
 #              then the repo's full gate runs. Exit 0 printed, 2 bad arguments, 3 an error.
 # Prints one line saying why. Exit codes: 0 the loop has work, 1 it has none, 2 bad arguments, 3 an error (a script
-# or gh call failed, or the board can't be reached: exit 5): never read as "no work".
+# or gh call failed, or the repo isn't attached: board.sh exit 5): never read as "no work".
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -97,8 +96,7 @@ case "$loop" in
     out="$(bash "$board_sh" -C "$dir" list ready --json)"; rc=$?
     case "$rc" in
       0) src="the ready queue" ;;
-      3|4) out="$(bash "$priority_sh" -C "$dir" open-list)" || fail "could not list the open issues (priority.sh open-list failed)"; src="the open issues (no board)" ;;
-      5) fail "the board can't be reached from here (board.sh exit 5)" ;;
+      5) fail "the repo isn't attached to this session (board.sh exit 5)" ;;
       *) fail "could not list the ready queue (board.sh exit $rc)" ;;
     esac
     n="$(tr -d '\r' <<<"$out" | jq -s --arg skip "$skip" '($skip | split(" ") | map(select(length > 0))) as $s

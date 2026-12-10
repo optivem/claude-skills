@@ -11,8 +11,8 @@
 #   --with-skipped  also print the dropped tickets, after the others, with a 4th column: "skipped: <reason>"
 #   --to-target only what is needed to fill the ready queue to the `readyTarget` setting (optivem/claude-skills#489):
 #               the cut is readyTarget minus the ready count (`board.sh list ready`; a smaller --top or refineLimit
-#               wins). A full queue prints nothing and reads no ticket (stderr: "ready queue full (N of T)"). With
-#               no board (exit 3, 4 or 5) the ready queue can't be counted: the cut is readyTarget.
+#               wins). A full queue prints nothing and reads no ticket (stderr: "ready queue full (N of T)"). When
+#               the repo isn't attached (board.sh exit 5) the ready queue can't be counted: the cut is readyTarget.
 #   --skip-unchanged  (optivem/claude-skills#547) set aside the candidates whose title, body and comment count are the
 #               same as when refine last stored them (`fingerprints.sh unchanged --skill refine`; labels, assignees and
 #               status don't count; one `priority.sh open-list --body` read, no call per ticket). They skip the
@@ -20,8 +20,7 @@
 #               questions stored for them (a JSON array of {"s": "later|deferred|open", "t": text}). A list or
 #               fingerprint read that fails sets nothing aside (stderr says so).
 # Source: `board.sh list intake --json` (optivem/claude-skills#387: the Backlog issues plus the open issues with no
-# native status); when it exits 3, 4 or 5 (no board: opted out, none,
-# unreachable), `priority.sh open-list` instead, which has no status, so tickets
+# native status); when it exits 5 (repo not attached), `priority.sh open-list` instead, which has no status, so tickets
 # already refined are not dropped here. A ticket with unticked `## Open questions` items that no `## Decisions` line
 # answers waits for /optivem:unblock and is dropped (optivem/claude-skills#565).
 # Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title> (an unchanged one: + `unchanged` + its questions). None: no output, exit 0. Reasons:
@@ -65,7 +64,7 @@ if $totarget; then
   ready="$(bash "$board_sh" -C "$dir" list ready)"; rc=$?
   case "$rc" in
     0) n="$(tr -d '\r' <<<"$ready" | grep -c .)" ;;
-    3|4|5) n=0 ;;
+    5) n=0 ;;
     *) die "could not count the ready queue (board.sh exit $rc)" ;;
   esac
   room=$((target - n))
@@ -76,7 +75,7 @@ fi
 out="$(bash "$board_sh" -C "$dir" list intake --json)"; rc=$?
 case "$rc" in
   0) ;;
-  3|4|5) out="$(bash "$priority_sh" -C "$dir" open-list)" || die "could not list the open issues (priority.sh open-list failed); the board gave exit $rc" ;;
+  5) out="$(bash "$priority_sh" -C "$dir" open-list)" || die "could not list the open issues (priority.sh open-list failed); the board gave exit $rc" ;;
   *) die "could not list the backlog and the no-status items (board.sh exit $rc)" ;;
 esac
 out="$(tr -d '\r' <<<"$out")"
