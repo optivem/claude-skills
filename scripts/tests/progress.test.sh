@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/progress.sh (optivem/claude-skills#452, #428): the Verdict line (done count, time left, pace or
+# Tests for scripts/progress.sh (optivem/claude-skills#452, #428, #651): the Verdict line (done count, lane-aware time
+# left: parallel lanes take the max, sequential batches add up, per-ticket starts, the committed status; pace or
 # stalled), the Source line, Needs your attention, the Now block, the table (lane first, blank on follow-on rows,
 # finished lanes collapsed above 15 tickets), the FYI line and no run in progress. No network.
 # Run: bash scripts/tests/progress.test.sh
@@ -15,9 +16,10 @@ row() { local IFS="$T"; echo "$*"; }
   row "" o/r#2 "Second" sonnet medium running 1600 "" - ""
   row "" o/r#3 "Third" sonnet big queued "" "" - ""
   row "scripts" o/r#4 "Fourth" opus small queued "" "" - ""; } >"$tmp/s1"
-# left = running(#2) + 2 queued = 3; pace = 600s * 3 = 30m
+# lane docs: #2 medium running 1m of 30m (28m 20s left) + #3 big 90m = 1h 58m; lane scripts: #4 small at the measured
+# small mean (10m); one batch, so the longest lane, plus the default 15m tail = 2h 13m
 out="$(bash "$scripts/progress.sh" "$tmp/s1" --now 1700 --source "this session (live)" --tracking o/h#9 --budget 40000)"
-check "verdict: 1 of 4 (25%), pace-based time left, on pace" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 1 of 4 done (25%), ~30m left, on pace"'
+check "verdict: 1 of 4 (25%), pace-based time left, on pace" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 1 of 4 done (25%), ~2h 13m left, on pace"'
 check "source line with the age of the newest update" 'grep -qx "Source: this session (live) · updated 1m ago" <<<"$out"'
 check "nothing blocked: Needs your attention: nothing" 'grep -qx "Needs your attention: nothing" <<<"$out"'
 check "Now block: the running ticket with lane, model, elapsed and estimate" 'grep -qx -- "- o/r#2 Second (lane: docs, sonnet), running 1m of ~30m" <<<"$out"'
@@ -27,7 +29,7 @@ check "finished row: elapsed 10m, tokens in k, sha" 'grep -qx "| docs | o/r#1 | 
 check "running row: elapsed to now, no tokens yet" 'grep -qx "|  | o/r#2 | Second | running | 1m |  |  |" <<<"$out"'
 check "FYI: tokens, per ticket, budget and tracking ref" 'grep -qx "FYI: 5k tokens so far, ~5k per ticket (budget ~40k). Tracking: o/h#9" <<<"$out"'
 out="$(bash "$scripts/progress.sh" "$tmp/s1" --now 1700 --summary)"
-check "--summary: only the Verdict line (optivem/claude-skills#544)" '[ "$out" = "Progress · Verdict: running, 1 of 4 done (25%), ~30m left, on pace" ]'
+check "--summary: only the Verdict line (optivem/claude-skills#544)" '[ "$out" = "Progress · Verdict: running, 1 of 4 done (25%), ~2h 13m left, on pace" ]'
 
 out="$(bash "$scripts/progress.sh" "$tmp/s1" --now 9000)"
 check "stale: no update for over 2x the running estimate gives stalled" 'head -1 <<<"$out" | grep -q ", stalled$"'
@@ -39,7 +41,39 @@ check "running past its estimate: slower than estimated" 'head -1 <<<"$out" | gr
   row "a" o/r#2 "Two" sonnet big queued "" "" - ""
   row "a" o/r#3 "Three" sonnet medium stuck "" "" - ""; } >"$tmp/s2"
 out="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5)"
-check "nothing finished: estimates (10m + 90m = 1h 40m)" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 0 of 3 done (0%), ~1h 40m left, on pace"'
+check "nothing finished: estimates (10m + 90m + 15m tail = 1h 55m)" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 0 of 3 done (0%), ~1h 55m left, on pace"'
+out2="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5 --tail 0 --summary)"
+check "--tail 0: no tail (1h 40m)" '[ "$out2" = "Progress · Verdict: running, 0 of 3 done (0%), ~1h 40m left, on pace" ]'
+
+# Lane-aware time left (optivem/claude-skills#651): two lanes of one batch run in parallel (the longest counts);
+# batches run one after another (they add up).
+{ row "a" o/r#1 "One" sonnet small queued "" "" - "" 1
+  row "" o/r#2 "Two" sonnet small queued "" "" - ""
+  row "b" o/r#3 "Three" sonnet big queued "" "" - "" 1; } >"$tmp/par"
+out="$(bash "$scripts/progress.sh" "$tmp/par" --now 5 --tail 0 --summary)"
+check "parallel lanes: the longest lane (90m), not the sum" '[ "$out" = "Progress · Verdict: running, 0 of 3 done (0%), ~1h 30m left, on pace" ]'
+sed 's/\t1$/\t2/' "$tmp/par" | awk -F'\t' -v OFS='\t' 'NR == 1 { $11 = 1 } 1' >"$tmp/seq"
+out="$(bash "$scripts/progress.sh" "$tmp/seq" --now 5 --tail 0 --summary)"
+check "sequential batches of one clone: lane times add up (20m + 90m)" '[ "$out" = "Progress · Verdict: running, 0 of 3 done (0%), ~1h 50m left, on pace" ]'
+
+# Per-ticket start: a lane's start stamped on every ticket; each one's elapsed time starts when the one before ended.
+{ row "a" o/r#1 "One" sonnet small done 1000 1420 - x1
+  row "" o/r#2 "Two" sonnet small done 1000 1840 - x2
+  row "" o/r#3 "Three" sonnet small queued "" "" - ""; } >"$tmp/per"
+out="$(bash "$scripts/progress.sh" "$tmp/per" --now 1900 --tail 0)"
+check "per-ticket start: the second ticket took 7m, not 14m" 'grep -qx "|  | o/r#2 | Two | done | 7m |  | x2 |" <<<"$out"'
+check "per-ticket start: the estimate is the measured small mean (7m)" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 2 of 3 done (66%), ~7m left, on pace"'
+
+# committed: local commit passed its gate, waiting for the clone's push: finished for the time left, shown as such.
+{ row "a" o/r#1 "One" sonnet small committed 1000 1600 2000 c1
+  row "" o/r#2 "Two" sonnet small queued "" "" - ""; } >"$tmp/com"
+out="$(bash "$scripts/progress.sh" "$tmp/com" --now 1700 --tail 0)"
+check "committed: counts as finished (1 of 2 done, 10m left)" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 1 of 2 done (50%), ~10m left, on pace"'
+check "committed: shown as committed in the table" 'grep -qx "| a | o/r#1 | One | committed | 10m | 2k | c1 |" <<<"$out"'
+sed 's/queued/committed/' "$tmp/com" >"$tmp/com2"
+out="$(bash "$scripts/progress.sh" "$tmp/com2" --now 1700 --summary)"
+check "all committed: finished verdict" '[ "$out" = "Progress · Verdict: finished, 2 of 2 done (100%)" ]'
+out="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5)"
 check "stuck ticket listed under Needs your attention" 'grep -qx -- "- o/r#3 Three: stuck" <<<"$out"'
 check "nothing running: Now says so" 'grep -qx "Now: nothing running" <<<"$out"'
 check "no start or end yet: no updated age" 'grep -qx "Source: state file" <<<"$out"'
@@ -59,11 +93,13 @@ check "no tickets: no run in progress" '[ "$out" = "Progress · Verdict: no run 
 
 printf 'a\tb\n' >"$tmp/bad"
 bash "$scripts/progress.sh" "$tmp/bad" >/dev/null 2>"$tmp/err"
-check "malformed row: exit 1" '[ $? -eq 1 ] && grep -q "expected 10" "$tmp/err"'
+check "malformed row: exit 1" '[ $? -eq 1 ] && grep -q "expected 10 or 11" "$tmp/err"'
 bash "$scripts/progress.sh" >/dev/null 2>&1
 check "no file: exit 2" '[ $? -eq 2 ]'
 bash "$scripts/progress.sh" "$tmp/s1" --budget lots >/dev/null 2>&1
 check "bad --budget: exit 2" '[ $? -eq 2 ]'
+bash "$scripts/progress.sh" "$tmp/s1" --tail soon >/dev/null 2>&1
+check "bad --tail: exit 2" '[ $? -eq 2 ]'
 
 # The table is shown in the message text, not left in a collapsed Bash result (optivem/claude-skills#502).
 skills="$scripts/../skills/issues"

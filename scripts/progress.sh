@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Renders an implement run's progress report from its state file (optivem/claude-skills#452, #428): the same output in
 # the session (/optivem:progress, implement) and in the run's tracking issue.
-# Usage: progress.sh <state-file> [--now <epoch>] [--summary] [--source <text>] [--tracking <ref>] [--budget <tokens>]
+# Usage: progress.sh <state-file> [--now <epoch>] [--summary] [--source <text>] [--tracking <ref>] [--budget <tokens>] [--tail <minutes>]
 #   The state file has one tab-separated row per ticket, in solve order, lanes grouped (lines starting with # are skipped):
-#     lane  ref  title  model  size  status  start  end  tokens  sha
+#     lane  ref  title  model  size  status  start  end  tokens  sha  [batch]
 #   lane: empty means the lane of the row above; size: small|medium|big (~10 / ~30 / ~90 min); status: queued|running|
-#   done|blocked|stuck|deferred; start, end: epoch seconds from `date +%s` (empty until set); tokens: a number or `-`;
-#   sha: empty until committed.
+#   committed|done|blocked|stuck (committed: its local commit passed the gate and waits only for the clone's push;
+#   finished for the time left); start, end: epoch seconds from `date +%s` (empty until set), the ticket's own start;
+#   tokens: a number or `-`; sha: empty until committed; batch (optional, optivem/claude-skills#651): a number, empty
+#   means the batch of the row above (the first row: 1); lanes of one batch run in parallel, batches one after another.
 # Prints, in the Report format (stage prefix `Progress ·`):
 #   Progress · Verdict: running, N of M done (x%), ~<time left> left, <on pace|slower than estimated|stalled>
 #     (nothing queued or running: `Progress · Verdict: finished, N of M done (x%)`)
@@ -16,8 +18,11 @@
 #   a markdown table `Lane | Ticket | Title | Status | Elapsed | Tokens | Commit`, the lane on its first row only; above
 #   15 tickets a lane whose tickets are all done collapses to one row (`<lane>: N done`)
 #   FYI: <tokens> tokens so far, ~<per ticket> per ticket[ (budget ~<budget>)].[ Tracking: <ref>]
-# Time left: the mean elapsed time of the finished tickets times the tickets still queued or running; with none
-# finished, the estimates of those tickets. Pace: stalled when a ticket runs and nothing was updated for longer than
+# Time left, per lane (optivem/claude-skills#651): each queued or running ticket's estimate (the mean elapsed time of
+# the finished tickets of its size, else the size's estimate; a running one less its elapsed time, at least 0) summed
+# over the lane; per batch the longest lane; the batches summed; plus the run's tail (final pass, version bump, push:
+# --tail <minutes>, the progressTailMinutes setting, default 15). A ticket's elapsed time starts at its own start, or at
+# the end of the ticket before it in its lane when that is later (a lane's start stamped on all its tickets). Pace: stalled when a ticket runs and nothing was updated for longer than
 # 2x the largest estimate among the running tickets; slower than estimated when a running ticket is past its estimate
 # or the finished ones took longer than their estimates together; else on pace.
 # --summary prints only the Verdict line: the session shows that line, the tracking issue the full report
@@ -25,7 +30,7 @@
 # Exit codes: 0 ok, 1 the state file is malformed, 2 bad arguments.
 set -euo pipefail
 usage() { sed -n '4,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-f="" now="$(date +%s)" summary=0 source="state file" tracking="" budget=""
+f="" now="$(date +%s)" summary=0 source="state file" tracking="" budget="" tail=15
 while [ $# -gt 0 ]; do
   case "$1" in
     --now) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; now="$2"; shift 2 ;;
@@ -33,26 +38,35 @@ while [ $# -gt 0 ]; do
     --source) [ $# -ge 2 ] && [ -n "$2" ] || usage; source="$2"; shift 2 ;;
     --tracking) [ $# -ge 2 ] && [ -n "$2" ] || usage; tracking="$2"; shift 2 ;;
     --budget) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; budget="$2"; shift 2 ;;
+    --tail) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; tail="$2"; shift 2 ;;
     -*) usage ;;
     *) [ -z "$f" ] || usage; f="$1"; shift ;;
   esac
 done
 [ -f "$f" ] || usage
-tr -d '\r' <"$f" | awk -F'\t' -v now="$now" -v summary="$summary" -v source="$source" -v tracking="$tracking" -v budget="$budget" '
+tr -d '\r' <"$f" | awk -F'\t' -v now="$now" -v summary="$summary" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
 function dur(s) { s = int(s); if (s < 0) s = 0; return s >= 3600 ? int(s / 3600) "h " int((s % 3600) / 60) "m" : int(s / 60) "m" }
 function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
 /^#/ || /^[ \t]*$/ { next }
 {
-  if (NF < 10) { printf "optivem: progress.sh: line %d has %d fields, expected 10\n", NR, NF > "/dev/stderr"; bad = 1; exit 1 }
+  if (NF < 10) { printf "optivem: progress.sh: line %d has %d fields, expected 10 or 11\n", NR, NF > "/dev/stderr"; bad = 1; exit 1 }
   n++; lane[n] = ($1 != "" || n == 1) ? $1 : lane[n - 1]; ref[n] = $2; title[n] = $3; model[n] = $4; st[n] = $6; sha[n] = $10
-  tok[n] = $9; est = ($5 == "big" ? 90 : $5 == "medium" ? 30 : 10) * 60; esec[n] = est
-  if ($7 != "") { el[n] = ($8 != "" ? $8 : now) - $7; if ($7 + 0 > last) last = $7 + 0 } else el[n] = ""
-  if ($8 != "" && $8 + 0 > last) last = $8 + 0
-  if (st[n] == "done") { done++; fin += el[n]; finest += est; if ($9 ~ /^[0-9]+$/) { dtok += $9; dn++ } }
-  if (st[n] == "queued" || st[n] == "running") { left++; estleft += est }
+  bat[n] = ($11 ~ /^[0-9]+$/) ? $11 + 0 : (n == 1 ? 1 : bat[n - 1])
+  tok[n] = $9; sz[n] = ($5 == "big" || $5 == "medium") ? $5 : "small"
+  est = (sz[n] == "big" ? 90 : sz[n] == "medium" ? 30 : 10) * 60; esec[n] = est
+  # A ticket starts at its own start, or when the ticket before it in its lane ended, whichever is later.
+  s0 = $7
+  if (s0 != "" && (lane[n] in laneend) && laneend[lane[n]] > s0 + 0) s0 = laneend[lane[n]]
+  if (s0 != "") { el[n] = ($8 != "" ? $8 : now) - s0; if ($7 + 0 > last) last = $7 + 0 } else el[n] = ""
+  if ($8 != "") { if ($8 + 0 > last) last = $8 + 0; if ($8 + 0 > laneend[lane[n]]) laneend[lane[n]] = $8 + 0 }
+  if (st[n] == "done" || st[n] == "committed") {
+    done++; fin += el[n]; finest += est; szfin[sz[n]] += el[n]; szn[sz[n]]++
+    if ($9 ~ /^[0-9]+$/) { dtok += $9; dn++ }
+  }
+  if (st[n] == "queued" || st[n] == "running") left++
   if (st[n] == "running") { running++; if (est > maxrun) maxrun = est; if (el[n] != "" && el[n] > est) late = 1 }
   if ($9 ~ /^[0-9]+$/) toks += $9
-  if (st[n] != "done") notdone[lane[n]] = 1
+  if (st[n] != "done" && st[n] != "committed") notdone[lane[n]] = 1
   cnt[lane[n]]++
 }
 END {
@@ -62,7 +76,16 @@ END {
   stalled = running > 0 && last > 0 && now - last > 2 * maxrun
   if (left == 0) verdict = sprintf("finished, %d of %d done (%d%%)", done, n, pct)
   else {
-    pace = done > 0 ? (fin / done) * left : estleft
+    # Per lane: the sum of the estimates of its open tickets; per batch: the longest lane; batches add up; then the tail.
+    for (i = 1; i <= n; i++) {
+      if (st[i] != "queued" && st[i] != "running") continue
+      e = szn[sz[i]] > 0 ? szfin[sz[i]] / szn[sz[i]] : esec[i]
+      if (st[i] == "running" && el[i] != "") { e -= el[i]; if (e < 0) e = 0 }
+      lrem[bat[i] SUBSEP lane[i]] += e; hasbat[bat[i]] = 1
+    }
+    for (key in lrem) { split(key, kp, SUBSEP); if (lrem[key] > bmax[kp[1]]) bmax[kp[1]] = lrem[key] }
+    pace = tail * 60
+    for (b in hasbat) pace += bmax[b]
     speed = stalled ? "stalled" : (late || (done > 0 && fin > finest)) ? "slower than estimated" : "on pace"
     verdict = sprintf("running, %d of %d done (%d%%), ~%s left, %s", done, n, pct, dur(pace), speed)
   }
