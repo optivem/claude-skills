@@ -13,6 +13,7 @@
   "homeRepo": null,
   "branchingStrategy": "trunk-based",
   "allowedBranches": [],
+  "keepBranches": ["rehearsal/*"],
   "commitCommand": null,
   "syncCommand": null,
   "actionsStatusCommand": null,
