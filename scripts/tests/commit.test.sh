@@ -127,5 +127,11 @@ check "a comma-separated --paths list fails non-zero with a message, no commit" 
 out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo "$tmp/w" --no-push --include-untracked --paths "ca.txt cb.txt" "ok" 2>&1)"; rc=$?
 check "the space-separated list commits" '[ "$rc" -eq 0 ] && [ "$(git rev-parse HEAD)" != "$head_before" ]'
 
+# An unresolvable --repo fails loudly, never a silent "0 committed" (optivem/claude-skills#242).
+echo x >cu.txt; head_before="$(git rev-parse HEAD)"
+out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo no-such-repo --no-push --include-untracked --paths "cu.txt" "nope" 2>&1)"; rc=$?
+check "unresolvable --repo: exit 1 naming the repo" '[ "$rc" -eq 1 ] && [[ "$out" == *"no-such-repo"*"is not a git repo"* ]] && [ "$(git rev-parse HEAD)" = "$head_before" ]'
+rm -f cu.txt
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

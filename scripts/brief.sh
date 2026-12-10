@@ -4,7 +4,9 @@
 #   Prints the commit instruction for the brief, from the clone's effective settings (config.sh):
 #     commit: <command>   `commitCommand`, or `bash "<abs path of commit.sh>"`, plus
 #                          --no-push   when reviewGate isn't `none`, or 2+ lanes share the clone (also with a custom command)
-#                          --files-only and, for a custom command, --repo <clone>   when 2+ lanes share the clone
+#                          --files-only   when 2+ lanes share the clone
+#                          --repo <clone top>   always, as an absolute path (never `.`): `--paths` is repo-scoped, and a
+#                          custom command has reported `0 committed` for a relative one (optivem/claude-skills#242)
 #                          (a custom command whose `--help` doesn't list a needed flag is replaced by commit.sh)
 #     note: <sentence>     only when a custom command's --help lacks a needed flag: commit.sh is used instead, and why
 #     review: yes|no       `Review gate: yes` in the brief (reviewGate isn't `none`)
@@ -108,7 +110,9 @@ if [ -n "$custom" ]; then
   fi
 fi
 if [ -n "$custom" ]; then cmd="$custom"; else cmd="bash \"$here/commit.sh\""; fi
-[ "$lanes" -lt 2 ] || { [ -z "$custom" ] && cmd="$cmd --files-only" || cmd="$cmd --files-only --repo $clone"; }
+[ "$lanes" -lt 2 ] || cmd="$cmd --files-only"
+top="$(git -C "$clone" rev-parse --show-toplevel 2>/dev/null)" || top="$(cd "$clone" 2>/dev/null && pwd)" || top="$clone"
+cmd="$cmd --repo $top"
 # --no-push goes right after the base command, before --files-only
 if [ "$nopush" = yes ]; then
   base="${custom:-bash \"$here/commit.sh\"}"; cmd="$base --no-push${cmd#"$base"}"

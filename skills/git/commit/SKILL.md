@@ -29,10 +29,11 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 If the `commitCommand` setting is non-null, run it and report its output:
 
 ```bash
-<commitCommand> --yes --all $ARGUMENTS
+<commitCommand> --yes --all $ARGUMENTS                                    # no --paths
+<commitCommand> --yes --repo <repo> --paths "<path> <path>..." "<message>"  # with --paths
 ```
 
-`--all` is ignored by the command when `--paths` is given. Keep it on every run without `--paths`, `--repo <name>` runs included: with `--yes` it is what lets the command stage that repo's changes (it never widens a `--repo` scope), and gh-optivem up to v1.7.1 refuses `--yes` with neither (optivem/claude-skills#475). On *"--yes refuses a blanket stage"*, run it once more with `--paths "<every file this session changed in that repo>"`. The command runs without a terminal, so it always gets `--yes` (drop a second `--yes` from `$ARGUMENTS`). For a whole-workspace sweep without `--yes`, first list each dirty repo's changes (`git -C <repo> status --short`); if any repo holds changes this session didn't make, ask **once** for all of them (see below) before running it.
+**Argument shape** (optivem/claude-skills#242): the message is the last **positional** argument, never `-m "<message>"`; `--paths` takes **one** quoted, space-separated value (not one flag per path, not commas); `--paths` always comes with `--repo <repo>` and never with `--all`, which a custom command such as `gh optivem commit` rejects (`--paths requires --repo`, optivem/claude-skills#427). `<repo>` is the `--repo` the user gave, else the current repo, as its bare name (the clone's folder name) or its absolute path, never `.` or another relative path (a custom command has reported `0 committed` for those). So turn a user's `--paths a b -m "msg"` into `--repo <repo> --paths "a b" "msg"`. Keep `--all` on every run without `--paths`, `--repo <name>` runs included: with `--yes` it is what lets the command stage that repo's changes (it never widens a `--repo` scope), and gh-optivem up to v1.7.1 refuses `--yes` with neither (optivem/claude-skills#475). On *"--yes refuses a blanket stage"*, run it once more with `--paths "<every file this session changed in that repo>"`. The command runs without a terminal, so it always gets `--yes` (drop a second `--yes` from `$ARGUMENTS`). For a whole-workspace sweep without `--yes`, first list each dirty repo's changes (`git -C <repo> status --short`); if any repo holds changes this session didn't make, ask **once** for all of them (see below) before running it.
 
 ## Default: plain git
 
@@ -42,7 +43,7 @@ Run [`scripts/commit.sh`](../../../scripts/commit.sh) (the same arguments as `co
 bash "$S/commit.sh" [--all] $ARGUMENTS
 ```
 
-Pass `--all` for a whole-workspace sweep (after the one question below, if any). It stages (`--paths`, or tracked files, plus untracked with `--include-untracked`), commits, then pulls and pushes each repo per its `branchingStrategy` setting (docs/settings.md); clean repos are only synced. It never resolves a conflict, never force-pushes `main`, and force-pushes (with lease) only your own branch under `scaled-trunk-based`.
+Pass `--all` for a whole-workspace sweep (after the one question below, if any). With `--paths`, pass `--repo <repo>` (the named repo, else the current one, as for `commitCommand` above), never `--all`. An unresolvable `--repo` fails (exit 1) with a message, never a silent `0 committed`. It stages (`--paths`, or tracked files, plus untracked with `--include-untracked`), commits, then pulls and pushes each repo per its `branchingStrategy` setting (docs/settings.md); clean repos are only synced. It never resolves a conflict, never force-pushes `main`, and force-pushes (with lease) only your own branch under `scaled-trunk-based`.
 
 Never sweep up changes made by others: list every repo with changes you did not make in this session, with those files, in **one** question: *"Also commit these? (no, recommended: they may be another session's work / yes, all / only <repos>)"*; on no, commit only your own files there with `--paths`. Repos with only your changes need no question, and `--paths` limiting the commit to your files needs none.
 
