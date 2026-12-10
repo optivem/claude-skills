@@ -37,7 +37,7 @@ desc() {
     spike) echo "Find out, try, check or measure: worked by /optivem:implement, findings posted, then closed" ;;
     human) echo "An action only a person can do: closed when they confirm it (/optivem:unblock)" ;;
     deferred) echo "Not for now, the user's choice (only the user sets it): skipped by /optivem:implement" ;;
-    live-check) echo "A live check: the code has shipped, only a real run by a person is left (a human ticket, usually deferred)" ;;
+    live-check) echo "Code shipped, only a real run by a person is left: a human ticket, usually deferred" ;;
     stuck) echo "Implement tried and could not: skipped until /optivem:refine resolves it and removes the label" ;;
     run) echo "A skill run's ticket: lists the tickets the run works; left out of triage, refine and the counts" ;;
   esac
