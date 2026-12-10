@@ -10,6 +10,7 @@
 #        run-log.sh --file <log> render [--ticket <owner/repo#N>]
 #        run-log.sh --file <log> post <run ref>        write the full log as the run ticket's `## Run log` section
 #        run-log.sh --file <log> post-ticket <ticket>  comment the ticket's own part on the ticket
+#        run-log.sh --file <log> summary [--top <N>]   one FYI line: the total time and the N slowest steps
 # --file defaults to $OPTIVEM_RUN_LOG. Each line of the file: <epoch> TAB start|end TAB <ticket or -> TAB <step>
 # TAB <result> TAB <tokens>. An `end` closes the newest open `start` of the same step and ticket; an end with no start
 # counts from the line before it. render prints markdown: a `## Run log` heading, the total, and a `<details>` table
@@ -17,17 +18,22 @@
 # heading `Run log for <ticket>`); a step still open shows `running` and no duration. post replaces the section on
 # every call (implement posts at each ticket's end and at the hand-back, so a run cut off midway still leaves its log),
 # through issue-body.sh --append-section; post-ticket adds one comment (at the ticket's close or deferral).
+# summary prints the one-line timing every skill puts in its report's FYI (optivem/claude-skills#644), e.g.
+# `Time: 2m 10s; slowest: pipeline-bug check 38s, board read 25s, labels 12s` (the total from the first to the last
+# line, then the --top slowest finished steps, default 3, with their ticket in brackets when they have one).
 # Tests set RUN_LOG_NOW to an epoch second to fix the clock, RUN_LOG_ISSUE_BODY to stand in for issue-body.sh.
 #
 # Exit codes: 0 ok, 1 error (no log file to render, a GitHub write failed), 2 bad arguments.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-usage() { sed -n '9,13p' "$0" | sed 's/^# //' >&2; exit 2; }
+usage() { sed -n '8,13p' "$0" | sed 's/^# //' >&2; exit 2; }
 
-file="${OPTIVEM_RUN_LOG:-}" ticket="-" args=()
+file="${OPTIVEM_RUN_LOG:-}" ticket="-" top=3 args=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --top) [ $# -ge 2 ] || usage; top="$2"; shift 2
+      case "$top" in ''|*[!0-9]*) echo "run-log: --top must be a number: $top" >&2; exit 2 ;; esac ;;
     --file) [ $# -ge 2 ] || usage; file="$2"; shift 2 ;;
     --ticket) [ $# -ge 2 ] || usage; ticket="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -78,6 +84,34 @@ render() { # <ticket filter or ->
     }' "$file"
 }
 
+summary() {
+  [ -f "$file" ] || { echo "run-log: no log at $file" >&2; return 1; }
+  awk -F'\t' -v top="$top" '
+    function took(s,   h, m) { if (s < 0) s = 0; h = int(s / 3600); m = int((s % 3600) / 60); s = s % 60
+      if (h > 0) return sprintf("%dh %02dm", h, m); if (m > 0) return sprintf("%dm %02ds", m, s); return s "s" }
+    {
+      if ($2 == "start") { n++; at[n] = $1; open[$3 SUBSEP $4] = open[$3 SUBSEP $4] " " n }
+      else if ($2 == "end") {
+        k = $3 SUBSEP $4; i = 0
+        if (open[k] != "") { c = split(open[k], ids, " "); i = ids[c]; sub(/ [0-9]+$/, "", open[k]) }
+        else { n++; i = n; at[i] = (last != "" ? last : $1) }
+        fin++; name[fin] = $4 ($3 == "-" ? "" : " (" $3 ")"); dur[fin] = $1 - at[i]
+      }
+      last = $1
+      if (first == "" || $1 < first) first = $1
+      if ($1 > end) end = $1
+    }
+    END {
+      if (first == "") { print "Time: no steps logged"; exit }
+      line = "Time: " took(end - first)
+      for (j = 1; j <= top && j <= fin; j++) {
+        b = 0; for (i = 1; i <= fin; i++) if (!used[i] && (b == 0 || dur[i] > dur[b])) b = i
+        used[b] = 1; line = line (j == 1 ? "; slowest: " : ", ") name[b] " " took(dur[b])
+      }
+      print line
+    }' "$file"
+}
+
 case "$cmd" in
   start)
     [ ${#args[@]} -eq 2 ] || usage
@@ -105,5 +139,8 @@ case "$cmd" in
     body="$(render "$ref")" || exit 1
     gh api "repos/$repo/issues/$num/comments" -f "body=$body" >/dev/null || { echo "run-log: could not comment on $ref" >&2; exit 1; }
     echo "posted: $ref" ;;
+  summary)
+    [ ${#args[@]} -eq 1 ] || usage
+    summary ;;
   *) usage ;;
 esac

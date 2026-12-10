@@ -81,5 +81,24 @@ has "the comment is the ticket's part" "Run log for o/r#5" "$(cat "$tmp/ghbody")
 hasnt "the comment has no other ticket" "o/r#6" "$(cat "$tmp/ghbody")"
 rl post-ticket 5 >/dev/null 2>&1; ok "post-ticket needs owner/repo#N (exit 2)" "$([ $? -eq 2 ] && echo 0 || echo 1)"
 
+# summary: the one FYI timing line every skill reports (optivem/claude-skills#644)
+slog="$tmp/skill.tsv"
+sl() { bash "$scripts/run-log.sh" --file "$slog" "$@"; }
+RUN_LOG_NOW=$t0 sl start labels; RUN_LOG_NOW=$((t0 + 12)) sl end labels "3 created"
+RUN_LOG_NOW=$((t0 + 12)) sl start "pipeline-bug check"; RUN_LOG_NOW=$((t0 + 50)) sl end "pipeline-bug check" "7 repos ok"
+RUN_LOG_NOW=$((t0 + 50)) sl start "board read"; RUN_LOG_NOW=$((t0 + 75)) sl end "board read" "40 items"
+RUN_LOG_NOW=$((t0 + 75)) sl start sonar; RUN_LOG_NOW=$((t0 + 80)) sl end sonar ok
+RUN_LOG_NOW=$((t0 + 80)) sl start worker --ticket o/r#5; RUN_LOG_NOW=$((t0 + 130)) sl end worker done --ticket o/r#5
+got="$(sl summary)"; ok "summary exits 0" $?
+ok "summary is one line" "$([ "$(printf '%s\n' "$got" | wc -l)" -eq 1 ] && echo 0 || echo 1)"
+has "summary: total and the 3 slowest, slowest first" "Time: 2m 10s; slowest: worker (o/r#5) 50s, pipeline-bug check 38s, board read 25s" "$got"
+hasnt "summary: only the top 3" "labels" "$got"
+has "summary --top" "Time: 2m 10s; slowest: worker (o/r#5) 50s" "$(sl summary --top 1)"
+hasnt "summary --top 1 lists one" "pipeline-bug" "$(sl summary --top 1)"
+RUN_LOG_NOW=$((t0 + 200)) sl start "still going"
+has "summary: an open step is not slowest but counts in the total" "Time: 3m 20s; slowest: worker" "$(sl summary)"
+bash "$scripts/run-log.sh" --file "$tmp/none.tsv" summary >/dev/null 2>&1; ok "summary of a missing log: exit 1" "$([ $? -eq 1 ] && echo 0 || echo 1)"
+sl summary --top x >/dev/null 2>&1; ok "summary --top must be a number (exit 2)" "$([ $? -eq 2 ] && echo 0 || echo 1)"
+
 echo "run-log: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
