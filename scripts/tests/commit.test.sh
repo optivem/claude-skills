@@ -3,7 +3,8 @@
 # of 300 paths is staged in chunks (a stubbed git logs how many paths each `add` got, none over the chunk size),
 # --paths-from reads the list from a file or stdin, a deleted path in the list still commits, and a stale
 # .git/index.lock fails the repo with the fix, is left in place, and leaves no optivem.lock behind; a push hold
-# (sync.sh --hold, optivem/claude-skills#575) keeps a commit without --no-push local until --release.
+# (sync.sh --hold, optivem/claude-skills#575) keeps a commit without --no-push local, and unpulled
+# (optivem/claude-skills#660), until --release.
 # Local bare repo as origin, no network. Run: bash scripts/tests/commit.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -98,11 +99,19 @@ bash "$scripts/sync.sh" --hold "implement run test" "$tmp/w" >/dev/null 2>&1
 echo held >held.txt
 out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --paths held.txt "held" 2>&1)"; rc=$?
 check "held: a commit without --no-push exits 0" '[ "$rc" -eq 0 ] || { echo "$out"; false; }'
-check "held: committed, not pushed, says so" '[ "$(git log --format=%s -1)" = held ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ] && [[ "$out" == *"push held by implement run test"* ]]'
+check "held: committed, not pushed, says so" '[ "$(git log --format=%s -1)" = held ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ] && [[ "$out" == *"pull held by implement run test"* ]]'
+# Under a hold nothing is pulled either (optivem/claude-skills#660): origin moves, yet a commit and a plain sync leave
+# HEAD's upstream untouched, so a lane's local commits are never rebased mid-run; only --release integrates.
+git clone -q "$tmp/origin.git" "$tmp/mover" 2>/dev/null
+( cd "$tmp/mover" && echo moved >moved.txt && git add moved.txt && git commit -q -m moved && git push -q origin main )
+up_before="$(git rev-parse @{u})"; base_before="$(git merge-base HEAD @{u})"
+echo held2 >held2.txt
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --paths held2.txt "held2" 2>&1)"; rc=$?
+check "held: a commit while origin moved doesn't pull" '[ "$rc" -eq 0 ] && [ "$(git rev-parse @{u})" = "$up_before" ] && [ "$(git merge-base HEAD @{u})" = "$base_before" ] && [ ! -e moved.txt ] && [[ "$out" == *"pull held by implement run test"* ]] || { echo "$out"; false; }'
 out="$(bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
-check "held: a plain sync doesn't push either" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ]'
+check "held: a plain sync neither pulls nor pushes" '[ "$rc" -eq 0 ] && [ "$(git rev-parse @{u})" = "$up_before" ] && [ ! -e moved.txt ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ] && [[ "$out" == *"pull held by"* ]] || { echo "$out"; false; }'
 out="$(bash "$scripts/sync.sh" --release "$tmp/w" 2>&1)"; rc=$?
-check "--release lifts the hold and pushes" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] && [ ! -e .git/optivem-push-hold ] || { echo "$out"; false; }'
+check "--release lifts the hold, pulls and pushes" '[ "$rc" -eq 0 ] && [ -e moved.txt ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] && [ ! -e .git/optivem-push-hold ] || { echo "$out"; false; }'
 
 # A refused or failed run unstages exactly the paths it staged itself, never another lane's (optivem/claude-skills#603):
 # another lane has other2.txt staged, a failing pre-commit hook makes our commit fail.
