@@ -1,7 +1,7 @@
 ---
 name: triage
 description: Sort the backlog - propose closing done, obsolete, duplicate issues (you approve each), set P0-P3, label decision/human tickets, review deferred ones. Run now and then or --unattended; /optivem:refine then readies the top ones. Takes --repo (several ok) or --workspace.
-argument-hint: "[--repo <name>... | --workspace] [--include-deferred] [--unattended]"
+argument-hint: "[--repo <name>... | --workspace] [--include-deferred] [--stale] [--unattended]"
 disable-model-invocation: true
 ---
 
