@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 # The stage indicator for the Claude Code status line (optivem/claude-skills#332): /optivem:triage, /optivem:refine,
-# and /optivem:implement record which stage runs in ~/.claude/optivem-stage.json (one file per computer),
+# /optivem:implement and /optivem:unblock record which stage runs in ~/.claude/optivem-stage.json (one file per computer),
 # and `segment` prints it for the status line: `optivem: refine · 3/7 tickets` while a stage runs, then
 # `optivem: last: triage, 2h ago` once it ended. A stage still marked running after 12 hours (a run that died before
-# its end) shows as last. Always exits 0 for segment, so the status line never breaks.
+# its end) shows as last. Unblock counts questions and human tickets, not tickets: `optivem: unblock · 3/7`
+# (optivem/claude-skills#591). Always exits 0 for segment, so the status line never breaks.
 #
-# Usage: stage.sh start <stage> [<done>/<total>]   a stage starts (triage, refine, implement)
-#        stage.sh progress <done>/<total>          progress of the running stage, shown as "<done>/<total> tickets"
+# Usage: stage.sh start <stage> [<done>/<total>]   a stage starts (triage, refine, implement, unblock)
+#        stage.sh progress <done>/<total>          progress of the running stage, shown as "<done>/<total> tickets" (unblock: "<done>/<total>")
 #        stage.sh end                              the running stage ended: it becomes the last finished run
 #        stage.sh segment                          the status-line text (empty when nothing was recorded)
 #        stage.sh statusline-command               the statusLine command for ~/.claude/settings.json: it finds the
 #                                                  installed plugin copy itself, so a plugin update does not break it
 #        stage.sh --file                           print the state file's path
 case "${1:-}" in
-  -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
+  -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
 esac
 file="$HOME/.claude/optivem-stage.json"
 now() { date -u +%s; }
@@ -38,7 +39,7 @@ cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   --file) echo "$file" ;;
   start)
-    case "${1:-}" in triage|refine|implement) ;; *) echo "stage.sh: start needs triage, refine or implement" >&2; exit 2 ;; esac
+    case "${1:-}" in triage|refine|implement|unblock) ;; *) echo "stage.sh: start needs triage, refine, implement or unblock" >&2; exit 2 ;; esac
     p="${2:-}"; [ -z "$p" ] || progress_ok "$p" || { echo "stage.sh: progress must be <done>/<total>" >&2; exit 2; }
     command -v jq >/dev/null 2>&1 || exit 0
     write_state '.current = {stage: $s, progress: (if $p == "" then null else $p end), started: $t}' \
@@ -59,7 +60,7 @@ case "$cmd" in
     # A stage running for more than 12 hours died before its end: show it as the last run.
     if [ -n "$cs" ] && [ -n "$ct" ] && [ $((t - ct)) -gt 43200 ]; then ls="$cs"; lt="$ct"; cs=""; fi
     if [ -n "$cs" ]; then
-      if [ -n "$cp" ]; then echo "optivem: $cs · $cp tickets"; else echo "optivem: $cs"; fi
+      if [ -z "$cp" ]; then echo "optivem: $cs"; elif [ "$cs" = unblock ]; then echo "optivem: $cs · $cp"; else echo "optivem: $cs · $cp tickets"; fi
     elif [ -n "$ls" ] && [ -n "$lt" ]; then
       echo "optivem: last: $ls, $(ago $((t - lt)))"
     fi

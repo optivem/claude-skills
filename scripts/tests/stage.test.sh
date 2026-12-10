@@ -35,6 +35,12 @@ eq "optivem: last: refine, 13h ago" "$(seg)" "stale running stage"
 # A broken file never breaks the status line.
 echo 'not json' > "$file"; eq "" "$(seg)" "broken state file"; bash "$st" segment >/dev/null; eq 0 "$?" "segment exit on a broken file"
 
+# unblock counts questions and human tickets (optivem/claude-skills#591)
+rm -f "$file"
+bash "$st" start unblock 0/5; eq "optivem: unblock · 0/5" "$(seg)" "unblock: questions and human tickets, no 'tickets' word (optivem/claude-skills#591)"
+bash "$st" progress 2/5; eq "optivem: unblock · 2/5" "$(seg)" "unblock progress"
+bash "$st" end; eq "optivem: last: unblock, just now" "$(seg)" "unblock ended"
+
 # Bad input is refused and writes nothing.
 rm -f "$file"
 bash "$st" start review 2>/dev/null; eq 2 "$?" "unknown stage"
