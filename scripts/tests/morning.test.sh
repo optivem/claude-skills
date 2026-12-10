@@ -194,5 +194,33 @@ ok "no JSON (an old claude): cost unknown" "$(grep -q 'outcome done, cost unknow
 settings '"dailyBudgetUsd": 2'; export OPTIVEM_GATE_SH="$tmp/bin/gate"; watch_reset 0; run done --watch
 ok "watch: the daily cap counts the actual cost" "$(grep -c 'cycle [12] (watch) finished' <<<"$out" | grep -qx 2 && grep -q 'daily cap (spent 2.46 of 2 USD' <<<"$out"; echo $?)"
 
+case="outcome none: says what the cycle left behind (optivem/claude-skills#419)"
+# A clone with an upstream, one unpushed commit and one dirty file; an in-progress.sh stub names a stale ticket.
+git init -q --bare "$tmp/remote.git"
+git clone -q "$tmp/remote.git" "$tmp/r2" 2>/dev/null
+mkdir -p "$tmp/r2/.claude"; printf '{"maxCycles": 2, "homeRepo": "o/r"}\n' > "$tmp/r2/.claude/optivem.json"
+git -C "$tmp/r2" add .claude && git -C "$tmp/r2" -c user.name=t -c user.email=t@t commit -qm init && git -C "$tmp/r2" push -q origin HEAD 2>/dev/null
+echo x > "$tmp/r2/done.txt"; git -C "$tmp/r2" add done.txt && git -C "$tmp/r2" -c user.name=t -c user.email=t@t commit -qm "Finished lane work (o/r#6)"
+echo y > "$tmp/r2/wip.txt"
+cat > "$tmp/bin/inprog" <<'SH'
+#!/usr/bin/env bash
+echo "$*" > "$STUB_DIR/inprog-args"
+echo "stale o/r#5 - no running implement run holds it - T5"
+SH
+chmod +x "$tmp/bin/inprog"; export OPTIVEM_IN_PROGRESS_SH="$tmp/bin/inprog"
+rm -f "$STUB_DIR"/comment-*; export STUB_OUTCOME=none
+out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs" 2>&1)"
+ok "one cycle, outcome none" "$(grep -q 'cycle 1 of up to 2 finished (exit 0, outcome none' <<<"$out" && ! grep -q 'cycle 2' <<<"$out"; echo $?)"
+ok "names the unpushed commit" "$(grep -q 'left behind: 1 unpushed commit' <<<"$out" && grep -q 'Finished lane work (o/r#6)' <<<"$out"; echo $?)"
+ok "names the dirty file" "$(grep -q 'wip.txt' <<<"$out"; echo $?)"
+ok "names the in-progress ticket" "$(grep -q 'stale o/r#5' <<<"$out"; echo $?)"
+ok "the stop notice says it too" "$(grep -q 'no outcome' "$STUB_DIR/comment-40" && grep -q 'Finished lane work' "$STUB_DIR/comment-40" && grep -q 'wip.txt' "$STUB_DIR/comment-40" && grep -q 'stale o/r#5' "$STUB_DIR/comment-40"; echo $?)"
+git -C "$tmp/r2" push -q origin HEAD 2>/dev/null; rm -f "$tmp/r2/wip.txt"
+cat > "$tmp/bin/inprog" <<'SH'
+#!/usr/bin/env bash
+SH
+out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs" 2>&1)"
+ok "nothing left: says so" "$(grep -q 'left behind: nothing' <<<"$out"; echo $?)"
+
 echo "morning: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

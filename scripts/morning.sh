@@ -41,6 +41,9 @@
 # left (its unticked checklist lines), and sends a phone push through a short `claude -p` with the
 # PushNotification tool where that tool is available. No tracking issue (or homeRepo "none"): a log line
 # instead of the comment.
+# A cycle that ends with no outcome (no optivem-cycle line: cut off or crashed, optivem/claude-skills#419) stops the
+# loop and says what it left behind (unpushed commits, uncommitted files, tickets in progress), on screen and in the
+# stop notice.
 # At start it prints `optivem plugin: installed <v>, latest <v> on main` (version.sh --check --status) and a warning
 # line when the installed plugin is older (optivem/claude-skills#168).
 # Run from outside a plugin folder (the optivem-morning launcher), it finds the installed plugin with
@@ -149,10 +152,12 @@ if [ -n "$own" ] && [ -f .claude-plugin/plugin.json ] && [ "$(jq -r '.repository
   own_repo=true
 fi
 
-# The stop notice (see the header). $1: why it stopped; $2: the last cycle's log. Never fails the run.
+# The stop notice (see the header). $1: why it stopped; $2: the last cycle's log; $3 (optional): what the cycle left
+# behind. Never fails the run.
 notify() (
   set +e
-  why="$1" log="$2" repo="" num="" body="" left="" msg=""
+  why="$1" log="$2" extra="${3:-}" repo="" num="" body="" left="" msg=""
+  [ -z "$extra" ] || extra="$extra"$'\n\n'
   . "$here/lib.sh"
   if [ -n "$tracking" ]; then
     repo="${tracking%#*}" num="${tracking##*#}"
@@ -168,7 +173,7 @@ notify() (
   if [ -n "$num" ]; then
     body="$(gh api "repos/$repo/issues/$num" --jq '.body // ""' 2>/dev/null | tr -d '\r')"
     left="$(grep -E '^[[:space:]]*- \[ \]' <<<"$body" | sed -E 's/^[[:space:]]*- \[ \] */- /' | head -n 30)"
-    if gh api -X POST "repos/$repo/issues/$num/comments" -f body="$(printf '%s\n\n%s\n\n%s\n' "Morning run stopped: $why." \
+    if gh api -X POST "repos/$repo/issues/$num/comments" -f body="$(printf '%s\n\n%s%s\n\n%s\n' "Morning run stopped: $why." "$extra" \
          "Left in this run ($(grep -c . <<<"$left") unticked):${left:+$'\n'$left}" \
          "Run morning.sh again (or /optivem:implement) to go on. Log: $log")" >/dev/null 2>>"$log"; then
       echo "optivem: stop notice posted on $repo#$num"; msg+=" See $repo#$num."
@@ -197,6 +202,22 @@ update_plugin() {
   fi
 }
 gate_sh="${OPTIVEM_GATE_SH:-$here/gate.sh}"   # a stub in scripts/tests/morning.test.sh
+in_progress_sh="${OPTIVEM_IN_PROGRESS_SH:-$here/in-progress.sh}"
+
+# What a cycle that ended with no outcome (cut off or crashed) left in the clone (optivem/claude-skills#419):
+# unpushed commits, uncommitted files and tickets still marked in progress (in-progress.sh, read-only). Read-only.
+leftovers() (
+  set +e
+  up="$(git log --oneline '@{u}..HEAD' 2>/dev/null)" dirty="$(git status --porcelain 2>/dev/null)"
+  inprog="$(bash "$in_progress_sh" -C . 2>/dev/null | grep -E '^(live|stale|shipped|other) ')"
+  if [ -z "$up$dirty$inprog" ]; then
+    echo "left behind: nothing (no unpushed commit, no uncommitted file, no ticket in progress)"; exit 0
+  fi
+  echo "left behind: $(grep -c . <<<"$up") unpushed commit(s), $(grep -c . <<<"$dirty") uncommitted file(s), $(grep -c . <<<"$inprog") ticket(s) in progress; check them, then push (sync.sh), commit or stash, and run morning.sh again (in-progress tickets: in-progress.sh --apply returns them to ready)"
+  [ -z "$up" ] || { echo "unpushed commits:"; head -n 20 <<<"$up" | sed 's/^/  /'; }
+  [ -z "$dirty" ] || { echo "uncommitted files:"; head -n 30 <<<"$dirty" | sed 's/^/  /'; }
+  [ -z "$inprog" ] || { echo "tickets in progress:"; head -n 30 <<<"$inprog" | sed 's/^/  /'; }
+)
 
 # A cycle's JSON result (optivem/claude-skills#412): $1 the JSON file, $2 the log. Appends the result text to the log
 # (anything that is not a JSON object: as it is) and sets cost (dollars, 2 decimals) and tokens; empty when not given.
@@ -269,6 +290,10 @@ if [ -n "$stop" ]; then
 elif ! $watch && [ "$outcome" = continue ] && [ "$n" -ge "$cycles" ]; then
   echo "optivem: stopped at maxCycles ($cycles); work is left for the next run"
   $once || notify "it reached maxCycles ($cycles) while cycle $n still had work (optivem-cycle: continue)" "$log"
+elif [ -z "$outcome" ] && [ "$n" -gt 0 ]; then
+  left="$(leftovers)"
+  echo "optivem: cycle $n ended with no outcome (no optivem-cycle line: cut off or crashed, exit $rc); $left" | tee -a "$log"
+  notify "cycle $n $of ended with no outcome (no optivem-cycle line: cut off or crashed, exit $rc)" "$log" "$left"
 elif [ "$outcome" = no-progress ]; then
   echo "optivem: stopped on no-progress; work is left for the next run"
   notify "cycle $n $of closed nothing (optivem-cycle: no-progress)" "$log"
