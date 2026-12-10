@@ -68,5 +68,9 @@ check "--session: only that session" '[ "$(bash "$hook" --session s2 | grep -c .
 echo 'not json' | bash "$hook"; rc=$?
 check "bad input: exit 0" '[ $rc -eq 0 ]'
 
+# --refused (the guards, optivem/claude-skills#653): a PreToolUse input is logged as a refused line, exit 0.
+echo '{"hook_event_name":"PreToolUse","session_id":"sr","tool_name":"Bash","tool_input":{"command":"git push"}}' | bash "$hook" --refused; rc=$?
+check "--refused logs a refused line" '[ $rc -eq 0 ] && jq -e "select(.session == \"sr\" and .kind == \"refused\")" "$log" >/dev/null'
+
 echo "session-log: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -6,6 +6,9 @@
 #   retry       a Bash or PowerShell command run again after it failed in the same session (PostToolUse, PostToolUseFailure)
 #   refused     a call the auto-mode classifier denied (PermissionDenied) or that failed as denied or blocked
 #               (PostToolUseFailure: a hook's block, a rejected permission prompt)
+#               A guard that blocks a call (guard-shell, guard-branch, guard-agent, guard-memory) logs it itself with
+#               `session-log.sh --refused < hook-input.json`: a PreToolUse block may never reach PostToolUseFailure
+#               (optivem/claude-skills#653).
 #   correction  a user prompt that starts by correcting Claude ("no, ...", "wrong", "don't ...", "that's not ...")
 #               (UserPromptSubmit)
 #   heavy       a tool result of about OPTIVEM_HEAVY_TOKENS tokens or more (default 10000, 4 characters a token) (PostToolUse)
@@ -16,6 +19,7 @@
 # {"systemMessage": "optivem: plugin script <script>.sh failed: <its error line>"} (paths cleaned). Nothing else prints.
 #
 # Usage: session-log.sh < hook-input.json      (registered in hooks/hooks.json)
+#        session-log.sh --refused < hook-input.json   log the call as refused (used by the guards)
 #        session-log.sh --log                   print the log path
 #        session-log.sh --session <id>          print that session's lines
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,12 +27,13 @@ root="$(cd "$here/.." && pwd)"
 log="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/optivem-session.log"
 
 case "${1:-}" in
-  -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
+  -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
   --log) echo "$log"; exit 0 ;;
   --session)
     [ -n "${2:-}" ] || { echo "session-log.sh: --session needs a session id" >&2; exit 2; }
     [ -f "$log" ] && jq -c --arg s "$2" 'select(.session == $s)' "$log" 2>/dev/null
     exit 0 ;;
+  --refused) refused_mode=1 ;;
   '') ;;
   *) echo "session-log.sh: unknown argument: $1" >&2; exit 2 ;;
 esac
@@ -42,7 +47,7 @@ IFS=$'\t' read -r event session tool size <<<"$(jq -r '[
     (.hook_event_name // ""), (.session_id // "none"), (.tool_name // ""),
     ((.tool_response // "") | if type == "string" then . else tojson end | length)
   ] | @tsv' <<<"$input" 2>/dev/null)"
-[ -n "${event:-}" ] || exit 0
+[ -n "${event:-}" ] || [ -n "${refused_mode:-}" ] || exit 0
 cmd="$(jq -r '(.tool_input // {}) | .command // empty' <<<"$input" 2>/dev/null)"
 state="${TMPDIR:-/tmp}/optivem-session-$(printf '%s' "$session" | tr -c 'A-Za-z0-9_-' '_').failed"
 key() { printf '%s' "$1" | cksum | cut -d' ' -f1; }
@@ -97,6 +102,8 @@ warn() { # <error output>: show a serious plugin script failure to the user now 
     | {systemMessage: ("optivem: plugin script " + (if $s then $s + ".sh " else "" end) + "failed: "
         + ($l | .[0:300] | clean))}' 2>/dev/null
 }
+
+[ -z "${refused_mode:-}" ] || { emit refused; exit 0; }
 
 case "$event" in
   UserPromptSubmit)

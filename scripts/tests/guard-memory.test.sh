@@ -4,6 +4,7 @@
 set -uo pipefail
 hook="$(cd "$(dirname "$0")/.." && pwd)/guard-memory.sh"
 pass=0; fail=0
+logdir="$(mktemp -d)"; trap 'rm -rf "$logdir"' EXIT; export CLAUDE_CONFIG_DIR="$logdir"  # the session log, kept out of the real one
 
 expect() {  # $1 allow|block, $2 tool name
   local got rc err
@@ -37,6 +38,10 @@ for t in mcp__memory__memory_write mcp__memory__memory_read mcp__memory__memory_
   if printf '%s' "$t" | grep -Eq "^(${m})\$"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: hooks.json matcher '$m' misses $t"; fi
 done
 if printf 'Read' | grep -Eq "^(${m})\$"; then fail=$((fail + 1)); echo "FAIL: hooks.json matcher '$m' matches Read"; else pass=$((pass + 1)); fi
+
+# A block is appended to the session log as a refused line (optivem/claude-skills#653).
+jq -n '{hook_event_name:"PreToolUse",session_id:"s653",tool_name:"mcp__memory__memory_write",tool_input:{path:"/x/note.md"}}' | bash "$hook" >/dev/null 2>&1
+if jq -e 'select(.kind == "refused" and .session == "s653")' "$logdir/optivem-session.log" >/dev/null 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: guard-memory block not logged as refused"; fi
 
 echo "guard-memory: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

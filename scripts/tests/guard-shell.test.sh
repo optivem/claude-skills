@@ -4,6 +4,7 @@
 set -uo pipefail
 hook="$(cd "$(dirname "$0")/.." && pwd)/guard-shell.sh"
 nl=$'\n'
+logdir="$(mktemp -d)"; trap 'rm -rf "$logdir"' EXIT; export CLAUDE_CONFIG_DIR="$logdir"  # the session log, kept out of the real one
 pass=0; fail=0
 
 expect() {  # $1 allow|block, $2 command, $3 the subagent's agent_id (none: the main session)
@@ -237,6 +238,13 @@ expect allow 'gh issue view 12'
 # The main-session block message names the exception: the user asked in words to commit.
 msg="$(jq -n '{tool_name:"Bash",tool_input:{command:"git commit -m x"}}' | bash "$hook" 2>&1 >/dev/null)"
 if [[ "$msg" == *"explicitly asks in words to commit"* ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: block message lacks the commit exception: $msg"; fi
+
+# A block is appended to the session log as a refused line (optivem/claude-skills#653); an allow adds none.
+rm -f "$logdir/optivem-session.log"
+jq -n '{hook_event_name:"PreToolUse",session_id:"s653",tool_name:"Bash",tool_input:{command:"git push"}}' | bash "$hook" >/dev/null 2>&1
+if jq -e 'select(.kind == "refused" and .session == "s653" and .tool == "Bash")' "$logdir/optivem-session.log" >/dev/null 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: guard-shell block not logged as refused"; fi
+jq -n '{hook_event_name:"PreToolUse",session_id:"s653b",tool_name:"Bash",tool_input:{command:"gh issue view 1"}}' | bash "$hook" >/dev/null 2>&1
+if grep -q s653b "$logdir/optivem-session.log"; then fail=$((fail + 1)); echo "FAIL: guard-shell allow was logged"; else pass=$((pass + 1)); fi
 
 echo "guard-shell: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

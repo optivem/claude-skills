@@ -48,7 +48,7 @@ if [ -z "$agent_id" ] && printf '%s' "$cmd" | head -n 1 | grep -Eq '^[[:space:]]
   allow_git=1
 fi
 
-block() { echo "optivem: $1" >&2; [ -z "$stale_note" ] || echo "$stale_note" >&2; exit 2; }
+block() { printf '%s' "$input" | bash "$here/session-log.sh" --refused >/dev/null 2>&1 || true; echo "optivem: $1" >&2; [ -z "$stale_note" ] || echo "$stale_note" >&2; exit 2; }
 
 # A shell program (optionally behind env assignments / wrappers), as a regex fragment.
 shell_re='(^|[[:space:];&|(])(sudo[[:space:]]+|env[[:space:]]+|command[[:space:]]+|exec[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*([^[:space:]]*/)?(bash|sh|zsh|dash|ksh)(\.exe)?'

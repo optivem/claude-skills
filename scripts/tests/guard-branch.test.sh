@@ -102,5 +102,9 @@ expect block "$(printf 'git checkout -b y <<<x')"
 m="$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("guard-branch.sh"))) | .matcher' "$root/hooks/hooks.json")"
 if printf 'Bash' | grep -Eq "^(${m})\$" && printf 'PowerShell' | grep -Eq "^(${m})\$"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: hooks.json matcher '$m' misses Bash or PowerShell"; fi
 
+# A block is appended to the session log as a refused line (optivem/claude-skills#653).
+jq -n --arg d "$repo" '{hook_event_name:"PreToolUse",session_id:"s653",tool_name:"Bash",tool_input:{command:"git checkout -b x"},cwd:$d}' | bash "$hook" >/dev/null 2>&1
+if jq -e 'select(.kind == "refused" and .session == "s653")' "$HOME/.claude/optivem-session.log" >/dev/null 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: guard-branch block not logged as refused"; fi
+
 echo "guard-branch: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

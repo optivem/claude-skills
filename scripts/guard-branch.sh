@@ -15,7 +15,7 @@ cmd="$(jq -r '.tool_input.command // empty' <<<"$input" | tr -d '\r')"
 [ -n "$cmd" ] || exit 0
 cwd="$(jq -r '.cwd // empty' <<<"$input" | tr -d '\r')"; [ -n "$cwd" ] || cwd="$PWD"
 
-block() { echo "optivem: $1 The branching strategy is trunk-based (setting branchingStrategy): all work goes on the default branch ($2), so no other branch is created or pushed." >&2; exit 2; }
+block() { printf '%s' "$input" | bash "$here/session-log.sh" --refused >/dev/null 2>&1 || true; echo "optivem: $1 The branching strategy is trunk-based (setting branchingStrategy): all work goes on the default branch ($2), so no other branch is created or pushed." >&2; exit 2; }
 
 is_allowed() {  # $1 a branch name: does it match an allowedBranches pattern (set by check_seg)?
   local p
