@@ -29,17 +29,17 @@ run() { rm -f "$TMPDIR"/optivem-version-*; LATEST="$1" bash "$copy/scripts/versi
 on_disk 2.11.2
 out="$(run 2.13.0)"
 check "stale, nothing newer installed: names both versions, reload or update, then again ($out)" \
-  '[[ "$out" == *"optivem plugin 2.11.2 is loaded (2.11.2 installed): a newer version is out, the latest is 2.13.0 on main. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."* ]]'
+  '[[ "$out" == *"optivem plugin 2.11.2 is loaded (2.11.2 installed): a newer version is out, the latest is 2.13.0 on main. Run /optivem:update, then /reload-plugins, then run this command again."* ]]'
 
 on_disk 2.12.1
 out="$(run 2.13.0)"
 check "a newer copy installed, not the latest: names it and the latest ($out)" \
-  '[[ "$out" == *"optivem plugin 2.11.2 is loaded (2.12.1 installed): a newer version is out, the latest is 2.13.0 on main. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."* ]]'
+  '[[ "$out" == *"optivem plugin 2.11.2 is loaded (2.12.1 installed): a newer version is out, the latest is 2.13.0 on main. Run /optivem:update, then /reload-plugins, then run this command again."* ]]'
 
 on_disk 2.13.0
 out="$(run 2.13.0)"
 check "the latest already installed: names it ($out)" \
-  '[[ "$out" == *"optivem plugin 2.11.2 is loaded (2.13.0 installed): a newer version is out, the latest is 2.13.0 on main. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."* ]]'
+  '[[ "$out" == *"optivem plugin 2.11.2 is loaded (2.13.0 installed): a newer version is out, the latest is 2.13.0 on main. Run /reload-plugins, then run this command again."* ]]'
 
 on_disk 2.11.2
 out="$(run 2.11.2)"
@@ -56,13 +56,28 @@ on_disk 2.11.2; rc_run ""
 check "offline: exit 0, no line, never a stop (rc=$rc, out=$out)" '[ "$rc" = 0 ] && [ -z "$out" ]'
 on_disk 2.12.1; rc_run ""
 check "offline, a newer copy installed: exit 3, names both (rc=$rc, out=$out)" \
-  '[ "$rc" = 3 ] && [[ "$out" == "optivem plugin 2.11.2 is loaded (2.12.1 installed): a newer copy is installed. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again." ]]'
+  '[ "$rc" = 3 ] && [[ "$out" == "optivem plugin 2.11.2 is loaded (2.12.1 installed): a newer copy is installed. Run /reload-plugins, then run this command again." ]]'
 on_disk 2.11.2; printf '{"pluginAutoUpdate": false}\n' > "$HOME/.claude/optivem.json"; rc_run 2.13.0
 check "pinned (pluginAutoUpdate false), nothing newer installed: a warning, exit 0 (rc=$rc, out=$out)" \
   '[ "$rc" = 0 ] && [[ "$out" == *"a newer version is out, the latest is 2.13.0 on main."*"Not a stop"* ]]'
 on_disk 2.12.1; rc_run 2.13.0
 check "pinned, a newer copy installed: still a stop (rc=$rc)" '[ "$rc" = 3 ]'
 rm -f "$HOME/.claude/optivem.json"
+
+# This session's own release (optivem/claude-skills#701): the current directory is a clone of the plugin's repo whose
+# manifest is already main's version: a warning, exit 0, naming the one command; elsewhere it stays a stop.
+clone="$tmp/clone"; mkdir -p "$clone/.claude-plugin"; git -C "$clone" init -q
+printf '{"name":"optivem","version":"2.13.0"}\n' > "$clone/.claude-plugin/plugin.json"
+printf '{"name":"optivem","version":"2.11.2","repository":"https://github.com/optivem/claude-skills"}\n' > "$copy/.claude-plugin/plugin.json"
+on_disk 2.11.2; cd "$clone"; rc_run 2.13.0; cd "$tmp"
+check "own release: a warning naming update then reload, exit 0 (rc=$rc, out=$out)" \
+  '[ "$rc" = 0 ] && [[ "$out" == *"2.13.0, released from this clone"*"/optivem:update, then /reload-plugins"*"Not a stop"* ]]'
+on_disk 2.13.0; cd "$clone"; rc_run 2.13.0; cd "$tmp"
+check "own release, latest installed: names /reload-plugins alone, exit 0 (rc=$rc, out=$out)" \
+  '[ "$rc" = 0 ] && [[ "$out" == *"Run /reload-plugins when you want it"* ]]'
+printf '{"name":"optivem","version":"2.12.0"}\n' > "$clone/.claude-plugin/plugin.json"
+on_disk 2.11.2; cd "$clone"; rc_run 2.13.0; cd "$tmp"
+check "a clone not at the latest version is no own release: stop (rc=$rc)" '[ "$rc" = 3 ]'
 
 echo "version-check: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

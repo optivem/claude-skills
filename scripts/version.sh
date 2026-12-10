@@ -19,8 +19,11 @@
 #                             (short, so a release made during a session is seen by the next skill run, optivem/claude-skills#157);
 #                             prints one line only when the loaded copy is older than the installed one or than main:
 #                             `optivem plugin <loaded> is loaded (<installed> installed): a newer version is out, the latest
-#                             is <v> on main. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this
-#                             command again.` and exits 3, so a skill that changes things stops on it (optivem/claude-skills#639);
+#                             is <v> on main. Run /reload-plugins, then run this command again.` (or `Run /optivem:update, then
+#                             /reload-plugins` when the latest is not installed yet: the one command that fixes it, #701) and
+#                             exits 3, so a skill that changes things stops on it (optivem/claude-skills#639); when the git clone
+#                             of the current directory is this plugin's repo at the latest version (this session's own release)
+#                             the line is a warning, exit 0 (#701);
 #                             with pluginAutoUpdate false and nothing newer installed (a pinned version) the line is a
 #                             warning, exit 0. Silent, exit 0, when current or offline (never a stop).
 #                             --check --hook prints it as SessionStart hook JSON (user + model), always exit 0.
@@ -188,7 +191,9 @@ quick_check() {
     if [ -z "$hook" ]; then
       local d; d="$(registry_version)"
       if [ -n "$d" ] && [ "$d" != "$installed" ] && [ "$(printf '%s\n%s\n' "$installed" "$d" | sort -V | tail -n1)" = "$d" ]; then
-        echo "optivem plugin $installed is loaded ($d installed): a newer copy is installed. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."
+        local fix="Run /reload-plugins"
+        if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$d" "$latest" | sort -V | tail -n1)" != "$d" ]; then fix="Run /optivem:update, then /reload-plugins"; fi
+        echo "optivem plugin $installed is loaded ($d installed): a newer copy is installed. $fix, then run this command again."
         exit 3
       fi
     fi
@@ -221,7 +226,20 @@ quick_check() {
         return 0
       fi
     fi
-    how="Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."
+    # The one command that fixes it (optivem/claude-skills#701): reload alone when the latest is already installed,
+    # update then reload when it is not (a reload alone would then load the same old copy).
+    if [ "$disk" = "$latest" ]; then how="Run /reload-plugins, then run this command again."
+    else how="Run /optivem:update, then /reload-plugins, then run this command again."; fi
+    # This session's own release (#701): the working clone is the plugin's repo and its manifest is already main's
+    # version, so the loaded copy only lacks what this session released: a warning, never a stop.
+    local top cv; top="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null)" || top=""
+    if [ -n "$top" ] && [ -f "$top/.claude-plugin/plugin.json" ] && [ "$top/.claude-plugin/plugin.json" != "$manifest" ]; then
+      cv="$(jqr '.version' "$top/.claude-plugin/plugin.json" 2>/dev/null)" || cv=""
+      if [ "$cv" = "$latest" ] && [ "$(jqr '.name' "$top/.claude-plugin/plugin.json" 2>/dev/null)" = "$(jqr '.name' "$manifest" 2>/dev/null)" ]; then
+        echo "optivem plugin $installed is loaded ($disk installed): $latest, released from this clone, is newer. ${how%, then run this command again.} when you want it. Not a stop: this session made the release."
+        return 0
+      fi
+    fi
     [ "${CLAUDE_CODE_REMOTE:-}" = true ] && how="Update: claude plugin update optivem@claude-skills, then a new session (it loads the new version), then run this command again."
     echo "optivem plugin $installed is loaded ($disk installed): a newer version is out, the latest is $latest on main. $how"
     exit 3
