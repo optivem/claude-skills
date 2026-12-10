@@ -96,6 +96,8 @@ Not before: 2.1.0
   repos/o/r/issues/1/dependencies/blocked_by) echo '[{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"closed","number":8,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
   repos/o/r/issues/18) issue 18 $'## Done when\n- ok\n\n## Decisions\n- No longer waits on #254 (the user, 2026-12-09)\n- Not blocked by `o/other#7`; still blocked by #300\n- See o/r#3010 for the history\n- (draft) no longer waits on #301\n' open "" '[]' '[]' ;;
   repos/o/r/issues/18/dependencies/blocked_by) echo '[{"state":"open","number":254,"repository_url":"https://api.github.com/repos/o/r"},{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"open","number":300,"repository_url":"https://api.github.com/repos/o/r"},{"state":"open","number":301,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/22) issue 22 $'## Done when\n- ok\n' open "" '[]' '["enhancement"]' ;;
+  repos/o/r/issues/23) issue 23 $'## Done when\n- ok\n' open "" '[]' '["Bug","P1"]' ;;
   repos/o/r/issues/20|repos/o/r/issues/21) issue "${path##*/}" $'## Done when\n- ok\n' open "" '[]' '["stuck"]' ;;
   repos/o/r/issues/19) issue 19 $'## Why\nx\n\n## Done when\n\n## Decisions\n- a\n' open "" '[]' '[]' ;;
   repos/o/r/issues/14) issue 14 $'## Done when\n- ok\n\nNot before: x/y 1.7.0\n' open "" '[]' '[]' ;;
@@ -181,6 +183,13 @@ ok "#6 text on the bold Done when line itself: done_when true" "$([ "$(field 2 .
 run 20 21
 ok "#20 deferred removed by the migration (Relabelled comment, same account, seconds apart): not in removed_labels (got $(field 1 -c .removed_labels))" "$([ "$(field 1 '.removed_labels|length')" = 0 ]; echo $?)"
 ok "#21 deferred removed with no migration comment: the user's, in removed_labels (got $(field 2 -c .removed_labels))" "$([ "$(field 2 '.removed_labels|join(",")')" = deferred ]; echo $?)"
+
+# Kind (optivem/claude-skills#635): the native type, else the enhancement / bug label.
+run 1 22 23 2
+ok "#1 native type Bug: kind Bug from type" "$([ "$(field 1 '[.kind,.kind_from]|join("|")')" = 'Bug|type' ]; echo $?)"
+ok "#22 no type, enhancement label: Feature from label" "$([ "$(field 2 '[.kind,.kind_from]|join("|")')" = 'Feature|label' ]; echo $?)"
+ok "#23 no type, bug label: Bug from label" "$([ "$(field 3 '[.kind,.kind_from]|join("|")')" = 'Bug|label' ]; echo $?)"
+ok "#2 no type, no label: none" "$([ "$(field 4 '[.kind,.kind_from]|join("|")')" = '|none' ]; echo $?)"
 
 run o/r#99
 ok "unreadable ticket: error line, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$(field 1 '.error|startswith("could not read")')" = true ]; echo $?)"

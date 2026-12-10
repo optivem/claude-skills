@@ -16,7 +16,9 @@
 #   --wait       block until that clone's steps are in the result file (or the end line), print its lines; exit 0 its
 #                sync passed (its lane can start while the other clones are still syncing), 1 it failed or is missing
 # Prints one JSON line per ticket:
-#   {"ref","title","state","assignees":[...],"labels":[...],"type":"" when none (the native issue type),"outside":bool (author not OWNER/MEMBER/COLLABORATOR),
+#   {"ref","title","state","assignees":[...],"labels":[...],"type":"" when none (the native issue type),
+#    "kind":"<type>"|"Feature"|"Bug"|"" and "kind_from":"type"|"label"|"none" (the native type; with none, an `enhancement`
+#    label counts as Feature and a `bug` label as Bug, optivem/claude-skills#635),"outside":bool (author not OWNER/MEMBER/COLLABORATOR),
 #    "pipeline_bug":bool (filed by the pipeline-bug caller: github-actions[bot] and the `<!-- pipeline-bug state=` marker;
 #    trusted, so outside false, and refined true, optivem/claude-skills#596),
 #    "blockers":["owner/repo#M",...] (open blocked-by links),
@@ -258,6 +260,11 @@ one() {
     | pipeline_bug as $pb
     | {ref: $ref, title: (.title // ""), state: .state, assignees: [.assignees[].login], labels: [.labels[].name],
        type: (.type.name // ""), pipeline_bug: $pb,
+       kind: (if (.type.name // "") != "" then .type.name
+              elif ([.labels[].name | ascii_downcase] | index("bug")) then "Bug"
+              elif ([.labels[].name | ascii_downcase] | index("enhancement")) then "Feature" else "" end),
+       kind_from: (if (.type.name // "") != "" then "type"
+                   elif ([.labels[].name | ascii_downcase] | (index("bug") or index("enhancement"))) then "label" else "none" end),
        outside: (($pb | not) and ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not)),
        blockers: $blockers, nb: (.body | not_before), nbr: (.body | not_before_repo),
        done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
