@@ -162,5 +162,10 @@ hasnt "setup: gh-optivem not needed by atdd" "needed by \`atdd: true\`" "$src/sk
 has "atdd still drives red then green" "two commits, red then green" "$impl/SKILL.md"
 has "atdd still drives Gherkin at refine" "Gherkin scenarios" "$refine/SKILL.md"
 
+# optivem/claude-skills#422: the question after a cut-off run opens with the effect, tickets by title, no mechanism.
+has "cut-off question opens with the effect" "The run was cut off before it finished. Done but not on GitHub yet:" "$impl/end-of-run.md"
+has "cut-off question never names the mechanism" "**It never names the mechanism**" "$impl/end-of-run.md"
+has "cut-off options are one plain sentence each" "**Each option is one plain sentence**" "$impl/end-of-run.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
