@@ -40,11 +40,28 @@ command -v jq >/dev/null 2>&1 || { echo "optivem: jq is not installed" >&2; exit
 dest="$top/.github/workflows/pipeline-bug.yml"
 [ ! -f "$dest" ] && [ -f "${dest%.yml}.yaml" ] && dest="${dest%.yml}.yaml"
 
-# Only `on: workflow_call`: a reusable workflow. Reads `on: x`, `on: [x, y]`, `on: {x: ..., y: ...}` and an on:
-# block at any indent (its keys are the lines at the first child's indent).
-reusable_only() { # <file>
-  tr -d '\r' <"$1" | awk '
+# One awk pass over all the workflow files (optivem/claude-skills#687: a fork per file took 25 s on a repo with 92):
+# one line per file, `<path><TAB><reusable 1|0><TAB><name>`. Reusable: only `on: workflow_call`. It reads `on: x`,
+# `on: [x, y]`, `on: {x: ..., y: ...}` and an on: block at any indent (its keys are the lines at the first child's
+# indent). The name is the first top-level `name:` scalar, decoded (a quoted one up to its closing quote, else up to a
+# comment); empty when there is none.
+scan_workflows() { # <file>...
+  awk '
     function key(k) { sub(/^[[:space:]]+/, "", k); sub(/[[:space:]]*:.*$/, "", k); gsub(/["'"'"']/, "", k); if (k == "") return; seen=1; if (k != "workflow_call") other=1 }
+    function flush() { if (cur != "") printf "%s\t%d\t%s\n", cur, (seen && !other) ? 1 : 0, nm }
+    function scalar(v,   i, c, o) {
+      if (substr(v, 1, 1) == "\"") {
+        o=""; for (i=2; i<=length(v); i++) { c=substr(v, i, 1)
+          if (c == "\\") { i++; o=o substr(v, i, 1); continue }
+          if (c == "\"") break
+          o=o c }
+        return o }
+      if (substr(v, 1, 1) == "'"'"'") { v=substr(v, 2); sub(/'"'"'.*$/, "", v); return v }
+      sub(/[[:space:]]+#.*$/, "", v); sub(/[[:space:]]+$/, "", v); return v }
+    FNR == 1 { flush(); cur=FILENAME; seen=0; other=0; inon=0; ind=0; fin=0; hasname=0; nm="" }
+    { sub(/\r$/, "") }
+    !hasname && /^name:/ { v=$0; sub(/^name:[[:space:]]*/, "", v); nm=scalar(v); hasname=1 }
+    fin { next }
     /^"?on"?:[[:space:]]*[^[:space:]#]/ {
       v=$0; sub(/^"?on"?:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v)
       if (v ~ /^\{/) {            # a flow map: its keys at depth 1
@@ -56,11 +73,10 @@ reusable_only() { # <file>
           if (d == 1 && c == ":") { if (inkey) key(k); inkey=0; continue }
           if (d == 1 && inkey) k=k c }
       } else { gsub(/[][ ]/, "", v); n=split(v, a, ","); for (i=1; i<=n; i++) key(a[i]) }
-      exit }
+      fin=1; next }
     /^"?on"?:/ { inon=1; next }
-    inon && /^[^[:space:]#]/ { exit }
     inon && /^[[:space:]]+[A-Za-z_"'"'"']/ { match($0, /^[[:space:]]+/); if (!ind) ind=RLENGTH; if (RLENGTH == ind) key($0) }
-    END { exit (seen && !other) ? 0 : 1 }'
+    END { flush() }' "$@"
 }
 
 # The value of a YAML scalar (one line, after the key): a quoted one up to its closing quote (a JSON string
@@ -75,16 +91,19 @@ scalar() {
 }
 
 # The repo's pipeline workflow names, as a sorted JSON list.
-names=()
+names=() files=()
 shopt -s nullglob
 for f in "$top"/.github/workflows/*.yml "$top"/.github/workflows/*.yaml; do
   case "${f##*/}" in pipeline-bug.yml|pipeline-bug.yaml|implement.yml|implement.yaml|board-move.yml|board-move.yaml|implement-issues.yml|implement-issues.yaml) continue ;; esac
-  reusable_only "$f" && continue
-  n="$(tr -d '\r' <"$f" | sed -nE 's/^name:[[:space:]]*//p' | head -1)"
-  n="$(scalar "$n")"
-  [ -n "$n" ] || n=".github/workflows/${f##*/}"
-  names+=("$n")
+  files+=("$f")
 done
+if [ ${#files[@]} -gt 0 ]; then
+  while IFS=$'\t' read -r f reusable n; do
+    [ "$reusable" = 1 ] && continue
+    [ -n "$n" ] || n=".github/workflows/${f##*/}"
+    names+=("$n")
+  done < <(scan_workflows "${files[@]}")
+fi
 if [ ${#names[@]} -gt 0 ]; then list="$(printf '%s\n' "${names[@]}" | jq -R . | jq -sc 'unique')"; else list='[]'; fi
 
 if [ "$mode" = check ]; then
