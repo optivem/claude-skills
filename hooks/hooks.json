@@ -1,11 +1,12 @@
 {
-  "description": "optivem guards: update the plugin at session start when it is out of date (pluginAutoUpdate false: only warn); load the general working rules (hooks/session-rules.md) into every session; block raw git commit/push/pull, branch creation and pushes to other branches in a trunk-based repo, worktree-isolated agents, Claude Code memory reads and writes (rules live in the plugin or the repo), and gh api reads of /contents/ paths; record auto-mode denials for unattended runs; log failed calls of plugin scripts so a skill can offer to file them; log session signals (failed plugin commands, retries, refused calls, user corrections, token-heavy results) to ~/.claude/optivem-session.log and show a failing plugin script to the user during the session",
+  "description": "optivem guards: update the plugin at session start when it is out of date (pluginAutoUpdate false: only warn); load the general working rules (hooks/session-rules.md) into every session; say once when the repo has a pending /optivem:migrate migration; block raw git commit/push/pull, branch creation and pushes to other branches in a trunk-based repo, worktree-isolated agents, Claude Code memory reads and writes (rules live in the plugin or the repo), and gh api reads of /contents/ paths; record auto-mode denials for unattended runs; log failed calls of plugin scripts so a skill can offer to file them; log session signals (failed plugin commands, retries, refused calls, user corrections, token-heavy results) to ~/.claude/optivem-session.log and show a failing plugin script to the user during the session",
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/version.sh\" --check --hook", "timeout": 120 },
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-rules.sh\"" }
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-rules.sh\"" },
+          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/migrate.sh\" --hook", "timeout": 30 }
         ]
       }
     ],

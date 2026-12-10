@@ -35,7 +35,9 @@ Stop only if `gh` isn't logged in or `jq` is missing. Everything else is reporte
 bash "$S/config.sh" "<repo-dir>"
 ```
 
-Show which of `~/.claude/optivem.json` and `<repo>/.claude/optivem.json` exist, and the effective settings. If both files exist and nothing below suggests a change, say so and stop.
+Show which of `~/.claude/optivem.json` and `<repo>/.claude/optivem.json` exist, and the effective settings. If both files exist, no migration is pending (below) and nothing below suggests a change, say so and stop.
+
+**Pending migrations** (optivem/claude-skills#258): `bash "$S/migrate.sh" list -C "<repo-dir>"` (a `pending=<n>` last line). With any pending, run `bash "$S/migrate.sh" show -C "<repo-dir>"` and list what it would change in the confirm message (step 4); on yes, step 5 applies it first, before writing any settings file: `bash "$S/migrate.sh" apply -C "<repo-dir>"` (`applied` / `failed` lines; report a `failed` or `error` line under **Needs your attention**). `/optivem:migrate` stays the command of its own for the same thing.
 
 ## 3. Work out values
 
