@@ -66,7 +66,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--loop`, `--top` |
 | `/optivem:kickoff` | Start a greenfield product from an idea; `--mockups` |
 | `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket |
-| `/optivem:progress` | Show how far the live implement run is, read-only, from any session; `--repo` |
+| `/optivem:progress` | Show how far the live implement run is, or where given tickets stand, read-only, from any session; `--repo` |
 | `/optivem:refine` | Get work ready; `--repo`, `--label`, `--workspace`, `--top`, `--unattended` |
 | `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--include-deferred`, `--unattended` |
 | `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--repo`, `--workspace` |

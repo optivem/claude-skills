@@ -1,6 +1,6 @@
 ---
 name: progress
-description: Show how far the live implement run is, read-only, from any session - what is the progress, how far is the run, status of the run. One line per ticket, what runs now, pace, what needs you.
+description: Show how far the live implement run is, or where given tickets stand, read-only, from any session - what is the progress, where is this ticket. One line per ticket, what runs now, pace, what needs you; with refs, one block per ticket.
 argument-hint: "[<ref>...] [--repo <owner/repo|path>]"
 ---
 
