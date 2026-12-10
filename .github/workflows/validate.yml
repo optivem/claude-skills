@@ -50,26 +50,3 @@ jobs:
               yaml.safe_load(open(f))
           print(len(files), 'eval files parse')
           PY
-
-  evals:
-    # Runs the skill evals only when the ANTHROPIC_API_KEY secret is set; otherwise skipped.
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-    steps:
-      - name: Check for API key
-        id: key
-        run: echo "present=${{ env.ANTHROPIC_API_KEY != '' }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        if: steps.key.outputs.present == 'true'
-      - uses: actions/setup-node@v4
-        if: steps.key.outputs.present == 'true'
-        with:
-          node-version: 22
-      - name: Install Claude Code
-        if: steps.key.outputs.present == 'true'
-        run: npm install -g @anthropic-ai/claude-code
-      - name: Run skill evals
-        if: steps.key.outputs.present == 'true'
-        run: claude plugin eval . --trust-plugin --no-publish --max-cost-usd 5
