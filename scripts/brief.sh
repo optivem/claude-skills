@@ -15,6 +15,8 @@
 #     gate: <sentence>     the localStackGate line: `ci` (default) skip local system-test stacks, `run` run the full gate
 #     triggerWorkflows: false   only when that setting is false: a prod stage or release workflow run defers like a release
 #                          (optivem/claude-skills#607; true, the default: no line, workflow runs are a default)
+#     gate-units: yes      only when the gateUnits setting is non-empty: the brief's `Gate units: yes` line
+#                          (optivem/claude-skills#580, #656; `[]`, the default: no line)
 # Usage: brief.sh groups --workers <N>   (optivem/claude-skills#579)
 #   Splits one clone's tickets into parallel worker groups. Stdin: one ticket per line in solve order,
 #   `<ref><TAB><size><TAB><file> <file>...` (size small|medium|big, ~10/30/90 min, or minutes; the files it will edit,
@@ -25,7 +27,7 @@
 # Exit codes: 0 ok, 1 a setting couldn't be read, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,4p;14,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,4p;16,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 groups() { # brief.sh groups --workers <N>: stdin `<ref><TAB><size><TAB><file> <file>...`, one ticket per line, solve order
   local workers="" line
   while [ $# -gt 0 ]; do
@@ -92,6 +94,7 @@ done
 [ -n "$clone" ] && [[ "$lanes" =~ ^[1-9][0-9]*$ ]] || usage
 cfg() { bash "$here/config.sh" --get "$1" "$clone"; }
 custom="$(cfg commitCommand)" review="$(cfg reviewGate)" stack="$(cfg localStackGate)" wf="$(cfg triggerWorkflows)"
+units="$(cfg gateUnits | tr -d '\r[:space:]')"
 nopush=no; [ "$review" = none ] || nopush=yes
 [ "$lanes" -lt 2 ] || nopush=yes
 # A custom command must list every flag the brief needs in its `--help` (10 s probe), else commit.sh takes its place
@@ -127,3 +130,4 @@ case "$stack" in
   *) echo "gate: skip every local system-test stack run (Docker, --sample): run the compile, unit and lint parts only; CI acceptance is the check" ;;
 esac
 [ "$wf" != false ] || echo "triggerWorkflows: false"
+case "$units" in ''|'[]'|null) ;; *) echo "gate-units: yes" ;; esac

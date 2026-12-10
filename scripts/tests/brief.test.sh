@@ -22,6 +22,13 @@ cfg '{"triggerWorkflows":true}'; b 1
 check "triggerWorkflows true: no line" '! grep -q "^triggerWorkflows" <<<"$out"'
 cfg '{"triggerWorkflows":false}'; b 1
 check "triggerWorkflows false: the line" 'grep -qx "triggerWorkflows: false" <<<"$out"'
+# gateUnits (optivem/claude-skills#656): a `gate-units: yes` line only when the setting is non-empty
+cfg '{}'; b 1
+check "gateUnits default []: no gate-units line" '! grep -q "^gate-units" <<<"$out"'
+cfg '{"gateUnits":[]}'; b 1
+check "gateUnits []: no gate-units line" '! grep -q "^gate-units" <<<"$out"'
+cfg '{"gateUnits":[{"paths":["api/**"],"command":"make api"}]}'; b 2
+check "gateUnits set: gate-units: yes" '[ $rc -eq 0 ] && grep -qx "gate-units: yes" <<<"$out"'
 cfg '{"reviewGate":"none"}'; b 1
 check "reviewGate none, one lane: plain commit.sh, pushed" 'grep -q "^commit: bash \".*commit.sh\" --repo $ctop$" <<<"$out" && grep -q "^review: no" <<<"$out" && grep -q "^local: the commit is pushed" <<<"$out"'
 b 2
