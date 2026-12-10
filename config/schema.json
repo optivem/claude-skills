@@ -53,6 +53,12 @@
       "default": 2,
       "description": "Hours without an update after which an open run ticket (label run, opened by implement, refine or unblock) counts as stale in /optivem:board: the run died without closing its ticket."
     },
+    "progressTailMinutes": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 15,
+      "description": "Minutes progress.sh adds to an implement run's time left for its tail: final pass, version bump, push (scripts/progress.sh --tail)"
+    },
     "directBelow": {
       "type": "integer",
       "minimum": 0,
