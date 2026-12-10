@@ -11,10 +11,24 @@ export PATH="$tmp/bin:$PATH"
 export HOME="$tmp/home"; mkdir -p "$HOME"
 
 # gh stub: o/r#1 is open (status In progress), o/r#2 closed (Done), o/r#3 closed (In progress); every call is logged.
+# Parents (optivem/claude-skills#708): o/r#5 is the last open sub-issue of o/r#6 (open); o/r#8 is a sub-issue of o/r#9,
+# which still has o/r#10 open; o/r#11's parent can't be read (HTTP 500); every other issue has no parent (HTTP 404).
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
+f="${@: -1}"
 case "$*" in
+  "api repos/o/r/issues/5/parent --jq "*) echo '{"number":6,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
+  "api repos/o/r/issues/8/parent --jq "*) echo '{"number":9,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
+  "api repos/o/r/issues/11/parent --jq "*) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
+  "api repos/o/r/issues/"*"/parent --jq "*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  "api --paginate repos/o/r/issues/6/sub_issues?per_page=100 --jq "*) echo '[{"number":7,"title":"first","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"},{"number":5,"title":"last","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"}]' | jq -r "$f" ;;
+  "api --paginate repos/o/r/issues/9/sub_issues?per_page=100 --jq "*) echo '[{"number":8,"title":"done","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"},{"number":10,"title":"open","state":"open","state_reason":null,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -r "$f" ;;
+  "api repos/o/r/issues/"@(5|6|8|11)" --jq .state") echo open ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(5|6|8|11)" --jq .status.name // \"\"") echo "In progress" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(5|6|8|11)" -f status=Done") echo "{}" ;;
+  "api repos/o/r/issues/"@(5|6|8|11)"/comments -F body=@"*) cp "${4#body=@}" "$STUB_DIR/comment-$(cut -d/ -f5 <<<"$2")"; echo https://x ;;
+  "api -X PATCH repos/o/r/issues/"@(5|6|8|11)" "*) echo closed ;;
   "api repos/o/r/issues/1 --jq .state") echo open ;;
   "api repos/o/r/issues/2 --jq .state") echo closed ;;
   "api repos/o/r/issues/3 --jq .state") echo closed ;;
@@ -27,6 +41,7 @@ case "$*" in
   *) echo "gh stub: unexpected: $*" >&2; exit 1 ;;
 esac
 SH
+sed -i '2a shopt -s extglob' "$tmp/bin/gh"
 chmod +x "$tmp/bin/gh"
 printf 'Done: proof\n' > "$tmp/c.md"
 
@@ -38,7 +53,7 @@ run() { rm -f "$STUB_DIR/calls"; out="$(bash "$scripts/close.sh" "$@" 2>"$tmp/er
 case="default reason"
 run o/r#1 "$tmp/c.md"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "comment before close" "$(grep -n . "$STUB_DIR/calls" | grep -E 'comments|PATCH' | cut -d: -f2 | grep -q 'comments' && sed -n '$p' "$STUB_DIR/calls" | grep -q PATCH; echo $?)"
+ok "comment before close" "$(grep -E 'comments|state=closed' "$STUB_DIR/calls" | head -1 | grep -q comments && grep -q 'state=closed' "$STUB_DIR/calls"; echo $?)"
 ok "closed as completed" "$(grep -q 'state_reason=completed' "$STUB_DIR/calls"; echo $?)"
 ok "prints closed" "$([ "$(head -1 <<<"$out")" = 'closed o/r#1' ]; echo $?)"
 
@@ -74,6 +89,26 @@ case="already closed with a stale status: a retry sets Done"
 run o/r#3 "$tmp/c.md"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "no comment, only the status PATCH" "$(! grep -q comments "$STUB_DIR/calls" && grep -qF 'PATCH repos/o/r/issues/3 -f status=Done' "$STUB_DIR/calls"; echo $?)"
+
+case="the last open sub-issue closed closes its parent (optivem/claude-skills#708)"
+run o/r#5 "$tmp/c.md"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "the parent closed as completed" "$(grep -q 'PATCH repos/o/r/issues/6 -f state=closed -f state_reason=completed' "$STUB_DIR/calls"; echo $?)"
+ok "the parent set to Done" "$(grep -qF 'PATCH repos/o/r/issues/6 -f status=Done' "$STUB_DIR/calls"; echo $?)"
+ok "says closed parent" "$(grep -qx 'closed parent o/r#6' <<<"$out"; echo $?)"
+ok "the parent's comment lists the closed sub-issues" "$(grep -q 'every sub-issue is closed' "$STUB_DIR/comment-6" && grep -qx -- '- o/r#7 first (completed)' "$STUB_DIR/comment-6" && grep -qx -- '- o/r#5 last (completed)' "$STUB_DIR/comment-6"; echo $?)"
+ok "the parent's own parent is checked (up the chain)" "$(grep -q 'issues/6/parent' "$STUB_DIR/calls"; echo $?)"
+
+case="a parent with an open sub-issue left stays open"
+run o/r#8 "$tmp/c.md"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "the parent is not closed" "$(! grep -q 'issues/9 -f state=closed' "$STUB_DIR/calls" && ! grep -q 'issues/9/comments' "$STUB_DIR/calls"; echo $?)"
+ok "no closed parent line" "$(! grep -q 'parent' <<<"$out"; echo $?)"
+
+case="an unreadable parent fails loud after the close"
+run o/r#11 "$tmp/c.md"
+ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "names the parent read" "$(grep -q 'could not read its parent' "$tmp/err"; echo $?)"
 
 case="status unreadable: fails loud after the close"
 STUB_GET_FAIL=1 run o/r#1 "$tmp/c.md"

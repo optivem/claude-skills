@@ -10,10 +10,16 @@
 #                             author_association, outside, status} plus ref (owner/repo#N); workable: unassigned and
 #                             not labelled deferred, human or decision (a decision whose ## Decisions say "No longer a
 #                             decision" is workable), and not opened by an outside account (author not OWNER, MEMBER or
-#                             COLLABORATOR: untrusted, optivem/claude-skills#290)
+#                             COLLABORATOR: untrusted, optivem/claude-skills#290), and not a parent: open_sub_issues
+#                             (the open sub-issue count) is 0, else `parent: true` (optivem/claude-skills#708: a parent
+#                             follows its children, never worked itself)
 #   list intake [--json]      what triage may add to the queue (optivem/claude-skills#306): the Backlog issues plus the
 #                             open issues with no status yet; deferred, human and decision ones are `workable: false`
-#   move <issue> <status>     set the issue's status (PATCH status); BOARD_DRY_RUN=1 prints the request instead
+#                             (a parent keeps its workable value here: next-refine.sh skips it with its reason)
+#   move <issue> <status>     set the issue's status (PATCH status); BOARD_DRY_RUN=1 prints the request instead.
+#                             A sub-issue moved to inProgress moves its open parent too, when the parent is in Backlog,
+#                             Todo or no status (optivem/claude-skills#708: a parent follows its children), up the chain;
+#                             prints `parent <owner/repo#N> In progress` for it
 #   get <issue>               print the issue's status name (empty line: none set)
 #   position <issue> [after]  a no-op (statuses have no rank: the order is priority label, then oldest); exit 0
 #
@@ -29,7 +35,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 dir=. slug=
@@ -83,6 +89,7 @@ case "$cmd" in
     items="$(ghs api "${status_api[@]}" -X GET --paginate "repos/$slug/issues" -f state=open -f per_page=100 \
       --jq '.[] | select(.pull_request | not) | {number, title, body, created_at, updated_at, labels: [.labels[].name], author_association, user: .user.login,
               assignees: [.assignees[].login], status: (.status.name // null),
+              subs: ((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)),
               p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
       || die "could not list the open issues of $slug"
     [ -z "$items" ] || jqr -s --arg r "$slug" --arg s "$name" --argjson i "$intake" --argjson j "$json" "$nb_jq$outside_jq$nld_jq$pipeline_bug_jq"'
@@ -90,7 +97,8 @@ case "$cmd" in
         and (((.status // "") | ascii_downcase) == ($s | ascii_downcase) or ($i == 1 and .status == null))))
       | sort_by([.p, .created_at]) | .[]
       | if $j == 1 then ((pipeline_bug | not) and (.author_association | outside)) as $o | {number, title, priority: .p, labels, assignees, created_at, updated_at, ref: "\($r)#\(.number)",
-          status, workable: (($o | not) and (.assignees | length) == 0 and (held(.labels; .body) | not)),
+          status, workable: (($o | not) and (.assignees | length) == 0 and (held(.labels; .body) | not) and ($i == 1 or .subs == 0)),
+          open_sub_issues: .subs, parent: (.subs > 0),
           not_before: (if $o then null else .body | not_before end), author_association: (.author_association // null), outside: $o} | tojson
         else "\($r)#\(.number) #\(.number) \(.title)" end' <<<"$items"
     ;;
@@ -104,6 +112,22 @@ case "$cmd" in
         || die "could not set the status of $repo#$num to '$name'"
     fi
     echo "$repo#$num $name"
+    # A parent follows its children (optivem/claude-skills#708): a child In progress moves its waiting parent too.
+    if [ "$name" = "In progress" ] && [ -z "${BOARD_DRY_RUN:-}" ]; then
+      par="$(bash "$here/link.sh" parent "$repo#$num")" \
+        || die "moved $repo#$num, but could not read its parent, so the parent was not moved (run the move again to retry)"
+      read -r pref pstate <<<"$par"
+      if [ -n "${pref:-}" ] && [ "$pstate" = open ]; then
+        pst="$(bash "$here/board.sh" -R "${pref%%#*}" get "$pref")" \
+          || die "moved $repo#$num, but could not read the status of its parent $pref (run the move again to retry)"
+        case "$pst" in
+          ""|Backlog|Todo)
+            pout="$(bash "$here/board.sh" -R "${pref%%#*}" move "$pref" inProgress)" \
+              || die "moved $repo#$num, but could not move its parent $pref to In progress (run the move again to retry)"
+            sed '1s/^/parent /' <<<"$pout" ;;
+        esac
+      fi
+    fi
     ;;
   get)
     read -r repo num <<<"$(issue_of "$1")"

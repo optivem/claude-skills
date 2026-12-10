@@ -9,6 +9,9 @@
 # An issue already closed is left as it is (no comment); prints `closed <ref>` or `already closed <ref>`.
 # Its native status is then set to Done (optivem/claude-skills#259), also for an issue already closed (a retry after a
 # failed move): closing does not move the status itself.
+# A parent follows its children (optivem/claude-skills#708): when the closed issue is a sub-issue and its open parent then
+# has no open sub-issue left, the parent is closed as completed too (this script, so up the chain), with a comment listing
+# the closed sub-issues; prints `closed parent <ref>`. Also checked for an issue already closed (a retry).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 5 the repo isn't attached to this session (cloud session).
 set -euo pipefail
@@ -56,4 +59,22 @@ if [ "$st" != Done ]; then
   bash "$here/board.sh" -R "$repo" move "$repo#$num" done >/dev/null \
     || die "closed $repo#$num, but could not move it to Done (run close.sh again to retry)"
   echo "moved $repo#$num to Done"
+fi
+
+# A parent follows its children (optivem/claude-skills#708): the last sub-issue closed closes its parent.
+par="$(bash "$here/link.sh" parent "$repo#$num")" \
+  || die "closed $repo#$num, but could not read its parent (run close.sh again to retry)"
+read -r pref pstate <<<"$par"
+if [ -n "${pref:-}" ] && [ "$pstate" = open ]; then
+  subs="$(bash "$here/link.sh" sub-issues "$pref")" \
+    || die "closed $repo#$num, but could not read the sub-issues of its parent $pref (run close.sh again to retry)"
+  if [ -n "$subs" ] && ! awk -F'\t' '$2 == "open" { found = 1 } END { exit !found }' <<<"$subs"; then
+    pfile="$(mktemp)"; trap 'rm -f "$errf" "$pfile"' EXIT
+    { echo "Closed: every sub-issue is closed (optivem/claude-skills#708), the last one $repo#$num."
+      echo
+      awk -F'\t' '{ printf "- %s %s (%s)\n", $1, $4, ($3 == "-" ? "closed" : $3) }' <<<"$subs"; } > "$pfile"
+    pout="$(bash "$here/close.sh" "$pref" "$pfile")" \
+      || die "closed $repo#$num, but could not close its parent $pref (run close.sh again to retry)"
+    sed '1s/^closed /closed parent /' <<<"$pout"
+  fi
 fi

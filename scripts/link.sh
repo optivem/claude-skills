@@ -6,13 +6,16 @@
 #        link.sh remove-sub-issue <parent> <child>   detach <child> from <parent>
 #        link.sh blockers <issue>...            read the blockers of many issues in ONE GraphQL call (optivem/claude-skills#393):
 #                                               one line per link: <issue> TAB <blocker owner/repo#N> TAB <open|closed> TAB <state_reason or ->
+#        link.sh parent <issue>                 the parent of a sub-issue (optivem/claude-skills#708): <owner/repo#N> TAB <open|closed>;
+#                                               no output when it has none (REST 404); any other failure is an error
+#        link.sh sub-issues <issue>             its sub-issues, one line each: <owner/repo#N> TAB <open|closed> TAB <state_reason or -> TAB <title>
 # Issues are owner/repo#N (or #N / N for the current repo).
 #
 # Exit codes: 0 ok (blockers: no output when none are blocked), 1 error, 2 bad arguments, 5 a repo isn't attached to this session (cloud session): attach it.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 # Split an issue ref into "<owner/repo> <N>".
@@ -33,8 +36,24 @@ parse() {
 issue_id() { ghs api "repos/$1/issues/$2" --jq .id || die "could not read issue $1#$2"; }
 
 [ $# -ge 1 ] || usage
-[ "$1" = blockers ] || [ $# -eq 3 ] || usage
+case "$1" in blockers) ;; parent|sub-issues) [ $# -eq 2 ] || usage ;; *) [ $# -eq 3 ] || usage ;; esac
 case "$1" in
+  parent)
+    ref="$(parse "$2")"; read -r repo num <<<"$ref"
+    perr="$(mktemp)"; trap 'rm -f "$errf" "$perr"' EXIT
+    rc=0; out="$(ghs api "repos/$repo/issues/$num/parent" \
+      --jq '"\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\(.state)"' 2>"$perr")" || rc=$?
+    [ "$rc" -ne 5 ] || { cat "$perr" >&2; exit 5; }
+    if [ "$rc" -eq 0 ]; then [ -z "$out" ] || printf '%s\n' "$out"
+    elif grep -q 'HTTP 404' "$errf"; then :   # no parent
+    else die "could not read the parent of $repo#$num: $(head -c 200 "$errf" | tr '\n' ' ')"; fi
+    ;;
+  sub-issues)
+    ref="$(parse "$2")"; read -r repo num <<<"$ref"
+    ghs api --paginate "repos/$repo/issues/$num/sub_issues?per_page=100" \
+      --jq '.[] | ["\(.repository_url | sub(".*/repos/"; ""))#\(.number)", .state, (.state_reason // "-"), .title] | @tsv' \
+      || die "could not read the sub-issues of $repo#$num"
+    ;;
   blockers)
     [ $# -ge 2 ] || usage
     shift

@@ -15,6 +15,13 @@ if [ "${1:-}" = api ] && [ "${2:-}" = graphql ]; then   # blockers: one call, ca
   echo "$args" >>"$LOG"; [ "${STUB_FAIL:-}" != 1 ] || { echo "gh: boom" >&2; exit 1; }
   cat "$STUB_GQL"; exit 0
 fi
+f="${@: -1}"
+case "$args" in   # parent / sub-issues reads (optivem/claude-skills#708)
+  "api repos/o/r/issues/5/parent "*) echo '{"number":4,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f"; exit 0 ;;
+  "api repos/o/r/issues/6/parent "*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  "api repos/o/r/issues/7/parent "*) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
+  "api --paginate repos/o/r/issues/4/sub_issues"*) echo '[{"number":5,"title":"a","state":"open","state_reason":null,"repository_url":"https://api.github.com/repos/o/r"},{"number":3,"title":"b","state":"closed","state_reason":"not_planned","repository_url":"https://api.github.com/repos/o/x"}]' | jq -r "$f"; exit 0 ;;
+esac
 if [ "${1:-}" = api ] && [[ "$args" != *"-X "* ]]; then
   n="${2##*/}"; echo $((1000 + n)); exit 0
 fi
@@ -36,6 +43,14 @@ run remove-sub-issue o/r#5 o/r#6
 ok "remove-sub-issue deletes by child id" "$([ $rc -eq 0 ] && grep -q 'api -X DELETE repos/o/r/issues/5/sub_issue -F sub_issue_id=1006' "$LOG"; echo $?)"
 STUB_FAIL=1 run unblock o/r#5 o/b#7
 ok "a failing unblock exits 1 with the reason" "$([ $rc -eq 1 ] && [[ "$out" == *"could not remove the link"* ]]; echo $?)"
+run parent o/r#5
+ok "parent: ref and state" "$([ $rc -eq 0 ] && [ "$(tr -d '\r' <<<"$out")" = $'o/r#4\topen' ]; echo $?)"
+run parent o/r#6
+ok "parent: none (404) prints nothing, exit 0" "$([ $rc -eq 0 ] && [ -z "$out" ]; echo $?)"
+run parent o/r#7
+ok "parent: another failure is an error" "$([ $rc -eq 1 ] && [[ "$out" == *"could not read the parent"* ]]; echo $?)"
+run sub-issues o/r#4
+ok "sub-issues: one line each with state and reason" "$([ $rc -eq 0 ] && [ "$(tr -d '\r' <<<"$out")" = $'o/r#5\topen\t-\ta\no/x#3\tclosed\tnot_planned\tb' ]; echo $?)"
 run unblock o/r#5
 ok "missing argument exits 2" "$([ $rc -eq 2 ]; echo $?)"
 

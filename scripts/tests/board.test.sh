@@ -21,6 +21,13 @@ filter="" path=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
 case "$path" in
   repos/o/r/issues) ;;
+  repos/o/r/issues/20/parent) echo '{"number":21,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "${filter:-.}"; exit 0 ;;
+  repos/o/r/issues/22/parent) echo '{"number":4,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "${filter:-.}"; exit 0 ;;
+  repos/o/r/issues/24/parent) echo '{"number":9,"state":"closed","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "${filter:-.}"; exit 0 ;;
+  repos/o/r/issues/23/parent) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
+  repos/o/r/issues/*/parent) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  repos/o/r/issues/21) echo '{"status":{"name":"Backlog"}}' | jq -r "${filter:-.}"; exit 0 ;;
+  repos/o/r/issues/2[0234]) echo '{}' | jq -r "${filter:-.}"; exit 0 ;;
   repos/o/r/issues/4) echo '{"status":{"name":"In progress"}}' | jq -r "${filter:-.}"; exit 0 ;;
   repos/o/r/issues/1) echo '{}' | jq -r "${filter:-.}"; exit 0 ;;
   *) echo "gh stub: unexpected path: $path" >&2; exit 1 ;;
@@ -38,6 +45,7 @@ cat <<'JSON' | jq -r "$filter"
  {"number":9,"title":"in backlog","author_association":"MEMBER","status":{"name":"Backlog"},"labels":[],"assignees":[],"created_at":"2026-06-03T00:00:00Z","updated_at":"2026-11-09T00:00:00Z"},
  {"number":10,"title":"no status","author_association":"NONE","status":null,"labels":[],"assignees":[],"created_at":"2026-06-04T00:00:00Z","updated_at":"2026-11-10T00:00:00Z"},
  {"number":12,"title":"Pipeline red: supply-chain","author_association":"NONE","user":{"login":"github-actions[bot]"},"body":"<!-- pipeline-bug state=open -->\nrun","status":{"name":"Todo"},"labels":[],"assignees":[],"created_at":"2026-07-01T00:00:00Z","updated_at":"2026-11-12T00:00:00Z"},
+ {"number":13,"title":"split parent","author_association":"MEMBER","status":{"name":"Todo"},"labels":[{"name":"P3"}],"assignees":[],"sub_issues_summary":{"total":3,"completed":1},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-13T00:00:00Z"},
  {"number":11,"title":"working","author_association":"MEMBER","status":{"name":"In progress"},"labels":[],"assignees":[],"created_at":"2026-06-05T00:00:00Z","updated_at":"2026-11-11T00:00:00Z"}
 ]
 JSON
@@ -49,14 +57,15 @@ b() { bash "$scripts/board.sh" -C "$tmp/clone" "$@"; }
 
 out="$(b list ready --json 2>"$tmp/err")"; rc=$?
 ok "json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "json: only Todo, PR and run ticket dropped" "$(jq -e -s 'length == 7 and all(type == "object") and all(.status == "Todo")' <<<"$out" >/dev/null; echo $?)"
-ok "json: order P0, then P2 oldest" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 5 6 7 12 ' ]; echo $?)"
+ok "json: only Todo, PR and run ticket dropped" "$(jq -e -s 'length == 8 and all(type == "object") and all(.status == "Todo")' <<<"$out" >/dev/null; echo $?)"
+ok "json: order P0, then P2 oldest" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 5 6 7 12 13 ' ]; echo $?)"
 ok "json: fields carried" "$(jq -e -s '.[0].priority == "P0" and .[0].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z" and (.[0].labels | index("P0")) and .[0].ref == "o/r#2"' <<<"$out" >/dev/null; echo $?)"
 ok "json: workable false when assigned, deferred, human or decision; true for a stale decision label (#7) and a bot-filed pipeline Bug (#12)" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 7 12 ' ]; echo $?)"
-ok "json: not_before from the body, else null; no body carried" "$(jq -e -s 'map([.number, .not_before]) == [[2, null], [1, "3.0.0"], [4, null], [5, null], [6, null], [7, null], [12, null]] and all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
+ok "json: not_before from the body, else null; no body carried" "$(jq -e -s 'map([.number, .not_before]) == [[2, null], [1, "3.0.0"], [4, null], [5, null], [6, null], [7, null], [12, null], [13, null]] and all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
 ok "json: the status filter is not sent to the API (it is ignored there)" "$(! grep -q 'status=' "$STUB_LOG"; echo $?)"
 ok "json: the API version header is sent" "$(grep -q 'X-GitHub-Api-Version: 2026-03-10' "$STUB_LOG"; echo $?)"
 ok "json: a pipeline Bug filed by the Actions bot is not outside and is workable (#706)" "$(b list ready --json 2>/dev/null | jq -e -s '.[] | select(.number == 12) | .outside == false and .workable == true' >/dev/null; echo $?)"
+ok "json: a parent with open sub-issues is not workable, marked parent (#708)" "$(b list ready --json 2>/dev/null | jq -e -s '(.[] | select(.number == 13) | .parent == true and .open_sub_issues == 2 and .workable == false) and (.[] | select(.number == 1) | .parent == false and .open_sub_issues == 0)' >/dev/null; echo $?)"
 out="$(b list ready 2>&1)"
 ok "text output" "$([ "$(head -1 <<<"$out")" = 'o/r#2 #2 urgent' ]; echo $?)"
 out="$(b list Todo 2>&1)"
@@ -74,8 +83,26 @@ out="$(b move '#1' inProgress 2>"$tmp/err")"; rc=$?
 ok "move: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "move: prints the ref and status" "$([ "$out" = 'o/r#1 In progress' ]; echo $?)"
 ok "move: PATCH status with the header" "$(grep -q -- '-H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/1 -f status=In progress' "$STUB_LOG"; echo $?)"
+ok "move: no parent (404) is no parent line" "$(grep -q 'repos/o/r/issues/1/parent' "$STUB_LOG" && [ "$(wc -l <<<"$out")" -eq 1 ]; echo $?)"
 out="$(BOARD_DRY_RUN=1 b move o/r#1 ready 2>&1)"
 ok "move dry run: prints, sends nothing" "$(grep -q 'dry run: .*status=Todo' <<<"$out" && [ "$(grep -c PATCH "$STUB_LOG")" -eq 1 ]; echo $?)"
+
+# A parent follows its children (optivem/claude-skills#708).
+: > "$STUB_LOG"
+out="$(b move o/r#20 inProgress 2>"$tmp/err")"; rc=$?
+ok "parent: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "parent: a Backlog parent moves to In progress with its child" "$([ "$out" = $'o/r#20 In progress\nparent o/r#21 In progress' ] && grep -q 'PATCH repos/o/r/issues/21 -f status=In progress' "$STUB_LOG"; echo $?)"
+: > "$STUB_LOG"
+out="$(b move o/r#22 inProgress 2>&1)"
+ok "parent: one already In progress is left as is" "$([ "$out" = 'o/r#22 In progress' ] && ! grep -q 'PATCH repos/o/r/issues/4 ' "$STUB_LOG"; echo $?)"
+: > "$STUB_LOG"
+out="$(b move o/r#24 inProgress 2>&1)"
+ok "parent: a closed parent is left as is" "$([ "$out" = 'o/r#24 In progress' ] && [ "$(grep -c PATCH "$STUB_LOG")" -eq 1 ]; echo $?)"
+: > "$STUB_LOG"
+out="$(b move o/r#20 ready 2>&1)"
+ok "parent: a move to another status never reads the parent" "$([ "$out" = 'o/r#20 Todo' ] && ! grep -q '/parent' "$STUB_LOG"; echo $?)"
+out="$(b move o/r#23 inProgress 2>&1)"; rc=$?
+ok "parent: an unreadable parent (HTTP 500) is an error, not a skip" "$([ "$rc" -eq 1 ] && grep -q 'could not read its parent' <<<"$out"; echo $?)"
 b move 1 inQa >/dev/null 2>"$tmp/err"; rc=$?
 ok "move: an old role is an error naming the statuses" "$([ "$rc" -eq 1 ] && grep -q 'Backlog, Todo, In progress, In review, Done' "$tmp/err"; echo $?)"
 out="$(b get 4 2>&1)"

@@ -17,7 +17,8 @@ filter=""; path=""; gn=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; graphql) path=graphql; shift ;; n=*) gn="${1#n=}"; shift ;; *) shift ;; esac; done
 issue() { jq -nc --arg b "$2" --arg s "$3" --arg t "$4" --argjson a "$5" --argjson l "$6" \
   '{number: $ARGS.positional[0]|tonumber, title: ("T" + $ARGS.positional[0]), created_at: "2026-01-01T00:00:00Z", comments: (($ARGS.positional[0]|tonumber) as $n | if ($n >= 7 and $n <= 11) or $n == 20 or $n == 21 or ($n >= 30 and $n <= 33) then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
-    assignees: ($a | map({login: .})), labels: ($l | map({name: .}))}' --args "$1"; }
+    assignees: ($a | map({login: .})), labels: ($l | map({name: .})),
+    sub_issues_summary: (if $ARGS.positional[0] == "2" then {total: 3, completed: 1} else null end)}' --args "$1"; }
 [ "$path" = repos/o/r/issues/1 ] && sleep 1  # the first ticket is the slowest: order must not follow finishing time
 case "$path" in
   repos/o/r/issues/1) issue 1 $'## Why\nx\n\nTouches: scripts/a.sh, skills/b/SKILL.md \n\n## Done when\n- it works\n' open Bug '["me"]' '["deferred"]' ;;
@@ -133,6 +134,8 @@ ok "#2 not refined: no Done when, one unticked question, Decisions present" "$([
 ok "#2 waiting on 9.0.0" "$([ "$(field 2 '[.not_before.version,.not_before.verdict]|join("|")')" = '9.0.0|waiting' ]; echo $?)"
 ok "#3 CRLF body: refined, released marker, no type issue" "$([ "$(field 3 '[.refined,.not_before.verdict,.type]|join("|")')" = 'true|released|Task' ]; echo $?)"
 ok "#1 touches: the Touches: line, trimmed" "$([ "$(field 1 .touches)" = 'scripts/a.sh, skills/b/SKILL.md' ]; echo $?)"
+ok "#2 a parent: two open sub-issues (#708)" "$([ "$(field 2 '[.parent,.open_sub_issues]|join("|")')" = 'true|2' ]; echo $?)"
+ok "#1 not a parent: no sub-issues" "$([ "$(field 1 '[.parent,.open_sub_issues]|join("|")')" = 'false|0' ]; echo $?)"
 ok "#2 no Touches: line: null" "$([ "$(field 2 '.touches == null')" = true ]; echo $?)"
 ok "#4 closed" "$([ "$(field 4 .state)" = closed ]; echo $?)"
 ok "#4 no blockers, outside false" "$([ "$(field 4 '[(.blockers|length),.outside]|join("|")')" = '0|false' ]; echo $?)"

@@ -51,6 +51,8 @@
 #    claim comment names a run that `run-ticket.sh alive` reports closed or dead: nothing holds it, so unassign it and work
 #    it like any ready ticket; null when unassigned, no claim comment, or the run is live; an assignment with no run claim
 #    is the user's: a skip)
+#    "open_sub_issues":N, "parent":bool (optivem/claude-skills#708: open sub-issues > 0: a parent follows its children and
+#    is never worked itself: skip it as `parent`, never mark it stuck)
 #    "touches":null|"<text>" (the body's `Touches:` line written by /optivem:refine, optivem/claude-skills#543: the
 #    likely files / build unit, which implement forms lanes from; a bold `**Touches**:` too; null when absent)
 #    "stale_blockers":[{"blocker","line"}] (optivem/claude-skills#613: an open blocker a `## Decisions` line says the
@@ -304,6 +306,8 @@ one() {
        done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($pb or ($dw and $nq == 0)), restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
        touches: $touches,
+       open_sub_issues: ((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)),
+       parent: (((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)) > 0),
        stale_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "stale") | del(.k)] end),
        unclear_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "unclear") | del(.k)] end),
        prose_wait: (if (.body | not_before) == null then $pw else null end)}' <<<"$issue")"
