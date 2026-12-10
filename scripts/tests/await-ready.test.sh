@@ -20,9 +20,26 @@ if [ "${STUB_WORK_AT:-0}" -gt 0 ] && [ "$n" -ge "$STUB_WORK_AT" ]; then echo "wo
 echo "no work: no workable ticket in the ready queue"; exit 1
 SH
 printf '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/slept"\n' > "$OPTIVEM_SLEEP"
-chmod +x "$OPTIVEM_GATE_SH" "$OPTIVEM_SLEEP"
+# The ready queue (optivem/claude-skills#616): board.sh lists STUB_QUEUE's refs (default o/r#1) as workable; prework.sh
+# gives each ref in STUB_BLOCKED an open blocker and each in STUB_WAITING a `Not before:` release still waiting.
+export OPTIVEM_BOARD_SH="$tmp/board.sh" OPTIVEM_PREWORK_SH="$tmp/prework.sh"
+cat > "$OPTIVEM_BOARD_SH" <<'SH'
+#!/usr/bin/env bash
+for r in ${STUB_QUEUE:-o/r#1}; do echo "{\"ref\":\"$r\",\"number\":${r##*#},\"workable\":true}"; done
+SH
+cat > "$OPTIVEM_PREWORK_SH" <<'SH'
+#!/usr/bin/env bash
+shift 2; echo "$*" > "$STUB_DIR/prework.args"
+for r in "$@"; do
+  b='[]'; v=none
+  case " ${STUB_BLOCKED:-} " in *" $r "*) b='["o/r#99"]' ;; esac
+  case " ${STUB_WAITING:-} " in *" $r "*) v=waiting ;; esac
+  echo "{\"ref\":\"$r\",\"blockers\":$b,\"not_before\":{\"version\":null,\"repo\":null,\"verdict\":\"$v\"}}"
+done
+SH
+chmod +x "$OPTIVEM_GATE_SH" "$OPTIVEM_SLEEP" "$OPTIVEM_BOARD_SH" "$OPTIVEM_PREWORK_SH"
 
-run() { rm -f "$tmp/calls" "$tmp/slept" "$tmp/gate.args"; out="$(bash "$scripts/await-ready.sh" -C "$tmp" "$@" 2>"$tmp/err")"; rc=$?; }
+run() { rm -f "$tmp/calls" "$tmp/slept" "$tmp/gate.args" "$tmp/prework.args"; out="$(bash "$scripts/await-ready.sh" -C "$tmp" "$@" 2>"$tmp/err")"; rc=$?; }
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s (exit %s, out: %s, err: %s)\n' "$1" "$rc" "$out" "$(cat "$tmp/err")"; fi; }
 calls() { cat "$tmp/calls" 2>/dev/null || echo 0; }
 
@@ -51,6 +68,16 @@ ok "only skipped tickets: stop idle, exit 1" "$([ "$rc" -eq 1 ] && [[ "$out" == 
 ok "the skipped refs go to gate.sh" "$([ "$(cat "$tmp/gate.args")" = "implement -C $tmp --skip o/r#1 o/r#2" ]; echo $?)"
 STUB_WORK_AT=1 STUB_SKIP_ALL=1 run
 ok "no skipped refs: the queue counts as before" "$([ "$rc" -eq 0 ] && [[ "$out" == work:* ]]; echo $?)"
+
+# Blocked or release-waiting tickets (optivem/claude-skills#616): never work; a queue of only them waits, then stops idle.
+STUB_WORK_AT=1 STUB_SKIP_ALL=1 STUB_QUEUE="o/r#5 o/r#6" STUB_BLOCKED="o/r#5" STUB_WAITING="o/r#6" run --idle-seconds 100 --interval 60
+ok "only blocked tickets: waits, then stop idle, exit 1" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop idle:"* ]] && [ "$(calls)" -eq 2 ]; echo $?)"
+ok "only blocked tickets: both checked through prework.sh" "$([ "$(cat "$tmp/prework.args")" = "o/r#5 o/r#6" ]; echo $?)"
+ok "only blocked tickets: the held refs are skipped on the next read" "$([[ "$(cat "$tmp/gate.args")" == *"--skip"*"o/r#5"*"o/r#6"* ]]; echo $?)"
+STUB_WORK_AT=1 STUB_QUEUE="o/r#5 o/r#7" STUB_BLOCKED="o/r#5" run
+ok "one blocked, one free: work counts only the free one" "$([ "$rc" -eq 0 ] && [[ "$out" == "work: 1 workable tickets"*"held: o/r#5"* ]]; echo $?)"
+STUB_WORK_AT=1 STUB_QUEUE="o/r#1 o/r#7" run --skipped "o/r#1"
+ok "a ticket the round skipped is not checked again" "$([ "$rc" -eq 0 ] && [ "$(cat "$tmp/prework.args")" = "o/r#7" ]; echo $?)"
 
 # No progress: a round that closed nothing while tickets were left stops before reading the queue.
 STUB_WORK_AT=1 run --closed 0 --left 2

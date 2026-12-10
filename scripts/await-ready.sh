@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Between two rounds of a looping /optivem:implement (optivem/claude-skills#407): stop, or wait until the ready queue
-# has a workable ticket again (moved there by /optivem:refine in another session). Read-only: gate.sh and gh only.
+# has a workable ticket again (moved there by /optivem:refine in another session). Read-only: gate.sh, board.sh, prework.sh and gh only.
 #
 # Usage: await-ready.sh [-C <clone>] [--closed N --left M] [--tokens T --tickets K] [--idle-seconds S] [--interval S]
 #                       [--skipped <refs>]
@@ -15,6 +15,10 @@
 #   --idle-seconds S      stop after S seconds with no workable ready ticket (default 1800: 30 minutes)
 #   --interval S          seconds between two reads of the ready queue (default 60, at least 1)
 # The checks run in that order: no progress, budget, then the ready queue (read at once, then every interval).
+# A ready ticket counts as work only when pre-work would take it (optivem/claude-skills#616): once gate.sh finds workable
+# tickets, their refs (board.sh list ready --json, or priority.sh open-list without a board) go through prework.sh, and a
+# ticket with an open blocked-by link or a `Not before:` release still waiting is held: not work, and added to the
+# skipped refs for the rest of the wait. A ticket prework.sh can't read counts as work (the round's pre-work reports it).
 # Prints one line: `work: <why>` (exit 0: start the next round), or `stop no-progress: <why>`, `stop budget: <why>`,
 # `stop idle: <why>` (exit 1: hand back, naming that stop). Exit 2: bad arguments; 3: the ready queue could not be
 # read (gate.sh failed: never read as "no work").
@@ -22,6 +26,8 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '5,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 gate_sh="${OPTIVEM_GATE_SH:-$here/gate.sh}"   # stubs in scripts/tests/await-ready.test.sh
+board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}" priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
+prework_sh="${OPTIVEM_PREWORK_SH:-$here/prework.sh}"
 sleep_cmd="${OPTIVEM_SLEEP:-sleep}"
 
 dir=. skipped="" closed="" left="" tokens="" tickets="" idle=1800 interval=60
@@ -54,6 +60,32 @@ if [ -n "$tokens" ] && [ "$tickets" -gt 0 ]; then
   esac
 fi
 
+# The workable, not skipped tickets of the queue that pre-work would take (optivem/claude-skills#616). Prints a `work:`
+# line and returns 0, or sets msg and adds the held refs to skipped and returns 1; returns 3 when a read failed.
+takeable() {
+  local out rc refs lines n held
+  out="$(bash "$board_sh" -C "$dir" list ready --json)"; rc=$?
+  case "$rc" in
+    0) ;;
+    3|4) out="$(bash "$priority_sh" -C "$dir" open-list)" || return 3 ;;
+    *) return 3 ;;
+  esac
+  refs="$(tr -d '\r' <<<"$out" | jq -rs --arg skip "$(tr ',' ' ' <<<"$skipped")" '($skip | split(" ") | map(select(length > 0))) as $s
+    | .[] | select(.workable == true) | (.ref // ("#" + (.number | tostring))) as $r | (.number | tostring) as $n
+    | select([$s[] | select(. == $r or . == $n or . == ("#" + $n))] | length == 0)
+    | $r' | tr -d '\r')" || return 3
+  [ -n "$refs" ] || { msg="no work: no workable ticket in the ready queue"; return 1; }
+  # shellcheck disable=SC2086
+  lines="$(bash "$prework_sh" -C "$dir" $refs)"; rc=$?
+  case "$rc" in 0|1) ;; *) return 3 ;; esac
+  lines="$(tr -d '\r' <<<"$lines" | grep '^{')" || lines=""
+  n="$(jq -s '[.[] | select(has("error") or (((.blockers // []) | length) == 0 and (.not_before.verdict // "none") != "waiting"))] | length' <<<"$lines" | tr -d '\r')" || return 3
+  held="$(jq -rs '[.[] | select((has("error") | not) and ((((.blockers // []) | length) > 0) or (.not_before.verdict // "none") == "waiting")) | .ref] | join(" ")' <<<"$lines" | tr -d '\r')" || return 3
+  if [ "$n" -gt 0 ]; then echo "work: $n workable tickets in the ready queue${held:+ (held: $held)}"; return 0; fi
+  skipped="$skipped $held"
+  msg="no work: the ready queue holds only blocked or release-waiting tickets (${held:-none})"; return 1
+}
+
 [ "$interval" -ge 1 ] || usage
 waited=0   # the seconds slept so far (each read of the queue takes a moment more)
 while :; do
@@ -62,7 +94,8 @@ while :; do
   [ -z "${skipped// /}" ] || gargs+=(--skip $(tr ',' ' ' <<<"$skipped"))
   msg="$(bash "$gate_sh" "${gargs[@]}")"; rc=$?
   case "$rc" in
-    0) echo "$msg"; exit 0 ;;
+    0) takeable; trc=$?
+       case "$trc" in 0) exit 0 ;; 1) ;; *) echo "optivem: could not read the ready queue's tickets (board.sh, priority.sh or prework.sh failed)" >&2; exit 3 ;; esac ;;
     1) ;;
     *) echo "optivem: could not read the ready queue (gate.sh exit $rc)" >&2; exit 3 ;;
   esac
