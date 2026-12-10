@@ -13,6 +13,8 @@
 #                                                               the open run tickets with their tickets (one query)
 #        run-ticket.sh [-C <dir>] dead [--apply] [--repo <owner/repo>] [--stale-hours <N>]
 #                                                               the dead runs and what to do with their tickets
+#        run-ticket.sh [-C <dir>] alive <run> [--stale-hours <N>]
+#                                                               `live|dead <run> <last write>` or `closed <run>`
 # <kind> is implement, refine or unblock; the title is `<Kind> run <date>` and the body lists the run kind, session,
 # computer, start time and the checklist of tickets (`- [ ] <owner/repo#N> <title>`). <run> and <ticket> are owner/repo#N.
 # open prints the run's ref (<owner/repo>#N). The repo is --repo, else the homeRepo setting, else the clone's own repo; homeRepo `none` means no run tickets (exit 3). The `run` label is
@@ -35,6 +37,8 @@
 # without finishing; returned to <status>` (`returned <ticket> <status>`); then the run ticket gets a comment (cut off,
 # last write, the tickets returned and left) and is closed as not completed (`closed <run>`). A ticket that fails prints
 # `failed <ticket> <why>` (exit 1) and its run stays open for the next run to retry.
+# alive (optivem/claude-skills#681): whether the run that holds a ticket (e.g. the run named by issue.sh claim's exit 4)
+# is still running, by the same own-write measure as dead: implement takes over a dead run's ticket instead of skipping it.
 # (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api), but for dead's last-write read.
 # The links are a checklist and comments, not sub-issues.
 #
@@ -42,7 +46,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/run-ticket.test.sh
 
@@ -236,6 +240,28 @@ case "$cmd" in
       jq -r '"run\t\(.ref)\t\(.ticked)/\(.total)\t\(if .stale then "stale" else "ok" end)\t\(.kind // "?")\t\(.age_hours)h\t\(.title)",
         (.ref as $r | .items[] | "item\t\($r)\t\(if .done then "done" else "open" end)\t\(.ref)\t\(.title)\(if .outcome then " - " + .outcome else "" end)")' <<<"$out" | tr -d '\r'
     fi
+    ;;
+  alive)
+    [ $# -ge 1 ] || usage
+    run="$1"; shift; check_ref "$run"; hours=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --stale-hours) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; hours="$2"; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    if [ -z "$hours" ]; then
+      hours="$(bash "$here/config.sh" --get runStaleHours "$dir" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
+      [[ "$hours" =~ ^[0-9]+$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours"
+    fi
+    repo="${run%%#*}" num="${run#*#}"
+    st="$(ghs api "repos/$repo/issues/$num" --jq .state | tr -d '\r')" || die "could not read the run ticket $run"
+    if [ "$st" != open ]; then echo "closed $run"; exit 0; fi
+    last="$(last_write "$repo" "$num")" || die "could not read the last write of the run $run"
+    t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
+    [ "$t" -gt 0 ] || die "could not read the last write of the run $run (got '$last')"
+    now="${RUN_TICKET_NOW:-0}"; [ "$now" != 0 ] || now="$(date +%s)"
+    if [ $(( now - t )) -ge $(( hours * 3600 )) ]; then echo "dead $run $last"; else echo "live $run $last"; fi
     ;;
   dead)
     apply=0 repo="" hours=""

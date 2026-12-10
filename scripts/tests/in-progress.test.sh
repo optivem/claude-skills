@@ -17,7 +17,7 @@ line() { printf '{"ref":"o/r#%s","title":"T%s","assignees":%s,"updated_at":"%s"}
 { line 1 '["me"]' "$old"; line 2 '["me"]' "$old"; line 3 '[]' "$old"; line 4 '["bob"]' "$old"
   line 5 '["me"]' "$old"; line 6 '["me"]' "$new"; line 7 '["me"]' "$old"; line 8 '["me"]' "$old"
   line 9 '[]' "$old"; line 10 '["me"]' "$old"; line 11 '["me"]' "$old"; line 13 '["me"]' "$old"
-  line 14 '["me"]' "$old"; } > "$STUB_DIR/list"
+  line 14 '["me"]' "$old"; line 15 '["bob"]' "$new"; } > "$STUB_DIR/list"
 
 # board.sh stub: list prints $STUB_DIR/list (or exits $STUB_DIR/rc); move is logged.
 cat > "$tmp/bin/board.sh" <<'SH'
@@ -82,9 +82,11 @@ ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "held by an open run: live" "$(has 'live o/r#1 - unticked in the open run o/r#40 - T1')"
 ok "not held, refined: stale to ready" "$(has 'stale o/r#2 ready - no running implement run holds it - T2')"
 ok "unassigned, not refined: stale to backlog" "$(has 'stale o/r#3 backlog - no running implement run holds it - T3')"
-ok "assigned to someone else: other" "$(has 'other o/r#4 - assigned to bob - T4')"
-ok "a recent commit names it: live" "$(has 'live o/r#5 - a commit names it in the last 12 hours - T5')"
-ok "a recent claim: live" "$(has 'live o/r#6 - claimed or updated in the last 12 hours - T6')"
+ok "someone else's, quiet past the limit: flagged, never moved (#681)" "$(has 'flagged o/r#4 - assigned to bob, no update since 2020-01-01T00:00:00Z (more than 1 hours) - T4')"
+ok "someone else's, updated in the limit: other" "$(has 'other o/r#15 - assigned to bob - T15')"
+ok "default limit 1 hour (#681): a claim 5 minutes ago is live" "$(has 'live o/r#6 - claimed or updated in the last 1 hours - T6')"
+ok "held by a live run: never stale (#681)" "$(grep -q '^stale o/r#1 ' <<<"$out"; [ $? = 1 ]; echo $?)"
+ok "a recent commit names it: live" "$(has 'live o/r#5 - a commit names it in the last 1 hours - T5')"
 ok "nothing moved without --apply" "$([ ! -f "$STUB_DIR/moves" ]; echo $?)"
 
 case="a dead run holds nothing (optivem/claude-skills#650)"
@@ -106,7 +108,7 @@ ok "assigned to me, in progress, held: in flight, never stale" "$(grep -q '^stal
 case="the run handing back"
 run --ending o/r#40
 ok "its unticked ticket is stale" "$(has 'stale o/r#1 ready - its implement run o/r#40 is ending - T1')"
-ok "a recent claim still live" "$(has 'live o/r#6 - claimed or updated in the last 12 hours - T6')"
+ok "a recent claim still live" "$(has 'live o/r#6 - claimed or updated in the last 1 hours - T6')"
 
 case="pushed seconds ago, run ending (#463)"
 # o/r#12: its commit was pushed just now (origin/main moved to it), the ending run still holds it unticked: never moved.

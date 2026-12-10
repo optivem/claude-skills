@@ -208,6 +208,15 @@ ok "--apply: the run gets the cut-off note" "$(called 'repos/o/hq/issues/80/comm
 ok "--apply: closed as not completed" "$(field 'state_reason=not_planned')"
 ok "--apply: the live run is not closed" "$([ "$(called 'repos/o/hq/issues/81')" -ne 0 ]; echo $?)"
 rm -f "$STUB_DIR/moves"
+
+case="alive (optivem/claude-skills#681)"
+printf '{"state":"open"}' > "$STUB_DIR/issue-80.json"; printf '{"state":"open"}' > "$STUB_DIR/issue-81.json"
+printf '{"state":"closed"}' > "$STUB_DIR/issue-82.json"
+run alive o/r#81; ok "a run that wrote 30 minutes ago: live (got $out)" "$([ "$out" = 'live o/r#81 2026-12-09T11:30:00Z' ]; echo $?)"
+run alive o/r#80; ok "a run quiet for 4 hours: dead, its tickets can be taken over (got $out)" "$([ "$out" = 'dead o/r#80 2026-12-09T08:00:00Z' ]; echo $?)"
+run alive o/r#80 --stale-hours 5; ok "--stale-hours 5: live (got $out)" "$([ "$out" = 'live o/r#80 2026-12-09T08:00:00Z' ]; echo $?)"
+run alive o/r#82; ok "a closed run (got $out)" "$([ "$out" = 'closed o/r#82' ]; echo $?)"
+run alive nope; ok "bad ref: exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 unset RUN_TICKET_NOW
 
 echo "run-ticket: $pass passed, $fail failed"

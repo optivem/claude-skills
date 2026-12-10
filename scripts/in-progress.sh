@@ -9,7 +9,8 @@
 #   --ending <ref>      the tracking issue of the run that is handing back now: its unticked tickets are no longer
 #                       being worked, so they count as stale, not live
 #   --recent <hours>    how recent a commit naming the ticket, or a claim (the issue's last update), keeps it live
-#                       (default: the triage.staleInProgressHours setting, 12)
+#                       (default: the triage.staleInProgressHours setting, 1); also the quiet time that flags another
+#                       account's ticket
 #   --me <login>        the current account (default: gh api user)
 #   --apply             return each stale ticket: unassign the current account, move it to its target status (a
 #                       shipped one is left as it is: implement checks its code-side Done when and closes it; a
@@ -32,7 +33,10 @@
 #                                             is a dead run: it holds nothing, the reason names it and its last write
 #                                             (optivem/claude-skills#650)
 #   other <ref> - assigned to <logins> - <title>
-#                                             someone else's ticket: left alone
+#                                             someone else's ticket, updated in --recent: left alone
+#   flagged <ref> - assigned to <logins>, no update since <time> (more than <N> hours) - <title>
+#                                             someone else's ticket with no update for --recent hours: flagged for the
+#                                             user, never moved or unassigned (optivem/claude-skills#681)
 # With --apply each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3/4/5 as board.sh (opted out, no board, unreachable: nothing checked).
@@ -129,7 +133,13 @@ while IFS= read -r j; do
   [ -n "$j" ] || continue
   ref="$(jqr .ref <<<"$j")" title="$(jqr .title <<<"$j")"
   who="$(jqr '.assignees // [] | join(",")' <<<"$j")" upd="$(jqr '.updated_at // ""' <<<"$j")"
-  if [ -n "$who" ] && [[ ",$who," != *",$me,"* ]]; then echo "other $ref - assigned to $who - $title"; continue; fi
+  if [ -n "$who" ] && [[ ",$who," != *",$me,"* ]]; then
+    t="$(date -d "$upd" +%s 2>/dev/null || echo 0)"
+    if [ "$t" -gt 0 ] && [ $(( now - t )) -ge "$since" ]; then
+      echo "flagged $ref - assigned to $who, no update since $upd (more than $recent hours) - $title"
+    else echo "other $ref - assigned to $who - $title"; fi
+    continue
+  fi
   n="${ref#*#}" reason=""
   # The ref as a whole token: owner/repo#N, or a bare #N for the clone's own repo.
   pat="${ref%%#*}#${n}([^0-9]|\$)"
