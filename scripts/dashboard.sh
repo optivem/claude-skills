@@ -179,9 +179,11 @@ done <<<"$missing"
 printf '%s' "$all" >"$work/all.json"
 data="$(jq -n -c --slurpfile repos "$work/all.json" --argjson runs "$runs_json" --arg runsErr "$runs_err" --arg scope "$scope_text" \
   --arg gen "$generated" --arg now "$now" --arg track "$track" --argjson readyLow "$ready_low" --argjson runStale "$run_stale" \
-  --argjson ipStale "$ip_stale" --arg r1 "$r1" --argjson secs "$((t1 - t0))" --argjson calls "$(grep -c . "$calls")" '
+  --argjson ipStale "$ip_stale" --arg r1 "$r1" --argjson secs "$((t1 - t0))" --argjson calls "$(grep -c . "$calls")" \
+  --rawfile callList "$calls" '
   {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, runStaleHours: $runStale, ipStaleHours: $ipStale,
    repos: $repos[0], runs: $runs, runsError: $runsErr, calls: $calls, seconds: $secs,
+   callList: ($callList | split("\n") | map(select(length > 0) | split("\t") | {at: .[0], ok: (.[1] == "ok"), path: .[2]})),
    rate: ($r1 | split(" ") | if length == 3 then {left: (.[0] | tonumber), limit: (.[1] | tonumber), reset: (.[2] | tonumber)} else null end)}')" \
   || { echo "optivem: dashboard: could not assemble the data" >&2; exit 1; }
 
@@ -320,7 +322,7 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:60
 .sb{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line);margin-top:8px}
 .plain{background:#5fd39a}.deferred{background:#8fa0bf}.dh{background:#ffc04d}.stuck{background:#ff5c95}
 .key{display:flex;flex-wrap:wrap;gap:14px;color:var(--mut);font-size:13px;margin:8px 0}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
-footer{margin-top:32px;font-size:13px}
+footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{cursor:pointer}.calls pre{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:420px;overflow:auto}
 </style></head><body><main>
 <header><h1>Optivem Flow</h1>" + (if $d.track != "" and $d.track != "none" then "<a href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\">Refresh now</a>" else "" end) + "</header>
 <p class=\"sub\">\($headline | e) · \($d.scope | e) · built \($d.generated | e)</p>
@@ -347,7 +349,12 @@ footer{margin-top:32px;font-size:13px}
 + "</table>
 <footer>This build: \($d.calls) GitHub calls in \($d.seconds) s"
 + (if $d.rate then " · \($d.rate.left) of \($d.rate.limit) left, resets \($d.rate.reset | strftime("%H:%M")) UTC" else "" end)
-+ " · <a href=\"calls.log\">calls.log</a>. Made by <code>scripts/dashboard.sh</code> of the optivem plugin: one static page, current state only, no history, no Claude session.</footer>
++ " · <a href=\"calls.log\">calls.log</a>. Made by <code>scripts/dashboard.sh</code> of the optivem plugin: one static page, current state only, no history, no Claude session."
++ "<details class=\"calls\"><summary>The \($d.calls) GitHub calls of this build, by kind ▸</summary><table class=\"g\"><tr><th>Kind</th><th>Calls</th></tr>"
++ ([$d.callList[] | .path | if test("/actions/workflows/[0-9]+/runs") then "last run of a workflow" elif test("/actions/workflows") then "workflow list"
+      elif test("labels=run") then "run tickets" elif test("/issues") then "open issues (per 100)" elif test("/labels") then "labels" else "other" end]
+   | group_by(.) | map("<tr><td>\(.[0] | e)</td><td>\(length)</td></tr>") | join(""))
++ "</table><pre>" + ([$d.callList[] | "\(.at)  \(if .ok then "ok  " else "FAIL" end)  \(.path)"] | join("\n") | e) + "</pre></details></footer>
 </main></body></html>"'
 mkdir -p "$(dirname "$out")" 2>/dev/null
 if ! jq -r --arg now "$now" "$render" <<<"$data" | tr -d '\r' >"$out" || [ ! -s "$out" ]; then

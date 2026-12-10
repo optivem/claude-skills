@@ -144,6 +144,11 @@ has "$p" '4900 of 5000 left, resets'
 has "$tmp/site/calls.log" 'rate limit before: 4900 5000 1796940000; after: 4900 5000 1796940000'
 has "$tmp/stdout" "($calls GitHub calls)"
 has "$out.json" '"readyLow":3'
+# The exact call list on the page: grouped by kind, then every call (path) in order.
+has "$p" "The $calls GitHub calls of this build, by kind"
+has "$p" '<tr><td>last run of a workflow</td><td>4</td></tr>'
+has "$p" '<tr><td>open issues (per 100)</td><td>2</td></tr>'
+has "$p" 'ok    repos/o/web/actions/workflows/21/runs?status=completed&amp;per_page=1&amp;exclude_pull_requests=true&amp;branch=main'
 
 # A repo that can't be read: on the page and stderr, exit 3, the page still written; the others are still read.
 bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/old" -o "$tmp/e/index.html" --now 2026-12-10T12:00:00Z >/dev/null 2>"$tmp/err2"
