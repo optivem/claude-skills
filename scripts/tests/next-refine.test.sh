@@ -187,6 +187,26 @@ J
 run; rc_is 0 "run logs"; want "run logs are skipped" "o/r#33${tab}P1${tab}Fix the Implement run summary"
 run --with-skipped; want "run logs are not listed as skipped either" "o/r#33${tab}P1${tab}Fix the Implement run summary"
 
+# Open questions waiting for /optivem:unblock (optivem/claude-skills#565): unticked `## Open questions` items that no
+# `## Decisions` line answers drop the ticket; an answered, ticked or absent question does not.
+cat > "$STUB_DIR/board.jsonl" <<'J'
+{"number":41,"title":"asks","priority":"P0","created_at":"2026-01-01T00:00:00Z","ref":"o/r#41","workable":true}
+{"number":42,"title":"answered","priority":"P1","created_at":"2026-01-01T00:00:00Z","ref":"o/r#42","workable":true}
+{"number":43,"title":"ticked","priority":"P1","created_at":"2026-01-02T00:00:00Z","ref":"o/r#43","workable":true}
+{"number":44,"title":"no body","priority":"P2","created_at":"2026-01-01T00:00:00Z","ref":"o/r#44","workable":true}
+{"number":45,"title":"draft answer","priority":"P2","created_at":"2026-01-02T00:00:00Z","ref":"o/r#45","workable":true}
+J
+cp "$STUB_DIR/open-list.jsonl" "$STUB_DIR/open-list.keep"
+cat > "$STUB_DIR/open-list.jsonl" <<'J'
+{"number":41,"body":"## Why\nx\n\n## Open questions\n- [ ] Which scope? Recommended: all\n"}
+{"number":42,"body":"## Open questions\n- [ ] Which scope?\n\n## Decisions\n- Which scope? all\n"}
+{"number":43,"body":"## Open questions\n- [x] Which scope?\n"}
+{"number":45,"body":"## Open questions\n- [ ] Which scope?\n\n## Decisions\n- (draft) Which scope? all\n"}
+J
+run; rc_is 0 "open questions"
+want "tickets with unanswered open questions are dropped" "o/r#42${tab}P1${tab}answered\no/r#43${tab}P1${tab}ticked\no/r#44${tab}P2${tab}no body"
+mv "$STUB_DIR/open-list.keep" "$STUB_DIR/open-list.jsonl"
+
 : > "$STUB_DIR/board.jsonl"; run; rc_is 0 "empty backlog"; want "empty backlog prints nothing" ""
 
 printf '%s passed, %s failed\n' "$pass" "$fail"

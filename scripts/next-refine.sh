@@ -21,7 +21,9 @@
 #               fingerprint read that fails sets nothing aside (stderr says so).
 # Source: `board.sh list intake --json` (optivem/claude-skills#387: the Backlog issues plus the open issues with no
 # native status); when it exits 3, 4 or 5 (no board: opted out, none,
-# unreachable), `priority.sh open-list` instead, which has no status, so tickets already refined are not dropped here.
+# unreachable), `priority.sh open-list` instead, which has no status, so tickets
+# already refined are not dropped here. A ticket with unticked `## Open questions` items that no `## Decisions` line
+# answers waits for /optivem:unblock and is dropped (optivem/claude-skills#565).
 # Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title> (an unchanged one: + `unchanged` + its questions). None: no output, exit 0. Reasons:
 # "split parent (N open sub-issues)", "blocked by <owner/repo#M>" (an open issue outside the run), "blocked by <ref>,
 # itself skipped" (a dropped candidate), "deferred" (labelled `deferred` or the old `parked`: never a candidate, never
@@ -98,12 +100,46 @@ if $skipped; then
 fi
 [ -n "$cands" ] || { [ -z "$deferred" ] || printf '%s\n' "$deferred"; exit 0; }
 
+# One `priority.sh open-list --body` read (no call per ticket) serves both checks below.
+lst="$(mktemp)"; trap 'rm -f "$lst"' EXIT
+haslist=false
+bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null 2>&1 && haslist=true
+
+# Tickets whose questions wait for /optivem:unblock (optivem/claude-skills#565): refine --unattended wrote unticked
+# `## Open questions` items that no `## Decisions` line answers; every pass would re-read them, so they are dropped here.
+# The rule is prework.sh's open_questions. A list that can't be read drops nothing.
+if $haslist; then
+  waiting="$(jq -r -s '
+    def lines: (.body // "") | gsub("\r"; "") | split("\n");
+    def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
+    def section($l; t): ([$l | to_entries[] | select(.value | heading(t)) | .key] | .[0]) as $i
+      | if $i == null then []
+        else ($l[($i + 1):]) as $rest
+          | ([range(0; $rest | length) | select($rest[.] | test("^(#{1,6}[[:space:]]|[*][*][^*]+[*][*]:?[[:space:]]*$)"))] | .[0]) as $stop
+          | (if $stop == null then $rest else $rest[:$stop] end) end;
+    def bullet: "^[[:space:]]*[-*][[:space:]]+";
+    def norm: ascii_downcase | gsub("[*`]"; "") | gsub("^[[:space:]]+|[[:space:]]+$"; "");
+    .[] | select(.body != null) | lines as $l
+    | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
+    | (section($l; "open questions")
+       | map(select(test(bullet + "\\[ \\]"))
+             | sub(bullet + "\\[ \\][[:space:]]*"; "") | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; "") | norm
+             | (capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
+             | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)))
+       | length) as $nq
+    | select($nq > 0) | .number' "$lst" | tr -d '\r')" || die "could not read the ticket bodies (jq failed)"
+  if [ -n "$waiting" ]; then
+    cands="$(jq -c -s --arg r "$repo" --arg w "$waiting" '($w | split("\n") | map(select(. != "") | tonumber)) as $n
+      | .[] | select(((.ref | sub("#.*"; "")) == $r and (.ref | sub(".*#"; "") | tonumber | IN($n[]))) | not)' <<<"$cands" | tr -d '\r')" \
+      || die "could not read the ticket list (jq failed)"
+  fi
+fi
+[ -n "$cands" ] || { [ -z "$deferred" ] || printf '%s\n' "$deferred"; exit 0; }
+
 # --skip-unchanged: set aside what refine already checked and nobody changed since (no call per ticket).
 unch=""
 if $skipunch; then
-  lst="$(mktemp)"
-  if bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null 2>&1 \
-     && fp="$(bash "$fingerprints_sh" unchanged --skill refine -C "$dir" --list "$lst" 2>/dev/null | tr -d '\r')"; then
+  if $haslist && fp="$(bash "$fingerprints_sh" unchanged --skill refine -C "$dir" --list "$lst" 2>/dev/null | tr -d '\r')"; then
     if [ -n "$fp" ]; then
       fpmap="$(jq -c -s 'map({key: (.number | tostring), value: .questions}) | from_entries' <<<"$fp")" || die "could not read the fingerprints (jq failed)"
       split="$(jq -c -s --arg r "$repo" --argjson fp "$fpmap" '
@@ -117,7 +153,6 @@ if $skipunch; then
   else
     echo "optivem: could not read the stored fingerprints: no candidate is set aside as unchanged" >&2
   fi
-  rm -f "$lst"
 fi
 [ -n "$cands" ] || { [ -z "$deferred" ] || printf '%s\n' "$deferred"; [ -z "$unch" ] || printf '%s\n' "$unch"; exit 0; }
 
