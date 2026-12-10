@@ -16,7 +16,7 @@ cat > "$tmp/bin/gh" <<'SH'
 filter=""; path=""; gn=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; graphql) path=graphql; shift ;; n=*) gn="${1#n=}"; shift ;; *) shift ;; esac; done
 issue() { jq -nc --arg b "$2" --arg s "$3" --arg t "$4" --argjson a "$5" --argjson l "$6" \
-  '{number: $ARGS.positional[0]|tonumber, title: ("T" + $ARGS.positional[0]), created_at: "2026-01-01T00:00:00Z", comments: (($ARGS.positional[0]|tonumber) as $n | if $n >= 7 and $n <= 11 then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
+  '{number: $ARGS.positional[0]|tonumber, title: ("T" + $ARGS.positional[0]), created_at: "2026-01-01T00:00:00Z", comments: (($ARGS.positional[0]|tonumber) as $n | if ($n >= 7 and $n <= 11) or $n == 20 or $n == 21 then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
     assignees: ($a | map({login: .})), labels: ($l | map({name: .}))}' --args "$1"; }
 [ "$path" = repos/o/r/issues/1 ] && sleep 1  # the first ticket is the slowest: order must not follow finishing time
 case "$path" in
@@ -60,6 +60,9 @@ case "$path" in
 ' open "" '[]' '[]' ;;
   repos/o/r/issues/10/events) echo '[{"event":"labeled","label":{"name":"stuck"},"created_at":"2026-01-02T00:00:01Z"},{"event":"unlabeled","label":{"name":"stuck"},"created_at":"2026-01-03T00:00:00Z"},{"event":"assigned","created_at":"2026-01-03T00:00:00Z"}]' | jq -c "$filter" ;;
   repos/o/r/issues/11/events) echo '[{"event":"unlabeled","label":{"name":"deferred"},"created_at":"2026-01-01T13:00:00Z"},{"event":"labeled","label":{"name":"decision"},"created_at":"2026-01-01T01:00:00Z"},{"event":"unlabeled","label":{"name":"decision"},"created_at":"2026-01-01T02:00:00Z"},{"event":"unlabeled","label":{"name":"P1"},"created_at":"2026-01-01T02:00:00Z"},{"event":"labeled","label":{"name":"P1"},"created_at":"2026-01-01T03:00:00Z"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/20/events|repos/o/r/issues/21/events) echo '[{"event":"labeled","label":{"name":"deferred"},"created_at":"2026-01-01T00:00:00Z","actor":{"login":"me"}},{"event":"unlabeled","label":{"name":"deferred"},"created_at":"2026-01-05T10:00:00Z","actor":{"login":"me"}},{"event":"labeled","label":{"name":"stuck"},"created_at":"2026-01-05T10:00:01Z","actor":{"login":"me"}}]' | jq -c "$filter" ;;
+  repos/o/r/issues/20/comments) echo '[{"author_association":"OWNER","user":{"login":"me"},"created_at":"2026-01-05T10:00:03Z","body":"Relabelled deferred → stuck (plugin migration)"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/21/comments) echo '[{"author_association":"OWNER","user":{"login":"me"},"created_at":"2026-01-02T00:00:00Z","body":"Resume notes: x"}]' | jq -c "$filter" ;;
   repos/o/r/issues/*/events) echo '[]' | jq -c "$filter" ;;
   repos/o/r/issues/7/comments|repos/o/r/issues/8/comments|repos/o/r/issues/10/comments|repos/o/r/issues/11/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-01T12:00:00Z","body":"Resume notes: x"},{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: big, not split."},{"author_association":"NONE","created_at":"2026-01-04T00:00:00Z","body":"outside noise"}]' | jq -c "$filter" ;;
   repos/o/r/issues/9/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: x"},{"author_association":"OWNER","created_at":"2026-01-03T00:00:00Z","body":"Resume notes: y"}]' | jq -c "$filter" ;;
@@ -93,6 +96,7 @@ Not before: 2.1.0
   repos/o/r/issues/1/dependencies/blocked_by) echo '[{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"closed","number":8,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
   repos/o/r/issues/18) issue 18 $'## Done when\n- ok\n\n## Decisions\n- No longer waits on #254 (the user, 2026-12-09)\n- Not blocked by `o/other#7`; still blocked by #300\n- See o/r#3010 for the history\n- (draft) no longer waits on #301\n' open "" '[]' '[]' ;;
   repos/o/r/issues/18/dependencies/blocked_by) echo '[{"state":"open","number":254,"repository_url":"https://api.github.com/repos/o/r"},{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"open","number":300,"repository_url":"https://api.github.com/repos/o/r"},{"state":"open","number":301,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/20|repos/o/r/issues/21) issue "${path##*/}" $'## Done when\n- ok\n' open "" '[]' '["stuck"]' ;;
   repos/o/r/issues/19) issue 19 $'## Why\nx\n\n## Done when\n\n## Decisions\n- a\n' open "" '[]' '[]' ;;
   repos/o/r/issues/14) issue 14 $'## Done when\n- ok\n\nNot before: x/y 1.7.0\n' open "" '[]' '[]' ;;
   repos/o/r/issues/15) issue 15 $'## Done when\n- ok\n\n- **Not before:** `x/y 1.8.0`\n' open "" '[]' '[]' ;;
@@ -172,6 +176,11 @@ ok "#1 no Decisions: both empty" "$([ "$(field 2 '[(.stale_blockers|length),(.un
 run 19 6
 ok "#19 an empty ## Done when section: done_when false (got $(field 1 -c '[.done_when,.done_when_in_decisions]'))" "$([ "$(field 1 '[.done_when,.done_when_in_decisions,.refined]|join("|")')" = 'false|false|false' ]; echo $?)"
 ok "#6 text on the bold Done when line itself: done_when true" "$([ "$(field 2 .done_when)" = true ]; echo $?)"
+
+# The deferred-to-stuck migration (optivem/claude-skills#634): its `deferred` removal is not the user's.
+run 20 21
+ok "#20 deferred removed by the migration (Relabelled comment, same account, seconds apart): not in removed_labels (got $(field 1 -c .removed_labels))" "$([ "$(field 1 '.removed_labels|length')" = 0 ]; echo $?)"
+ok "#21 deferred removed with no migration comment: the user's, in removed_labels (got $(field 2 -c .removed_labels))" "$([ "$(field 2 '.removed_labels|join(",")')" = deferred ]; echo $?)"
 
 run o/r#99
 ok "unreadable ticket: error line, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$(field 1 '.error|startswith("could not read")')" = true ]; echo $?)"

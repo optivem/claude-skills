@@ -35,7 +35,9 @@
 #    the last body edit: the ticket came back to ready unchanged, so mark it `stuck` again without reading it; false when unstuck),
 #    "unstuck":bool (an `unlabeled stuck` (or an older run's `deferred`/`parked`) event is newer than the latest own-people stuck comment:
 #    refine or the user cleared it, optivem/claude-skills#624), "removed_labels":[...] (labels whose latest event is
-#    `unlabeled` and that it lacks now: a label someone removed, never added back)
+#    `unlabeled` and that it lacks now: a label someone removed, never added back; a `deferred` or `parked` removal made by
+#    the plugin's deferred-to-stuck migration (a `Relabelled deferred ...` comment by the same account within 10 minutes
+#    of it) is not the user's and is left out, optivem/claude-skills#634)
 #    "touches":null|"<text>" (the body's `Touches:` line written by /optivem:refine, optivem/claude-skills#543: the
 #    likely files / build unit, which implement forms lanes from; a bold `**Touches**:` too; null when absent)
 #    "stale_blockers":[{"blocker","line"}] (optivem/claude-skills#613: an open blocker a `## Decisions` line says the
@@ -166,15 +168,14 @@ one() {
   # never added back. One events call per ticket.
   restuck=false; unstuck=false
   if ! events="$(ghs api --paginate "repos/$repo/issues/$num/events" \
-      --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: (.label.name // ""), at: .created_at}' \
+      --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: (.label.name // ""), at: .created_at, actor: (.actor.login // "")}' \
       2>"$errf" | jq -sc '.')"; then
     jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the events"}'; return 1
   fi
   [ -n "$events" ] || events='[]'
-  removed="$(jq -c --argjson cur "$(jq -c '[.labels[].name]' <<<"$issue")" \
-    'group_by(.label) | map(max_by(.at)) | map(select(.event == "unlabeled" and (.label as $l | $cur | index($l) | not)) | .label) | sort' <<<"$events")"
+  own='[]'
   if [ "$(jq '.comments // 0' <<<"$issue")" -gt 0 ]; then
-    if ! own="$(ghs api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, body: (.body // "")}' \
+    if ! own="$(ghs api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, who: (.user.login // ""), body: (.body // "")}' \
         2>"$errf" | jq -sc '.')"; then
       jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the comments"}'; return 1
     fi
@@ -194,6 +195,21 @@ one() {
       jq -e --arg base "$base" '.at > $base' <<<"$last" >/dev/null && restuck=true
     fi
   fi
+  # removed_labels, without the migration's deferred removals (optivem/claude-skills#634): the plugin relabelled `deferred`
+  # to `stuck` with a `Relabelled deferred ...` comment; that removal is not the user's decision.
+  removed="$(jq -c --argjson cur "$(jq -c '[.labels[].name]' <<<"$issue")" --argjson own "$own" '
+    def epoch: capture("^(?<y>[0-9]+)-(?<m>[0-9]+)-(?<d>[0-9]+)T(?<H>[0-9]+):(?<M>[0-9]+):(?<S>[0-9]+)") | map_values(tonumber)
+      | (if .m <= 2 then .y - 1 else .y end) as $y | (if .m <= 2 then .m + 9 else .m - 3 end) as $mp
+      | (($y / 400) | floor) as $era | ($y - $era * 400) as $yoe
+      | ((((153 * $mp + 2) / 5) | floor) + .d - 1) as $doy
+      | ($yoe * 365 + (($yoe / 4) | floor) - (($yoe / 100) | floor) + $doy) as $doe
+      | ($era * 146097 + $doe - 719468) * 86400 + .H * 3600 + .M * 60 + .S;  # no strptime on every jq (Windows)
+    [$own[] | select(.body | test("^[[:space:]]*Relabell?ed (deferred|parked)"; "i")) | {who, t: (.at | epoch)}] as $mig
+    | group_by(.label) | map(max_by(.at))
+    | map(select(.event == "unlabeled" and (.label as $l | $cur | index($l) | not))
+          | select((.label | IN("deferred", "parked")) and (.actor as $a | (.at | epoch) as $t
+              | any($mig[]; .who == $a and ((.t - $t) | fabs) <= 600)) | not)
+          | .label) | sort' <<<"$events")"
 
   line="$(jq -c --arg ref "$ref" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson removed "$removed" --argjson blockers "$blockers" "$nb_jq$pipeline_bug_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
