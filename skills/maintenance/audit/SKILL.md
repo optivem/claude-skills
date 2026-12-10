@@ -1,7 +1,7 @@
 ---
 name: audit
 description: Find Claude Code features the workflow doesn't use yet and token waste in skills, agents and CLAUDE.md files - both by default; --features or --tokens runs one.
-argument-hint: "[--features | --tokens] [token audit: paths or globs] [--apply] [--dry-run] [\"<file> runs ~N× per ticket\"]"
+argument-hint: "[--features | --tokens] [--repo <name>... | --workspace] [token audit: paths or globs] [--apply] [--dry-run] [\"<file> runs ~N× per ticket\"]"
 disable-model-invocation: true
 ---
 
@@ -12,7 +12,7 @@ Audit how the workflow uses Claude Code, in two reviews (optivem/claude-skills#5
 `$ARGUMENTS` (empty: none):
 
 - **Nothing**: both reviews, the feature audit first, then the token audit.
-- **`--features`**: only the feature audit: read [features.md](features.md) and follow it (the repos in scope: the current repo, or `--repo` / `--workspace` as in [Scope flags](../../issues/shared-rules.md)).
+- **`--features`**: only the feature audit: read [features.md](features.md) and follow it (its repos: the [Scope flags](../../issues/shared-rules.md), so the scope.json repos by default, as features.md step 0 resolves them).
 - **`--tokens`**: only the token audit: read [tokens.md](tokens.md) and follow it. Its own arguments (paths or globs, `--apply`, `--dry-run`, a load-frequency weight) go to it, and they imply `--tokens` when given without a flag.
 
 ## Steps

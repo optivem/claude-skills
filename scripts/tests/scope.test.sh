@@ -25,6 +25,15 @@ ok "exit 0 (got $rc)" "$rc"
 ok "repos file wins over the current repo" "$(head -1 <<<"$out" | grep -q '^scope scope.json 3 .*home/testrepos.json$'; echo $?)"
 ok "file order kept" "$([ "$(repos)" = o/gamma,o/home,o/alpha ]; echo $?)"
 
+case=missing; echo '{"repos": ["gamma", "nothere", "alpha"]}' > "$ws/home/testrepos.json"; run
+ok "without --missing: output unchanged, warning on stderr" "$(head -1 <<<"$out" | grep -q '^scope scope.json 2 ' && ! grep -q '^missing' <<<"$out" && grep -q "'nothere' is listed" "$tmp/err"; echo $?)"
+run --missing
+ok "--missing: exit 0 (got $rc)" "$rc"
+ok "--missing: one missing line after the repos" "$([ "$(tail -1 <<<"$out")" = 'missing nothere' ] && [ "$(grep -c '^missing' <<<"$out")" -eq 1 ]; echo $?)"
+ok "--missing: count is the cloned repos" "$(head -1 <<<"$out" | grep -q '^scope scope.json 2 '; echo $?)"
+ok "--missing: no not-cloned warning on stderr" "$(! grep -q 'not cloned' "$tmp/err"; echo $?)"
+echo '{"repos": ["gamma", "home", "alpha"]}' > "$ws/home/testrepos.json"
+
 case=workspace; run --workspace
 ok "--workspace: the .code-workspace folders, not the repos file" "$(head -1 <<<"$out" | grep -qx 'scope workspace 2' && [ "$(repos)" = o/beta,o/gamma ]; echo $?)"
 
