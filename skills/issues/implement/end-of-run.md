@@ -27,6 +27,8 @@ On any stop, hand back (step 6). The hand-back names the stop (*Loop stopped: id
 
 ## Hand back
 
+Before the run ticket is closed, end the open steps and post the run log one last time ([tracking.md](tracking.md) → **Run log**: `post <run ref>`, and `post-ticket` for every ticket closed or deferred since the last post).
+
 In the **Report format**: the Verdict, then **Needs your attention** (items 2, 6 and 10), then **FYI** (items 1, 3 to 5 and 7), then **Next** (item 8), then the **Cycle line** (item 9).
 
 1. Per ticket: done / blocked / stuck / skipped (every skipped ticket with its sort reason), commit SHAs, gate output (pass/fail with the evidence), and every decision you or the worker made on the user's behalf. Never claim "done" without evidence. For a split big ticket, list the sub-issues created and the state of each.

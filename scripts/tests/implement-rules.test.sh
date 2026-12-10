@@ -172,5 +172,13 @@ has "implement ends after the ready queue by default" "**The default is to end**
 has "only --loop waits for new tickets" "**Only with \`--loop\`** the run waits instead of ending" "$impl/end-of-run.md"
 has "--once is kept as a no-op alias" "\`--once\` is kept as a no-op alias of the default" "$impl/end-of-run.md"
 
+# optivem/claude-skills#631: every run keeps a run log, posted to the run ticket and each ticket's part to the ticket.
+has "tracking: the run log" "## Run log" "$impl/tracking.md"
+has "run log: posted to the run ticket" 'run-log.tsv` post <run ref>' "$impl/tracking.md"
+has "run log: each ticket's part as a comment" 'post-ticket <owner/repo#N>' "$impl/tracking.md"
+has "pipelines step is logged" "start pipelines" "$impl/pipelines.md"
+has "sonar step is logged" "start sonar" "$impl/sonar.md"
+has "hand-back posts the log one last time" "post the run log one last time" "$impl/end-of-run.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

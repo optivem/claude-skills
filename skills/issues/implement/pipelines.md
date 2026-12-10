@@ -4,6 +4,8 @@ Keep the pipelines green: red pipelines are worked before the queue. implement s
 
 ## List the open pipeline Bugs
 
+Log this step in the run log ([tracking.md](tracking.md) → **Run log**): `run-log.sh ... start pipelines` before the call, `end pipelines "<N Bugs picked up, the repos not read>"` after it.
+
 `bash "$S/pipeline-bugs.sh" -C <clone dir>` per repo in scope (several repos: repeat `-C`, or `--repo <owner/repo>`): one REST list call per repo, one line per open Bug, `<owner/repo>#<N> Pipeline red: <workflow>`, oldest first. Exit 1: a repo could not be read (its stderr line names it and the cause): list it under **Needs your attention** and go on with the others; never count it as green.
 
 **The monitor's own run** (optivem/claude-skills#618): the same call reads, per repo, the latest completed default-branch run of `pipeline-bug.yml` (one runs call per repo, no log download). If the monitor itself failed, no Bug was filed, so an empty list would read as green. A `monitor <owner/repo> failed <conclusion> <run url>` line (its last run did not pass) or `monitor <owner/repo> unreadable <why>` (its runs can't be read, the workflow is gone, or it has no completed run yet) puts that repo under **Needs your attention** with the run link or the reason, never counted as green; its open Bugs, if any, are still picked up. A passing monitor prints no line.

@@ -12,6 +12,14 @@ One issue per run, the **run ticket** (optivem/claude-skills#598, #593): open it
 
 `/optivem:audit` (its feature audit) updates it to the audit's date in the newest tracking issue. Its checklist of the tickets in solve order (`- [ ] owner/repo#N title`) is ticked only with `run-ticket.sh tick` (above), as each ticket finishes; below the checklist it holds the current progress table, rewritten each time a ticket finishes, so the run can be followed from a phone. Its creation is a default. **Where**: the `homeRepo` setting; when it is null, the run's repo (`--workspace`: the first repo by `repoPriority`, else alphabetical (a scope.json scope: the first repo of its list); step 0's `tracking` line names it); `"none"`: no tracking issue. If that repo can't take issues (no access, issues turned off), the run has no tracking issue: say so once in the summary.
 
+## Run log
+
+Every run keeps a **run log** (optivem/claude-skills#631): one timestamped line per step and sub-step, with its duration, its result in one phrase and, where an `Agent` result reports it, its token count; steps only, never every tool call. The file is `<scratchpad>/run-log.tsv`, always passed as `--file` (the shell keeps no variable between calls); GitHub keeps it, no copy is kept after the run.
+
+- **Log each step** as it starts and ends: `bash "$S/run-log.sh" --file <scratchpad>/run-log.tsv start <step> [--ticket <ref>]` and `... end <step> "<result in one phrase>" [<tokens>] [--ticket <ref>]`. Run-wide steps: `pull`, `preflight`, `pipelines`, `sonar`, `pre-work`; per ticket (with `--ticket <owner/repo#N>`): `claim`, `worker` (or `inline`), `gate`, `review`, `commit`, `push`, `close`. A step that runs in the background is ended when its result is read.
+- **Post the full log** to the run ticket at each ticket's end (right after its `run-ticket.sh tick`) and at the hand-back: `bash "$S/run-log.sh" --file <scratchpad>/run-log.tsv post <run ref>` writes it as the run ticket's `## Run log` section (a `<details>` table, replaced on every post), so a run cut off midway still leaves its log on GitHub.
+- **Post each ticket's part** on that ticket when it is closed (Auto-close) or deferred (stuck, blocked, skipped after a claim): `bash "$S/run-log.sh" --file <scratchpad>/run-log.tsv post-ticket <owner/repo#N>` comments its steps, durations, gate result, SHAs and tokens.
+- No run ticket (`homeRepo: none`): the log is still written, and its `render` output goes into the hand-back under **FYI**.
 
 ## Notifications
 

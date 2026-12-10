@@ -6,6 +6,8 @@ SonarCloud findings are an automated source of work, like red pipelines: step 1 
 
 Unlike a red pipeline, the findings ticket does **not** go to the head of the solve order: it is filed at `P3` and ranked by triage (step 2) like any other ticket.
 
+Log this step in the run log ([tracking.md](tracking.md) → **Run log**): `run-log.sh ... start sonar` before section 1, `end sonar "<projects read, findings, tickets filed>"` after section 5, so the time it takes shows on the run ticket.
+
 ## Prerequisites
 
 1. `SONAR_TOKEN` is required for private SonarCloud projects (public ones can be read without it). If it is not set, say once under FYI: "SONAR_TOKEN is not set: only public SonarCloud projects can be read. Generate one at https://sonarcloud.io/account/security and export it (in a cloud session: in the environment's settings)." In the `curl` calls below, send `-H "Authorization: Bearer $SONAR_TOKEN"` only when it is set.
