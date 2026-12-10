@@ -24,6 +24,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 **Sweep scope** (optivem/claude-skills#526): a whole-workspace sweep covers the repos `bash "$S/scope.sh" -C <clone dir>` lists (the scope.json repos when that file exists, else the current repo; its first line names the source). Run the commit once per dirty repo in scope with `--repo <path>`, not one blanket sweep. Then check the other workspace repos (`bash "$S/workspace.sh"`, `git -C <path> status --porcelain`) and print one line naming each dirty repo outside the scope: *not committed (outside scope.json): <repos>*. An explicit `--repo` is never limited by the scope.
 
+**A clone owned by a running implement run** (optivem/claude-skills#587, #657): when `commit.sh` prints `optivem: this clone is owned by <run> (N min ago)` (on stderr, so read the whole Bash result), the commit still ran, but a running `/optivem:implement` owns that clone and its lanes are committing there. Show that line to the user, verbatim, and offer the ways forward in one question: **wait** for the run (`bash "$S/claimed.sh" --owner -C <clone>` prints `free` once it has ended; recommended when the changes overlap the run's tickets), **commit only your own files** (`--repo <name> --paths "<your files>"`, never a sweep of the clone, which would take the lanes' uncommitted edits), or work in another clone. Never retry in a loop. The run's own lane workers never see the note (their commit command carries `OPTIVEM_OWNER`, from `brief.sh commit-cmd --owner`).
+
 ## With a configured command
 
 If the `commitCommand` setting is non-null, run it and report its output:

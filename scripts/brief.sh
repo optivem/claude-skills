@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Resolves the fixed parts of implement's worker brief (optivem/claude-skills#452).
-# Usage: brief.sh commit-cmd -C <clone> --lanes <N>
+# Usage: brief.sh commit-cmd -C <clone> --lanes <N> [--owner "<who>"]
 #   Prints the commit instruction for the brief, from the clone's effective settings (config.sh):
 #     commit: <command>   `commitCommand`, or `bash "<abs path of commit.sh>"`, plus
 #                          --no-push   when reviewGate isn't `none`, or 2+ lanes share the clone (also with a custom command)
@@ -8,6 +8,8 @@
 #                          --repo <clone top>   always, as an absolute path (never `.`): `--paths` is repo-scoped, and a
 #                          custom command has reported `0 committed` for a relative one (optivem/claude-skills#242)
 #                          (a custom command whose `--help` doesn't list a needed flag is replaced by commit.sh)
+#                          OPTIVEM_OWNER='<who>' in front with --owner (the run that owns the clone, claimed.sh --own),
+#                          so the run's own lane workers never see the "this clone is owned by" note (#657)
 #     note: <sentence>     only when a custom command's --help lacks a needed flag: commit.sh is used instead, and why
 #     review: yes|no       `Review gate: yes` in the brief (reviewGate isn't `none`)
 #     local: <sentence>    the line to copy into the brief: the commit stays local (--no-push) or not
@@ -27,7 +29,7 @@
 # Exit codes: 0 ok, 1 a setting couldn't be read, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,4p;20,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,4p;22,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 groups() { # brief.sh groups --workers <N>: stdin `<ref><TAB><size><TAB><file> <file>...`, one ticket per line, solve order
   local workers="" line
   while [ $# -gt 0 ]; do
@@ -83,10 +85,11 @@ case "${1:-}" in
   groups) shift; groups "$@"; exit 0 ;;
   *) usage ;;
 esac
-clone="" lanes=""
+clone="" lanes="" owner=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; clone="$2"; shift 2 ;;
+    --owner) [ -n "${2:-}" ] && [[ "$2" != *"'"* ]] || usage; owner="$2"; shift 2 ;;
     --lanes) [ $# -ge 2 ] || usage; lanes="$2"; shift 2 ;;
     *) usage ;;
   esac
@@ -120,6 +123,7 @@ cmd="$cmd --repo $top"
 if [ "$nopush" = yes ]; then
   base="${custom:-bash \"$here/commit.sh\"}"; cmd="$base --no-push${cmd#"$base"}"
 fi
+[ -z "$owner" ] || cmd="OPTIVEM_OWNER='$owner' $cmd"
 echo "commit: $cmd"
 [ -z "$note" ] || echo "note: $note"
 if [ "$review" = none ]; then echo "review: no"; else echo "review: yes"; fi

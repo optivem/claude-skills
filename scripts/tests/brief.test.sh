@@ -22,6 +22,24 @@ cfg '{"triggerWorkflows":true}'; b 1
 check "triggerWorkflows true: no line" '! grep -q "^triggerWorkflows" <<<"$out"'
 cfg '{"triggerWorkflows":false}'; b 1
 check "triggerWorkflows false: the line" 'grep -qx "triggerWorkflows: false" <<<"$out"'
+# --owner (optivem/claude-skills#657): the owning run's workers commit with OPTIVEM_OWNER set, so they never see the
+# "this clone is owned by" note that every other session's commit gets.
+cfg '{"reviewGate":"none"}'
+out="$(bash "$scripts/brief.sh" commit-cmd -C "$tmp/clone" --lanes 2 --owner "implement run o/home#1" 2>&1)"; rc=$?
+check "--owner: OPTIVEM_OWNER in front of the commit command" '[ $rc -eq 0 ] && grep -q "^commit: OPTIVEM_OWNER='"'"'implement run o/home#1'"'"' bash \".*commit.sh\" --no-push --files-only --repo $ctop$" <<<"$out" || { echo "$out"; false; }'
+ocmd="$(sed -n 's/^commit: //p' <<<"$out")"
+git -C "$tmp/clone" config user.email t@t; git -C "$tmp/clone" config user.name t
+printf 'implement run o/home#1\n%s\n' "$(date +%s)" > "$tmp/clone/.git/optivem-owner"
+echo a > "$tmp/clone/a.txt"
+err="$(eval "$ocmd --yes --include-untracked --paths a.txt 'a'" 2>&1 >/dev/null)"
+check "--owner: the owning run's worker commits without the owner note" '! grep -q "owned by" <<<"$err" && [ "$(git -C "$tmp/clone" log --format=%s -1)" = a ] || { echo "$err"; false; }'
+echo b > "$tmp/clone/b.txt"
+err="$(eval "${ocmd#*\' } --yes --include-untracked --paths b.txt 'b'" 2>&1 >/dev/null)"
+check "another session's commit there gets the owner note" 'grep -q "owned by implement run o/home#1" <<<"$err" || { echo "$err"; false; }'
+rm -f "$tmp/clone/.git/optivem-owner"
+bash "$scripts/brief.sh" commit-cmd -C "$tmp/clone" --lanes 1 --owner "it's" >/dev/null 2>&1
+check "--owner with a single quote: exit 2" '[ $? -eq 2 ]'
+
 # gateUnits (optivem/claude-skills#656): a `gate-units: yes` line only when the setting is non-empty
 cfg '{}'; b 1
 check "gateUnits default []: no gate-units line" '! grep -q "^gate-units" <<<"$out"'

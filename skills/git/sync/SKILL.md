@@ -15,6 +15,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin stops this skill before any other work, with the line).
 
+**A clone owned by a running implement run** (optivem/claude-skills#587, #657): when `sync.sh` prints `optivem: this clone is owned by <run> (N min ago)` (on stderr, so read the whole Bash result), the sync still ran, but a running `/optivem:implement` owns that clone and its lanes are committing there. Show that line to the user, verbatim, and offer the ways forward in one question: **wait** for the run (`bash "$S/claimed.sh" --owner -C <clone>` prints `free` once it has ended; recommended when you need the run's commits on origin), **commit only your own files** first with `/optivem:commit --repo <name> --paths "<your files>"` (a sync of an owned clone is held while the run holds it), or work in another clone. Never retry in a loop. The run's own lane workers never see the note (their commit command carries `OPTIVEM_OWNER`, from `brief.sh commit-cmd --owner`).
+
 ## With a configured command
 
 If the `syncCommand` setting is non-null, run it once and report its output. The command decides its own scope (the current repo or the whole workspace).
