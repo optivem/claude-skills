@@ -33,6 +33,7 @@
   "atdd": false,
   "acceptanceTestPaths": [],
   "protectedPaths": [],
+  "gateUnits": [],
   "reviewGate": "code",
   "loopMinutes": { "triage": 1440, "refine": 60, "implement": 15 },
   "triage": { "fullPassDays": 7, "staleP3Days": 90, "maxP0": 2, "staleInProgressHours": 12 },

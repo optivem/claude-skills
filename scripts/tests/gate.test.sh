@@ -80,6 +80,31 @@ run triage -C "$repo"; rc_is 0 "triage: an issue opened since the last pass"
 STUB_TRIAGE_RC=5 run triage -C "$repo"; rc_is 3 "triage: triage-set error"
 STUB_PRIORITY_RC=1 run triage -C "$repo"; rc_is 3 "triage: open-list error"
 
+# units (optivem/claude-skills#580): gateUnits maps path globs to commands
+run units -C "$repo" src/a.cs; rc_is 0 "units: no gateUnits"
+grep -qx "full gateUnits is empty" <<<"$out" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: units with no gateUnits is the full gate, got: $out"; }
+mkdir -p "$repo/.claude"
+cat > "$repo/.claude/optivem.json" <<'J'
+{ "gateUnits": [
+  { "paths": ["dotnet/**"], "command": "dotnet test" },
+  { "paths": ["ui/**", "**/*.ts"], "command": "npm test" },
+  { "paths": ["dotnet/Shared/**"], "command": "dotnet build Shared" } ] }
+J
+run units -C "$repo" dotnet/Api/A.cs; rc_is 0 "units: one mapped file"
+[ "$out" = "unit dotnet test" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: units runs only the dotnet unit, got: $out"; }
+run units -C "$repo" ./dotnet/Shared/S.cs lib/x.ts dotnet/B.cs; rc_is 0 "units: several units"
+[ "$out" = "$(printf 'unit dotnet test\nunit npm test\nunit dotnet build Shared')" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: units lists each matched unit once, in settings order, got: $out"; }
+run units -C "$repo" top.ts; rc_is 0 "units: ** matches the top level"
+[ "$out" = "unit npm test" ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: **/*.ts matches top.ts, got: $out"; }
+run units -C "$repo" dotnet/A.cs README.md; rc_is 0 "units: an unmapped file"
+grep -qx "full README.md matches no gateUnits entry" <<<"$out" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: an unmapped file falls back to the full gate, got: $out"; }
+echo '{ "gateUnits": [ { "paths": ["x/**"] } ] }' > "$repo/.claude/optivem.json"
+run units -C "$repo" x/a; rc_is 3 "units: an entry without a command is an error"
+rm -rf "$repo/.claude"
+run units -C "$repo"; rc_is 2 "units: no files"
+run units -C "$repo" --skip 1 a; rc_is 2 "units: --skip is implement only"
+run implement -C "$repo" a.cs; rc_is 2 "implement takes no files"
+
 # arguments
 run; rc_is 2 "no loop"
 run deploy -C "$repo"; rc_is 2 "unknown loop"

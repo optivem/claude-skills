@@ -2,6 +2,7 @@
 # Does a scheduled loop have work? (optivem/claude-skills#491) A free check with `gh` only, no AI, so a scheduler
 # starts Claude only when the loop's queue has work: an empty wake-up costs no AI turn.
 # Usage: gate.sh <triage|refine|implement> [-C <clone>] [--skip <refs>]
+#        gate.sh units [-C <clone>] <changed file>...
 #   triage     a full pass is due (triage-set.sh anchor: mode=full), or an open issue has no priority label, or one
 #              was opened since the last pass (its anchor); issues opened by an outside account don't count
 #   refine     the ready queue is below the readyTarget setting and the backlog has workable tickets
@@ -10,11 +11,15 @@
 #              a workable open issue (priority.sh open-list), as /optivem:implement then works the open list
 #   -C <clone> the clone (default: the current directory)
 #   --skip <refs>  implement only: refs (owner/repo#N, or a bare number) pre-work skipped; they don't count as workable
+#   units      a ticket's verification gate for its changed files (optivem/claude-skills#580): the repo's gateUnits
+#              setting maps path globs (`**` any depth) to commands; prints one `unit <command>` line per matched unit
+#              (settings order, each once), or one `full <why>` line when gateUnits is empty or a file matches no unit:
+#              then the repo's full gate runs. Exit 0 printed, 2 bad arguments, 3 an error.
 # Prints one line saying why. Exit codes: 0 the loop has work, 1 it has none, 2 bad arguments, 3 an error (a script
 # or gh call failed, or the board can't be reached: exit 5): never read as "no work".
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 fail() { echo "optivem gate: $*" >&2; exit 3; }
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"          # stubs in scripts/tests/gate.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
@@ -22,16 +27,46 @@ next_refine_sh="${OPTIVEM_NEXT_REFINE_SH:-$here/next-refine.sh}"
 triage_set_sh="${OPTIVEM_TRIAGE_SET_SH:-$here/triage-set.sh}"
 
 loop="${1:-}"; [ $# -gt 0 ] && shift
-case "$loop" in triage|refine|implement) ;; -h|--help|*) usage ;; esac
-dir=. skip=""
+case "$loop" in triage|refine|implement|units) ;; -h|--help|*) usage ;; esac
+dir=. skip="" files=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
-    --skip) skip="$skip ${2:-}"; shift 2 ;;
-    *) usage ;;
+    --skip) [ "$loop" = units ] && usage; skip="$skip ${2:-}"; shift 2 ;;
+    -*) usage ;;
+    *) [ "$loop" = units ] || usage; files+=("$1"); shift ;;
   esac
 done
 [ -d "$dir" ] || fail "no such clone: $dir"
+
+if [ "$loop" = units ]; then
+  [ ${#files[@]} -gt 0 ] || usage
+  json="$(bash "$here/config.sh" --get gateUnits "$dir" | tr -d '\r')" || fail "could not read the gateUnits setting"
+  [ -n "$json" ] || json='[]'
+  n="$(jq 'length' <<<"$json" 2>/dev/null)" || fail "gateUnits is not a JSON list: $json"
+  [ "$n" -gt 0 ] || { echo "full gateUnits is empty"; exit 0; }
+  # glob to a bash pattern: `**/` and `**` match any depth ([[ == ]] lets `*` cross `/`)
+  pat() { local g="$1"; g="${g//\*\*\//*}"; printf '%s' "${g//\*\*/*}"; }
+  hit=()
+  for f in "${files[@]}"; do
+    f="${f#./}"; f="${f//\\//}"; found=0
+    for ((i = 0; i < n; i++)); do
+      while IFS= read -r g; do
+        g="${g%$'\r'}"; [ -n "$g" ] || continue
+        # shellcheck disable=SC2053
+        if [[ "$f" == $(pat "$g") ]]; then found=1; hit[i]=1; break; fi
+      done < <(jq -r --argjson i "$i" '.[$i].paths[]?' <<<"$json")
+    done
+    [ "$found" -eq 1 ] || { echo "full $f matches no gateUnits entry"; exit 0; }
+  done
+  for ((i = 0; i < n; i++)); do
+    [ -n "${hit[i]:-}" ] || continue
+    cmd="$(jq -r --argjson i "$i" '.[$i].command // empty' <<<"$json" | tr -d '\r')"
+    [ -n "$cmd" ] || fail "gateUnits entry $i has no command"
+    echo "unit $cmd"
+  done
+  exit 0
+fi
 
 work() { echo "work: $*"; exit 0; }
 none() { echo "no work: $*"; exit 1; }

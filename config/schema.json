@@ -219,6 +219,18 @@
       },
       "description": "Globs (repo-relative, git pathspec glob syntax) of human-owned files the agent may not change, e.g. \".github/workflows/**\", \"CLAUDE.md\". At the gate /optivem:implement checks a ticket's commits against them (scripts/protected-paths.sh): a changed file they match sends the worker back unless the ticket's Done when names that path. Separate from acceptanceTestPaths. [] = none."
     },
+    "gateUnits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "paths": { "type": "array", "items": { "type": "string" } },
+          "command": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "description": "Build units of the repo's verification gate (optivem/claude-skills#580): each maps path globs (repo-relative, ** any depth) to the command that builds and tests them. An /optivem:implement worker gates a ticket with only the units its changed files belong to (scripts/gate.sh units); a file no unit matches runs the full gate. The full gate then runs once per lane, after its last ticket. [] = always the full gate."
+    },
     "localStackGate": {
       "enum": [
         "ci",
