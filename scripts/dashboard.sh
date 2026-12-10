@@ -1,34 +1,30 @@
 #!/usr/bin/env bash
-# A static HTML dashboard of every repo in scope (optivem/claude-skills#583): no Claude session, no tokens, no JS.
-# Usage: dashboard.sh [-C <dir>] [--workspace] [--repo <x>]... [-o <file>] [--json] [--parked-label <name>]
-#   scope        as /optivem:board (scope.sh): --repo (repeatable), --workspace, else the scope.json repos, else the current repo
-#   -o <file>    where to write the page (default: dashboard.html in the current directory)
+# The Optivem Flow page (optivem/claude-skills#676, mockup v8 approved on #670): one static HTML page of what needs doing
+# across the repos in scope, as one table of checks with the one command that fixes each, then the ticket counts.
+# No Claude session, no tokens, no JavaScript, no external requests; current state only, no history.
+# Usage: dashboard.sh [-C <dir>] [--workspace] [--repo <x>]... [-o <file>] [--json] [--generated <text>] [--now <iso>]
+#   scope        --repo (repeatable, as workspace.sh --repo), --workspace, else the scope.json repos, else the current repo
+#   -o <file>    the page (default: dashboard.html); calls.log is written next to it: one line per GitHub call
 #   --json       also write the collected data next to the page (<file>.json), the renderer's input
-#   --parked-label <name>  the label of parked tickets (default: the `parkedLabel` setting when set, else `deferred`);
-#                the page's link for that column searches this label, so it works before and after optivem/claude-skills#371
-# Test inputs: --from-tsv <file> reads status.sh output from a file instead of running it (with --scope-text <text>);
-#   --generated <text> fixes the generated-at text.
-# The page: the finding as the h1 (red pipelines, ready tickets), KPI tiles (red pipelines, ready, waiting on you, open
-#   tickets, the open implement run ticked/total), per repo a pipeline light, a stacked bar of tickets per status
-#   (intake, backlog, ready, in progress, review/acceptance/QA) and the waiting-on-you counts: decision and human, each
-#   ticket once; deferred tickets are counted apart, never as waiting (optivem/claude-skills#669). Under a repo's bar its
-#   Backlog sub-statuses: deferred, human and blocked (from status.sh's `blocked` lines, with the blocker refs, #697). Every count links to an
-#   `is:open` issue search on GitHub (label searches where the label is known; a board status has no search, so it links
-#   to the open issues). Values from issue titles, repo names and errors are HTML-escaped.
-# The data comes from status.sh (which reuses actions.sh and board.sh), one read per repo, all repos in parallel. A repo that can't be read
-#   (or a status whose count can't be read) shows its error on the page; it is never dropped silently. With the scope.json scope,
-#   a listed repo with no clone in the workspace is an error too, so the page covers every repo of the file
-#   (optivem/claude-skills#638). A fresh machine or a hosted build sets up its workspace with dashboard-setup.sh first.
-# Exit codes: 0 the page was written with every repo read, 1 the page could not be written, or the scope could not be
-#   resolved, 2 bad arguments, 3 the page was written but has read errors (a repo, a status count, a pipeline or the runs;
-#   they are on the page and one line each on stderr): a build that publishes the page fails on 3.
+#   --generated  the built-at text (default: now); --now <iso>: the time ages are counted from (tests)
+# Settings, read from -C's clone (the tracking repo's settings on the hosted build):
+#   dashboard.readList  {<repo name>: [<workflow file name or glob>, ...]}: the pipelines whose last run is read; a repo
+#                       with no entry reads every active workflow (skipping reusable `_*` ones) - the main cost lever
+#   dashboard.readyLow  To refine turns yellow below this many Ready tickets (default 10)
+#   runStaleHours, triage.staleInProgressHours, parkedLabel, sonar.enabled (per repo), homeRepo (the run tickets)
+# The calls, about 80 for 7 repos, and they don't grow with the ticket count the way the old page's did
+# (optivem/claude-skills#670 measured 1,323): per repo the open issues (1 per 100), the workflow list (1), the last
+# completed run on the default branch of each read-list workflow and of each watcher (1 each), the labels (1); the open
+# run tickets (1). The watcher trigger list is read from the local clone (pipeline-bug-workflow.sh --check, no call). It
+# never reads older runs, logs or issue events. The rate limit is read before and after (free) and shown in the footer.
+# Exit codes: 0 the page was written with every read whole, 1 the page could not be written or the scope not resolved,
+#   2 bad arguments, 3 the page was written but some reads failed (on the page and one line each on stderr): a build
+#   that publishes the page fails on 3.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-status_sh="${OPTIVEM_STATUS_SH:-$here/status.sh}"   # a stub in scripts/tests/dashboard.test.sh
-actions_sh="${OPTIVEM_ACTIONS_SH:-$here/actions.sh}" # the same
-usage() { sed -n '3,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-dir=. out=dashboard.html ws=false json=false repos=() parked="" tsv="" scope_text="" generated=""
+dir=. out=dashboard.html ws=false json=false repos=() generated="" now=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
@@ -36,211 +32,333 @@ while [ $# -gt 0 ]; do
     --workspace) ws=true; shift ;;
     --repo) [ -n "${2:-}" ] || usage; repos+=(--repo "$2"); shift 2 ;;
     --json) json=true; shift ;;
-    --parked-label) [ -n "${2:-}" ] || usage; parked="$2"; shift 2 ;;
-    --from-tsv) [ -n "${2:-}" ] || usage; tsv="$2"; shift 2 ;;
-    --scope-text) [ -n "${2:-}" ] || usage; scope_text="$2"; shift 2 ;;
     --generated) [ -n "${2:-}" ] || usage; generated="$2"; shift 2 ;;
+    --now) [ -n "${2:-}" ] || usage; now="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
 [ -n "$generated" ] || generated="$(date '+%Y-%m-%d %H:%M')"
-if [ -z "$parked" ]; then parked="$(bash "$here/config.sh" --get parkedLabel "$dir" 2>/dev/null | tr -d '\r')"; fi
-[ -n "$parked" ] || parked=deferred
+[ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+cfg() { bash "$here/config.sh" --get "$1" "${2:-$dir}" 2>/dev/null | tr -d '\r'; }
+num() { if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$1"; else echo "$2"; fi; }
 
-if [ -n "$tsv" ]; then
-  raw="$(cat "$tsv")" || { echo "optivem: dashboard: cannot read $tsv" >&2; exit 1; }
-else
-  flags=()
-  # scope.sh's notes (e.g. a scope.json repo with no clone) go to stderr: keep them out of the listing it prints.
-  sc="$(bash "$here/scope.sh" -C "$dir" $($ws && echo --workspace) "${repos[@]}" 2>"${TMPDIR:-/tmp}/dashboard-scope.$$")"; rc=$?
-  scerr="$(tr -d '\r' <"${TMPDIR:-/tmp}/dashboard-scope.$$")"; rm -f "${TMPDIR:-/tmp}/dashboard-scope.$$"
-  if [ "$rc" -ne 0 ]; then echo "optivem: dashboard: could not resolve the scope: $scerr" >&2; exit 1; fi
-  sc="$(tr -d '\r' <<<"$sc")"
-  read -r _ kind count file <<<"$(head -n1 <<<"$sc")"
-  case "$kind" in
-    scope.json) flags=(--scope); scope_text="$count repos from scope.json" ;;
-    workspace) flags=(--workspace); scope_text="$count repos of the workspace" ;;
-    repo) while read -r r _; do flags+=(--repo "$r"); done < <(tail -n +2 <<<"$sc"); scope_text="$count repos by --repo" ;;
-    *) flags=(); scope_text="the current repo" ;;
-  esac
-  raw="$(bash "$status_sh" -C "$dir" "${flags[@]}" 2>"${TMPDIR:-/tmp}/dashboard-err.$$")"; rc=$?
-  err="$(tr -d '\r' <"${TMPDIR:-/tmp}/dashboard-err.$$" | head -n3)"; rm -f "${TMPDIR:-/tmp}/dashboard-err.$$"
-  if [ "$rc" -ne 0 ] || [ -z "$raw" ]; then
-    echo "optivem: dashboard: status.sh failed (exit $rc): $err" >&2
-    raw="$(printf '(scope)\terror\tstatus.sh failed (exit %s): %s' "$rc" "$err")"
-  fi
-  # scope.json lists a repo that is not cloned: an error entry, never a silently shorter page.
-  if [ "$kind" = scope.json ]; then
-    gone=0
-    while IFS= read -r m; do
-      [ -n "$m" ] || continue
-      raw+=$'\n'"$(printf '%s\terror\tlisted in scope.json but not cloned in the workspace' "$m")"; gone=$((gone+1))
-    done < <(bash "$here/workspace.sh" --scope --missing "$dir" 2>/dev/null | tr -d '\r')
-    scope_text="$((count+gone)) repos from scope.json"
-  fi
-  # A repo with `actionsStatusCommand` set gets `pipeline custom <command>` from status.sh, which the page can't read:
-  # ask actions.sh for its fixed fields instead (optivem/claude-skills#615). On failure the `custom` line stays and the
-  # collector shows it as an error, never as green.
-  resolved=""
-  while IFS= read -r line; do
-    IFS=$'\t' read -r r k v _ <<<"$line"
-    if [ "$k" = pipeline ] && [ "$v" = custom ]; then
-      a="$(cd "$dir" && bash "$actions_sh" --repo "$r" 2>/dev/null | tr -d '\r')"
-      if [ $? -eq 0 ] && [ -n "$a" ] && ! grep -qv "^$r"$'\t' <<<"$a"; then
-        line="$(sed "s#^$r"$'\t'"#$r"$'\tpipeline\t'"#" <<<"$a")"
-      else
-        echo "optivem: dashboard: $r: actions.sh could not read the pipelines" >&2
-      fi
-    fi
-    resolved+="$line"$'\n'
-  done <<<"$raw"
-  raw="$resolved"
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+calls="$work/calls.log"; : >"$calls"
+hdr=(-H "X-GitHub-Api-Version: 2026-03-10")
+# One GitHub call, logged to calls.log (time, ok|fail, path); the body on stdout. Never --paginate: pages are counted.
+api() {
+  local body rc=0
+  body="$(gh api "${hdr[@]}" "$1" 2>"$work/err.$BASHPID")" || rc=$?
+  printf '%s\t%s\t%s\n' "$(date -u +%H:%M:%S)" "$([ "$rc" -eq 0 ] && echo ok || echo fail)" "$1" >>"$calls"
+  [ "$rc" -eq 0 ] || { tr -d '\r' <"$work/err.$BASHPID" | head -n1 >&2; return 1; }
+  printf '%s' "$body"
+}
+rate() { gh api rate_limit --jq '.resources.core | "\(.remaining) \(.limit) \(.reset)"' 2>/dev/null | tr -d '\r'; }
+
+# The repos: "<owner/repo> <path>" per line, as status.sh reads them; scope.json repos with no clone are errors.
+sc="$(bash "$here/scope.sh" -C "$dir" $($ws && echo --workspace) "${repos[@]}" 2>"$work/scope.err")" \
+  || { echo "optivem: dashboard: could not resolve the scope: $(tr -d '\r' <"$work/scope.err")" >&2; exit 1; }
+sc="$(tr -d '\r' <<<"$sc")"
+read -r _ kind count _ <<<"$(head -n1 <<<"$sc")"
+missing=""
+case "$kind" in
+  scope.json) list="$(bash "$here/workspace.sh" --scope "$dir" 2>/dev/null)"; scope_text="$count repos from scope.json"
+    missing="$(bash "$here/workspace.sh" --scope --missing "$dir" 2>/dev/null | tr -d '\r')" ;;
+  workspace) list="$(bash "$here/workspace.sh" --code-workspace "$dir" 2>/dev/null)"; scope_text="$count repos of the workspace" ;;
+  repo) list="$(tail -n +2 <<<"$sc")"; scope_text="$count repos by --repo" ;;
+  *) list="$(tail -n +2 <<<"$sc")"; scope_text="the current repo" ;;
+esac
+list="$(tr -d '\r' <<<"$list" | awk 'NF >= 2')"
+[ -n "$list" ] || [ -n "$missing" ] || { echo "optivem: dashboard: no repo in scope" >&2; exit 1; }
+
+read_list="$(cfg dashboard.readList)"; [ -n "$read_list" ] || read_list='{}'
+jq -e 'type == "object"' >/dev/null 2>&1 <<<"$read_list" \
+  || { echo "optivem: dashboard: the dashboard.readList setting is not an object of repo name to workflow list" >&2; exit 1; }
+ready_low="$(num "$(cfg dashboard.readyLow)" 10)"
+run_stale="$(num "$(cfg runStaleHours)" 2)"
+ip_stale="$(num "$(cfg triage.staleInProgressHours)" 12)"
+parked="$(cfg parkedLabel)"; [ -n "$parked" ] || parked=deferred
+track="$(cfg homeRepo)"
+
+# One repo -> one JSON object on stdout; a failed read is an `errors` entry, never a silently smaller page.
+one() {
+  local repo="$1" path="$2" name="${1#*/}" errs=() page=1 body wfs br pats runs='[]' w f id st labels check sonar role q p
+  local tag="$work/${repo//\//_}"
+  : >"$tag.pages"
+  while :; do
+    body="$(api "repos/$repo/issues?state=open&per_page=100&page=$page")" || { errs+=("could not list the open issues"); break; }
+    printf '%s\n' "$body" >>"$tag.pages"
+    [ "$(jq length <<<"$body")" -ge 100 ] || break
+    page=$((page + 1))
+  done
+  jq -c -s --arg parked "$parked" 'add // [] | [.[] | select(.pull_request | not)
+    | ([.labels[].name | ascii_downcase]) as $l
+    | { n: .number, title, status: (.status.name // null), updated: .updated_at, labels: $l,
+        run: ($l | index("run") != null),
+        deferred: any($l[]; . == ($parked | ascii_downcase) or . == "deferred" or . == "parked"),
+        decision: ((.title | test("^Decide:"; "i")) or any($l[]; IN("decision", "discussion"))),
+        human: ($l | index("human") != null), stuck: ($l | index("stuck") != null),
+        blocked: ((.issue_dependencies_summary.blocked_by // 0) > 0),
+        notBefore: ((.body // "") | [match("(?m)^Not before:[ \t]*(?:[^ \t/]+/[^ \t]+[ \t]+)?v?([^ \t\r\n]+)"; "g").captures[0].string] | first // null),
+        pipelineRed: (.title | startswith("Pipeline red: ")) }]' "$tag.pages" >"$tag.issues" || errs+=("could not parse the open issues")
+
+  br="$(git -C "$path" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')"; [ -n "$br" ] || br=main
+  wfs='[]'
+  if body="$(api "repos/$repo/actions/workflows?per_page=100")"; then
+    wfs="$(jq -c '[.workflows[] | {id, name, state, file: (.path | sub("^\\.github/workflows/"; "") | sub("\\.ya?ml$"; ""))}]' <<<"$body")"
+  else errs+=("could not list the workflows"); fi
+  pats="$(jq -r --arg n "$name" '.[$n] // empty | .[]' <<<"$read_list")"
+  while IFS=$'\t' read -r id f st w; do
+    [ -n "$id" ] || continue
+    role=""
+    case "$f" in
+      pipeline-bug|sonar-findings) role=watcher ;;
+      *) if [ -n "$pats" ]; then
+           while IFS= read -r p; do [ -n "$p" ] && [[ "$f" == $p ]] && { role=pipeline; break; }; done <<<"$pats"
+         elif [ "$st" = active ] && [[ "$f" != _* ]]; then role=pipeline; fi ;;
+    esac
+    [ -n "$role" ] || continue
+    q="repos/$repo/actions/workflows/$id/runs?status=completed&per_page=1&exclude_pull_requests=true"
+    [ "$role" = watcher ] || q+="&branch=$br"
+    if body="$(api "$q")"; then
+      runs="$(jq -c --arg role "$role" --arg f "$f" --arg nm "$w" --arg st "$st" --argjson b "$body" '. + [{role: $role, file: $f, name: $nm, enabled: ($st == "active"),
+        state: (($b.workflow_runs // [])[0] | if . == null then "none"
+                elif (.conclusion | IN("failure", "timed_out", "startup_failure", "action_required")) then "fail" else "pass" end),
+        url: (($b.workflow_runs // [])[0].html_url // null), at: (($b.workflow_runs // [])[0].updated_at // null)}]' <<<"$runs")"
+    else errs+=("could not read the last run of $f"); fi
+  done < <(jq -r '.[] | [.id, .file, .state, .name] | @tsv' <<<"$wfs" | tr -d '\r')
+
+  if labels="$(api "repos/$repo/labels?per_page=100")"; then labels="$(jq -c '[.[].name | ascii_downcase]' <<<"$labels")"
+  else errs+=("could not list the labels"); labels=null; fi
+  check="$(bash "$here/pipeline-bug-workflow.sh" --check "$path" 2>/dev/null | tr -d '\r' | head -n1)"
+  sonar="$(cfg sonar.enabled "$path")"
+  jq -n -c --arg repo "$repo" --slurpfile issues "$tag.issues" --argjson runs "$runs" --argjson labels "$labels" \
+    --arg check "$check" --arg sonar "$sonar" --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
+    ["p0","p1","p2","p3","decision","spike","human","deferred","live-check","setup","stuck","run"] as $need
+    | ($runs | map(select(.role == "pipeline"))) as $pl
+    | ([$check | capture("unwatched=(?<u>\\[[^]]*\\])").u | (try fromjson catch [])] | first // []) as $unw
+    | { repo: $repo, errors: $errs, issues: ($issues[0] // []), pipelines: $pl, watchers: ($runs | map(select(.role == "watcher"))),
+        setup: {
+          watcher: (if ($check | startswith("missing")) then "bad" elif ($check | startswith("none")) or ($pl | length) == 0 then "na"
+                    elif $check == "" then "bad" else "ok" end),
+          unwatched: [$pl[] | select(.name as $n | $unw | index([$n])) | .name],
+          sonar: (if $sonar != "true" then "na" elif any($runs[]; .file == "sonar-findings") then "ok" else "bad" end),
+          missingLabels: (if $labels == null then null else [$need[] | select(. as $x | $labels | index([$x]) | not)] end) } }'
+}
+
+r0="$(rate)"; t0="$(date +%s)"
+n=0
+while read -r repo path; do
+  [ -n "${repo:-}" ] || continue
+  one "$repo" "$path" >"$work/repo.$n" 2>"$work/repo.$n.err" </dev/null &
+  n=$((n + 1))
+done <<<"$list"
+runs_json='[]' runs_err=""
+if [ -n "$track" ] && [ "$track" != none ]; then
+  if body="$(api "repos/$track/issues?state=open&labels=run&per_page=100")"; then
+    runs_json="$(jq -c '[.[] | {ref: "\(.repository_url | sub(".*/repos/"; ""))#\(.number)", title, updated: .updated_at,
+      total: ((.body // "") | [scan("(?m)^\\s*- \\[[ xX]\\]")] | length), done: ((.body // "") | [scan("(?m)^\\s*- \\[[xX]\\]")] | length)}]' <<<"$body")"
+  else runs_err="could not list the open run tickets of $track"; fi
 fi
+wait
+r1="$(rate)"; t1="$(date +%s)"
+echo "rate limit before: ${r0:-unknown}; after: ${r1:-unknown}" >>"$calls.note"
 
-# Collector: status.sh's tab-separated facts -> one JSON document.
-collect='
-def n: (try tonumber catch null);
-(split("\n") | map(select(length > 0) | rtrimstr("\r") | split("\t"))) as $l
-| ($l | map(select(.[1] | IN("run", "run-item", "last-run") | not) | .[0])
-   | reduce .[] as $r ([]; if index([$r]) then . else . + [$r] end)) as $names
-| def bucket($roles): if ($roles | test("inReview")) then "review"
-    elif ($roles | test("ready")) then "ready" elif ($roles | test("inProgress")) then "progress"
-    elif ($roles | test("backlog")) then "backlog" else "other" end;
-  {
-  scope: $scope, generated: $gen, parked: $parked,
-  repos: [ $names[] as $r | ($l | map(select(.[0] == $r))) as $x
-    | ([$x[] | select(.[1] == "status")]) as $st
-    | ([$x[] | select(.[1] == "priority" and (.[2] | IN("P0","P1","P2","P3")))]) as $pr
-    | ([$x[] | select(.[1] == "pipeline") | .[2]]) as $pl
-    | { repo: $r,
-        source: ([$x[] | select(.[1] == "source") | .[2]] | first // ""),
-        errors: ([$x[] | select(.[1] == "error") | .[2]]
-                 + [$st[] | select((.[4] | n) == null) | "status \(.[2]): \(.[4])"]
-                 + [$x[] | select(.[1] == "pipeline" and .[2] == "error") | "pipeline: \(.[3:] | join(" "))"]
-                 + [$x[] | select(.[1] == "pipeline" and .[2] == "custom") | "pipeline: not checked (actionsStatusCommand: \(.[3:] | join(" ")))"]
-                 + [$x[] | select(.[1] == "pipeline" and (.[2] | IN("pass", "none", "fail", "error", "waiting", "custom") | not)) | "pipeline: unknown state \(.[2])"]),
-        buckets: ( [$st[] | select((.[4] | n) != null) | {k: (if .[2] == "(intake)" then "intake" else bucket(.[3]) end), name: .[2], roles: .[3], n: (.[4] | n)}]
-                   + (if ($st | length) == 0 and ($pr | length) > 0 then [{k: "backlog", name: "open (priority only)", roles: "backlog", n: ([$pr[] | .[3] | n] | add)}] else [] end)
-                   | group_by(.k) | map({key: .[0].k, value: {n: (map(.n) | add), name: .[0].name, roles: .[0].roles}}) | from_entries ),
-        pipeline: (if any($pl[]; . == "fail") then "fail"
-                   elif any($pl[]; IN("pass", "none", "waiting") | not) or ($pl | length) == 0 then "error"
-                   elif all($pl[]; . == "none") then "none" else "pass" end),
-        waiting: ([$x[] | select(.[1] == "waiting" and .[2] != "deferred") | {k: .[2], ref: .[3], title: (.[4] // "")}]
-                  | reduce .[] as $w ([]; if any(.[]; .ref == $w.ref) then . else . + [$w] end)),
-        deferred: ([$x[] | select(.[1] == "deferred") | {ref: .[2], title: (.[3] // "")}]
-                   + [$x[] | select(.[1] == "waiting" and .[2] == "deferred") | {ref: .[3], title: (.[4] // "")}]
-                   | reduce .[] as $w ([]; if any(.[]; .ref == $w.ref) then . else . + [$w] end)),
-        blocked: ([$x[] | select(.[1] == "blocked") | {ref: .[2], title: (.[3] // ""), by: (.[4] // "")}]),
-        failing: ([$x[] | select(.[1] == "pipeline" and .[2] == "fail") | .[3]])
-      } ],
-  runs: ([$l[] | select(.[1] == "run" and .[2] != "error") | {ref: .[2], progress: .[3], state: .[4], kind: .[5], title: (.[7] // "")}]),
-  runErrors: ([$l[] | select(.[1] == "run" and .[2] == "error") | .[3]]),
-  lastRun: ([$l[] | select(.[1] == "last-run") | {ref: .[2], state: .[3], progress: .[4], title: (.[5] // "")}] | first)
-}'
-data="$(jq -c -R -s --arg scope "$scope_text" --arg gen "$generated" --arg parked "$parked" "$collect" <<<"$raw")" \
-  || { echo "optivem: dashboard: could not parse the status output" >&2; exit 1; }
+all='[]'
+for ((i = 0; i < n; i++)); do
+  if jq -e . "$work/repo.$i" >/dev/null 2>&1; then all="$(jq -c --slurpfile r "$work/repo.$i" '. + $r' <<<"$all")"
+  else all="$(jq -c --arg e "the repo read failed: $(tail -n1 "$work/repo.$i.err" | tr -d '\r')" --arg r "$(sed -n "$((i + 1))p" <<<"$list" | cut -d' ' -f1)" \
+         '. + [{repo: $r, errors: [$e], issues: [], pipelines: [], watchers: [], setup: {watcher: "na", unwatched: [], sonar: "na", missingLabels: []}}]' <<<"$all")"; fi
+done
+while IFS= read -r m; do
+  [ -n "$m" ] || continue
+  all="$(jq -c --arg r "$m" '. + [{repo: $r, errors: ["listed in scope.json but not cloned in the workspace"], issues: [], pipelines: [], watchers: [], setup: {watcher: "na", unwatched: [], sonar: "na", missingLabels: []}}]' <<<"$all")"
+done <<<"$missing"
+[ -z "$missing" ] || scope_text="$((count + $(grep -c . <<<"$missing"))) repos from scope.json"
 
-# Renderer: the JSON -> one self-contained HTML page.
+printf '%s' "$all" >"$work/all.json"
+data="$(jq -n -c --slurpfile repos "$work/all.json" --argjson runs "$runs_json" --arg runsErr "$runs_err" --arg scope "$scope_text" \
+  --arg gen "$generated" --arg now "$now" --arg track "$track" --argjson readyLow "$ready_low" --argjson runStale "$run_stale" \
+  --argjson ipStale "$ip_stale" --arg r1 "$r1" --argjson secs "$((t1 - t0))" --argjson calls "$(grep -c . "$calls")" '
+  {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, runStaleHours: $runStale, ipStaleHours: $ipStale,
+   repos: $repos[0], runs: $runs, runsError: $runsErr, calls: $calls, seconds: $secs,
+   rate: ($r1 | split(" ") | if length == 3 then {left: (.[0] | tonumber), limit: (.[1] | tonumber), reset: (.[2] | tonumber)} else null end)}')" \
+  || { echo "optivem: dashboard: could not assemble the data" >&2; exit 1; }
+
+# Renderer: the data -> one self-contained page. Status lines are counts only; tickets are named in the details.
 render='
 def e: tostring | @html;
-def q: @uri;
-def gh($r; $query): "https://github.com/\($r)/issues?q=\(($query) | q)";
-def cell($r; $n; $query; $cls): if $n == 0 then "<span class=\"zero\">0</span>"
-  else "<a class=\"\($cls)\" href=\"\(gh($r; $query) | e)\">\($n)</a>" end;
-def keys5: ["intake", "backlog", "ready", "progress", "review"];
-def lbl: {intake: "Intake", backlog: "Backlog", ready: "Ready", progress: "In Progress", review: "Review · Acceptance · QA"};
-def colour: {intake: "#94a3b8", backlog: "#60a5fa", ready: "#2563eb", progress: "#1e293b", review: "#7c3aed"};
-def count($r; $k): (.buckets[$k].n // 0);
-def squery($r; $k): if $r.source == "native" and $r.buckets[$k] and $r.buckets[$k].name != "(intake)" then
-    "is:issue is:open status:\"\($r.buckets[$k].name)\"" else "is:issue is:open" end;
-def wq($k; $parked): {decision: "is:issue is:open label:decision", deferred: "is:issue is:open label:\"\($parked)\"", human: "is:issue is:open label:human"}[$k];
-def wn($r; $k): [$r.waiting[] | select(.k == $k)] | length;
+def hours($t): (($now | fromdateiso8601) - ($t | fromdateiso8601)) / 3600;
+def ago($t): hours($t) as $h | if $h < 1 then "\($h * 60 | floor) min" elif $h < 48 then "\($h | floor) h" else "\($h / 24 | floor) d" end;
+def iss($r; $n): "https://github.com/\($r)/issues/\($n)";
+def short: sub("^[^/]+/"; "");
+def plural($n; $w): "\($n) \($w)\(if $n == 1 then "" else "s" end)";
+def cmd($c): "<code>\($c | e)</code>";
+def st: (.status // "") | ascii_downcase;
+def tick: {ref: "\(.repo | short)#\(.n)", url: iss(.repo; .n), title, note: ago(.updated)};
+def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">\(.ref | e)</a> \(.title | e)<span class=\"age\">\(.note // "" | e)</span></li>"] | join("")) + "</ul>";
 . as $d
-| ($d.repos | length) as $total
-| ($d.repos | map(select(.pipeline == "fail")) | length) as $red
-| ($d.repos | map(select((.errors | length) > 0)) | length) as $bad
-| ([$d.repos[] | count(.repo; "ready")] | add // 0) as $ready
-| ([$d.repos[] | . as $r | keys5[] | . as $k | $r | count($r; $k)] | add // 0) as $open
-| ($d.repos | map(wn(.; "decision")) | add // 0) as $wd
-| ($d.repos | map(.deferred | length) | add // 0) as $wp
-| ($d.repos | map(wn(.; "human")) | add // 0) as $wh
-| ($wd + $wh) as $wait
-| ([$d.runs[] | select(.kind == "implement")] ) as $impl
-| (if ($impl | length) > 0 then $impl[0] elif ($d.runs | length) > 0 then $d.runs[0]
-   elif $d.lastRun != null and $d.lastRun.state == "open" then $d.lastRun else null end) as $run
-| (if $total == 0 then "No repos to show"
-   elif $red > 0 then "\($red) of \($total) repos have red pipelines; \($ready) tickets are ready"
-   else "All \($total) repos have green pipelines; \($ready) tickets are ready" end
-   + (if $bad > 0 then "; \($bad) could not be fully read" else "" end)) as $title
-| def tile($label; $value; $sub; $cls): "<div class=\"tile \($cls)\"><div class=\"v\">\($value)</div><div class=\"l\">\($label | e)</div><div class=\"s\">\($sub)</div></div>";
-  def runlink($ref): ($ref | capture("^(?<r>[^#]+)#(?<n>[0-9]+)$") // null) as $m
-    | if $m then "<a href=\"https://github.com/\($m.r | e)/issues/\($m.n)\">\($ref | e)</a>" else ($ref | e) end;
-"<!doctype html>
+| [$d.repos[] | . as $r | .issues[] | select(.run | not) | . + {repo: $r.repo}] as $tk
+| ($tk | map(select(.status == null))) as $intake
+| ($tk | map(select(st == "backlog"))) as $backlog
+| ($tk | map(select(st == "todo"))) as $ready
+| ($tk | map(select(st == "in progress"))) as $prog
+| ($tk | map(select(st == "in review"))) as $review
+| ([$d.repos[] | select(.setup.watcher == "bad" or (.setup.unwatched | length) > 0 or .setup.sonar == "bad" or ((.setup.missingLabels // []) | length) > 0)]) as $setupBad
+| ($d.repos | map(select((.errors | length) > 0))) as $readBad
+| ([$d.repos[] | . as $r | .watchers[] | select((.enabled | not) or .state == "fail") | . + {repo: $r.repo}]) as $wBad
+| ([$d.repos[] | .watchers | length] | add // 0) as $wAll
+| ([$d.repos[] | . as $r | .pipelines[] | select(.state == "fail") | . as $p
+    | . + {repo: $r.repo, ticket: ([$r.issues[] | select(.pipelineRed) | select((.title | ascii_downcase) as $t
+        | ($t | contains($p.file | ascii_downcase)) or ($t | contains($p.name | ascii_downcase)))] | first)}]) as $red
+| ($red | map(select(.ticket == null))) as $untracked
+| ($d.runs | map(select(hours(.updated) > $d.runStaleHours))) as $staleRuns
+| ($prog | map(select(hours(.updated) > $d.ipStaleHours))) as $staleIp
+| ($tk | map(select(.stuck or .blocked))) as $blocked
+| ($tk | map(select((.deferred | not) and (.decision or .human or (st == "in review"))))) as $waiting
+| ($tk | map(select(.deferred and (.notBefore == null or ((.notBefore | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and .notBefore <= ($now[:10])))))) as $due
+| [
+  {nm: "Setup", s: (if ($setupBad | length) + ($readBad | length) > 0 then "red" else "green" end),
+   one: ((if ($setupBad | length) > 0 then "\($setupBad | length) of \($d.repos | length) repos need setup" else "All \($d.repos | length) repos set up" end)
+        + (if ($readBad | length) > 0 then "; \($readBad | length) could not be fully read" else "" end)),
+   fix: (if ($setupBad | length) == 1 then cmd("/optivem:setup --repo \($setupBad[0].repo | short)") elif ($setupBad | length) > 1 then cmd("/optivem:setup") else null end),
+   body: (if ($setupBad | length) + ($readBad | length) == 0 then null else
+     (if ($setupBad | length) == 0 then "" else
+       "<table class=\"g\"><tr><th>Repo</th><th>Pipeline watcher</th><th>Sonar watcher</th><th>Labels</th><th>Fix</th></tr>"
+       + ([$setupBad[] | "<tr><td>\(.repo | e)</td><td>"
+          + (if .setup.watcher == "bad" then "<b class=\"bad\">missing</b>" elif (.setup.unwatched | length) > 0 then "<b class=\"bad\">does not watch \(.setup.unwatched | join(", ") | e)</b>" elif .setup.watcher == "na" then "–" else "ok" end)
+          + "</td><td>\(if .setup.sonar == "bad" then "<b class=\"bad\">missing</b>" elif .setup.sonar == "na" then "–" else "ok" end)</td><td>"
+          + (if ((.setup.missingLabels // []) | length) > 0 then "<b class=\"bad\">missing \(.setup.missingLabels | join(", ") | e)</b>" else "ok" end)
+          + "</td><td>\(cmd("/optivem:setup --repo \(.repo | short)"))</td></tr>"] | join("")) + "</table>" end)
+     + ([$readBad[] | "<p class=\"bad\">\(.repo | e): \(.errors | join("; ") | e)</p>"] | join("")) end)},
+  {nm: "Watchers", s: (if ($wBad | length) + ($untracked | length) > 0 then "red" else "green" end),
+   one: ((if ($wBad | length) > 0 then "\($wBad | length) of \($wAll) watchers failing" else "All \($wAll) watchers passing" end)
+        + (if ($untracked | length) > 0 then "; \(plural($untracked | length; "red pipeline")) with no ticket" else "" end)),
+   fix: (if ($wBad | length) > 0 then "<a href=\"\($wBad[0].url // "https://github.com/\($wBad[0].repo)/actions" | e)\">Open its last run</a>"
+         elif ($untracked | length) > 0 then cmd("/optivem:create \($untracked[0].url)") else null end),
+   body: (if ($wBad | length) + ($untracked | length) == 0 then null else
+     "<ul class=\"t\">" + ([$wBad[] | "<li>\(.repo | e): <a href=\"\(.url // "https://github.com/\(.repo)/actions" | e)\">\(.file | e).yml</a> "
+         + (if .enabled then "failed its last run" else "is disabled: <code>gh workflow enable \(.file | e).yml -R \(.repo | e)</code>" end) + "</li>"] | join(""))
+     + ([$untracked[] | "<li>\(.repo | e): <a href=\"\(.url | e)\">\(.name | e)</a> is red and no open Pipeline red ticket names it: its watcher missed it</li>"] | join("")) + "</ul>" end)},
+  {nm: "Trunk", s: (if ($red | length) > 0 then "red" else "green" end),
+   one: (if ($red | length) == 0 then "Every pipeline read is green"
+         else "\(plural([$red[].repo] | unique | length; "repo")) red, \($red | map(select(.ticket != null)) | length) of \($red | length) red pipelines with a fix ticket" end),
+   fix: (if ($red | length) > 0 then cmd("/optivem:implement") else null end),
+   body: (if ($red | length) == 0 then null else
+     "<ul class=\"t\">" + ([$red[] | "<li>\(.repo | e): <a href=\"\(.url | e)\">\(.name | e)</a> red for \(ago(.at))"
+       + (if .ticket then " · <a href=\"\(iss(.repo; .ticket.n) | e)\">\(.repo | short | e)#\(.ticket.n)</a>" else " · no ticket" end) + "</li>"] | join("")) + "</ul>" end)},
+  {nm: "Stale", s: (if ($staleRuns | length) + ($staleIp | length) > 0 then "yellow" else "green" end),
+   one: ((if ($staleRuns | length) + ($staleIp | length) == 0 then "No run or ticket idle"
+         else ([if ($staleRuns | length) > 0 then "\(plural($staleRuns | length; "run")) idle" else empty end,
+                if ($staleIp | length) > 0 then "\(plural($staleIp | length; "ticket")) In progress idle" else empty end] | join(", ")) end)
+        + (if $d.runsError != "" then "; runs not read" else "" end)),
+   fix: (if ($staleRuns | length) + ($staleIp | length) > 0 then cmd("/optivem:triage --stale") else null end),
+   body: (if ($staleRuns | length) + ($staleIp | length) == 0 then null else
+     tlist([$staleRuns[] | {ref: (.ref | short), url: iss(.ref | sub("#.*"; ""); .ref | sub(".*#"; "")), title: "\(.title) (\(.done)/\(.total))", note: "idle \(ago(.updated))"}]
+           + [$staleIp[] | tick | .note = "idle \(.note)"]) end)},
+  {nm: "Blocked", s: (if ($blocked | length) > 0 then "yellow" else "green" end),
+   one: (if ($blocked | length) == 0 then "Nothing blocked"
+         else "\(plural($blocked | length; "ticket")): \($blocked | map(select(.stuck)) | length) stuck, \($blocked | map(select(.blocked and (.stuck | not))) | length) waiting on another" end),
+   fix: (if ($blocked | length) > 0 then cmd("/optivem:unblock") else null end),
+   body: (if ($blocked | length) == 0 then null else tlist([$blocked | sort_by(.updated)[] | (if .stuck then "stuck" else "blocked" end) as $k | tick | .note = "\($k) · \(.note)"]) end)},
+  {nm: "Waiting on you", s: (if ($waiting | length) > 0 then "yellow" else "green" end),
+   one: (if ($waiting | length) == 0 then "Nothing waits on you"
+         else "\(plural($waiting | length; "ticket")): \($waiting | map(select(.decision)) | length) decision, \($waiting | map(select(.human and (.decision | not))) | length) human, \($waiting | map(select((st == "in review") and (.decision | not) and (.human | not))) | length) review" end),
+   fix: (if ($waiting | length) > 0 then cmd("/optivem:unblock") else null end),
+   body: (if ($waiting | length) == 0 then null else tlist([$waiting | sort_by(.updated)[] | tick]) end)},
+  {nm: "Ready to build", s: (if ($ready | length) > 0 and ($prog | length) == 0 then "yellow" else "green" end),
+   one: (if ($prog | length) > 0 then "\($prog | length) In progress, \($ready | length) Ready"
+         elif ($ready | length) > 0 then "\(plural($ready | length; "ticket")) Ready, nobody working on one" else "Nothing Ready" end),
+   fix: (if ($ready | length) > 0 and ($prog | length) == 0 then cmd("/optivem:implement") else null end),
+   body: (if ($ready | length) + ($prog | length) == 0 then null else
+     "<table class=\"g\"><tr><th>Repo</th><th>Ready</th><th>In progress</th></tr>" + ([$d.repos[] | .repo as $r
+       | [$ready[] | select(.repo == $r)] as $a | [$prog[] | select(.repo == $r)] as $b | select(($a | length) + ($b | length) > 0)
+       | "<tr><td>\($r | e)</td><td>\($a | length)</td><td>\($b | length)</td></tr>"] | join("")) + "</table>" end)},
+  {nm: "Not triaged", s: (if ($intake | length) > 0 then "yellow" else "green" end),
+   one: (if ($intake | length) > 0 then "\(plural($intake | length; "ticket")) with no status" else "Every ticket has a status" end),
+   fix: (if ($intake | length) > 0 then cmd("/optivem:triage") else null end), body: null},
+  {nm: "To refine", s: (if ($ready | length) < $d.readyLow then "yellow" else "green" end),
+   one: (if ($ready | length) < $d.readyLow then "\($ready | length) Ready, below \($d.readyLow)" else "\($ready | length) Ready is enough for now" end),
+   fix: (if ($ready | length) < $d.readyLow then cmd("/optivem:refine") else null end), body: null},
+  {nm: "Deferred", s: (if ($due | length) > 0 then "yellow" else "green" end),
+   one: (if ($due | length) > 0 then "\(plural($due | length; "deferred ticket")) due or with no Not before line" else "None due" end),
+   fix: (if ($due | length) > 0 then cmd("/optivem:triage") else null end),
+   body: (if ($due | length) == 0 then null else tlist([$due[] | (if .notBefore then "due \(.notBefore)" else "no Not before" end) as $k | tick | .note = $k]) end)}
+  ] as $checks
+| ($checks | map(select(.s == "red")) | length) as $nr | ($checks | map(select(.s == "yellow")) | length) as $ny
+| (if $nr > 0 then "\(plural($nr; "check")) red" elif $ny > 0 then "\(plural($ny; "check")) waiting on you" else "All clear" end) as $headline
+| def bar($xs): {n: ($xs | length), plain: ($xs | map(select((.deferred or .decision or .human or .stuck or .blocked) | not)) | length),
+    deferred: ($xs | map(select(.deferred)) | length), dh: ($xs | map(select((.deferred | not) and (.decision or .human))) | length),
+    stuck: ($xs | map(select((.deferred | not) and ((.decision or .human) | not) and (.stuck or .blocked))) | length)};
+  def seg($b): [["plain", $b.plain], ["deferred", $b.deferred], ["dh", $b.dh], ["stuck", $b.stuck]] | map(select(.[1] > 0));
+  def segname: {plain: "plain", deferred: "deferred", dh: "decision / human", stuck: "stuck / blocked"}[.];
+[["No status", $intake, "not triaged"], ["Backlog", $backlog, ""], ["Ready", $ready, ""], ["In progress", $prog, "nothing pulling"], ["In review", $review, ""]] as $cols
+| "<!doctype html>
 <html lang=\"en\"><head><meta charset=\"utf-8\">
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
 <meta name=\"color-scheme\" content=\"light dark\">
-<title>\($title | e)</title>
+<title>Optivem Flow · \($headline | e)</title>
 <style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#14171f;--mut:#667085;--line:#e4e7ec;--card:#f8f9fb;--red:#d92d20;--green:#12b76a}
+:root{color-scheme:light dark;--bg:#fff;--fg:#14171f;--mut:#667085;--line:#e4e7ec;--card:#f8f9fb;--bad:#d92d20;--warn:#f79009;--ok:#12b76a}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1218;--fg:#e8eaf0;--mut:#98a2b3;--line:#262b36;--card:#171b24}}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 Manrope,system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif}
-main{max-width:1040px;margin:0 auto;padding:32px 20px 48px}
-h1{font-size:28px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}h2{font-size:15px;margin:32px 0 10px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
-.sub{color:var(--mut);margin:0 0 24px}a{color:inherit;text-decoration-color:var(--mut)}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.tile .v{font-size:30px;font-weight:700}.tile .l{font-weight:600}.tile .s{color:var(--mut);font-size:13px}
-.tile.ready .v{display:inline-block;background:#ffd84a;color:#14171f;padding:0 10px;border-radius:6px}
-.tile.red .v{color:var(--red)}
-.row{display:grid;grid-template-columns:minmax(150px,230px) 1fr 64px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
-.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:-1px;box-sizing:border-box}
-.dot.pass{background:var(--green)}.dot.fail{background:var(--red)}.dot.none{border:2px solid var(--mut)}.dot.error{background:#f79009}
-.bar{display:flex;height:22px;border-radius:5px;overflow:hidden;background:var(--line)}.bar a,.bar span{color:#fff;font-size:12px;text-align:center;line-height:22px;min-width:0;overflow:hidden;text-decoration:none}
-.tot{text-align:right;font-variant-numeric:tabular-nums}.zero{color:var(--mut)}
-.legend{display:flex;flex-wrap:wrap;gap:14px;color:var(--mut);font-size:13px;margin:6px 0}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
-.err{color:var(--red);font-size:13px;grid-column:1/-1}.subs{color:var(--mut);font-size:13px;grid-column:1/-1}
-table{border-collapse:collapse;width:100%}th,td{padding:8px 10px;border-top:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600;font-size:13px}
-tfoot td{font-weight:700}.items{margin:14px 0;padding-left:20px;color:var(--mut)}.items b{color:var(--fg)}footer{margin-top:36px;color:var(--mut);font-size:13px}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:28px 20px 48px}a{color:inherit;text-decoration-color:var(--mut)}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+h1{font-size:28px;margin:0}h2{font-size:15px;margin:30px 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.sub,.age,footer{color:var(--mut)}.sub{margin:4px 0 0}.age{margin-left:8px;font-size:13px}
+.tally{display:flex;gap:14px;margin:14px 0 0;font-weight:600}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.red{background:var(--bad)}.yellow{background:var(--warn)}.green{background:var(--ok)}.bad{color:var(--bad)}
+.chk{border-top:1px solid var(--line)}.chk>summary,.chk>div{display:grid;grid-template-columns:28px 160px 1fr auto;gap:10px;align-items:center;padding:10px 0;list-style:none}
+.chk>summary{cursor:pointer}.chk>summary::-webkit-details-marker{display:none}.num{color:var(--mut)}.nm{font-weight:600}
+.more{color:var(--mut);font-size:13px}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--card);border:1px solid var(--line);border-radius:5px;padding:2px 6px}
+.det{padding:0 0 12px 38px}ul.t{margin:0;padding-left:18px}ul.t li{margin:2px 0}
+table{border-collapse:collapse;width:100%}th,td{padding:6px 8px;border-top:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600;font-size:13px}table.g th,table.g td{text-align:left}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.col{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.col .v{font-size:26px;font-weight:700}.col .l{font-weight:600}.col .s{color:var(--mut);font-size:12px;margin-top:4px}
+.sb{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line);margin-top:8px}
+.plain{background:#5fd39a}.deferred{background:#8fa0bf}.dh{background:#ffc04d}.stuck{background:#ff5c95}
+.key{display:flex;flex-wrap:wrap;gap:14px;color:var(--mut);font-size:13px;margin:8px 0}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+footer{margin-top:32px;font-size:13px}
 </style></head><body><main>
-<h1>\($title | e)</h1>
-<p class=\"sub\">\($d.scope | e) · generated \($d.generated | e)</p>
-<div class=\"tiles\">"
-+ tile("Pipelines red"; "<a href=\"#repos\">\($red)</a>"; "of \($total) repos"; (if $red > 0 then "red" else "" end))
-+ tile("Ready"; $ready; "tickets ready to implement"; "ready")
-+ tile("Waiting on you"; $wait; "decision \($wd) · human \($wh) · deferred \($wp) apart"; "")
-+ tile("Open tickets"; $open; "intake, backlog, ready, in progress, review"; "")
-+ tile("Current run"; (if $run then "\($run.progress | e)" else "none" end);
-       (if $run then "\(runlink($run.ref))" + (if ($d.runs | length) > 1 then " +\(($d.runs | length) - 1) more" else "" end) else "no open implement run" end); "")
-+ "</div>"
-+ (if ($d.runErrors | length) > 0 then "<p class=\"err\">Runs could not be read: \($d.runErrors | join("; ") | e)</p>" else "" end)
-+ "<h2 id=\"repos\">Tickets per repo</h2>
-<div class=\"legend\">" + ([keys5[] | "<span><i style=\"background:\(colour[.])\"></i>\(lbl[.] | e)</span>"] | join("")) + "</div>"
-+ ([$d.repos[] | . as $r
-    | ([keys5[] | . as $k | ($r.buckets[$k].n // 0)] | add // 0) as $t
-    | "<div class=\"row\"><div><a class=\"dot \($r.pipeline)\" title=\"pipelines: \(if $r.pipeline == "pass" then "green" elif $r.pipeline == "fail" then "red" elif $r.pipeline == "none" then "no workflows" else "unknown" end)\" href=\"https://github.com/\($r.repo | e)/actions\"></a>\($r.repo | e)</div>"
-      + "<div class=\"bar\">" + ([keys5[] | . as $k | ($r.buckets[$k].n // 0) as $n | select($n > 0)
-          | "<a style=\"flex:\($n);background:\(colour[$k])\" title=\"\(lbl[$k] | e): \($n)\" href=\"\(gh($r.repo; squery($r; $k)) | e)\">\($n)</a>"] | join("")) + "</div>"
-      + "<div class=\"tot\">" + cell($r.repo; $t; "is:issue is:open"; "") + "</div>"
-      + (($r.deferred | length) as $p | wn($r; "human") as $h | ($r.blocked | length) as $b
-         | if $p + $h + $b == 0 then "" else "<div class=\"subs\">Backlog: deferred \($p) · human \($h) · blocked \($b)"
-           + ([$r.blocked[] | "; <a href=\"https://github.com/\($r.repo | e)/issues/\(.ref | ltrimstr("#") | e)\">\(.ref | e)</a> blocked by \(.by | e)"] | join("")) + "</div>" end)
-      + ([$r.errors[] | "<div class=\"err\">\(. | e)</div>"] | join("")) + "</div>"] | join(""))
-+ "<h2>Waiting on you</h2><table><thead><tr><th>Repo</th><th>Decision</th><th>Human</th><th>Total</th><th>Deferred (\($d.parked | e), not counted)</th></tr></thead><tbody>"
-+ ([$d.repos[] | . as $r | wn($r; "decision") as $a | ($r.deferred | length) as $b | wn($r; "human") as $c
-    | "<tr><td>\($r.repo | e)</td><td>\(cell($r.repo; $a; wq("decision"; $d.parked); ""))</td><td>\(cell($r.repo; $c; wq("human"; $d.parked); ""))</td><td>\($a + $c)</td><td>\(cell($r.repo; $b; wq("deferred"; $d.parked); ""))</td></tr>"] | join(""))
-+ "</tbody><tfoot><tr><td>Total</td><td>\($wd)</td><td>\($wh)</td><td>\($wait)</td><td>\($wp)</td></tr></tfoot></table>"
-+ (if $wait > 0 then "<ul class=\"items\">" + ([$d.repos[] | . as $r | $r.waiting[] | select(.k | IN("decision", "human"))
-    | "<li><b>\(.k | e)</b> <a href=\"https://github.com/\($r.repo | e)/issues/\(.ref | ltrimstr("#") | e)\">\($r.repo | e)\(.ref | e)</a> \(.title | e)</li>"] | join("")) + "</ul>" else "" end)
-+ "<footer>Made by <code>scripts/dashboard.sh</code> of the optivem plugin from <code>status.sh</code> (the same reads as <code>/optivem:board</code>): one static file, no scripts, no external requests, no Claude session. Every count links to the matching open-issue search on GitHub; a board status has no issue search, so it links to the repo&rsquo;s open issues. Re-run the script to refresh it.</footer>
+<header><h1>Optivem Flow</h1>" + (if $d.track != "" and $d.track != "none" then "<a href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\">Refresh now</a>" else "" end) + "</header>
+<p class=\"sub\">\($headline | e) · \($d.scope | e) · built \($d.generated | e)</p>
+<div class=\"tally\"><span><i class=\"dot red\"></i>\($nr) red</span><span><i class=\"dot yellow\"></i>\($ny) yellow</span><span><i class=\"dot green\"></i>\($checks | map(select(.s == "green")) | length) green</span></div>
+<h2>Checks</h2>"
++ ([$checks | to_entries[] | .key as $i | .value as $c
+   | "<span class=\"num\">\($i + 1)</span><span class=\"nm\"><i class=\"dot \($c.s)\"></i>\($c.nm | e)</span><span class=\"one\">\($c.one | e)\(if $c.body then " <span class=\"more\">· details ▸</span>" else "" end)</span><span>\($c.fix // "")</span>" as $row
+   | if $c.body then "<details class=\"chk\"><summary>\($row)</summary><div class=\"det\">\($c.body)</div></details>"
+     else "<div class=\"chk\"><div>\($row)</div></div>" end] | join(""))
++ "<h2>Ticket counts</h2><div class=\"flow\">"
++ ([$cols[] | .[0] as $nm | bar(.[1]) as $b | .[2] as $why
+   | "<div class=\"col\"><div class=\"v\">\($b.n)</div><div class=\"l\">\($nm | e)</div><div class=\"sb\">"
+     + ([seg($b)[] | "<i class=\"\(.[0])\" style=\"flex:\(.[1])\"></i>"] | join("")) + "</div><div class=\"s\">"
+     + (if (seg($b) | length) > 1 then ([seg($b)[] | "\(.[1]) \(.[0] | segname)"] | join(" · ")) elif $b.n == 0 then ($why | e) else "" end)
+     + (if $nm == "Ready" and ($red | length) > 0 then "<br><b class=\"bad\">expedite: \(plural($red | length; "red pipeline"))</b>" else "" end)
+     + "</div></div>"] | join(""))
++ "</div><div class=\"key\">" + (["plain", "deferred", "dh", "stuck"] | map("<span><i class=\"\(.)\"></i>\(segname)</span>") | join("")) + "</div>"
++ "<h2>Per repo</h2><table><tr><th>Repo</th><th>Pipelines</th><th>No status</th><th>Backlog</th><th>Ready</th><th>In progress</th><th>In review</th></tr>"
++ ([$d.repos[] | .repo as $r | .pipelines as $p
+   | "<tr><td><a href=\"https://github.com/\($r | e)/issues\">\($r | e)</a></td><td>"
+     + (if (.errors | length) > 0 then "<b class=\"bad\">read error</b>" elif ($p | length) == 0 then "no pipelines"
+        elif any($p[]; .state == "fail") then "<b class=\"bad\">\($p | map(select(.state == "fail")) | length) red</b> of \($p | length)" else "green (\($p | length))" end) + "</td>"
+     + ([$cols[] | .[1] | map(select(.repo == $r)) | length | "<td>\(.)</td>"] | join("")) + "</tr>"] | join(""))
++ "</table>
+<footer>This build: \($d.calls) GitHub calls in \($d.seconds) s"
++ (if $d.rate then " · \($d.rate.left) of \($d.rate.limit) left, resets \($d.rate.reset | strftime("%H:%M")) UTC" else "" end)
++ " · <a href=\"calls.log\">calls.log</a>. Made by <code>scripts/dashboard.sh</code> of the optivem plugin: one static page, current state only, no history, no Claude session.</footer>
 </main></body></html>"'
 mkdir -p "$(dirname "$out")" 2>/dev/null
-if ! jq -r "$render" <<<"$data" | tr -d '\r' >"$out" || [ ! -s "$out" ]; then
+if ! jq -r --arg now "$now" "$render" <<<"$data" | tr -d '\r' >"$out" || [ ! -s "$out" ]; then
   echo "optivem: dashboard: could not write $out" >&2; exit 1
 fi
+{ cat "$calls"; cat "$calls.note" 2>/dev/null; } >"$(dirname "$out")/calls.log" \
+  || { echo "optivem: dashboard: could not write calls.log next to $out" >&2; exit 1; }
 if $json; then printf '%s\n' "$data" >"$out.json" || { echo "optivem: dashboard: could not write $out.json" >&2; exit 1; }; fi
-jq -r '(.repos[] | select(.errors | length > 0) | "optivem: dashboard: \(.repo): \(.errors | join("; "))"), (.runErrors[] | "optivem: dashboard: runs: \(.)")' <<<"$data" >&2
-echo "wrote $out"
-sed -n 's/^<h1>\(.*\)<\/h1>$/\1/p' "$out"
-bad="$(jq '[.repos[] | select(.errors | length > 0)] + .runErrors | length' <<<"$data" | tr -d '\r')"
+jq -r '(.repos[] | select(.errors | length > 0) | "optivem: dashboard: \(.repo): \(.errors | join("; "))"),
+       (if .runsError != "" then "optivem: dashboard: runs: \(.runsError)" else empty end)' <<<"$data" >&2
+echo "wrote $out ($(jq -r .calls <<<"$data") GitHub calls)"
+bad="$(jq '([.repos[] | select(.errors | length > 0)] | length) + (if .runsError != "" then 1 else 0 end)' <<<"$data" | tr -d '\r')"
 [ "${bad:-1}" -eq 0 ] || { echo "optivem: dashboard: $bad read errors (above); the page shows them" >&2; exit 3; }
 exit 0

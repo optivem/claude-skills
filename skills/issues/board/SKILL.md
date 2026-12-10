@@ -10,7 +10,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is named once at the top of the output and this skill goes on with the loaded copy).
 
-The same facts as a static HTML page, with no tokens spent: `bash "$S/dashboard.sh" -C <clone dir>` (same scope flags; writes `dashboard.html`).
+The Optivem Flow page, a static HTML page of ten checks and the ticket counts, with no tokens spent: `bash "$S/dashboard.sh" -C <clone dir>` (same scope flags; writes `dashboard.html` and `calls.log`).
 
 ## Scope
 

@@ -1,109 +1,170 @@
 #!/usr/bin/env bash
-# Tests for scripts/dashboard.sh (optivem/claude-skills#583): the HTML from fixed status.sh output (--from-tsv), the
-# escaping, the links, the error entries, the parked label, and the status.sh failure path (a stub). No network. Run: bash scripts/tests/dashboard.test.sh
+# Tests for scripts/dashboard.sh, the Optivem Flow page (optivem/claude-skills#676, #720, #721, #722): the ten checks and
+# their fix commands, count-only status lines, ticket counts, the read list (globs, no entry: every active non-reusable
+# workflow), the watcher trigger list from the local clone, calls.log and the footer, escaping, and read errors
+# (exit 3, the page still written). `gh` is a stub on PATH that answers from fixture files. No network.
+# Run: bash scripts/tests/dashboard.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
-export HOME="$tmp/home"; mkdir -p "$HOME"
 ok() { if [ "$1" = 0 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $2"; fi; }
 has() { grep -qF -- "$2" "$1"; ok $? "expected in $(basename "$1"): $2"; }
 hasnt() { ! grep -qF -- "$2" "$1"; ok $? "unexpected in $(basename "$1"): $2"; }
 
-printf '%s\n' \
- $'o/api\tsource\tboard' $'o/api\tstatus\t(intake)\t-\t2' $'o/api\tstatus\tBacklog\tbacklog\t10' $'o/api\tstatus\tReady\tready\t5' \
- $'o/api\tstatus\tIn Progress\tinProgress\t1' $'o/api\tstatus\tIn Review\tinReview\t3' $'o/api\tpipeline\tpass' \
- $'o/api\twaiting\tdecision\t#3\tDecide: <b>storage</b> & "more"' $'o/api\twaiting\thuman\t#3\tDecide: <b>storage</b> & "more"' \
- $'o/api\tdeferred\t#5\tLater' $'o/api\tdeferred\t#7\tLater too' $'o/api\tblocked\t#8\tWait\toptivem/shop#295' \
- $'o/web\tsource\tnative' $'o/web\tstatus\tTodo\tready\t4' $'o/web\tstatus\tBacklog\tbacklog\terror (board.sh exit 4)' \
- $'o/web\tpipeline\tfail\tCI\tabc1234\t1\thttp://x\ttracked\t#9\trun' $'o/web\twaiting\thuman\t#6\tNeeds a person' \
- $'o/old\terror\tcould not list the open issues' $'o/none\tsource\tboard' $'o/none\tpipeline\tnone' \
- $'o/api\trun\to/api#50\t1/2\tok\timplement\t2h\tImplement run' > "$tmp/in.tsv"
+export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
+export STUB="$tmp/stub"; mkdir -p "$STUB" "$tmp/bin"
+export PATH="$tmp/bin:$PATH"
 
-out="$tmp/d.html"
-bash "$scripts/dashboard.sh" --from-tsv "$tmp/in.tsv" --scope-text "4 repos from scope.json" --generated "2026-12-09 10:00" -o "$out" --json 2>"$tmp/err"
-[ $? -eq 3 ]; ok $? "exit 3 with repo errors (the page is still written)"
-has "$out" "<h1>1 of 4 repos have red pipelines; 9 tickets are ready; 2 could not be fully read</h1>"
-has "$out" "4 repos from scope.json · generated 2026-12-09 10:00"
-has "$out" '<div class="v">1/2</div><div class="l">Current run</div>'
-has "$out" '<div class="tile ready"><div class="v">9</div>'
-has "$out" '<div class="v">25</div><div class="l">Open tickets</div>'
-has "$out" 'decision 1 · human 1 · deferred 2 apart'   # each ticket once, deferred apart (optivem/claude-skills#669)
-has "$out" '<div class="v">2</div><div class="l">Waiting on you</div>'
-# The blocked sub-status under Backlog, with its blocker refs (optivem/claude-skills#697); none blocked: no line.
-has "$out" 'Backlog: deferred 2 · human 0 · blocked 1; <a href="https://github.com/o/api/issues/8">#8</a> blocked by optivem/shop#295'
-has "$out" 'Backlog: deferred 0 · human 1 · blocked 0</div>'
-has "$out" '<td>Total</td><td>1</td><td>1</td><td>2</td><td>2</td>'
-has "$out" 'class="dot pass"'; has "$out" 'class="dot fail"'; has "$out" 'class="dot none"'
-has "$out" 'href="https://github.com/o/web/actions"'
-has "$out" 'style="flex:10;background:#60a5fa"'
-has "$out" 'href="https://github.com/o/api/issues?q=is%3Aissue%20is%3Aopen%20label%3Adecision"'
-has "$out" 'label%3A%22deferred%22'
-has "$out" 'o/web/issues?q=is%3Aissue%20is%3Aopen%20status%3A%22Todo%22'   # native source: a status search
-has "$out" 'https://github.com/o/api/issues/50'
-# Escaping: a title is never raw HTML.
-has "$out" '&lt;b&gt;storage&lt;/b&gt; &amp; &quot;more&quot;'; hasnt "$out" '<b>storage</b>'
-# Errors are on the page and on stderr, never dropped.
-has "$out" 'status Backlog: error (board.sh exit 4)'; has "$out" 'could not list the open issues'
-has "$tmp/err" 'o/old: could not list the open issues'
-has "$out" '>o/old<' ; has "$out" '>o/none<'
-hasnt "$out" 'http://' ; hasnt "$out" '<script'; hasnt "$out" 'https://fonts'   # self-contained, no external requests
-has "$out.json" '"repo":"o/old"'
-has "$tmp/err" 'read errors (above)'
+# gh stub: `gh api [-H x] <path> [--jq f]` -> the fixture for the path; o/old's issues fail like a missing repo.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+path="" filter=""
+while [ $# -gt 0 ]; do
+  case "$1" in --jq) filter="$2"; shift 2 ;; -H|-X|-f) shift 2 ;; api) shift ;; *) [ -n "$path" ] || path="$1"; shift ;; esac
+done
+r="$(sed -nE 's#^repos/o/([^/]+)/.*#\1#p' <<<"$path")"
+case "$path" in
+  rate_limit) f="$STUB/rate.json" ;;
+  repos/o/*/issues\?state=open\&labels=run*) f="$STUB/runs.json" ;;
+  repos/o/old/issues*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  repos/o/*/issues\?state=open\&per_page=100\&page=*) f="$STUB/$r.issues.${path##*page=}.json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
+  repos/o/*/actions/workflows\?*) f="$STUB/$r.workflows.json" ;;
+  repos/o/*/actions/workflows/*/runs*) id="$(sed -nE 's#.*/workflows/([0-9]+)/runs.*#\1#p' <<<"$path")"; f="$STUB/run.$id.json"
+    [ -f "$f" ] || { echo '{"workflow_runs":[]}'; exit 0; } ;;
+  repos/o/*/labels*) f="$STUB/$r.labels.json" ;;
+  *) echo "gh stub: unexpected path $path" >&2; exit 1 ;;
+esac
+[ -f "$f" ] || { echo "gh stub: no fixture $f" >&2; exit 1; }
+if [ -n "$filter" ]; then jq -r "$filter" "$f"; else cat "$f"; fi
+SH
+chmod +x "$tmp/bin/gh"
 
-# The parked label comes from --parked-label.
-bash "$scripts/dashboard.sh" --from-tsv "$tmp/in.tsv" --scope-text s --generated g --parked-label parked -o "$tmp/p.html" 2>/dev/null
-has "$tmp/p.html" 'label%3A%22parked%22'; has "$tmp/p.html" 'Deferred (parked, not counted)'
+# Clones: api (settings, tracking repo; a pipeline and no watcher), web (a watcher that misses Deploy), old (unreadable).
+for r in api web old; do
+  git init -q "$tmp/ws/$r"; git -C "$tmp/ws/$r" remote add origin "https://github.com/o/$r"; mkdir -p "$tmp/ws/$r/.github/workflows"
+done
+printf 'name: CI\non: push\n' > "$tmp/ws/api/.github/workflows/ci.yml"
+printf 'name: Deploy\non: push\n' > "$tmp/ws/web/.github/workflows/deploy.yml"
+printf 'name: Other\non: push\n' > "$tmp/ws/web/.github/workflows/other.yml"
+printf 'name: pipeline-bug\non:\n  workflow_run:\n    workflows: ["Other"]\n    types: [completed]\n' > "$tmp/ws/web/.github/workflows/pipeline-bug.yml"
+mkdir -p "$tmp/ws/api/.claude"
+printf '{ "homeRepo": "o/api", "dashboard": { "readList": { "web": ["dep*"] }, "readyLow": 3 } }\n' > "$tmp/ws/api/.claude/optivem.json"
 
-# All green and no run: a calm title, no run.
-printf 'o/a\tsource\tboard\no/a\tstatus\tReady\tready\t2\no/a\tpipeline\tpass\n' > "$tmp/g.tsv"
-bash "$scripts/dashboard.sh" --from-tsv "$tmp/g.tsv" --scope-text s --generated g -o "$tmp/g.html" 2>/dev/null >/dev/null
-ok $? "exit 0 when every repo was read"
-hasnt "$tmp/g.html" 'class="subs"'
-has "$tmp/g.html" '<h1>All 1 repos have green pipelines; 2 tickets are ready</h1>'; has "$tmp/g.html" '<div class="v">none</div>'
+all_labels='[{"name":"P0"},{"name":"P1"},{"name":"P2"},{"name":"P3"},{"name":"decision"},{"name":"spike"},{"name":"human"},{"name":"deferred"},{"name":"live-check"},{"name":"setup"},{"name":"stuck"},{"name":"run"}]'
+echo "$all_labels" > "$STUB/api.labels.json"
+jq -c 'map(select(.name != "stuck"))' <<<"$all_labels" > "$STUB/web.labels.json"
+echo '{"resources":{"core":{"remaining":4900,"limit":5000,"reset":1796940000}}}' > "$STUB/rate.json"
+iss() { # number title status labels-csv updated [body] [blocked_by]
+  jq -n -c --argjson n "$1" --arg t "$2" --arg s "$3" --arg l "$4" --arg u "$5" --arg b "${6:-}" --argjson bb "${7:-0}" \
+    '{number: $n, title: $t, status: (if $s == "" then null else {name: $s} end), labels: ($l | split(",") | map(select(length > 0) | {name: .})),
+      updated_at: $u, body: $b, issue_dependencies_summary: {blocked_by: $bb}}'
+}
+{ echo '['
+  iss 1 'Fix login' Todo '' 2026-12-10T10:00:00Z; echo ,
+  iss 2 'Decide: <b>storage</b> & "more"' Backlog decision 2026-12-09T10:00:00Z; echo ,
+  iss 3 'Later' Backlog deferred 2026-12-01T10:00:00Z 'Not before: 2026-12-01'; echo ,
+  iss 4 'Later too' Backlog deferred 2026-12-01T10:00:00Z 'Not before: 2027-01-01'; echo ,
+  iss 5 'Wait for web' Backlog '' 2026-12-10T09:00:00Z '' 1; echo ,
+  iss 6 'Pipeline red: CI' Todo P0 2026-12-10T11:00:00Z; echo ,
+  iss 7 'Doing it' 'In progress' '' 2026-12-09T08:00:00Z; echo ,
+  iss 8 'New idea' '' '' 2026-12-10T11:00:00Z; echo ,
+  iss 10 'Implement run 2026-12-10' '' run 2026-12-10T06:00:00Z; echo ,
+  echo '{"number": 9, "title": "A PR", "labels": [], "updated_at": "2026-12-10T10:00:00Z", "pull_request": {}}'
+  echo ']'; } > "$STUB/api.issues.1.json"
+{ echo '['; iss 1 'Rotate the key' Backlog human 2026-12-10T08:00:00Z; echo ,; iss 2 'Stuck one' Todo stuck 2026-12-10T07:00:00Z; echo ']'; } > "$STUB/web.issues.1.json"
+echo '{"workflows":[{"id":11,"name":"CI","state":"active","path":".github/workflows/ci.yml"},
+ {"id":12,"name":"pipeline-bug","state":"active","path":".github/workflows/pipeline-bug.yml"},
+ {"id":13,"name":"Reusable","state":"active","path":".github/workflows/_reuse.yml"},
+ {"id":14,"name":"Off","state":"disabled_manually","path":".github/workflows/off.yml"}]}' > "$STUB/api.workflows.json"
+echo '{"workflows":[{"id":21,"name":"Deploy","state":"active","path":".github/workflows/deploy.yml"},
+ {"id":23,"name":"Other","state":"active","path":".github/workflows/other.yml"},
+ {"id":22,"name":"pipeline-bug","state":"disabled_manually","path":".github/workflows/pipeline-bug.yml"}]}' > "$STUB/web.workflows.json"
+echo '{"workflow_runs":[{"conclusion":"failure","html_url":"https://github.com/o/api/actions/runs/111","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.11.json"
+echo '{"workflow_runs":[{"conclusion":"success","html_url":"https://github.com/o/api/actions/runs/112","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.12.json"
+echo '{"workflow_runs":[{"conclusion":"failure","html_url":"https://github.com/o/web/actions/runs/211","updated_at":"2026-12-08T12:00:00Z"}]}' > "$STUB/run.21.json"
+echo '{"workflow_runs":[{"conclusion":"success","html_url":"https://github.com/o/web/actions/runs/222","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.22.json"
+echo '[{"number":50,"title":"Implement run 2026-12-10","updated_at":"2026-12-10T06:00:00Z","repository_url":"https://api.github.com/repos/o/api","body":"- [x] o/api#1\n- [ ] o/api#7\n- [ ] o/web#2"}]' > "$STUB/runs.json"
 
-# status.sh fails: the page still says so, with exit 3 and a message.
-git -C "$tmp" init -q repo; git -C "$tmp/repo" remote add origin https://github.com/o/r.git
-printf '#!/usr/bin/env bash\necho "boom" >&2; exit 1\n' > "$tmp/status-stub.sh"
-OPTIVEM_STATUS_SH="$tmp/status-stub.sh" bash "$scripts/dashboard.sh" -C "$tmp/repo" -o "$tmp/f.html" 2>"$tmp/ferr" >/dev/null
-[ $? -eq 3 ]; ok $? "status.sh failure still writes the page, exit 3"
-has "$tmp/f.html" 'status.sh failed (exit 1): boom'; has "$tmp/ferr" 'status.sh failed'
+out="$tmp/site/index.html"
+bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/web" -o "$out" --json \
+  --generated "2026-12-10 12:00" --now 2026-12-10T12:00:00Z >"$tmp/stdout" 2>"$tmp/err"
+ok $? "exit 0 when every read is whole"
+p="$out"
+has "$p" '<h1>Optivem Flow</h1>'
+has "$p" '<title>Optivem Flow · 3 checks red</title>'
+has "$p" '2 repos by --repo · built 2026-12-10 12:00'
+has "$p" 'href="https://github.com/o/api/actions/workflows/dashboard.yml">Refresh now'
+# 1 Setup: api has no watcher, web's watcher misses Deploy and web lacks the stuck label.
+has "$p" '2 of 2 repos need setup'
+has "$p" '<code>/optivem:setup</code>'
+has "$p" '<tr><td>o/api</td><td><b class="bad">missing</b>'
+has "$p" 'does not watch Deploy'
+has "$p" 'missing stuck'
+# 2 Watchers: web's pipeline-bug is disabled; its Deploy is red with no Pipeline red ticket.
+has "$p" '1 of 2 watchers failing; 1 red pipeline with no ticket'
+has "$p" 'gh workflow enable pipeline-bug.yml -R o/web'
+has "$p" 'Open its last run'
+# 3 Trunk: CI red with its ticket api#6, Deploy red with none; read list: web reads only dep* (not Other), api skips _reuse and off.
+has "$p" '2 repos red, 1 of 2 red pipelines with a fix ticket'
+has "$p" '>CI</a> red for 3 h · <a href="https://github.com/o/api/issues/6">api#6</a>'
+has "$p" '>Deploy</a> red for 2 d · no ticket'
+hasnt "$tmp/site/calls.log" 'workflows/23/runs'; hasnt "$tmp/site/calls.log" 'workflows/13/runs'; hasnt "$tmp/site/calls.log" 'workflows/14/runs'
+has "$tmp/site/calls.log" $'workflows/22/runs?status=completed&per_page=1&exclude_pull_requests=true\n'   # a watcher: any branch
+has "$tmp/site/calls.log" 'workflows/21/runs?status=completed&per_page=1&exclude_pull_requests=true&branch=main'
+# 4 Stale: the run idle 6 h, api#7 In progress idle since yesterday.
+has "$p" '1 run idle, 1 ticket In progress idle'
+has "$p" '<code>/optivem:triage --stale</code>'
+has "$p" 'Implement run 2026-12-10 (1/3)'
+# 5 Blocked, 6 Waiting on you: counts only on the status line.
+has "$p" '2 tickets: 1 stuck, 1 waiting on another'
+has "$p" '2 tickets: 1 decision, 1 human, 0 review'
+# 7 Ready to build (someone is In progress: green), 8 Not triaged, 9 To refine (3 Ready, low 3: green), 10 Deferred.
+has "$p" '1 In progress, 3 Ready'
+has "$p" '1 ticket with no status'
+has "$p" '3 Ready is enough for now'
+has "$p" '1 deferred ticket due or with no Not before line'
+has "$p" 'due 2026-12-01'; hasnt "$p" 'Later too'
+# Status lines never name tickets.
+[ "$(grep -oE '<span class="one">[^<]*' "$p" | grep -cE '#[0-9]')" = 0 ]; ok $? "status lines are counts only"
+# Ticket counts: run tickets and PRs are not tickets; the expedite line under Ready.
+has "$p" '<div class="v">1</div><div class="l">No status</div>'
+has "$p" '<div class="v">5</div><div class="l">Backlog</div>'
+has "$p" '<div class="v">3</div><div class="l">Ready</div>'
+has "$p" 'expedite: 2 red pipelines'
+has "$p" '2 deferred · 2 decision / human · 1 stuck / blocked'
+has "$p" '<b class="bad">1 red</b> of 1'
+# Escaping and self-containment.
+has "$p" 'Decide: &lt;b&gt;storage&lt;/b&gt; &amp; &quot;more&quot;'; hasnt "$p" '<b>storage</b>'
+hasnt "$p" '<script'; hasnt "$p" 'http://'
+# calls.log and the footer.
+calls="$(grep -c $'\t' "$tmp/site/calls.log")"
+has "$p" "This build: $calls GitHub calls in"
+has "$p" '4900 of 5000 left, resets'
+has "$tmp/site/calls.log" 'rate limit before: 4900 5000 1796940000; after: 4900 5000 1796940000'
+has "$tmp/stdout" "($calls GitHub calls)"
+has "$out.json" '"readyLow":3'
 
-# actionsStatusCommand set: status.sh prints `pipeline custom`; never green unchecked (optivem/claude-skills#615).
-printf 'o/c\tsource\tboard\no/c\tpipeline\tcustom\tgh optivem actions status\n' > "$tmp/c.tsv"
-bash "$scripts/dashboard.sh" --from-tsv "$tmp/c.tsv" --scope-text s --generated g -o "$tmp/c.html" 2>/dev/null
-hasnt "$tmp/c.html" 'class="dot pass"'; has "$tmp/c.html" 'class="dot error"'
-has "$tmp/c.html" 'pipeline: not checked (actionsStatusCommand: gh optivem actions status)'
-# Live: the dashboard resolves `custom` with actions.sh (stubbed) for that repo.
-printf '#!/usr/bin/env bash\nprintf "o/r\\tsource\\tboard\\no/r\\tpipeline\\tcustom\\tgh optivem actions status\\n"\n' > "$tmp/status-custom.sh"
-printf '#!/usr/bin/env bash\n[ "$1 $2" = "--repo o/r" ] || { echo "bad args: $*" >&2; exit 2; }\nprintf "o/r\\tnone\\n"\n' > "$tmp/actions-stub.sh"
-OPTIVEM_STATUS_SH="$tmp/status-custom.sh" OPTIVEM_ACTIONS_SH="$tmp/actions-stub.sh" \
-  bash "$scripts/dashboard.sh" -C "$tmp/repo" -o "$tmp/l.html" 2>/dev/null >/dev/null
-has "$tmp/l.html" 'class="dot none"'; hasnt "$tmp/l.html" 'class="dot pass"'
-printf '#!/usr/bin/env bash\nprintf "o/r\\tfail\\tCI\\tabc1234\\t1\\thttps://github.com/o/r/actions/runs/1\\tuntracked\\n"\n' > "$tmp/actions-red.sh"
-OPTIVEM_STATUS_SH="$tmp/status-custom.sh" OPTIVEM_ACTIONS_SH="$tmp/actions-red.sh" \
-  bash "$scripts/dashboard.sh" -C "$tmp/repo" -o "$tmp/r.html" 2>/dev/null >/dev/null
-has "$tmp/r.html" 'class="dot fail"'
+# A repo that can't be read: on the page and stderr, exit 3, the page still written; the others are still read.
+bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/old" -o "$tmp/e/index.html" --now 2026-12-10T12:00:00Z >/dev/null 2>"$tmp/err2"
+[ $? -eq 3 ]; ok $? "exit 3 with a read error"
+has "$tmp/e/index.html" 'o/old: could not list the open issues'
+has "$tmp/e/index.html" '<b class="bad">read error</b>'
+has "$tmp/e/index.html" 'could not be fully read'
+has "$tmp/err2" 'o/old: could not list the open issues'
+has "$tmp/err2" '1 read errors (above)'
 
-# A run that can't be read is a read error too.
-printf 'o/a\tsource\tboard\no/a\tpipeline\tpass\no/a\trun\terror\tcannot list runs\n' > "$tmp/re.tsv"
-bash "$scripts/dashboard.sh" --from-tsv "$tmp/re.tsv" --scope-text s --generated g -o "$tmp/re.html" 2>"$tmp/reerr" >/dev/null
-[ $? -eq 3 ]; ok $? "a run read error exits 3"; has "$tmp/reerr" 'runs: cannot list runs'
+# The read list setting (optivem/claude-skills#721): defaults {} (every active workflow) and readyLow 10; a wrong shape fails.
+[ "$(bash "$scripts/config.sh" --get dashboard.readList "$tmp/ws/web" | tr -d '\r ')" = '{}' ]; ok $? "dashboard.readList defaults to {}"
+[ "$(bash "$scripts/config.sh" --get dashboard.readyLow "$tmp/ws/web" | tr -d '\r')" = 10 ]; ok $? "dashboard.readyLow defaults to 10"
+printf '{ "dashboard": { "readList": ["shop"] } }\n' > "$tmp/bad.json"
+! bash "$scripts/config.sh" --validate "$tmp/bad.json" >/dev/null 2>&1; ok $? "the schema refuses a readList that is not an object"
+mkdir -p "$tmp/ws/web/.claude"; printf '{ "dashboard": { "readList": "x" } }\n' > "$tmp/ws/web/.claude/optivem.json"
+bash "$scripts/dashboard.sh" -C "$tmp/ws/web" --repo "$tmp/ws/web" -o "$tmp/b/index.html" >/dev/null 2>"$tmp/err3"
+[ $? -eq 1 ]; ok $? "a broken readList setting fails fast (exit 1)"
+has "$tmp/err3" 'dashboard.readList setting is not an object'
 
-# scope.json lists a repo with no clone: an error entry and exit 3, never a shorter page (optivem/claude-skills#638).
-mkdir -p "$tmp/ws"
-for r in home a; do git -C "$tmp/ws" init -q "$r"; git -C "$tmp/ws/$r" remote add origin "https://github.com/o/$r.git"; done
-printf '{"repos": ["home", "a", "gone"]}\n' > "$tmp/ws/home/scope.json"
-printf '#!/usr/bin/env bash\nprintf "o/home\\tsource\\tlabels\\no/home\\tpipeline\\tpass\\no/a\\tsource\\tlabels\\no/a\\tpipeline\\tpass\\n"\n' > "$tmp/status-ws.sh"
-OPTIVEM_STATUS_SH="$tmp/status-ws.sh" bash "$scripts/dashboard.sh" -C "$tmp/ws/home" -o "$tmp/ws.html" 2>"$tmp/wserr" >/dev/null
-[ $? -eq 3 ]; ok $? "a scope.json repo with no clone exits 3"
-has "$tmp/ws.html" 'listed in scope.json but not cloned in the workspace'; has "$tmp/ws.html" '>gone<'
-has "$tmp/ws.html" '3 repos from scope.json'; has "$tmp/wserr" 'gone: listed in scope.json'
-rm -f "$tmp/ws/home/scope.json"; printf '{"repos": ["home", "a"]}\n' > "$tmp/ws/home/scope.json"
-OPTIVEM_STATUS_SH="$tmp/status-ws.sh" bash "$scripts/dashboard.sh" -C "$tmp/ws/home" -o "$tmp/ws2.html" 2>/dev/null >/dev/null
-ok $? "every scope.json repo cloned and read: exit 0"
+bash "$scripts/dashboard.sh" --nope >/dev/null 2>&1; [ $? -eq 2 ]; ok $? "exit 2 on a bad argument"
 
-# Bad arguments.
-bash "$scripts/dashboard.sh" --bogus 2>/dev/null; [ $? -eq 2 ]; ok $? "bad argument exits 2"
-
-echo "dashboard.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
+echo "dashboard.test.sh: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

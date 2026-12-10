@@ -54,7 +54,7 @@ In cloud sessions `gh extension install` is blocked, so the plugin's `scripts/cl
 
 Four main commands carry the workflow: **create** tickets, **triage** the backlog now and then, **refine** the top tickets while you are there to answer, then **implement** them unattended. Utilities cover the rest. Details are in each skill's `SKILL.md`; how a run works is in [How it works](docs/how-it-works.md).
 
-**Dashboard**: `bash scripts/dashboard.sh` (from the plugin folder; add `--workspace` or `--repo <owner/repo>`, `-o <file>`) writes one self-contained `dashboard.html` for your scope with no Claude session and no tokens: red pipelines, tickets per status, what waits on you and the open run, every count linking to the matching open-issue search on GitHub. Open the file in a browser; run the script again to refresh it. To build it on a fresh machine or publish it, see [Build a workspace dashboard](#build-a-workspace-dashboard).
+**Dashboard**: `bash scripts/dashboard.sh` (from the plugin folder; add `--workspace` or `--repo <owner/repo>`, `-o <file>`) writes **Optivem Flow**, one self-contained page for your scope with no Claude session and no tokens: one table of ten checks (Setup, Watchers, Trunk, Stale, Blocked, Waiting on you, Ready to build, Not triaged, To refine, Deferred), each a red, yellow or green circle, a count-only status line and the one command that fixes it, with the tickets behind it under "details"; then the ticket counts per status and per repo. It reads only the current state, in about 80 GitHub calls for 7 repos (the `dashboard.readList` setting picks the workflows), and writes `calls.log` next to the page. Open the file in a browser; run the script again to refresh it. To build it on a fresh machine or publish it, see [Build a workspace dashboard](#build-a-workspace-dashboard).
 
 **When to use which command**: triage → refine → implement: `/optivem:triage` now and then to sort the backlog, `/optivem:refine` while you are there to answer (open topics first, then the top tickets), then `/optivem:implement` unattended. Refine readies everything it can in one sitting; its hand-back (and implement's) names /optivem:refine as Next only when a new run would ready a ticket, otherwise it lists what the remaining tickets wait on. `/optivem:setup <finding>` (e.g. `allow-rules`) applies just the fix a preflight line names.
 
@@ -85,7 +85,7 @@ Plus one agent, `implementer`, that implements one lane of tickets on behalf of 
 
 ## Build a workspace dashboard
 
-`scripts/dashboard.sh` builds one page across every repo in your workspace's `scope.json` (in the home repo, `{"repos": [...]}`), reading the repos in parallel. It exits 3 when any repo, status count, pipeline or run could not be read, or a `scope.json` repo has no clone (the page is still written, with the errors on it), so a build that publishes the page can refuse a half page.
+`scripts/dashboard.sh` builds one page across every repo in your workspace's `scope.json` (in the home repo, `{"repos": [...]}`), reading the repos in parallel. It exits 3 when any repo's issues, workflows, a last run, its labels or the run tickets could not be read, or a `scope.json` repo has no clone (the page is still written, with the errors on it), so a build that publishes the page can refuse a half page.
 
 **On your machine**, with your repos cloned side by side: `bash "<plugin>/scripts/dashboard.sh" -C <home repo> -o site/index.html`. It uses your `gh` login.
 

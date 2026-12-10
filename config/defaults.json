@@ -6,6 +6,7 @@
   "refineLimit": null,
   "readyTarget": 5,
   "runStaleHours": 2,
+  "dashboard": { "readList": {}, "readyLow": 10 },
   "progressTailMinutes": 15,
   "directBelow": 5,
   "maxCycles": 5,

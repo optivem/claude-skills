@@ -53,6 +53,24 @@
       "default": 2,
       "description": "Hours without an update after which an open run ticket (label run, opened by implement, refine or unblock) counts as stale in /optivem:board: the run died without closing its ticket."
     },
+    "dashboard": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The Optivem Flow page (scripts/dashboard.sh, optivem/claude-skills#676), read from the clone it runs in (the tracking repo on the hosted build).",
+      "properties": {
+        "readList": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } },
+          "description": "Per repo name, the workflow file names (without .yml; shell globs allowed, e.g. *commit-stage) whose last run on the default branch the page reads. A repo with no entry reads every active workflow except reusable _* ones. The watchers (pipeline-bug, sonar-findings) are always read."
+        },
+        "readyLow": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 10,
+          "description": "The To refine check turns yellow when fewer tickets than this are Ready."
+        }
+      }
+    },
     "progressTailMinutes": {
       "type": "integer",
       "minimum": 0,
