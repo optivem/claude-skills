@@ -56,6 +56,9 @@ issue 10 open "" Todo '[]' "$refined"
 # an open implement run holds #10, unticked
 put "repos/o/r/issues?state_open_labels_run_per_page_100" '[]'
 put "repos/o/r/issues?state=open&labels=run&per_page=100" "$(jq -n '[{number: 90, title: "Implement run 2026-12-10", updated_at: "2026-12-10T09:00:00Z", labels: [{name: "run"}], body: "Kind: implement\n\n## Tickets\n- [ ] o/r#10 Ticket 10\n- [x] o/r#8 Ticket 8 - done abc"}]')"
+# The run's last write: GraphQL is refused here (no stub), so run-ticket.sh reads its creation and comments over REST (#713).
+put "repos/o/r/issues/90" '{"number":90,"created_at":"2026-12-10T08:00:00Z"}'
+put "repos/o/r/issues/90/comments?per_page=100" '[{"created_at":"2026-12-10T09:00:00Z","updated_at":"2026-12-10T09:00:00Z"}]'
 
 out="$(bash "$scripts/ticket-progress.sh" -C "$tmp/clone" '#5' o/r#6 7 o/r#8 o/r#9 o/r#10 2>&1 | tr -d '\r')"; rc=$?
 ok "all read: exit 0 (got $rc)" "$rc"

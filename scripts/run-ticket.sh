@@ -72,9 +72,18 @@ run_repo() {
 
 # The run ticket's last own write: the newest of its creation, its last body edit and its last comment (ISO time).
 last_write() {
-  ghs api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){createdAt lastEditedAt comments(last:1){nodes{createdAt lastEditedAt}}}}}' \
-    -f o="${1%%/*}" -f r="${1#*/}" -F n="$2" \
-    --jq '.data.repository.issue | [.createdAt, .lastEditedAt, (.comments.nodes[]? | .createdAt, .lastEditedAt)] | map(select(. != null and . != "")) | max // ""' | tr -d '\r'
+  local w
+  if w="$(gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){createdAt lastEditedAt comments(last:1){nodes{createdAt lastEditedAt}}}}}' \
+      -f o="${1%%/*}" -f r="${1#*/}" -F n="$2" \
+      --jq '.data.repository.issue | [.createdAt, .lastEditedAt, (.comments.nodes[]? | .createdAt, .lastEditedAt)] | map(select(. != null and . != "")) | max // ""' 2>/dev/null)"; then
+    tr -d '\r' <<<"$w"; return 0
+  fi
+  # GraphQL refused (a cloud session blocks it, optivem/claude-skills#713): REST has no body-edit time, so the run's
+  # own writes are its creation and its comments (each run step comments on its run ticket, so that is close enough).
+  local c i
+  i="$(ghs api "repos/$1/issues/$2" --jq '.created_at')" || return 1
+  c="$(ghs api "repos/$1/issues/$2/comments?per_page=100" --jq '[.[] | .created_at, .updated_at] | max // ""')" || return 1
+  printf '%s\n%s\n' "$i" "$c" | tr -d '\r' | grep -E '^[0-9]{4}-' | sort | tail -n1
 }
 
 # The short SHA of the newest commit on the clone's upstream default branch (as last fetched) naming <ref>, or nothing.
