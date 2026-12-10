@@ -208,6 +208,12 @@ echo "$*" > "$STUB_DIR/inprog-args"
 echo "stale o/r#5 - no running implement run holds it - T5"
 SH
 chmod +x "$tmp/bin/inprog"; export OPTIVEM_IN_PROGRESS_SH="$tmp/bin/inprog"
+cat > "$tmp/bin/syncstub" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_DIR/sync-args"
+echo "r2: pushed"
+SH
+chmod +x "$tmp/bin/syncstub"; export OPTIVEM_SYNC_SH="$tmp/bin/syncstub"
 rm -f "$STUB_DIR"/comment-*; export STUB_OUTCOME=none
 out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs" 2>&1)"
 ok "one cycle, outcome none" "$(grep -q 'cycle 1 of up to 2 finished (exit 0, outcome none' <<<"$out" && ! grep -q 'cycle 2' <<<"$out"; echo $?)"
@@ -221,6 +227,31 @@ cat > "$tmp/bin/inprog" <<'SH'
 SH
 out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs" 2>&1)"
 ok "nothing left: says so" "$(grep -q 'left behind: nothing' <<<"$out"; echo $?)"
+
+
+case="resume after a cut-off cycle (optivem/claude-skills#675)"
+cat > "$tmp/bin/inprog" <<'SH'
+#!/usr/bin/env bash
+echo "$*" > "$STUB_DIR/inprog-args"
+echo "stale o/r#5 ready - no running implement run holds it - T5"
+echo "moved o/r#5 ready"
+SH
+mkdir -p "$tmp/logs2"; printf '# cycle 1\nsummary\n' > "$tmp/logs2/implement-2026-12-09-010101-c1.log"
+rm -f "$STUB_DIR/sync-args"; export STUB_OUTCOME=done
+echo z > "$tmp/r2/more.txt"; git -C "$tmp/r2" add more.txt && git -C "$tmp/r2" -c user.name=t -c user.email=t@t commit -qm "More (o/r#7)"; git -C "$tmp/r2" checkout -q -- . 2>/dev/null
+out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs2" --once 2>&1)"
+ok "says the last cycle was cut off" "$(grep -q 'ended with no outcome (cut off or crashed): resuming' <<<"$out"; echo $?)"
+ok "pushes the unpushed commit through sync.sh" "$(grep -q 'resume: pushed 1 reviewed commit' <<<"$out" && [ -s "$STUB_DIR/sync-args" ]; echo $?)"
+ok "re-reads the in-progress tickets with --apply" "$(grep -q -- '--apply' "$STUB_DIR/inprog-args" && grep -q 'resume: in-progress tickets re-read: 1 returned' <<<"$out" && grep -q 'moved o/r#5 ready' <<<"$out"; echo $?)"
+ok "then runs its cycle" "$(grep -q "cycle 1 .* finished" <<<"$out"; echo $?)"
+out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs2" --once 2>&1)"
+ok "a log with an outcome: no resume" "$(! grep -q 'resuming' <<<"$out"; echo $?)"
+# A held clone: its unpushed commits are unreviewed and stay.
+rm -f "$tmp/logs2"/*; printf 'x\n' > "$tmp/logs2/implement-2026-12-09-020202-c1.log"; rm -f "$STUB_DIR/sync-args"
+echo z2 > "$tmp/r2/more2.txt"; git -C "$tmp/r2" add more2.txt && git -C "$tmp/r2" -c user.name=t -c user.email=t@t commit -qm "More 2 (o/r#8)"
+echo "implement run o/r#9" > "$tmp/r2/.git/optivem-push-hold"
+out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs2" --once 2>&1)"
+ok "push hold set: not pushed, says why" "$(grep -q 'not pushed: the clone.s push hold is set' <<<"$out" && [ ! -f "$STUB_DIR/sync-args" ]; echo $?)"
 
 echo "morning: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -44,6 +44,10 @@
 # A cycle that ends with no outcome (no optivem-cycle line: cut off or crashed, optivem/claude-skills#419) stops the
 # loop and says what it left behind (unpushed commits, uncommitted files, tickets in progress), on screen and in the
 # stop notice.
+# Resume (optivem/claude-skills#675): when the newest log in --log-dir has no outcome line (the last cycle was cut off or
+# crashed), the next start first pushes the clone's unpushed commits (sync.sh; never while the clone's push hold is set:
+# those commits are not reviewed yet), re-reads its in-progress tickets (in-progress.sh --apply: a ticket no run holds is
+# returned to ready or backlog and the current account unassigned) and says what it did.
 # At start it prints `optivem plugin: installed <v>, latest <v> on main` (version.sh --check --status) and a warning
 # line when the installed plugin is older (optivem/claude-skills#168).
 # Run from outside a plugin folder (the optivem-morning launcher), it finds the installed plugin with
@@ -203,6 +207,41 @@ update_plugin() {
 }
 gate_sh="${OPTIVEM_GATE_SH:-$here/gate.sh}"   # a stub in scripts/tests/morning.test.sh
 in_progress_sh="${OPTIVEM_IN_PROGRESS_SH:-$here/in-progress.sh}"
+sync_sh="${OPTIVEM_SYNC_SH:-$here/sync.sh}"      # a stub in scripts/tests/morning.test.sh
+
+# After a cut-off cycle (the newest log has no outcome line), recover what it left (optivem/claude-skills#675): push the
+# reviewed commits, return the stale in-progress tickets, and say what was done. Never fails the run.
+resume() (
+  set +e
+  prev="$(ls -1 "$logdir"/implement-*.log 2>/dev/null | sort | tail -n1)"
+  [ -n "$prev" ] || exit 0
+  ! grep -qE 'optivem-cycle: *(continue|done|no-progress)' "$prev" || exit 0
+  echo "optivem: the last cycle ($prev) ended with no outcome (cut off or crashed): resuming what it left behind"
+  up="$(git log --oneline '@{u}..HEAD' 2>/dev/null)"
+  if [ -z "$up" ]; then
+    echo "optivem: resume: no unpushed commit"
+  else
+    hold="$(git rev-parse --git-path optivem-push-hold 2>/dev/null)"
+    if [ -n "$hold" ] && [ -f "$hold" ]; then
+      echo "optivem: resume: $(grep -c . <<<"$up") unpushed commit(s) not pushed: the clone's push hold is set ($(head -n1 "$hold" | tr -d '\r')), so they are not reviewed yet"
+    elif sout="$(bash "$sync_sh" . 2>&1)"; then
+      echo "optivem: resume: pushed $(grep -c . <<<"$up") reviewed commit(s) (sync.sh: $(tail -n1 <<<"$sout" | tr -d '\r'))"
+    else
+      echo "optivem: resume: could not push $(grep -c . <<<"$up") unpushed commit(s) (sync.sh: $(tail -n1 <<<"$sout" | tr -d '\r')); push them yourself"
+    fi
+  fi
+  tout="$(bash "$in_progress_sh" -C . --apply 2>&1)"; trc=$?
+  moved="$(grep -c '^moved ' <<<"$tout")" bad="$(grep -c '^failed ' <<<"$tout")"
+  if [ "$trc" -ne 0 ] && [ "$bad" -eq 0 ]; then
+    echo "optivem: resume: could not read the in-progress tickets (in-progress.sh exit $trc: $(tail -n1 <<<"$tout" | tr -d '\r'))"
+  elif [ -z "$(grep -E '^(live|stale|shipped|other|flagged) ' <<<"$tout")" ]; then
+    echo "optivem: resume: no ticket in progress"
+  else
+    echo "optivem: resume: in-progress tickets re-read: $moved returned (assignee cleared), $bad failed, $(grep -c '^live ' <<<"$tout") still live, $(grep -c '^shipped ' <<<"$tout") shipped"
+    grep -E '^(moved|failed|shipped) ' <<<"$tout" | head -n 20 | sed 's/^/  /'
+  fi
+)
+resume
 
 # What a cycle that ended with no outcome (cut off or crashed) left in the clone (optivem/claude-skills#419):
 # unpushed commits, uncommitted files and tickets still marked in progress (in-progress.sh, read-only). Read-only.
