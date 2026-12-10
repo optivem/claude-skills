@@ -6,6 +6,8 @@ argument-hint: "[--repo <name>] [--paths \"<paths>\"] [--yes] \"message\""
 
 Commit, pull and push. To pull and push without committing, use `/optivem:sync`.
 
+When the user explicitly asks in words to commit ("commit this"), run this skill or the commit script directly; without that ask, never commit on your own.
+
 `$ARGUMENTS` supports:
 
 - `"message"`: commit every dirty repo in scope with this message (a **whole-workspace sweep**; scope below). Repos holding only this session's changes are committed without a question; the rest are asked about in **one** question (see below).

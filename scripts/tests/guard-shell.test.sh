@@ -229,5 +229,9 @@ expect allow 'gh issue close 12 --reason "not planned"'
 expect allow 'gh api graphql -f query='"'"'query { viewer { login } }'"'"
 expect allow 'gh issue view 12'
 
+# The main-session block message names the exception: the user asked in words to commit.
+msg="$(jq -n '{tool_name:"Bash",tool_input:{command:"git commit -m x"}}' | bash "$hook" 2>&1 >/dev/null)"
+if [[ "$msg" == *"explicitly asks in words to commit"* ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: block message lacks the commit exception: $msg"; fi
+
 echo "guard-shell: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
