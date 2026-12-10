@@ -27,7 +27,7 @@
 # Exit codes: 0 ok, 1 a setting couldn't be read, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,4p;16,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,4p;20,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 groups() { # brief.sh groups --workers <N>: stdin `<ref><TAB><size><TAB><file> <file>...`, one ticket per line, solve order
   local workers="" line
   while [ $# -gt 0 ]; do
