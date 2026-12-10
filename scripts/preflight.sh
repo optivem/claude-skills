@@ -43,6 +43,8 @@
 # trunk-based repo (one `warn stray-branch` line per branch, except branches of open PRs, which fold into one info line: 0 commits ahead = delete command as the fix, else unique work, optivem/claude-skills#278),
 # commits the clone holds that are ahead of its upstream (one `warn unpushed` line naming the count and the oldest
 # commit: the run's first push would send them too, optivem/claude-skills#351),
+# a push hold (sync.sh --hold) that no live run owns (no fresh owner marker of the same run: `warn push-hold` with the
+# sync.sh --release fix; a live run's hold: `info`, optivem/claude-skills#606),
 # the commands the repo's gate source names (`repo-rules.sh --check-gate`: a missing script or tool is `warn gate`, optivem/claude-skills#516),
 # that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
 # that a custom commitCommand lists --no-push and --files-only in its `--help` (`warn commitCommand`, optivem/claude-skills#573),
@@ -458,6 +460,21 @@ for d in "${dirs[@]}"; do
     if [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ]; then
       oldest="$(git -C "$top" log --reverse --format='%h %s' '@{u}..HEAD' 2>/dev/null | head -n 1)"
       warn "unpushed $name: $n commit(s) ahead of $up, oldest: $oldest; the run's first push sends them too (they may have been held back on purpose, e.g. a review gate); fix: git -C $top log $up..HEAD to review them, or push them yourself first"
+    fi
+  fi
+
+  # A leftover push hold (optivem/claude-skills#606): sync.sh --hold writes <git dir>/optivem-push-hold; a run that crashed
+  # before its hand-back leaves it, and every later commit in the clone silently stays local. A hold is live only while the
+  # clone's owner marker (claimed.sh --owner) names the same run and is not stale; otherwise no live run owns it.
+  hf="$(git -C "$top" rev-parse --git-path optivem-push-hold 2>/dev/null)" || hf=""
+  case "$hf" in ''|/*|[A-Za-z]:*) ;; *) hf="$top/$hf" ;; esac
+  if [ -n "$hf" ] && [ -f "$hf" ]; then
+    hwho="$(head -n1 "$hf" | tr -d '\r')"
+    howner="$(bash "$here/claimed.sh" --owner -C "$top" 2>/dev/null | tr -d '\r')" || howner=""
+    if [ -n "$hwho" ] && [[ "$howner" == "owner $hwho ("* ]]; then
+      info "push-hold $name: pushes held by $hwho (a live run; it releases the hold at its hand-back)"
+    else
+      warn "push-hold $name: pushes held by ${hwho:-an unnamed run}, which no live run owns (${howner:-no owner marker}); every commit here stays local; fix: bash $here/sync.sh --release $top"
     fi
   fi
 

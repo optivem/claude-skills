@@ -371,6 +371,17 @@ git -C "$up" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "second
 out="$(bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
 check "ahead of the upstream: one warn line with the count and the oldest commit" '[ "$(grep -c "^warn unpushed " <<<"$out")" -eq 1 ] && grep -q "^warn unpushed a/b: 2 commit(s) ahead of origin/main, oldest: [0-9a-f]* first held back;" <<<"$out"'
 
+# Push hold (optivem/claude-skills#606): a hold no live run owns is a warn line with the sync.sh --release fix; a hold
+# whose run still owns the clone (claimed.sh --own) is an info line; no hold: no line.
+check "no push hold: no push-hold line" '! grep -q "push-hold" <<<"$out"'
+printf 'implement run o/hq#1\n' > "$up/.git/optivem-push-hold"
+out="$(bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
+check "leftover push hold: a warn line with the sync.sh --release fix" 'grep -q "^warn push-hold a/b: pushes held by implement run o/hq#1, which no live run owns (free);.*fix: bash .*sync.sh --release " <<<"$out"'
+bash "$plugin/scripts/claimed.sh" --own "implement run o/hq#1" -C "$up" >/dev/null
+out="$(bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
+check "a live run's push hold: an info line, no warn" 'grep -q "^info push-hold a/b: pushes held by implement run o/hq#1 (a live run" <<<"$out" && ! grep -q "^warn push-hold" <<<"$out"'
+rm -f "$up/.git/optivem-push-hold" "$up/.git/optivem-owner"
+
 # Branch ruleset (optivem/claude-skills#357): a public trunk-based repo without the ruleset gets a warn line with the fix;
 # present: ok; private: an info line (ruleset.sh's own, no warn); a failed check: an info line naming it, never silent.
 cat > "$tmp/bin/gh" <<'SH'
