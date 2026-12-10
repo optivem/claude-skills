@@ -156,6 +156,16 @@ Three scheduled loops can run the board for you on your own computer, each a loc
 
 Every setting has a default; you override only what you need in `~/.claude/optivem.json` (all repos) and `<repo>/.claude/optivem.json` (one repo). The full reference is in [docs/settings.md](docs/settings.md).
 
+## Token tips
+
+Day-to-day habits that keep a session cheap (from Anthropic's guidance):
+
+- **`/clear` between unrelated tasks**, since the whole conversation is re-sent with every message; **`/compact`** shrinks a long one you want to keep ([costs](https://code.claude.com/docs/en/costs.md)).
+- **`/context` and `/usage`** show where tokens go; `/usage` breaks it down per skill and subagent ([costs](https://code.claude.com/docs/en/costs.md)).
+- **A lower effort setting for simple tasks**: thinking bills as output, about 5x the price of input ([costs](https://code.claude.com/docs/en/costs.md)).
+- **Turn off unused MCP servers** (`/mcp`) and prefer CLI tools, since each server adds its tool list to every message ([costs](https://code.claude.com/docs/en/costs.md)).
+- **Keep `CLAUDE.md` under about 200 lines**, with workflow rules in skills, which load only when used ([costs](https://code.claude.com/docs/en/costs.md), [skills](https://code.claude.com/docs/en/skills.md)).
+
 ## Plugin errors and improvement tickets
 
 When a plugin script fails (a Bash or PowerShell call that runs one of the plugin's scripts; your own commands are ignored), a hook appends one line to `~/.claude/optivem-errors.log` on that computer: the time, plugin version, skill, script, command, exit code and the last 20 lines of the error, with your home path replaced by `<user>` and the path after it by `<path>`. `/optivem:implement`, `/optivem:board` and `/optivem:plugin-feedback` offer the logged errors in one line and file them in optivem/claude-skills only on your yes, then empty the log; gaps a skill notices itself are proposed the same way. The first offer asks once whether to file without asking from now on. Change it with `improvementFiling` in `~/.claude/optivem.json`: `"ask"` (default), `"auto"`, or `"off"` (nothing is logged, proposed or filed). See [Settings](docs/settings.md).
