@@ -17,7 +17,7 @@ Sorting the backlog (proposed closes, closed only on the user's yes; priorities)
 
 ## Always surface a recommended answer
 
-Every question you ask (which tickets, an open decision) shows the option you recommend and one sentence of why. With `AskUserQuestion`, put the recommended option first and append `(Recommended)`. "Go with your recommendation" means approval. Other skills follow this rule too.
+Every question you ask (which tickets, an open decision) shows the option you recommend and one sentence of why. With `AskUserQuestion`, put the recommended option first and append `(Recommended)`. "Go with your recommendation" means approval. **Best practice first** (optivem/claude-skills#239): the recommendation is the best-practice, industry-standard answer, whatever the repo does today or an earlier decision chose; the current state and its migration cost may be named as a trade-off, never as the reason for the pick. The why names the practice it rests on in one phrase (e.g. *how linters and `terraform validate` behave*, *fail fast*), so the user never has to ask for it, and when that answer differs from what the repo or an earlier decision already does, it says so (*"differs from today: <what the repo does>"*). Other skills follow this rule too (an open question's `Recommended: <answer>, because <why>` line included).
 
 ## Ask one by one
 
