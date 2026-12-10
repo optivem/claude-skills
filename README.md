@@ -56,7 +56,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 
 **Dashboard**: `bash scripts/dashboard.sh` (from the plugin folder; add `--workspace` or `--repo <owner/repo>`, `-o <file>`) writes one self-contained `dashboard.html` for your scope with no Claude session and no tokens: red pipelines, tickets per status, what waits on you and the open run, every count linking to the matching open-issue search on GitHub. Open the file in a browser; run the script again to refresh it. To build it on a fresh machine or publish it, see [Build a workspace dashboard](#build-a-workspace-dashboard).
 
-**When to use which command**: triage → refine → implement: `/optivem:triage` now and then to sort the backlog, `/optivem:refine` while you are there to answer (open topics first, then the top tickets), then `/optivem:implement` unattended.
+**When to use which command**: triage → refine → implement: `/optivem:triage` now and then to sort the backlog, `/optivem:refine` while you are there to answer (open topics first, then the top tickets), then `/optivem:implement` unattended. Refine readies everything it can in one sitting; its hand-back (and implement's) names /optivem:refine as Next only when a new run would ready a ticket, otherwise it lists what the remaining tickets wait on. `/optivem:setup <finding>` (e.g. `allow-rules`) applies just the fix a preflight line names.
 
 | Command | What it does |
 |---|---|
@@ -66,6 +66,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--once`, `--top` |
 | `/optivem:kickoff` | Start a greenfield product from an idea; `--mockups` |
 | `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket |
+| `/optivem:progress` | Show how far the live implement run is, read-only, from any session; `--repo` |
 | `/optivem:refine` | Get work ready; `--repo`, `--label`, `--workspace`, `--top`, `--unattended` |
 | `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--include-deferred`, `--unattended` |
 | `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--repo`, `--workspace` |
@@ -120,6 +121,7 @@ Two sessions by role, which meet only through the ready queue (optivem/claude-sk
 
 - **Implement session**: start `/optivem:implement` and let it work. Don't refine or discuss there: every message re-sends the whole conversation, so side talk makes each later step cost more, and implement asks nothing anyway.
 - **Planning session**: everything that needs you. `/optivem:triage` and `/optivem:refine` to get tickets ready, `/optivem:create` for new ideas, bugs and questions, `/optivem:unblock` for decisions, and discussions. Filing and refining change no code, so they never clash with the implement session; what you ready there, implement picks up at its next round. `/clear` between topics or rounds.
+- **All-day implement**: start the all-day implement loop in its own terminal window: `optivem-morning --watch -C <clone>` (optional `--until 18:00`); it is not tied to a chat session, so /clear or closing chat never stops it; read its progress with /optivem:status.
 - **After a run's report**: `/clear` (or a new session) before the next run.
 - **Several repos**: the same two sessions with `--workspace` (or `--repo a --repo b`): `/optivem:implement --workspace` in one, `/optivem:triage --workspace` and `/optivem:refine --workspace` in the other.
 - **Unattended**: let the scheduled loops be the implement session ([Start the loops](#start-the-loops)) and keep only the planning session open. A loop starts a fresh session each cycle, which is cheaper than looping inside one session (the conversation would grow every cycle).
