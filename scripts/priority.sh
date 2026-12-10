@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Priority labels P0 (drop everything) to P3 (someday), Jira-style. An issue without one counts as P2.
-# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, decision, spike, human, deferred, stuck, run)
+# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, decision, spike, human, deferred, live-check, stuck, run)
 #        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (a default in every skill; --dry-run: only print)
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list [--body] [--out <file>]  every open issue (no PRs, no `run` tickets) by priority, then oldest, as
@@ -17,7 +17,7 @@
 #                                                        --out <file> writes the lines there and prints only `<N> open issues -> <file>`
 # The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
 # `missing` and `create` also cover `decision` (needs a person's judgment: closed only with their approval), `spike` (a Task to find out, try, check or measure: /optivem:implement works it),
-# `human` (an action only a person can do), `deferred` (the user's choice: not for now; only the user sets it, optivem/claude-skills#624), `stuck` (implement tried and couldn't: back to /optivem:refine), `run` (a skill run's ticket, run-ticket.sh: left out of every list here) (statuses are native issue statuses, board.sh, optivem/claude-skills#259).
+# `human` (an action only a person can do), `deferred` (the user's choice: not for now; only the user sets it, optivem/claude-skills#624), `live-check` (a human ticket whose code has shipped and only a real run is left), `stuck` (implement tried and couldn't: back to /optivem:refine), `run` (a skill run's ticket, run-ticket.sh: left out of every list here) (statuses are native issue statuses, board.sh, optivem/claude-skills#259).
 # REST only, so it also works where GraphQL is blocked (phone and web sessions).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 (set) the repo lacks the label: run `create` first (a default,
@@ -28,7 +28,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
-color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; decision) echo d4c5f9 ;; spike) echo 1d76db ;; human) echo 0e8a16 ;; deferred) echo ededed ;; stuck) echo e99695 ;; run) echo bfd4f2 ;; *) echo bfdadc ;; esac; }
+color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; decision) echo d4c5f9 ;; spike) echo 1d76db ;; human) echo 0e8a16 ;; deferred) echo ededed ;; live-check) echo 5319e7 ;; stuck) echo e99695 ;; run) echo bfd4f2 ;; *) echo bfdadc ;; esac; }
 desc() {
   case "$1" in
     P0) echo "Priority: drop everything" ;; P1) echo "Priority: high" ;;
@@ -37,6 +37,7 @@ desc() {
     spike) echo "Find out, try, check or measure: worked by /optivem:implement, findings posted, then closed" ;;
     human) echo "An action only a person can do: closed when they confirm it (/optivem:unblock)" ;;
     deferred) echo "Not for now, the user's choice (only the user sets it): skipped by /optivem:implement" ;;
+    live-check) echo "A live check: the code has shipped, only a real run by a person is left (a human ticket, usually deferred)" ;;
     stuck) echo "Implement tried and could not: skipped until /optivem:refine resolves it and removes the label" ;;
     run) echo "A skill run's ticket: lists the tickets the run works; left out of triage, refine and the counts" ;;
   esac
@@ -50,11 +51,11 @@ case "$cmd" in -h|--help) usage ;; esac
 
 repo_here() { repo_of "$dir" || die "could not resolve the repo of '$dir' from its origin remote"; }
 
-# The labels to have: priorities, decision, spike, and (unless $1 is "priority") human, deferred, stuck and run.
+# The labels to have: priorities, decision, spike, and (unless $1 is "priority") human, deferred, live-check, stuck and run.
 names() {
   printf '%s\n' P0 P1 P2 P3 decision spike
   [ "${1:-}" != priority ] || return 0
-  printf '%s\n' human deferred stuck run
+  printf '%s\n' human deferred live-check stuck run
 }
 # The labels <repo> lacks (label names are case-insensitive on GitHub); $2 as for names.
 missing() {
@@ -74,7 +75,7 @@ case "$cmd" in
     [ $# -eq 0 ] || usage
     repo="$(repo_here)"
     todo="$(missing "$repo")"
-    [ -n "$todo" ] || { echo "$repo has all priority, decision, spike, human, deferred, stuck and run labels"; exit 0; }
+    [ -n "$todo" ] || { echo "$repo has all priority, decision, spike, human, deferred, live-check, stuck and run labels"; exit 0; }
     while IFS= read -r n; do
       # A repo still on an old label name gets it renamed, never recreated, so its tickets keep it (parked -> deferred: optivem/claude-skills#563; discussion -> decision: #534).
       old=""; case "$n" in deferred) old=parked ;; decision) old=discussion ;; esac
