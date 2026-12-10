@@ -40,6 +40,9 @@
 #    `unlabeled` and that it lacks now: a label someone removed, never added back; a `deferred` or `parked` removal made by
 #    the plugin's deferred-to-stuck migration (a `Relabelled deferred ...` comment by the same account within 10 minutes
 #    of it) is not the user's and is left out, optivem/claude-skills#634)
+#    "shipped":null|["<sha>",...] (optivem/claude-skills#637: the short SHAs, newest first, at most 10, of the commits on the
+#    upstream default branch of the ticket's clone, as last fetched (origin/HEAD, origin/main, origin/master), that name the
+#    ref; a WIP, `Bump to` or partial commit doesn't count; [] none; null: no clone of its repo to check)
 #    "touches":null|"<text>" (the body's `Touches:` line written by /optivem:refine, optivem/claude-skills#543: the
 #    likely files / build unit, which implement forms lanes from; a bold `**Touches**:` too; null when absent)
 #    "stale_blockers":[{"blocker","line"}] (optivem/claude-skills#613: an open blocker a `## Decisions` line says the
@@ -148,6 +151,19 @@ for arg in "${refs[@]}"; do
   [[ "$num" =~ ^[0-9]+$ ]] || { echo "optivem: '$arg' is not an issue ref (owner/repo#N, an issue URL, or #N)" >&2; exit 2; }
   repos+=("$repo"); nums+=("$num")
 done
+
+# The commits on <clone>'s upstream default branch naming <ref>, as a JSON array of short SHAs (optivem/claude-skills#637).
+shipped_shas() {
+  local c="$1" ref="$2" n="${2#*#}" pat up out=""
+  pat="${ref%%#*}#${n}([^0-9]|\$)"
+  [ "${ref%%#*}" != "$(repo_of "$c" 2>/dev/null || true)" ] || pat="$pat|(^|[^0-9A-Za-z/_.-])#${n}([^0-9]|\$)"
+  for up in "$(git -C "$c" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master; do
+    [ -n "$up" ] && git -C "$c" rev-parse -q --verify "$up^{commit}" >/dev/null 2>&1 || continue
+    out+="$(git -C "$c" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' \
+      | grep -viE '\([^)]*partial[^)]*\)' | cut -d' ' -f1 || true)"$'\n'
+  done
+  awk 'NF && !seen[$0]++' <<<"$out" | head -n 10 | jq -R -s -c 'split("\n") | map(select(length > 0))'
+}
 
 # One ticket: prints its JSON line, returns 1 when it could not be read. Runs in its own subshell (own errf).
 one() {
@@ -288,7 +304,11 @@ one() {
       case "$nrc" in 0) verdict=released ;; 1) verdict=waiting ;; *) verdict=unknown ;; esac
     fi
   fi
-  jq -c --arg v "$verdict" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr) | .not_before = {version: $nb, repo: $nbr, verdict: $v}' <<<"$line"
+  shipped=null
+  sc="$(clone_of "$repo")"
+  [ -z "$sc" ] || shipped="$(shipped_shas "$sc" "$ref")"
+  [ -n "$shipped" ] || shipped=null
+  jq -c --arg v "$verdict" --argjson sh "$shipped" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .shipped = $sh' <<<"$line"
   return 0
 }
 
