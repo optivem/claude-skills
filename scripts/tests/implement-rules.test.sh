@@ -32,6 +32,9 @@ has "plugin-gap draft names the layer" "Layer: skill text | context | script | l
 # optivem/claude-skills#624: only the user defers; implement marks a ticket it can't work `stuck`, never `deferred`.
 has "stuck.md: the run never sets deferred" "**Never set \`deferred\`**" "$impl/stuck.md"
 has "stuck.md: the stuck label, back through refine" "add the \`stuck\` label" "$impl/stuck.md"
+has "stuck.md: stuck only when a ticket can't move (optivem/claude-skills#648)" "**Stuck is only for a ticket that really can't move**" "$impl/stuck.md"
+has "stuck.md: a one-off flaky Bug is worked, not set aside to wait for a recurrence" "**A flaky failure is never set aside to wait for a recurrence**: a one-off flaky Bug" "$impl/stuck.md"
+has "stuck.md: an unproven cause is no reason to be stuck" '"The cause isn'"'"'t proven yet" is never a reason' "$impl/stuck.md"
 has "shared rules: only the user defers" "**Only the user defers**" "$src/skills/issues/shared-rules.md"
 has "create: deferred only when the user says so" "Add \`deferred\` only when the user says so in that same request" "$src/skills/issues/create/SKILL.md"
 has "refine takes stuck tickets" "**Stuck tickets**" "$refine/SKILL.md"
