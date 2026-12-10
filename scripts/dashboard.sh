@@ -138,15 +138,14 @@ render='
 def e: tostring | @html;
 def q: @uri;
 def gh($r; $query): "https://github.com/\($r)/issues?q=\(($query) | q)";
-def kebab: gsub("(?<c>[A-Z])"; "-\(.c | ascii_downcase)");
 def cell($r; $n; $query; $cls): if $n == 0 then "<span class=\"zero\">0</span>"
   else "<a class=\"\($cls)\" href=\"\(gh($r; $query) | e)\">\($n)</a>" end;
 def keys5: ["intake", "backlog", "ready", "progress", "review"];
 def lbl: {intake: "Intake", backlog: "Backlog", ready: "Ready", progress: "In Progress", review: "Review · Acceptance · QA"};
 def colour: {intake: "#94a3b8", backlog: "#60a5fa", ready: "#2563eb", progress: "#1e293b", review: "#7c3aed"};
 def count($r; $k): (.buckets[$k].n // 0);
-def squery($r; $k): if $r.source == "labels" and $r.buckets[$k] then
-    "is:issue is:open label:\"status: \($r.buckets[$k].roles | split(",")[0] | kebab)\"" else "is:issue is:open" end;
+def squery($r; $k): if $r.source == "native" and $r.buckets[$k] and $r.buckets[$k].name != "(intake)" then
+    "is:issue is:open status:\"\($r.buckets[$k].name)\"" else "is:issue is:open" end;
 def wq($k; $parked): {decision: "is:issue is:open label:decision", deferred: "is:issue is:open label:\"\($parked)\"", human: "is:issue is:open label:human"}[$k];
 def wn($r; $k): [$r.waiting[] | select(.k == $k)] | length;
 . as $d

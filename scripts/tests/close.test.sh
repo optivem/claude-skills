@@ -9,9 +9,8 @@ pass=0; fail=0
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
 export HOME="$tmp/home"; mkdir -p "$HOME"
-export OPTIVEM_STATUS_SOURCE=board   # the cases below close on a board: no status label is touched
 
-# gh stub: o/r#1 is open, o/r#2 closed; every call is logged to $STUB_DIR/calls.
+# gh stub: o/r#1 is open (status In progress), o/r#2 closed (Done), o/r#3 closed (In progress); every call is logged.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
@@ -19,17 +18,12 @@ case "$*" in
   "api repos/o/r/issues/1 --jq .state") echo open ;;
   "api repos/o/r/issues/2 --jq .state") echo closed ;;
   "api repos/o/r/issues/3 --jq .state") echo closed ;;
-  "api repos/o/r/issues/2 --jq .labels[].name") echo "status: done" ;;
-  "api repos/o/r/issues/3 --jq .labels[].name") echo "status: in-progress" ;;
-  "api -X POST repos/o/r/issues/3/labels -f labels[]=status: done") echo "{}" ;;
-  "api -X DELETE repos/o/r/issues/3/labels/status%3A%20in-progress") echo "{}" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/1 --jq .status.name // \"\"") [ -z "${STUB_GET_FAIL:-}" ] || exit 1; echo "In progress" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/2 --jq .status.name // \"\"") echo Done ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/3 --jq .status.name // \"\"") echo "In progress" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"[13]" -f status=Done") echo "{}" ;;
   "api repos/o/r/issues/1/comments -F body=@"*) echo https://x ;;
   "api -X PATCH repos/o/r/issues/1 "*) echo closed ;;
-  "api repos/o/r/issues/1 --jq .labels[].name") printf "%s
-" "status: in-progress" "P1" ;;
-  "api repos/o/r/labels/status%3A%20done") echo "{}" ;;
-  "api -X POST repos/o/r/issues/1/labels -f labels[]=status: done") echo "{}" ;;
-  "api -X DELETE repos/o/r/issues/1/labels/status%3A%20in-progress") echo "{}" ;;
   *) echo "gh stub: unexpected: $*" >&2; exit 1 ;;
 esac
 SH
@@ -46,7 +40,7 @@ run o/r#1 "$tmp/c.md"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "comment before close" "$(grep -n . "$STUB_DIR/calls" | grep -E 'comments|PATCH' | cut -d: -f2 | grep -q 'comments' && sed -n '$p' "$STUB_DIR/calls" | grep -q PATCH; echo $?)"
 ok "closed as completed" "$(grep -q 'state_reason=completed' "$STUB_DIR/calls"; echo $?)"
-ok "prints closed" "$([ "$out" = 'closed o/r#1' ]; echo $?)"
+ok "prints closed" "$([ "$(head -1 <<<"$out")" = 'closed o/r#1' ]; echo $?)"
 
 case="--reason not_planned"
 run o/r#1 "$tmp/c.md" --reason not_planned
@@ -64,33 +58,28 @@ run o/r#1 "$tmp/c.md" --reason wontfix
 ok "usage exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 ok "no gh call" "$([ ! -f "$STUB_DIR/calls" ]; echo $?)"
 
-case="label mode moves the closed ticket to done (optivem/claude-skills#355)"
-export OPTIVEM_STATUS_SOURCE=labels
+case="the closed ticket's status is set to Done (optivem/claude-skills#355, #259)"
 run o/r#1 "$tmp/c.md"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "closed first, then the done label added" "$(grep -n . "$STUB_DIR/calls" | grep -F -e PATCH -e "=status: done" | cut -d: -f2- | head -1 | grep -q PATCH; echo $?)"
-ok "done label added" "$(grep -qF "POST repos/o/r/issues/1/labels -f labels[]=status: done" "$STUB_DIR/calls"; echo $?)"
-ok "in-progress label removed" "$(grep -q "DELETE repos/o/r/issues/1/labels/status%3A%20in-progress" "$STUB_DIR/calls"; echo $?)"
-ok "says moved" "$(grep -q "moved o/r#1 to done" <<<"$out"; echo $?)"
+ok "closed first, then the status set" "$(grep -n PATCH "$STUB_DIR/calls" | head -1 | grep -q 'state=closed'; echo $?)"
+ok "status set to Done" "$(grep -qF 'PATCH repos/o/r/issues/1 -f status=Done' "$STUB_DIR/calls"; echo $?)"
+ok "says moved" "$(grep -q "moved o/r#1 to Done" <<<"$out"; echo $?)"
 
-case="label mode, already closed with status: done: no label write"
+case="already closed and Done: no write"
 run o/r#2 "$tmp/c.md"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "says already closed" "$(grep -q 'already closed o/r#2' <<<"$out"; echo $?)"
-ok "no comment, PATCH or label write" "$(! grep -qE 'comments|PATCH|POST|DELETE' "$STUB_DIR/calls"; echo $?)"
+ok "no comment or PATCH" "$(! grep -qE 'comments|PATCH' "$STUB_DIR/calls"; echo $?)"
 
-case="label mode, already closed with a stale status: retry fixes the label"
+case="already closed with a stale status: a retry sets Done"
 run o/r#3 "$tmp/c.md"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "no comment or PATCH" "$(! grep -qE 'comments|PATCH' "$STUB_DIR/calls"; echo $?)"
-ok "done label added, in-progress removed" "$(grep -qF 'POST repos/o/r/issues/3/labels' "$STUB_DIR/calls" && grep -qF 'DELETE repos/o/r/issues/3/labels/status%3A%20in-progress' "$STUB_DIR/calls"; echo $?)"
+ok "no comment, only the status PATCH" "$(! grep -q comments "$STUB_DIR/calls" && grep -qF 'PATCH repos/o/r/issues/3 -f status=Done' "$STUB_DIR/calls"; echo $?)"
 
-case="status source unknown: fails loud after the close"
-export OPTIVEM_STATUS_SOURCE=bogus   # board.sh source dies on it
-run o/r#1 "$tmp/c.md"
+case="status unreadable: fails loud after the close"
+STUB_GET_FAIL=1 run o/r#1 "$tmp/c.md"
 ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
-ok "closed anyway" "$(grep -q PATCH "$STUB_DIR/calls"; echo $?)"
-ok "message names the problem" "$(grep -q 'could not determine the status source' "$tmp/err"; echo $?)"
+ok "closed anyway" "$(grep -q 'state=closed' "$STUB_DIR/calls"; echo $?)"
+ok "message names the problem" "$(grep -q 'could not read its status' "$tmp/err"; echo $?)"
 
 echo "close: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

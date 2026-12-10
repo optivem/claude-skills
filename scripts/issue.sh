@@ -14,8 +14,8 @@
 #        issue.sh title <ref> <new title>    rename the issue
 #        issue.sh claim <ref> [--run <id>]   assign the logged-in user (so other sessions skip it), check-and-set
 #                                            (optivem/claude-skills#555): exit 4 `taken` when the ticket is already
-#                                            assigned (to anyone, this login too) or in progress (`status: in-progress`
-#                                            label or the board's inProgress Status); else it assigns, posts an
+#                                            assigned (to anyone, this login too) or in progress (its native status
+#                                            In progress or In review); else it assigns, posts an
 #                                            `optivem-claim: run <id>` comment, waits OPTIVEM_CLAIM_DELAY seconds
 #                                            (default 3) and re-reads: the earliest live claim comment wins, a later one
 #                                            deletes its comment, unassigns (unless the winner is the same login) and
@@ -69,14 +69,10 @@ claim() {
   [ -n "$run" ] || run="$(hostname 2>/dev/null || echo host)-$$-$(date +%s)"
   run="${run//[$'\r\n']/ }"
   login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
-  j="$(ghs api "repos/$repo/issues/$num" --jq '{assignees: [.assignees[].login], labels: [.labels[].name]}')" || die "could not read $repo#$num"
+  j="$(ghs api "${status_api[@]}" "repos/$repo/issues/$num" --jq '{assignees: [.assignees[].login], status: (.status.name // "")}')" || die "could not read $repo#$num"
   who="$(jqr '.assignees | join(", ")' <<<"$j")"
-  inprog="$(bash "$here/config.sh" --get statuses.inProgress 2>/dev/null | tr -d '\r')" || inprog=""; inprog="${inprog:-In Progress}"
-  st="$(ghs api graphql -F n="$num" -f o="${repo%%/*}" -f r="${repo#*/}" -f query='query($o: String!, $r: String!, $n: Int!) {
-    repository(owner: $o, name: $r) { issue(number: $n) { projectItems(first: 20) { nodes {
-      fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } } } } }' \
-    --jq '.data.repository.issue.projectItems.nodes[].fieldValueByName.name // empty' 2>/dev/null)" || st=""
-  if [ -n "$who" ] || jq -e '.labels | index("status: in-progress")' <<<"$j" >/dev/null || grep -qxF "$inprog" <<<"$st"; then
+  st="$(jqr '.status | ascii_downcase' <<<"$j")"
+  if [ -n "$who" ] || [ "$st" = "in progress" ] || [ "$st" = "in review" ]; then
     if live_claims | awk -v r="$run" '{ $1 = ""; $2 = ""; sub(/^  /, "") } $0 == r { f = 1 } END { exit !f }'; then
       echo "claim $repo#$num ($login, run $run: already this run's)"; return 0
     fi

@@ -40,6 +40,21 @@ ghs() {
   fi
   [ -z "$out" ] || tr -d '\r' <<<"$out"
 }
+# Native issue statuses (optivem/claude-skills#259): read from `.status.name` and written with `status`, both with this
+# API version header. The flow is fixed: Backlog -> Todo -> In progress -> In review -> Done.
+status_api=(-H "X-GitHub-Api-Version: 2026-03-10")
+native_names="Backlog, Todo, In progress, In review, Done"
+# A role key (backlog, ready, inProgress, inReview, done) or a native status name (any case) -> the native name; exit 1 else.
+native_status() {
+  case "$(tr '[:upper:]' '[:lower:]' <<<"$1" | tr -d '\r')" in
+    backlog) echo Backlog ;;
+    ready|todo) echo Todo ;;
+    inprogress|"in progress"|in-progress) echo "In progress" ;;
+    inreview|"in review"|in-review) echo "In review" ;;
+    done) echo Done ;;
+    *) return 1 ;;
+  esac
+}
 # owner/repo of a clone (default: the current directory), from its origin remote (gh repo view only when that
 # isn't a GitHub URL).
 repo_of() {

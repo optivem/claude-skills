@@ -542,26 +542,12 @@ for d in "${dirs[@]}"; do
     fi
   fi
 
-  # Where statuses live first (board.sh source): with no reachable board, the status labels take its place
-  # (optivem/claude-skills#173); the open list only when the board is pinned (statusSource: board) and missing.
-  if [ "$(bash "$here/board.sh" -C "$top" source 2>/dev/null)" = labels ]; then
-    lacks=""
-    if [ -n "$slug" ] && have="$(gh api --paginate "repos/$slug/labels?per_page=100" --jq '.[].name' 2>/dev/null)"; then
-      while IFS= read -r l; do
-        [ -z "$l" ] || grep -qixF "$l" <<<"$have" || lacks="${lacks:+$lacks, }$l"
-      done < <(bash "$here/board.sh" -C "$top" labels 2>/dev/null)
-    fi
-    if [ -z "$lacks" ]; then ok "status: labels (status: <role>) in $name"
-    else info "status: labels (status: <role>) in $name; it lacks $lacks, which the run creates (priority.sh create, a default)"; fi
-  else
-    bash "$here/board.sh" -C "$top" find >/dev/null 2>&1; rc=$?
-    case "$rc" in
-      0) ok "board $name: reachable" ;;
-      3) ok "board $name: opted out (repoBoard: none)" ;;
-      4) info "board $name: no open board; the run solves from the open list (/optivem:setup adds a board or status labels)" ;;
-      5) info "board $name: can't be reached from this session (GraphQL blocked or repo not attached); the run solves from the open list" ;;
-      *) warn "board $name: board.sh find failed (exit $rc); run it to see why" ;;
-    esac
+  # Statuses are native issue statuses over REST (optivem/claude-skills#259): nothing to check but the migration of
+  # old `status: <role>` labels (migrate.sh, optivem/claude-skills#258).
+  if [ -n "$slug" ] && pend="$(bash "$here/migrate.sh" list -C "$top" 2>/dev/null)"; then
+    pend="$(grep '^pending ' <<<"$pend" | awk '{ print $3 }' | tr -d ':' | paste -sd, - | sed 's/,/, /g')"
+    if [ -z "$pend" ]; then ok "statuses $name: native issue statuses"
+    else warn "statuses $name: migration(s) pending: $pend; fix: /optivem:migrate"; fi
   fi
 
   # Toolchains the gate needs, inferred from the repo's tracked files; checked only in a cloud session (a fresh image).

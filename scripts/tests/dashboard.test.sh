@@ -14,7 +14,7 @@ printf '%s\n' \
  $'o/api\tsource\tboard' $'o/api\tstatus\t(intake)\t-\t2' $'o/api\tstatus\tBacklog\tbacklog\t10' $'o/api\tstatus\tReady\tready\t5' \
  $'o/api\tstatus\tIn Progress\tinProgress\t1' $'o/api\tstatus\tIn Review\tinReview\t3' $'o/api\tpipeline\tpass' \
  $'o/api\twaiting\tdecision\t#3\tDecide: <b>storage</b> & "more"' $'o/api\twaiting\tdeferred\t#5\tLater' \
- $'o/web\tsource\tlabels' $'o/web\tstatus\tReady\tready\t4' $'o/web\tstatus\tBacklog\tbacklog\terror (board.sh exit 4)' \
+ $'o/web\tsource\tnative' $'o/web\tstatus\tTodo\tready\t4' $'o/web\tstatus\tBacklog\tbacklog\terror (board.sh exit 4)' \
  $'o/web\tpipeline\tfail\tCI\tabc1234\t1\thttp://x\ttracked\t#9\trun' $'o/web\twaiting\thuman\t#6\tNeeds a person' \
  $'o/old\terror\tcould not list the open issues' $'o/none\tsource\tboard' $'o/none\tpipeline\tnone' \
  $'o/api\trun\to/api#50\t1/2\tok\timplement\t2h\tImplement run' > "$tmp/in.tsv"
@@ -33,7 +33,7 @@ has "$out" 'href="https://github.com/o/web/actions"'
 has "$out" 'style="flex:10;background:#60a5fa"'
 has "$out" 'href="https://github.com/o/api/issues?q=is%3Aissue%20is%3Aopen%20label%3Adecision"'
 has "$out" 'label%3A%22deferred%22'
-has "$out" 'o/web/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22status%3A%20ready%22'   # label source: a status search
+has "$out" 'o/web/issues?q=is%3Aissue%20is%3Aopen%20status%3A%22Todo%22'   # native source: a status search
 has "$out" 'https://github.com/o/api/issues/50'
 # Escaping: a title is never raw HTML.
 has "$out" '&lt;b&gt;storage&lt;/b&gt; &amp; &quot;more&quot;'; hasnt "$out" '<b>storage</b>'

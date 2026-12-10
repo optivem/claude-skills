@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tests for scripts/preflight.sh with `gh`, `claude` and `curl` stubbed on PATH (no network). Run: bash scripts/tests/preflight.test.sh
-# Covers: scripts/board.sh scripts/deny-rules.sh scripts/version.sh
+# Covers: scripts/board.sh scripts/deny-rules.sh scripts/version.sh scripts/migrate.sh scripts/migrations/
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
-# Status line: label mode when the board can't be reached (optivem/claude-skills#173).
+# Status line: native issue statuses, a warn while old status labels wait for /optivem:migrate (optivem/claude-skills#259).
 # Workflow line: a leftover implement-issues.yml (optivem/claude-skills#181). Pipeline-bug line: missing or stale caller (optivem/claude-skills#527).
 # Sonar-caller line: missing or stale sonar-findings caller in a sonar.enabled repo (optivem/claude-skills#619).
 # Toolchain lines: only in a cloud session (optivem/claude-skills#185); a missing one's hosts probed (optivem/claude-skills#212);
@@ -19,7 +19,7 @@ unset CLAUDE_CONFIG_DIR CLAUDE_CODE_REMOTE
 export TMPDIR="$tmp" STUB_DIR="$tmp"
 # The plugin copy under test (not under plugins/cache, so its installed version comes from installed_plugins.json).
 plugin="$tmp/plugin"; mkdir -p "$plugin/.claude-plugin"
-mkdir -p "$plugin/scripts"; cp "$src"/scripts/*.sh "$plugin/scripts/"; cp -r "$src/config" "$plugin/"  # not scripts/tests: copying it took ~20 s on Windows
+mkdir -p "$plugin/scripts"; cp "$src"/scripts/*.sh "$plugin/scripts/"; cp -r "$src/scripts/migrations" "$plugin/scripts/"; cp -r "$src/config" "$plugin/"  # not scripts/tests: copying it took ~20 s on Windows
 printf '{"version":"9.9.9","repository":"https://github.com/o/r"}\n' > "$plugin/.claude-plugin/plugin.json"
 # Speed (optivem/claude-skills#349): on Windows Git Bash each preflight.sh run costs seconds, mostly in spawning board.sh,
 # deny-rules.sh and version.sh. Sections that do not test them run with trivial stand-ins (fast); the sections that do
@@ -94,7 +94,7 @@ STUB_LATEST=2.1.0 run
 check "PR strategy: no branch line" '! grep -q "^warn branch " <<<"$out"'
 
 real board
-# Label mode (optivem/claude-skills#173): an unreachable board falls back to the status labels, never the open list.
+# Statuses (optivem/claude-skills#259): old status labels are a pending migration (migrate.sh), never the open list.
 git -C "$repo" symbolic-ref HEAD refs/heads/main; rm -f "$repo/.claude/optivem.json"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -110,17 +110,17 @@ case "$*" in
   "api -i user"*) [ -n "${STUB_USER:-}" ] ;;
   *repos/a/b/labels/discussion*) [ -n "${STUB_OLD_DEC:-}" ] ;;
   *repos/a/b/labels/decision*) [ -z "${STUB_OLD_DEC:-}" ] ;;
-  *repos/a/b/labels*) printf '%s\n' "status: backlog" "status: ready" "status: in-progress" ${STUB_ALL_LABELS:+"status: done"} ;;
+  *repos/a/b/labels*) [ -n "${STUB_NO_STATUS_LABELS:-}" ] || printf '%s\n' "status: backlog" "status: ready" "status: in-progress" ;;
   *) exit 1 ;;
 esac
 SH
 chmod +x "$tmp/bin/gh"
 STUB_LATEST=2.1.0 run
-check "label mode: no open-list line" '! grep -q "open list" <<<"$out"'
-check "label mode: one info status line naming the label to create" '[ "$(grep -c "^info status: labels (status: <role>) in a/b; it lacks status: done, which the run creates" <<<"$out")" -eq 1 ]'
-STUB_ALL_LABELS=1 STUB_LATEST=2.1.0 run
-check "label mode, labels present: ok status line" 'grep -qx "ok status: labels (status: <role>) in a/b" <<<"$out"'
-check "label mode: no board line" '! grep -q "^[a-z]* board " <<<"$out"'
+check "old status labels: no open-list line" '! grep -q "open list" <<<"$out"'
+check "old status labels: one warn naming the pending migration (optivem/claude-skills#259)" '[ "$(grep -c "^warn statuses a/b: migration(s) pending: 001-status-labels; fix: /optivem:migrate" <<<"$out")" -eq 1 ]'
+STUB_NO_STATUS_LABELS=1 STUB_LATEST=2.1.0 run
+check "no status labels: ok native statuses line" 'grep -qx "ok statuses a/b: native issue statuses" <<<"$out"'
+check "no board line" '! grep -q "^[a-z]* board " <<<"$out"'
 STUB_USER=1 STUB_LATEST=2.1.0 run
 check "decision label present: ok line, no old-label warn" 'grep -q "^ok label .*: decision" <<<"$out" && ! grep -q "old .discussion. label" <<<"$out"'
 STUB_USER=1 STUB_OLD_DEC=1 STUB_LATEST=2.1.0 run

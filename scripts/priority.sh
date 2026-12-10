@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Priority labels P0 (drop everything) to P3 (someday), Jira-style. An issue without one counts as P2.
-# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, decision, spike, human, deferred, stuck, run, status)
+# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, decision, spike, human, deferred, stuck, run)
 #        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (a default in every skill; --dry-run: only print)
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list [--body] [--out <file>]  every open issue (no PRs, no `run` tickets) by priority, then oldest, as
 #                                                        one JSON object per line (JSON Lines): {number, title,
-#                                                        priority, labels, assignees, created_at, updated_at, comments (the count), workable,
+#                                                        priority, labels, assignees, created_at, updated_at, comments (the count), status (the native status name, or null), workable,
 #                                                        not_before, author_association, outside, pipeline_bug} (workable: unassigned,
 #                                                        not labelled deferred, stuck, human or decision (a decision whose ## Decisions say No longer a decision is workable), and not opened by an
 #                                                        outside account: a ticket a worker may take; not_before:
@@ -17,7 +17,7 @@
 #                                                        --out <file> writes the lines there and prints only `<N> open issues -> <file>`
 # The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
 # `missing` and `create` also cover `decision` (needs a person's judgment: closed only with their approval), `spike` (a Task to find out, try, check or measure: /optivem:implement works it),
-# `human` (an action only a person can do), `deferred` (the user's choice: not for now; only the user sets it, optivem/claude-skills#624), `stuck` (implement tried and couldn't: back to /optivem:refine), `run` (a skill run's ticket, run-ticket.sh: left out of every list here) and, when the repo uses label mode (board.sh source prints labels), the `status: <role>` labels (board.sh labels).
+# `human` (an action only a person can do), `deferred` (the user's choice: not for now; only the user sets it, optivem/claude-skills#624), `stuck` (implement tried and couldn't: back to /optivem:refine), `run` (a skill run's ticket, run-ticket.sh: left out of every list here) (statuses are native issue statuses, board.sh, optivem/claude-skills#259).
 # REST only, so it also works where GraphQL is blocked (phone and web sessions).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 (set) the repo lacks the label: run `create` first (a default,
@@ -31,7 +31,6 @@ usage() { sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; decision) echo d4c5f9 ;; spike) echo 1d76db ;; human) echo 0e8a16 ;; deferred) echo ededed ;; stuck) echo e99695 ;; run) echo bfd4f2 ;; *) echo bfdadc ;; esac; }
 desc() {
   case "$1" in
-    status:*) echo "Status (label mode: used instead of a board)" ;;
     P0) echo "Priority: drop everything" ;; P1) echo "Priority: high" ;;
     P2) echo "Priority: normal (the default when unlabelled)" ;; P3) echo "Priority: someday" ;;
     decision) echo "Needs a person's judgment: closed only with their approval" ;;
@@ -51,12 +50,11 @@ case "$cmd" in -h|--help) usage ;; esac
 
 repo_here() { repo_of "$dir" || die "could not resolve the repo of '$dir' from its origin remote"; }
 
-# The labels to have: priorities, decision, spike, human, deferred, stuck, run, and (unless $1 is "priority") the status labels in label mode.
+# The labels to have: priorities, decision, spike, and (unless $1 is "priority") human, deferred, stuck and run.
 names() {
   printf '%s\n' P0 P1 P2 P3 decision spike
   [ "${1:-}" != priority ] || return 0
   printf '%s\n' human deferred stuck run
-  [ "$(bash "$here/board.sh" -C "$dir" source 2>/dev/null)" != labels ] || bash "$here/board.sh" -C "$dir" labels
 }
 # The labels <repo> lacks (label names are case-insensitive on GitHub); $2 as for names.
 missing() {
@@ -76,7 +74,7 @@ case "$cmd" in
     [ $# -eq 0 ] || usage
     repo="$(repo_here)"
     todo="$(missing "$repo")"
-    [ -n "$todo" ] || { echo "$repo has all priority, decision, spike, human, deferred, stuck, run and status labels"; exit 0; }
+    [ -n "$todo" ] || { echo "$repo has all priority, decision, spike, human, deferred, stuck and run labels"; exit 0; }
     while IFS= read -r n; do
       # A repo still on an old label name gets it renamed, never recreated, so its tickets keep it (parked -> deferred: optivem/claude-skills#563; discussion -> decision: #534).
       old=""; case "$n" in deferred) old=parked ;; decision) old=discussion ;; esac
@@ -125,10 +123,10 @@ case "$cmd" in
     done
     repo="$(repo_here)"
     # One list call per 100 issues (no search API, so no search rate limit), PRs dropped.
-    items="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
+    items="$(ghs api "${status_api[@]}" --paginate "repos/$repo/issues?state=open&per_page=100" \
       --jq '.[] | select(.pull_request | not) | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {number, title,
               priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
-              labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, comments: (.comments // 0), body, author_association, user: (.user.login // "")}')" \
+              labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, comments: (.comments // 0), status: (.status.name // null), body, author_association, user: (.user.login // "")}')" \
       || die "could not list the open issues of $repo"
     tmp_list="$(mktemp)"
     if [ -n "$items" ]; then

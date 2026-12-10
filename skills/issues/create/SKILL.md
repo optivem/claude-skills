@@ -38,11 +38,10 @@ For a list or a transcript (a meeting, a voice note, a conversation), run the ph
 
 ## Settings
 
-Settings (docs/settings.md) for the target repo once it is picked: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys, e.g. `statuses.ready`). Before the target repo is known (Phase 1 routing), read them without a dir. This skill uses:
+Settings (docs/settings.md) for the target repo once it is picked: `bash "$S/config.sh" --get <key> <target clone dir>` (empty for null; dots for nested keys, e.g. `sonar.enabled`). Before the target repo is known (Phase 1 routing), read them without a dir. This skill uses:
 
 - `dependencyBoard`: if non-null, every new issue is also added to that owner-level project (Phase 4). If null, skip that step.
 - `repoBoard`: `none` means the target repo opted out of the board workflow (Phase 4).
-- `statuses.backlog`: the repo board's Status name where new issues land (e.g. Inbox or Backlog; default `Backlog`).
 
 ## Phase 1: Draft
 
@@ -126,15 +125,15 @@ A failing CI run, a log or a stack trace is filed as a **Bug** straight away, wi
 
 ## Phase 4: Boards and dependencies (right after each create)
 
-A repo's **repo board** is its first open linked project, whose Status field has an intake status (`statuses.backlog`, e.g. Inbox) where new issues land. If the `dependencyBoard` setting is non-null, that owner-level project shows dependencies across repos; its Status is unused. They are part of creating.
+A new issue's status is GitHub's native issue status, set to Backlog over REST (optivem/claude-skills#259). If the `dependencyBoard` setting is non-null, that owner-level project shows dependencies across repos; its Status is unused. They are part of creating.
 
-1. **Repo board → intake.** Add the issue to the repo's open board in the intake status:
+1. **Status → Backlog.** Set the new issue's native status:
 
    ```bash
    bash "$S/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog
    ```
 
-   Exit **3** (opted out), **4** (no open board) or **5** (boards unreachable): the issue stays off the repo board; say so once (for exit 4, adding that `/optivem:setup` can create a board) and go to step 2 (for exit 5, to step 3: the dependency board is out of reach too). Any other failure (e.g. `statuses.backlog` missing on the board) is loud: pass the script's message on, which names the setting key to fix; never fall back to another status.
+   A failure is loud: pass the script's message on; never fall back to another status.
 2. **Dependency board** (only if the `dependencyBoard` setting is non-null). Always add it explicitly, because auto-add isn't reliable: `bash "$S/board.sh" -C <target clone dir> dep-add <owner/repo>#<N>`. It sets no Status. Exit **5**: the dependency board is out of reach from this session; say so once.
 3. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 

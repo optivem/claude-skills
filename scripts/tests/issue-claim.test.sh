@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for `scripts/issue.sh claim` (optivem/claude-skills#555): a check-and-set claim. A stateful `gh` stub holds
-# the issue's assignees, labels, board Status, claim comments and events. Covers a free ticket, an already assigned or
+# the issue's assignees, native status, claim comments and events. Covers a free ticket, an already assigned or
 # in-progress one (exit 4), a rival claim posted first (only one wins), two concurrent claims (exactly one wins),
 # a stale claim comment (older than the last unassignment) that never wins, and a re-claim by the same run.
 # No network. Run: bash scripts/tests/issue-claim.test.sh
@@ -19,15 +19,14 @@ lock() { until mkdir "$d/lock" 2>/dev/null; do sleep 0.05; done; }
 unlock() { rmdir "$d/lock"; }
 filter="" method=GET path="" fields=()
 while [ $# -gt 0 ]; do case "$1" in
-  api|--paginate) shift ;; --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;;
+  api|--paginate) shift ;; -H) shift 2 ;; --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;;
   -f|-F) fields+=("$2"); shift 2 ;; *) path="$1"; shift ;; esac; done
 out() { if [ -n "$filter" ]; then jq -r "$filter"; else cat; fi; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 [ "$method" != GET ] || [ ${#fields[@]} -eq 0 ] || [ "$path" = graphql ] || method=POST  # gh posts when given fields
 case "$method $path" in
   "GET user") echo '{"login":"'"${STUB_LOGIN:-me}"'"}' | out ;;
-  "GET graphql") jq -n --arg s "$(cat "$d/status" 2>/dev/null)" '{data:{repository:{issue:{projectItems:{nodes:(if $s == "" then [] else [{fieldValueByName:{name:$s}}] end)}}}}}' | out ;;
-  "GET repos/o/r/issues/1") jq -n --slurpfile a "$d/assignees" --slurpfile l "$d/labels" '{assignees: ($a[0] | map({login: .})), labels: ($l[0] | map({name: .}))}' | out ;;
+  "GET repos/o/r/issues/1") jq -n --slurpfile a "$d/assignees" --arg s "$(cat "$d/status" 2>/dev/null)" '{assignees: ($a[0] | map({login: .})), status: (if $s == "" then null else {name: $s} end)}' | out ;;
   "POST repos/o/r/issues/1/assignees") lock; jq -c --arg u "${STUB_LOGIN:-me}" '(. + [$u]) | unique' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"; unlock; echo '{"number":1}' | out ;;
   "DELETE repos/o/r/issues/1/assignees") lock; jq -c --arg u "${STUB_LOGIN:-me}" 'map(select(. != $u))' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"
     jq -c --arg t "$(now)" '. + [{event: "unassigned", created_at: $t}]' "$d/events" > "$d/e.tmp" && mv "$d/e.tmp" "$d/events"; unlock; echo '{"number":1}' | out ;;
@@ -66,10 +65,10 @@ ok "message says taken" "$([[ "$err" == *"is taken: assigned to me"* ]]; echo $?
 case="assigned to someone else"; reset; echo '["other"]' > "$STUB_DIR/assignees"; run --run r1
 ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "no assignment, no comment" "$([ "$(claims)" = 0 ] && ! grep -q "POST repos/o/r/issues/1/assignees" "$STUB_DIR/calls"; echo $?)"
 
-case="status label in progress"; reset; echo '["status: in-progress"]' > "$STUB_DIR/labels"; run --run r1
+case="native status In progress"; reset; echo 'In progress' > "$STUB_DIR/status"; run --run r1
 ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "says in progress" "$([[ "$err" == *"already in progress"* ]]; echo $?)"
 
-case="board Status in progress"; reset; echo 'In Progress' > "$STUB_DIR/status"; run --run r1
+case="native status In review"; reset; echo 'In review' > "$STUB_DIR/status"; run --run r1
 ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
 
 case="rival claim first"; reset; STUB_RIVAL=rX run --run r1

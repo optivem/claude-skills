@@ -48,7 +48,7 @@ Reversible actions are done without asking and listed in the final summary (CONT
 
 ## Board exit 3, 4, 5
 
-`board.sh` exit 3 (opted out), 4 (no open board) or 5 (unreachable) means no usable board: use the status labels, else the open list, as the skill says.
+`board.sh` reads and sets GitHub's native issue statuses over REST (optivem/claude-skills#259); its exit 5 means the repo isn't attached to this session: say so once and skip that repo's status steps.
 
 ## Token budgets
 

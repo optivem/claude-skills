@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The counting behind /optivem:board (read-only, REST apart from board.sh on a board): per repo the open tickets
+# The counting behind /optivem:board (read-only, REST): per repo the open tickets
 # per status, the pipelines and what waits on the user. The skill only formats and explains the output.
 # Usage: status.sh [-C <dir>] [--workspace | --scope | --repo <x>...]
 #   (default)    the repo of the clone (-C, default: the current directory)
@@ -7,14 +7,13 @@
 #   --workspace  every repo `workspace.sh --code-workspace` lists, in `repoPriority` order (then alphabetically)
 #   --scope      every repo `workspace.sh --scope` lists (the default scope: the repos file), in the file order; fails when there is none
 # Output, tab-separated, one fact per line, each starting with <owner/repo>:
-#   source  board | labels | priority <why: board.sh exit 3 opted out, 4 no board, 5 unreachable>
-#   status  <status name>  <role[,role]>  <count>    per status set in statuses.* (board or labels), board order
-#   status  (intake)  -  <count>                     open issues on no status (board only)
-#   ready   <ref>  <title>                           the top 3 of ready
-#   priority  <P0|P1|P2|P3|assigned|deferred>  <count> without a board or status labels (no label = P2)
+#   source  native                                   statuses are native issue statuses (optivem/claude-skills#259)
+#   status  <status name>  <role>  <count>           per native status (Backlog, Todo, In progress, In review), in flow order
+#   status  (intake)  -  <count>                     open issues with no status yet
+#   ready   #<N>  <title>                            the top 3 of Todo (priority label, then oldest)
 #   pipeline  <actions.sh fields: pass | none | error <msg> | fail <workflow> <sha7> <run-id> <url> tracked <#N,..> <run|title|body-weak|error> | untracked [stale <N>d] | waiting <workflow> <sha7> <run-id> <url> <env> <N>h overdue|ok>
 #   pipeline  custom  <command>                      actionsStatusCommand is set: run it instead
-#   waiting  <decision|deferred|human|review|qa>  #<N>  <title>
+#   waiting  <decision|deferred|human|review>  #<N>  <title>
 #   stability  <closed>  <reopened>  <bugs>  <refs>  post-close stability (optivem/claude-skills#504): of the tickets closed
 #                in the last 7 days, how many were reopened after closing and how many pipeline Bugs ("Pipeline red: "
 #                titles) filed in those days name one of them (#N); <refs> the reopened tickets and the Bugs, comma-
@@ -28,10 +27,8 @@
 # Exit codes: 0 ok (errors per repo are output lines), 1 no repo, 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/status.test.sh
 
 usage() { sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-blocked_msg="the board can't be reached from this session; counting by priority label"
 . "$here/lib.sh"
 
 dir=. ws=false sc=false repos=()
@@ -60,56 +57,28 @@ targets() {
         | sort_by([(($p | index([.[0]])) // 1e9), .[0]]) | .[] | "\(.[1]) \(.[2])"'
 }
 
-roles=(backlog ready inProgress inReview inAcceptance inQa)
+roles=(backlog ready inProgress inReview)
 
 one() {
-  local repo="$1" path="$2" issues src rc out role name seen="" listed="" r ready_out first_rc
-  issues="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
+  local repo="$1" path="$2" issues role name
+  issues="$(ghs api "${status_api[@]}" --paginate "repos/$repo/issues?state=open&per_page=100" \
     --jq '.[] | select(.pull_request | not) | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {number, title, body: (.body // ""), labels: [.labels[].name],
-           assigned: (.assignees | length > 0)}' 2>/dev/null)" \
+           assigned: (.assignees | length > 0), status: (.status.name // null), created_at,
+           p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}' 2>/dev/null)" \
     || { printf '%s\terror\tcould not list the open issues\n' "$repo"; return; }
   say() { printf '%s\t%s\n' "$repo" "$(IFS=$'\t'; echo "$*")"; }
 
-  # Statuses: board or labels via board.sh; exit 3/4/5 counts by priority instead.
-  out="$(bash "$board_sh" -C "$path" list backlog 2>/dev/null)"; first_rc=$?
-  if [ "$first_rc" -eq 0 ]; then
-    src="$(bash "$board_sh" -C "$path" source 2>/dev/null)"; [ -n "$src" ] || src=board
-    say source "$src"
-    for role in "${roles[@]}"; do
-      name="$(cfg_get "statuses.$role" "$path")"; [ -n "$name" ] || continue
-      if grep -qxF "$name" <<<"$seen"; then continue; fi
-      seen+="$name"$'\n'
-      r="$role"
-      for x in "${roles[@]}"; do
-        [ "$x" != "$role" ] && [ "$(cfg_get "statuses.$x" "$path")" = "$name" ] && r+=",$x"
-      done
-      if [ "$role" = backlog ]; then rc=0; else out="$(bash "$board_sh" -C "$path" list "$role" 2>/dev/null)"; rc=$?; fi
-      if [ "$rc" -ne 0 ]; then say status "$name" "$r" "error (board.sh exit $rc)"; continue; fi
-      say status "$name" "$r" "$(grep -c . <<<"$out")"
-      listed+="$(awk '{ print $2 }' <<<"$out")"$'\n'
-      case ",$r," in *,ready,*) ready_out="$(head -3 <<<"$out")"
-        [ -z "$ready_out" ] || while IFS= read -r l; do
-          say ready "$(awk '{ print $2 }' <<<"$l")" "$(cut -d' ' -f3- <<<"$l")"; done <<<"$ready_out" ;; esac
-      case "$role" in inReview|inQa)
-        [ -z "$out" ] || while IFS= read -r l; do
-          say waiting "$([ "$role" = inReview ] && echo review || echo qa)" "$(awk '{ print $2 }' <<<"$l")" \
-            "$(cut -d' ' -f3- <<<"$l")"; done <<<"$out" ;; esac
-    done
-    if [ "$src" = board ]; then
-      say status "(intake)" - "$(jqr -s --arg l "$listed" '($l | split("\n")) as $on
-        | [.[] | select(("#\(.number)" | IN($on[])) | not)] | length' <<<"$issues")"
-    fi
-  else
-    case "$first_rc" in 3) why="opted out (repoBoard: none)" ;; 4) why="no open board" ;;
-      5) why="board unreachable from this session" ;; *) why="board.sh exit $first_rc" ;; esac
-    say source priority "$why"
-    jqr -s --arg r "$repo" '
-      (map([.labels[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2") | group_by(.)
-        | map({key: .[0], value: length}) | from_entries) as $p
-      | (["P0","P1","P2","P3"][] | "\($r)\tpriority\t\(.)\t\($p[.] // 0)"),
-        "\($r)\tpriority\tassigned\t\(map(select(.assigned)) | length)",
-        "\($r)\tpriority\tdeferred\t\(map(select(.labels | index(["deferred"]))) | length)"' <<<"$issues"
-  fi
+  # Statuses: the native issue status of each open issue, from the same list (optivem/claude-skills#259).
+  say source native
+  for role in "${roles[@]}"; do
+    name="$(native_status "$role")"
+    jqr -s --arg n "$name" --arg r "$repo" --arg role "$role" '
+      [.[] | select(((.status // "") | ascii_downcase) == ($n | ascii_downcase))] as $in
+      | "\($r)\tstatus\t\($n)\t\($role)\t\($in | length)",
+        (if $role == "ready" then $in | sort_by([.p, .created_at]) | .[:3][] | "\($r)\tready\t#\(.number)\t\(.title)" else empty end),
+        (if $role == "inReview" then $in[] | "\($r)\twaiting\treview\t#\(.number)\t\(.title)" else empty end)' <<<"$issues"
+  done
+  say status "(intake)" - "$(jqr -s '[.[] | select(.status == null)] | length' <<<"$issues")"
 
   # Pipelines.
   cmd="$(cfg_get actionsStatusCommand "$path")"

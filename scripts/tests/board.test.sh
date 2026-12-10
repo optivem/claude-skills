@@ -1,106 +1,88 @@
 #!/usr/bin/env bash
-# Tests for `board.sh list <status> --json` (optivem/claude-skills#180) with `gh` stubbed, in label mode and board
-# mode: one JSON object per line with labels, assignees, updated_at, priority, workable and not_before (the body's
-# `Not before:` version, optivem/claude-skills#220); the default text output
-# is unchanged. No network. Run: bash scripts/tests/board.test.sh
+# Tests for board.sh on native issue statuses (optivem/claude-skills#259) with `gh` stubbed: `list <status> --json`
+# (one JSON object per line with labels, assignees, updated_at, priority, workable, not_before and status, by priority
+# then oldest), the text output, `list intake` (Backlog plus no status), `move` (PATCH status with the API version
+# header), `get`, roles and names mapping, `position` a no-op. No network. Run: bash scripts/tests/board.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
-# Windows jq.exe ends its output lines with CRLF, which breaks the string comparisons below (optivem/claude-skills#274): strip the CR
-# (pipefail keeps `jq -e`'s exit status).
+# Windows jq.exe ends its output lines with CRLF (optivem/claude-skills#274): strip the CR.
 jq() { command jq "$@" | tr -d '\r'; }
 export HOME="$tmp/home"; mkdir -p "$HOME" "$tmp/bin" "$tmp/clone"
-export PATH="$tmp/bin:$PATH"
+export PATH="$tmp/bin:$PATH" STUB_LOG="$tmp/calls"
 git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
 
-# gh stub: REST issue list (the caller's --jq applied) and the two GraphQL reads of board mode.
+# gh stub: the REST issue list (the caller's --jq applied), one issue read, a PATCH; every call logged.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
-filter="" path="" graphql=0 all="$*"
-while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; graphql) graphql=1; shift ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
-if [ "$graphql" -eq 1 ]; then
-  case "$all" in
-    *projectsV2*) echo '{"data":{"repository":{"projectsV2":{"nodes":[{"id":"P1","number":1,"title":"B","url":"u","closed":false,"owner":{"login":"o"},"field":{"id":"F1","options":[{"id":"O1","name":"Ready"},{"id":"O2","name":"Backlog"}]}}]}}}}' ;;
-    *) cat <<'JSON'
-{"data":{"node":{"items":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
- {"id":"PVTI_a","fieldValueByName":{"name":"Ready"},"content":{"number":7,"title":"mine","authorAssociation":"MEMBER","body":"**Not before** 2.7.0","state":"OPEN","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-02-01T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"P1"}]},"assignees":{"nodes":[]}}},
- {"id":"PVTI_b","fieldValueByName":{"name":"Ready"},"content":{"number":3,"title":"other repo","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-02-02T00:00:00Z","repository":{"nameWithOwner":"o/x"},"labels":{"nodes":[{"name":"deferred"}]},"assignees":{"nodes":[{"login":"someone"}]}}},
- {"id":"PVTI_h","fieldValueByName":{"name":"Ready"},"content":{"number":11,"title":"human","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-04T00:00:00Z","updatedAt":"2026-02-04T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"human"}]},"assignees":{"nodes":[]}}},
- {"id":"PVTI_d","fieldValueByName":{"name":"Ready"},"content":{"number":12,"title":"decision","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-05T00:00:00Z","updatedAt":"2026-02-05T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"decision"}]},"assignees":{"nodes":[]}}},
- {"id":"PVTI_r","fieldValueByName":{"name":"Ready"},"content":{"number":13,"title":"Refine run","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-06T00:00:00Z","updatedAt":"2026-02-06T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[{"name":"Run"}]},"assignees":{"nodes":[]}}},
- {"id":"PVTI_c","fieldValueByName":{"name":"Backlog"},"content":{"number":9,"title":"not ready","authorAssociation":"MEMBER","state":"OPEN","createdAt":"2026-01-03T00:00:00Z","updatedAt":"2026-02-03T00:00:00Z","repository":{"nameWithOwner":"o/r"},"labels":{"nodes":[]},"assignees":{"nodes":[]}}}]}}}}
-JSON
-    ;;
-  esac
-  exit 0
-fi
+printf '%s\n' "$*" >> "$STUB_LOG"
+filter="" path=""
+while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
 case "$path" in
-  repos/o/r/labels*) printf '%s\n' "status: backlog" "status: ready" "status: in-progress"; exit 0 ;;
   repos/o/r/issues) ;;
+  repos/o/r/issues/4) echo '{"status":{"name":"In progress"}}' | jq -r "${filter:-.}"; exit 0 ;;
+  repos/o/r/issues/1) echo '{}' | jq -r "${filter:-.}"; exit 0 ;;
   *) echo "gh stub: unexpected path: $path" >&2; exit 1 ;;
 esac
 cat <<'JSON' | jq -r "$filter"
 [
- {"number":1,"title":"plain","author_association":"MEMBER","body":"Not before: v3.0.0","labels":[{"name":"status: ready"}],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
- {"number":2,"title":"urgent","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"P0"}],"assignees":[{"login":"someone"}],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
- {"number":3,"title":"a PR","author_association":"MEMBER","labels":[{"name":"status: ready"}],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
- {"number":4,"title":"deferred","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"Deferred"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
- {"number":5,"title":"human","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"human"}],"assignees":[],"created_at":"2026-04-01T00:00:00Z","updated_at":"2026-11-05T00:00:00Z"},
- {"number":6,"title":"decision","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"Decision"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"},
- {"number":7,"title":"stale label","author_association":"MEMBER","body":"## Decisions\n- No longer a decision","labels":[{"name":"status: ready"},{"name":"decision"}],"assignees":[],"created_at":"2026-06-01T00:00:00Z","updated_at":"2026-11-07T00:00:00Z"},
- {"number":8,"title":"Implement run","author_association":"MEMBER","labels":[{"name":"status: ready"},{"name":"run"}],"assignees":[],"created_at":"2026-06-02T00:00:00Z","updated_at":"2026-11-08T00:00:00Z"}
+ {"number":1,"title":"plain","author_association":"MEMBER","body":"Not before: v3.0.0","status":{"name":"Todo"},"labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
+ {"number":2,"title":"urgent","author_association":"MEMBER","status":{"name":"Todo"},"labels":[{"name":"P0"}],"assignees":[{"login":"someone"}],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
+ {"number":3,"title":"a PR","author_association":"MEMBER","status":{"name":"Todo"},"labels":[],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
+ {"number":4,"title":"deferred","author_association":"MEMBER","status":{"name":"Todo"},"labels":[{"name":"Deferred"}],"assignees":[],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
+ {"number":5,"title":"human","author_association":"MEMBER","status":{"name":"Todo"},"labels":[{"name":"human"}],"assignees":[],"created_at":"2026-04-01T00:00:00Z","updated_at":"2026-11-05T00:00:00Z"},
+ {"number":6,"title":"decision","author_association":"MEMBER","status":{"name":"Todo"},"labels":[{"name":"Decision"}],"assignees":[],"created_at":"2026-05-01T00:00:00Z","updated_at":"2026-11-06T00:00:00Z"},
+ {"number":7,"title":"stale label","author_association":"MEMBER","body":"## Decisions\n- No longer a decision","status":{"name":"Todo"},"labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-06-01T00:00:00Z","updated_at":"2026-11-07T00:00:00Z"},
+ {"number":8,"title":"Implement run","author_association":"MEMBER","status":{"name":"Todo"},"labels":[{"name":"run"}],"assignees":[],"created_at":"2026-06-02T00:00:00Z","updated_at":"2026-11-08T00:00:00Z"},
+ {"number":9,"title":"in backlog","author_association":"MEMBER","status":{"name":"Backlog"},"labels":[],"assignees":[],"created_at":"2026-06-03T00:00:00Z","updated_at":"2026-11-09T00:00:00Z"},
+ {"number":10,"title":"no status","author_association":"NONE","status":null,"labels":[],"assignees":[],"created_at":"2026-06-04T00:00:00Z","updated_at":"2026-11-10T00:00:00Z"},
+ {"number":11,"title":"working","author_association":"MEMBER","status":{"name":"In progress"},"labels":[],"assignees":[],"created_at":"2026-06-05T00:00:00Z","updated_at":"2026-11-11T00:00:00Z"}
 ]
 JSON
 SH
 chmod +x "$tmp/bin/gh"
 
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi; }
+b() { bash "$scripts/board.sh" -C "$tmp/clone" "$@"; }
 
-# Label mode.
-export OPTIVEM_STATUS_SOURCE=labels
-out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready --json 2>"$tmp/err")"; rc=$?
-ok "label json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "label json: every line an object, PR dropped" "$(jq -e -s 'length == 6 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
-ok "label json: order P0, P2 oldest, then" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 5 6 7 ' ]; echo $?)"
-ok "label json: fields carried" "$(jq -e -s '.[0].priority == "P0" and .[0].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z" and (.[0].labels | index("P0")) and .[0].ref == "o/r#2"' <<<"$out" >/dev/null; echo $?)"
-ok "label json: workable false when assigned, deferred, human or decision; true for a decision label whose ## Decisions say No longer a decision (#7)" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 7 ' ]; echo $?)"
-ok "label json: human and decision explicitly workable false" "$([ "$(jq -r 'select(.number == 5 or .number == 6) | .workable' <<<"$out" | tr '\n' ' ')" = 'false false ' ]; echo $?)"
-ok "label json: not_before from the body, else null; no body carried" "$(jq -e -s 'map([.number, .not_before]) == [[2, null], [1, "3.0.0"], [4, null], [5, null], [6, null], [7, null]] and all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
-ok "label json: the run ticket (#8, optivem/claude-skills#597) is left out" "$([ -z "$(jq -r 'select(.number == 8) | .number' <<<"$out")" ]; echo $?)"
-out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
-ok "label text output unchanged" "$([ "$(head -1 <<<"$out")" = 'o/r#2 #2 urgent' ]; echo $?)"
+out="$(b list ready --json 2>"$tmp/err")"; rc=$?
+ok "json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "json: only Todo, PR and run ticket dropped" "$(jq -e -s 'length == 6 and all(type == "object") and all(.status == "Todo")' <<<"$out" >/dev/null; echo $?)"
+ok "json: order P0, then P2 oldest" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '2 1 4 5 6 7 ' ]; echo $?)"
+ok "json: fields carried" "$(jq -e -s '.[0].priority == "P0" and .[0].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z" and (.[0].labels | index("P0")) and .[0].ref == "o/r#2"' <<<"$out" >/dev/null; echo $?)"
+ok "json: workable false when assigned, deferred, human or decision; true for a stale decision label (#7)" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '1 7 ' ]; echo $?)"
+ok "json: not_before from the body, else null; no body carried" "$(jq -e -s 'map([.number, .not_before]) == [[2, null], [1, "3.0.0"], [4, null], [5, null], [6, null], [7, null]] and all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
+ok "json: the status filter is not sent to the API (it is ignored there)" "$(! grep -q 'status=' "$STUB_LOG"; echo $?)"
+ok "json: the API version header is sent" "$(grep -q 'X-GitHub-Api-Version: 2026-03-10' "$STUB_LOG"; echo $?)"
+out="$(b list ready 2>&1)"
+ok "text output" "$([ "$(head -1 <<<"$out")" = 'o/r#2 #2 urgent' ]; echo $?)"
+out="$(b list Todo 2>&1)"
+ok "a native name works as the status" "$([ "$(head -1 <<<"$out")" = 'o/r#2 #2 urgent' ]; echo $?)"
+out="$(b list 'in progress' 2>&1)"
+ok "names match in any case" "$([ "$out" = 'o/r#11 #11 working' ]; echo $?)"
 
-# Board mode.
-export OPTIVEM_STATUS_SOURCE=board
-out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready --json 2>"$tmp/err")"; rc=$?
-ok "board json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "board json: only the Ready items, in board order" "$([ "$(jq -r .item <<<"$out" | tr '\n' ' ')" = 'PVTI_a PVTI_b PVTI_h PVTI_d ' ]; echo $?)"
-ok "board json: fields carried" "$(jq -e -s '.[0].priority == "P1" and .[0].ref == "o/r#7" and .[1].ref == "o/x#3" and .[1].assignees == ["someone"] and .[1].updated_at == "2026-02-02T00:00:00Z"' <<<"$out" >/dev/null; echo $?)"
-ok "board json: workable false when assigned, deferred, human or decision" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr '\n' ' ')" = '7 ' ]; echo $?)"
-ok "board json: human and decision explicitly workable false" "$([ "$(jq -r 'select(.number == 11 or .number == 12) | .workable' <<<"$out" | tr '\n' ' ')" = 'false false ' ]; echo $?)"
-ok "board json: not_before from the body, else null" "$(jq -e -s 'map(.not_before) == ["2.7.0", null, null, null]' <<<"$out" >/dev/null; echo $?)"
-ok "board json: the run ticket (#13, optivem/claude-skills#597) is left out" "$([ -z "$(jq -r 'select(.number == 13) | .number' <<<"$out")" ]; echo $?)"
-out="$(bash "$scripts/board.sh" -C "$tmp/clone" list ready 2>&1)"
-ok "board text output unchanged" "$([ "$(head -1 <<<"$out")" = 'PVTI_a #7 mine' ] && [ "$(sed -n 2p <<<"$out")" = 'PVTI_b o/x#3 other repo' ]; echo $?)"
-# list intake (optivem/claude-skills#306): Backlog (#9) plus the open issues not on the board (#1, 2, 4, 5, 6; #3 is a PR).
-out="$(bash "$scripts/board.sh" -C "$tmp/clone" list intake --json 2>"$tmp/err")"; rc=$?
-ok "board intake json: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "board intake json: backlog item and the off-board issues, no PR, none already on the board" "$([ "$(jq -r .number <<<"$out" | tr '
-' ' ')" = '9 1 2 4 5 6 ' ]; echo $?)"
-ok "board intake json: the run ticket (#8, off the board) is left out" "$([ -z "$(jq -r 'select(.number == 8) | .number' <<<"$out")" ]; echo $?)"
-ok "board intake json: off-board has item null, deferred/human/decision not workable" "$(jq -e -s 'map(select(.number == 4 or .number == 5 or .number == 6) | .workable) == [false, false, false] and (map(select(.number == 1) | .item) == [null])' <<<"$out" >/dev/null; echo $?)"
-out="$(bash "$scripts/board.sh" -C "$tmp/clone" list intake 2>&1)"
-ok "board intake text: off-board issue printed with - as item" "$(grep -qx -- '- #1 plain' <<<"$out"; echo $?)"
-bash "$scripts/board.sh" -C "$tmp/clone" move x ready --json >/dev/null 2>&1; ok "--json only for list" "$([ $? -eq 2 ]; echo $?)"
+out="$(b list intake --json 2>"$tmp/err")"; rc=$?
+ok "intake: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "intake: Backlog plus no status" "$([ "$(jq -r .number <<<"$out" | tr '\n' ' ')" = '9 10 ' ]; echo $?)"
+ok "intake: an outside author is not workable" "$(jq -e -s '.[1].outside == true and .[1].workable == false and .[1].status == null' <<<"$out" >/dev/null; echo $?)"
 
-# optivem/claude-skills#298: no board (opted out), one status label missing: exit 3, label mode off, the message names the label.
-unset OPTIVEM_STATUS_SOURCE
-mkdir -p "$tmp/clone/.claude"; echo '{"repoBoard":"none","statuses":{"backlog":"backlog","ready":"ready","inProgress":"in-progress","done":"done"}}' >"$tmp/clone/.claude/optivem.json"
-bash "$scripts/board.sh" -C "$tmp/clone" list ready >"$tmp/o" 2>"$tmp/err"; rc=$?
-ok "missing status label: label mode off (exit 3 passed through, got $rc)" "$([ "$rc" -ne 0 ]; echo $?)"
-ok "missing status label: the message names it and priority.sh create" "$(grep -q 'lacks the status label(s) status: done, so label mode is off; priority.sh create' "$tmp/err"; echo $?)"
-rm -rf "$tmp/clone/.claude"
+: > "$STUB_LOG"
+out="$(b move '#1' inProgress 2>"$tmp/err")"; rc=$?
+ok "move: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "move: prints the ref and status" "$([ "$out" = 'o/r#1 In progress' ]; echo $?)"
+ok "move: PATCH status with the header" "$(grep -q -- '-H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/1 -f status=In progress' "$STUB_LOG"; echo $?)"
+out="$(BOARD_DRY_RUN=1 b move o/r#1 ready 2>&1)"
+ok "move dry run: prints, sends nothing" "$(grep -q 'dry run: .*status=Todo' <<<"$out" && [ "$(grep -c PATCH "$STUB_LOG")" -eq 1 ]; echo $?)"
+b move 1 inQa >/dev/null 2>"$tmp/err"; rc=$?
+ok "move: an old role is an error naming the statuses" "$([ "$rc" -eq 1 ] && grep -q 'Backlog, Todo, In progress, In review, Done' "$tmp/err"; echo $?)"
+out="$(b get 4 2>&1)"
+ok "get: the status name" "$([ "$out" = 'In progress' ]; echo $?)"
+out="$(b get 1 2>&1)"
+ok "get: none set is an empty line" "$([ -z "$out" ]; echo $?)"
+b position 1 >/dev/null 2>&1; ok "position: a no-op, exit 0" "$?"
+b move x ready --json >/dev/null 2>&1; ok "--json only for list" "$([ $? -eq 2 ]; echo $?)"
+b find >/dev/null 2>&1; ok "find is gone (usage)" "$([ $? -eq 2 ]; echo $?)"
 
 echo "board: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
