@@ -4,9 +4,11 @@
 
 ## Keep looping
 
-The user refines in one session (`/optivem:refine`, present) while this run works unattended in another (optivem/claude-skills#407): when the ready queue is worked through, the run does not end, it waits and picks up each ticket as refine moves it to the ready queue, in queue order. It loops in every run started by hand, except with issue refs (only those tickets), `--label` or `--once`; a script-started run (`OPTIVEM_RUN=script`) is always one cycle, since its script starts the next one.
+**The default is to end** (optivem/claude-skills#630, decided in #625): a run works the ready queue and hands back, its **Next** line *"Next: `/optivem:refine`"* (item 8, **Refine or not**). Unattended work belongs to the scheduled loops (`/optivem:setup --loops`), which start a fresh, cheap session per wake-up; a session left waiting at the keyboard costs more (idle polling, a growing context). `--once` is kept as a no-op alias of the default, so callers that pass it keep working.
 
-After each round (every ticket taken in steps 2 to 4 is finished, stuck, skipped or blocked; no worker running; the tracking issue updated), decide with one call, started with the Bash tool's `run_in_background: true` (it may wait up to 30 minutes, longer than a foreground call may take; the session is told when it ends, and does nothing else meanwhile):
+**Only with `--loop`** the run waits instead of ending: the user refines in one session (`/optivem:refine`, present) while this run works in another (optivem/claude-skills#407): when the ready queue is worked through, it waits and picks up each ticket as refine moves it to the ready queue, in queue order. `--loop` is ignored with issue refs (only those tickets) or `--label`; a script-started run (`OPTIVEM_RUN=script`) is always one cycle, since its script starts the next one.
+
+With `--loop`, after each round (every ticket taken in steps 2 to 4 is finished, stuck, skipped or blocked; no worker running; the tracking issue updated), decide with one call, started with the Bash tool's `run_in_background: true` (it may wait up to 30 minutes, longer than a foreground call may take; the session is told when it ends, and does nothing else meanwhile):
 
 ```bash
 bash "$S/await-ready.sh" -C <clone dir> --closed <N: the number of tickets closed this round> --left <M: the number of this round's tickets left unfinished, failed or blocked> --skipped <tickets the round's pre-work skipped> --tokens <this run's measured tokens so far> --tickets <tickets worked so far>

@@ -167,5 +167,10 @@ has "cut-off question opens with the effect" "The run was cut off before it fini
 has "cut-off question never names the mechanism" "**It never names the mechanism**" "$impl/end-of-run.md"
 has "cut-off options are one plain sentence each" "**Each option is one plain sentence**" "$impl/end-of-run.md"
 
+# optivem/claude-skills#630: implement ends after the ready queue by default; --loop waits; --once is a no-op alias.
+has "implement ends after the ready queue by default" "**The default is to end** (optivem/claude-skills#630" "$impl/end-of-run.md"
+has "only --loop waits for new tickets" "**Only with \`--loop\`** the run waits instead of ending" "$impl/end-of-run.md"
+has "--once is kept as a no-op alias" "\`--once\` is kept as a no-op alias of the default" "$impl/end-of-run.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
