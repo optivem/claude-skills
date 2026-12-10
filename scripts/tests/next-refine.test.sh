@@ -177,6 +177,16 @@ cat > "$STUB_DIR/board.jsonl" <<'J'
 J
 run; rc_is 0 "stuck candidates"; want "a stuck ticket is a refine candidate, unless another label, an assignee or an outside author holds it" "o/r#21${tab}P1${tab}stuck"
 
+# A run log without the run label (optivem/claude-skills#577): never a candidate, also with --with-skipped; a title that
+# only mentions a run is still one.
+cat > "$STUB_DIR/board.jsonl" <<'J'
+{"number":31,"title":"Implement run 2026-12-05","priority":"P2","created_at":"2026-01-01T00:00:00Z","ref":"o/r#31","workable":true,"labels":[]}
+{"number":32,"title":"refine run 2026-12-06","priority":"P0","created_at":"2026-01-01T00:00:00Z","ref":"o/r#32","workable":true}
+{"number":33,"title":"Fix the Implement run summary","priority":"P1","created_at":"2026-01-01T00:00:00Z","ref":"o/r#33","workable":true}
+J
+run; rc_is 0 "run logs"; want "run logs are skipped" "o/r#33${tab}P1${tab}Fix the Implement run summary"
+run --with-skipped; want "run logs are not listed as skipped either" "o/r#33${tab}P1${tab}Fix the Implement run summary"
+
 : > "$STUB_DIR/board.jsonl"; run; rc_is 0 "empty backlog"; want "empty backlog prints nothing" ""
 
 printf '%s passed, %s failed\n' "$pass" "$fail"

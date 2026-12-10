@@ -27,6 +27,8 @@
 # itself skipped" (a dropped candidate), "deferred" (labelled `deferred` or the old `parked`: never a candidate, never
 # read, listed after the first pass's skips, optivem/claude-skills#610). A `stuck` ticket (implement tried and couldn't,
 # optivem/claude-skills#624) is a candidate: refine resolves it and removes the label, unless another label holds it.
+# A run log (`Implement run <YYYY-MM-DD>`, also `Refine run` / `Unblock run`, from before the `run` label) is never a
+# candidate and is not listed (optivem/claude-skills#577): triage proposes closing it.
 # Exit codes: 0 ok, 1 error (a script failed: the message says which), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -82,7 +84,8 @@ repo="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its o
 cands="$(jq -c -s --arg r "$repo" 'def stuck_only: ((.labels // []) | map(ascii_downcase)) as $l
     | ($l | index(["stuck"])) != null and ($l | any(IN("deferred", "parked", "human", "run", "decision", "discussion")) | not)
       and .outside != true and ((.assignees // []) | length) == 0;
-  map(select((.workable == true or stuck_only) and ((.labels // []) | map(ascii_downcase) | index(["run"]) | not))) | sort_by([.priority, .created_at]) | .[]
+  def run_log: (.title // "") | test("^(implement|refine|unblock) run [0-9]{4}-[0-9]{2}-[0-9]{2}"; "i");
+  map(select((.workable == true or stuck_only) and ((.labels // []) | map(ascii_downcase) | index(["run"]) | not) and (run_log | not))) | sort_by([.priority, .created_at]) | .[]
   | {ref: (.ref // "\($r)#\(.number)"), priority, title}' <<<"$out" | tr -d '\r')" \
   || die "could not read the ticket list (jq failed)"
 # The deferred tickets: never candidates (not workable), listed with --with-skipped so refine can name them.
