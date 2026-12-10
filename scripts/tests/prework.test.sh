@@ -91,6 +91,7 @@ Waits on the optivem-testing 1.1.10 release.
 - (draft) Groups?: maybe
 - Done when: it works (2026-12-09)
 ' open Feature '[]' '[]' ;;
+  repos/o/r/issues/24) issue 24 $'## Why\nThe pre-work checks skip tickets that are blocked by an open issue, waiting on a `Not before` release, or whose clone another session is editing.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/r/issues/13) issue 13 $'## Done when
 - ok
 
@@ -159,6 +160,9 @@ ok "#12 questions answered under Decisions (also in other case and backticks) no
 ok "#12 a Done when: line only under Decisions: done_when false, done_when_in_decisions true (#633)" "$([ "$(field 1 '[.done_when,.done_when_in_decisions,.type]|join("|")')" = 'false|true|Feature' ]; echo $?)"
 ok "#2 no Done when anywhere: both false" "$([ "$(field 3 '[.done_when,.done_when_in_decisions]|join("|")')" = 'false|false' ]; echo $?)"
 ok "#12 prose release wait flagged" "$([ "$(field 1 .prose_wait)" = 'Waits on the optivem-testing 1.1.10 release.' ]; echo $?)"
+run 24
+ok "#24 a body that only mentions the Not before mechanism (#601's wording): no prose_wait (#609)" "$([ "$(field 1 '.prose_wait == null')" = true ]; echo $?)"
+run 12 13 2
 ok "#13 a Not before: line: no prose_wait" "$([ "$(field 2 '.prose_wait == null')" = true ]; echo $?)"
 ok "#2 no release wait in prose: null" "$([ "$(field 3 '.prose_wait == null')" = true ]; echo $?)"
 

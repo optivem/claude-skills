@@ -34,7 +34,8 @@
 #    heading, that no `## Decisions` line answers: a decision line starting with the question's text up to its first `?`
 #    or `:`; a `- (draft) ...` line answers nothing), "decisions":bool (a `## Decisions` heading or bold `**Decisions**`
 #    line), "refined":bool (done_when and open_questions 0)
-#    "prose_wait":null|"<line>" (no `Not before:` line, but a line that waits on a release in prose, e.g. "waits on the
+#    "prose_wait":null|"<line>" (no `Not before:` line, and the line does not mention the `Not before` mechanism itself
+#    (optivem/claude-skills#609), but a line that waits on a release in prose, e.g. "waits on the
 #    1.1.10 release": write it as a `Not before:` line or a blocked-by link, optivem/claude-skills#538)
 #    "restuck":bool (the latest own-people comment is a "Stuck"/"Not refined" comment (or an older run's "Deferred"/"Parked") newer than
 #    the last body edit: the ticket came back to ready unchanged, so mark it `stuck` again without reading it; false when unstuck),
@@ -270,7 +271,7 @@ one() {
             | sub("^(#{2,}[[:space:]]*done when|[*][*][[:space:]]*done when[[:space:]]*:?[[:space:]]*[*][*]:?)"; ""; "i")
             | select(test("[^[:space:]:]"))] | length > 0)) as $dw
     | (($dw | not) and ($dec | any(test("^done when[[:space:]]*:")))) as $dwdec
-    | ([$l[] | select(test("^[[:space:]]*(- )?([*][*])?not before"; "i") | not)
+    | ([$l[] | select(test("not before"; "i") | not)
         | select(test("\\b(wait(s|ed|ing)?|blocked|on hold|hold(s|ing)?)\\b.{0,40}\\b(on|for|until|by)\\b.{0,80}\\breleases?\\b|\\buntil\\b.{0,80}\\b(is|are|gets?) released\\b"; "i"))
         | sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "") | .[0:200]] | .[0]) as $pw
     | ([$l[] | select(test("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:"; "i"))
