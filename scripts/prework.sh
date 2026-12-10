@@ -22,7 +22,9 @@
 #    "blockers":["owner/repo#M",...] (open blocked-by links),
 #    "not_before":{"version":null|"x.y.z","repo":null|"owner/repo" (a `Not before: <owner/repo> <version>` line: that repo's
 #    release, optivem/claude-skills#595),"verdict":"none"|"released"|"waiting"|"unknown"},
-#    "done_when":bool (a `## Done when` heading, a bold `**Done when**` line, or a `- Done when: ...` line under `## Decisions`),
+#    "done_when":bool (a `## Done when` heading or a bold `**Done when**` line whose section has a non-blank line, or text
+#    on the bold line itself, optivem/claude-skills#633), "done_when_in_decisions":bool (no such section, but a
+#    `- Done when: ...` line under `## Decisions`: not where implement looks; refine moves it into a `## Done when` section),
 #    "open_questions":N (unticked `- [ ]` under `## Open questions` or a bold `**Open questions**` line, up to the next
 #    heading, that no `## Decisions` line answers: a decision line starting with the question's text up to its first `?`
 #    or `:`; a `- (draft) ...` line answers nothing), "decisions":bool (a `## Decisions` heading or bold `**Decisions**`
@@ -212,8 +214,11 @@ one() {
              | (capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
              | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)))
        | length) as $nq
-    | (([$l[] | select(heading("done when"))] | length > 0)
-       or ($dec | any(test("^done when[[:space:]]*:")))) as $dw
+    | ((section($l; "done when") | any(test("[^[:space:]]")))
+       or ([$l[] | select(heading("done when"))
+            | sub("^(#{2,}[[:space:]]*done when|[*][*][[:space:]]*done when[[:space:]]*:?[[:space:]]*[*][*]:?)"; ""; "i")
+            | select(test("[^[:space:]:]"))] | length > 0)) as $dw
+    | (($dw | not) and ($dec | any(test("^done when[[:space:]]*:")))) as $dwdec
     | ([$l[] | select(test("^[[:space:]]*(- )?([*][*])?not before"; "i") | not)
         | select(test("\\b(wait(s|ed|ing)?|blocked|on hold|hold(s|ing)?)\\b.{0,40}\\b(on|for|until|by)\\b.{0,80}\\breleases?\\b|\\buntil\\b.{0,80}\\b(is|are|gets?) released\\b"; "i"))
         | sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "") | .[0:200]] | .[0]) as $pw
@@ -239,7 +244,7 @@ one() {
        type: (.type.name // ""), pipeline_bug: $pb,
        outside: (($pb | not) and ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not)),
        blockers: $blockers, nb: (.body | not_before), nbr: (.body | not_before_repo),
-       done_when: $dw, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
+       done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($pb or ($dw and $nq == 0)), restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
        touches: $touches,
        stale_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "stale") | del(.k)] end),
