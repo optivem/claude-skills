@@ -32,7 +32,7 @@ Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `tri
 
 ## Hooks
 
-The plugin's hooks (`hooks/hooks.json`) handle four events: `SessionStart` (the version check and self-update, and the general working rules, below), `PreToolUse` (the guards in the table), `PostToolUseFailure` (logs failed plugin script calls) and `PermissionDenied` (records auto-mode denials). The `PreToolUse` hooks enforce six rules at zero token cost. A blocked call fails with a message naming the right tool. They cannot be turned off.
+The plugin's hooks (`hooks/hooks.json`) handle six events: `SessionStart` (the version check and self-update, and the general working rules, below), `UserPromptSubmit` (logs user corrections), `PreToolUse` (the guards in the table), `PostToolUse` (logs retries and token-heavy results), `PostToolUseFailure` (logs failed plugin script calls, retries and refused calls, and shows a failing plugin script's own error line to you) and `PermissionDenied` (records auto-mode denials, also as refused calls). The session signals go to `~/.claude/optivem-session.log` (`scripts/session-log.sh`, one JSON line each, home paths cleaned; optivem/claude-skills#640, optivem/claude-skills#641). The `PreToolUse` hooks enforce six rules at zero token cost. A blocked call fails with a message naming the right tool. They cannot be turned off.
 
 | Blocks | Instead |
 |---|---|
@@ -50,6 +50,8 @@ A second `SessionStart` hook (`scripts/session-rules.sh`) loads the plugin's gen
 A `PermissionDenied` hook (`scripts/record-denial.sh`) records each call that auto mode's classifier denies (not your own denials or deny rules) as one line in `<repo>/.git/optivem-denied.log` (outside a repo: `~/.claude/optivem-denied.log`): time, tool, the command or path, and the reason. It does not ask for a retry, so the denial stands; an unattended `/optivem:implement` run reads the log after each ticket, marks that ticket stuck with the denial in its comment and **Needs your attention**, and carries on. Claude Code documents this event for hooks in general; plugin hooks use the same schema, but plugin support for it is not stated explicitly.
 
 A `PostToolUseFailure` hook (`scripts/record-error.sh`) logs each failed Bash or PowerShell call that ran a plugin script and whose output has the script's own error line (not a `diff`/`git` in the same command, a usage error, or a GitHub 404/422; optivem/claude-skills#528) to `~/.claude/optivem-errors.log`, cleaned of home paths, so a skill can offer to file it (see [Continuous improvement](#continuous-improvement)). It never blocks anything; `"improvementFiling": "off"` turns it off.
+
+A session signal log (`scripts/session-log.sh`, on `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure` and `PermissionDenied`) appends failed plugin commands, retries, refused calls, user corrections and token-heavy results to `~/.claude/optivem-session.log`, with home paths cleaned. When a plugin script fails with its own error line, it also shows that line to you in the session (optivem/claude-skills#641).
 
 ## Allow the commit, sync, close and issue scripts
 
