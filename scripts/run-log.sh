@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# The run log of an implement run (optivem/claude-skills#631): one timestamped line per step and sub-step (pull,
+# preflight, pipelines, sonar, pre-work, each ticket's claim / worker / gate / review / commit / push / close), with
+# its duration, its result in one phrase and, where known, its token count. Steps only, never every tool call. The log
+# is a file in the run's scratchpad; GitHub keeps it (no copy is kept after the run): the full log as the `## Run log`
+# section of the run ticket's body, each ticket's own part as a comment on that ticket.
+#
+# Usage: run-log.sh --file <log> start <step> [--ticket <owner/repo#N>]
+#        run-log.sh --file <log> end <step> <result> [<tokens>] [--ticket <owner/repo#N>]
+#        run-log.sh --file <log> render [--ticket <owner/repo#N>]
+#        run-log.sh --file <log> post <run ref>        write the full log as the run ticket's `## Run log` section
+#        run-log.sh --file <log> post-ticket <ticket>  comment the ticket's own part on the ticket
+# --file defaults to $OPTIVEM_RUN_LOG. Each line of the file: <epoch> TAB start|end TAB <ticket or -> TAB <step>
+# TAB <result> TAB <tokens>. An `end` closes the newest open `start` of the same step and ticket; an end with no start
+# counts from the line before it. render prints markdown: a `## Run log` heading, the total, and a `<details>` table
+# `Time (UTC) | Ticket | Step | Took | Result | Tokens` (with --ticket: only that ticket's rows, no Ticket column, its
+# heading `Run log for <ticket>`); a step still open shows `running` and no duration. post replaces the section on
+# every call (implement posts at each ticket's end and at the hand-back, so a run cut off midway still leaves its log),
+# through issue-body.sh --append-section; post-ticket adds one comment (at the ticket's close or deferral).
+# Tests set RUN_LOG_NOW to an epoch second to fix the clock, RUN_LOG_ISSUE_BODY to stand in for issue-body.sh.
+#
+# Exit codes: 0 ok, 1 error (no log file to render, a GitHub write failed), 2 bad arguments.
+set -uo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+usage() { sed -n '9,13p' "$0" | sed 's/^# //' >&2; exit 2; }
+
+file="${OPTIVEM_RUN_LOG:-}" ticket="-" args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --file) [ $# -ge 2 ] || usage; file="$2"; shift 2 ;;
+    --ticket) [ $# -ge 2 ] || usage; ticket="$2"; shift 2 ;;
+    -h|--help) usage ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+[ ${#args[@]} -gt 0 ] || usage
+[ -n "$file" ] || { echo "run-log: no log file (--file or OPTIVEM_RUN_LOG)" >&2; exit 2; }
+cmd="${args[0]}"
+now() { echo "${RUN_LOG_NOW:-$(date +%s)}"; }
+clean() { printf '%s' "$1" | tr '\t\r\n' '   '; }
+
+render() { # <ticket filter or ->
+  [ -f "$file" ] || { echo "run-log: no log at $file" >&2; return 1; }
+  awk -F'\t' -v want="$1" -v now="$(now)" '
+    function took(s,   h, m) { if (s < 0) s = 0; h = int(s / 3600); m = int((s % 3600) / 60); s = s % 60
+      if (h > 0) return sprintf("%dh %02dm", h, m); if (m > 0) return sprintf("%dm %02ds", m, s); return s "s" }
+    function hhmm(t) { t = t % 86400; return sprintf("%02d:%02d", int(t / 3600), int((t % 3600) / 60)) }
+    {
+      if (want != "-" && $3 != want) { last = $1; next }
+      if ($2 == "start") { n++; at[n] = $1; tk[n] = $3; st[n] = $4; done[n] = 0; open[$3 SUBSEP $4] = open[$3 SUBSEP $4] " " n }
+      else if ($2 == "end") {
+        k = $3 SUBSEP $4; i = 0
+        if (open[k] != "") { c = split(open[k], ids, " "); i = ids[c]; sub(/ [0-9]+$/, "", open[k]) }
+        else { n++; i = n; at[i] = (last != "" ? last : $1); tk[i] = $3; st[i] = $4 }
+        done[i] = 1; dur[i] = $1 - at[i]; res[i] = $5; tok[i] = $6
+      }
+      last = $1
+      if (first == "" || $1 < first) first = $1
+      if ($1 > end) end = $1
+    }
+    END {
+      if (n == 0) { print (want == "-" ? "## Run log" : "Run log for " want); print ""; print "No steps logged."; exit }
+      running = 0; for (i = 1; i <= n; i++) if (!done[i]) running++
+      print (want == "-" ? "## Run log" : "Run log for " want); print ""
+      line = n " steps, " took(end - first) " from the first to the last line"
+      if (running) line = line ", " running " still running"
+      print line; print ""
+      print "<details><summary>Steps</summary>"; print ""
+      if (want == "-") { print "| Time (UTC) | Ticket | Step | Took | Result | Tokens |"; print "|---|---|---|---|---|---|" }
+      else { print "| Time (UTC) | Step | Took | Result | Tokens |"; print "|---|---|---|---|---|" }
+      for (i = 1; i <= n; i++) {
+        d = done[i] ? took(dur[i]) : "running"; r = done[i] ? res[i] : ""; t = done[i] ? tok[i] : ""
+        if (want == "-") printf "| %s | %s | %s | %s | %s | %s |\n", hhmm(at[i]), (tk[i] == "-" ? "" : tk[i]), st[i], d, r, t
+        else printf "| %s | %s | %s | %s | %s |\n", hhmm(at[i]), st[i], d, r, t
+      }
+      print ""; print "</details>"
+    }' "$file"
+}
+
+case "$cmd" in
+  start)
+    [ ${#args[@]} -eq 2 ] || usage
+    mkdir -p "$(dirname "$file")"
+    printf '%s\tstart\t%s\t%s\t\t\n' "$(now)" "$(clean "$ticket")" "$(clean "${args[1]}")" >> "$file" ;;
+  end)
+    [ ${#args[@]} -ge 3 ] && [ ${#args[@]} -le 4 ] || usage
+    tokens="${args[3]:-}"
+    case "$tokens" in ''|*[!0-9]*) [ -z "$tokens" ] || { echo "run-log: tokens must be a number: $tokens" >&2; exit 2; } ;; esac
+    mkdir -p "$(dirname "$file")"
+    printf '%s\tend\t%s\t%s\t%s\t%s\n' "$(now)" "$(clean "$ticket")" "$(clean "${args[1]}")" "$(clean "${args[2]}")" "$tokens" >> "$file" ;;
+  render)
+    [ ${#args[@]} -eq 1 ] || usage
+    render "$ticket" ;;
+  post)
+    [ ${#args[@]} -eq 2 ] || usage
+    sec="$(mktemp)"; trap 'rm -f "$sec"' EXIT
+    render - > "$sec" || exit 1
+    bash "${RUN_LOG_ISSUE_BODY:-$here/issue-body.sh}" "${args[1]}" --append-section "$sec" >/dev/null || { echo "run-log: could not write the run log to ${args[1]}" >&2; exit 1; }
+    echo "posted: ${args[1]}" ;;
+  post-ticket)
+    [ ${#args[@]} -eq 2 ] || usage
+    ref="${args[1]}"; repo="${ref%#*}" num="${ref##*#}"
+    case "$ref" in */*#*) ;; *) echo "run-log: ticket must be owner/repo#N: $ref" >&2; exit 2 ;; esac
+    body="$(render "$ref")" || exit 1
+    gh api "repos/$repo/issues/$num/comments" -f "body=$body" >/dev/null || { echo "run-log: could not comment on $ref" >&2; exit 1; }
+    echo "posted: $ref" ;;
+  *) usage ;;
+esac

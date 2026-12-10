@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Tests for scripts/run-log.sh (optivem/claude-skills#631): lines appended, durations computed, an open step shown as
+# running, the per-ticket part, and posting (the run ticket's section via a stand-in issue-body.sh, the ticket comment
+# via a stubbed gh). No network. Run: bash scripts/tests/run-log.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+ok() { if [ "$2" = 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
+has() { if grep -qF -- "$2" <<<"$3"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1 (lacks: $2)"; printf '%s\n' "$3" | sed 's/^/  | /'; fi; }
+hasnt() { if grep -qF -- "$2" <<<"$3"; then fail=$((fail + 1)); echo "FAIL: $1 (has: $2)"; else pass=$((pass + 1)); fi; }
+log="$tmp/run/run-log.tsv"
+rl() { bash "$scripts/run-log.sh" --file "$log" "$@"; }
+
+# 09:00:00 UTC on some day
+t0=$(( 20000 * 86400 + 9 * 3600 ))
+RUN_LOG_NOW=$t0 rl start pull; ok "start appends" $?
+RUN_LOG_NOW=$((t0 + 5)) rl end pull "3 clones up to date"
+RUN_LOG_NOW=$((t0 + 5)) rl start sonar
+RUN_LOG_NOW=$((t0 + 245)) rl end sonar "21 projects, nothing filed, 140 already tracked"
+RUN_LOG_NOW=$((t0 + 300)) rl start worker --ticket o/r#5
+RUN_LOG_NOW=$((t0 + 300)) rl start worker --ticket o/r#6
+RUN_LOG_NOW=$((t0 + 300 + 3725)) rl end worker "done abc1234" 84000 --ticket o/r#5
+RUN_LOG_NOW=$((t0 + 4100)) rl start gate --ticket o/r#5
+RUN_LOG_NOW=$((t0 + 4130)) rl end gate "pass" --ticket o/r#5
+
+ok "one line per start and end" "$([ "$(wc -l < "$log")" -eq 9 ] && echo 0 || echo 1)"
+has "a line is tab-separated" "$(printf '%s\tend\to/r#5\tworker\tdone abc1234\t84000' $((t0 + 4025)))" "$(cat "$log")"
+
+out="$(RUN_LOG_NOW=$((t0 + 4200)) rl render)"; ok "render exits 0" $?
+has "heading" "## Run log" "$out"
+has "summary: steps, span, running" "5 steps, 1h 08m from the first to the last line, 1 still running" "$out"
+has "details table" "<details><summary>Steps</summary>" "$out"
+has "header" "| Time (UTC) | Ticket | Step | Took | Result | Tokens |" "$out"
+has "seconds" "| 09:00 |  | pull | 5s | 3 clones up to date |  |" "$out"
+has "minutes" "| 09:00 |  | sonar | 4m 00s | 21 projects, nothing filed, 140 already tracked |  |" "$out"
+has "hours, ticket, tokens" "| 09:05 | o/r#5 | worker | 1h 02m | done abc1234 | 84000 |" "$out"
+has "an open step is running" "| 09:05 | o/r#6 | worker | running |  |  |" "$out"
+
+one="$(rl render --ticket o/r#5)"
+has "ticket part: heading" "Run log for o/r#5" "$one"
+has "ticket part: no ticket column" "| Time (UTC) | Step | Took | Result | Tokens |" "$one"
+has "ticket part: its gate" "| 10:08 | gate | 30s | pass |  |" "$one"
+hasnt "ticket part: no other ticket" "running" "$one"
+hasnt "ticket part: no run-wide step" "sonar" "$one"
+
+# an end of a step started twice closes the newest start; tabs in a result are flattened
+RUN_LOG_NOW=$((t0 + 5000)) rl start review --ticket o/r#5
+RUN_LOG_NOW=$((t0 + 5060)) rl end review "$(printf 'ok\twith tab')" --ticket o/r#5
+has "a tab in a result is flattened" "| review | 1m 00s | ok with tab |" "$(rl render --ticket o/r#5)"
+
+rl end gate pass notanumber >/dev/null 2>&1; ok "tokens must be a number (exit 2)" "$([ $? -eq 2 ] && echo 0 || echo 1)"
+bash "$scripts/run-log.sh" render >/dev/null 2>&1; ok "no log file named: exit 2" "$([ $? -eq 2 ] && echo 0 || echo 1)"
+bash "$scripts/run-log.sh" --file "$tmp/none.tsv" render >/dev/null 2>&1; ok "a missing log: exit 1" "$([ $? -eq 1 ] && echo 0 || echo 1)"
+OPTIVEM_RUN_LOG="$log" bash "$scripts/run-log.sh" render >/dev/null; ok "OPTIVEM_RUN_LOG names the file" $?
+
+# post: the full log goes to the run ticket as its `## Run log` section
+cat > "$tmp/issue-body.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" > "$STUB/args"; cp "$3" "$STUB/section"; echo "recorded: $1"
+SH
+export STUB="$tmp"
+got="$(RUN_LOG_ISSUE_BODY="$tmp/issue-body.sh" rl post o/home#9)"; ok "post exits 0" $?
+has "post says where" "posted: o/home#9" "$got"
+has "post replaces the section through issue-body.sh" "o/home#9 --append-section" "$(cat "$tmp/args")"
+has "the section starts with its heading" "## Run log" "$(head -n1 "$tmp/section")"
+has "the section holds the table" "| o/r#5 | worker | 1h 02m | done abc1234 | 84000 |" "$(cat "$tmp/section")"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/fail.sh"
+RUN_LOG_ISSUE_BODY="$tmp/fail.sh" rl post o/home#9 >/dev/null 2>&1; ok "a failed write: exit 1" "$([ $? -eq 1 ] && echo 0 || echo 1)"
+
+# post-ticket: the ticket's own part as a comment on it
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$2" > "$STUB/ghpath"; for a in "$@"; do case "$a" in body=*) printf '%s' "${a#body=}" > "$STUB/ghbody" ;; esac; done
+SH
+chmod +x "$tmp/bin/gh"
+got="$(PATH="$tmp/bin:$PATH" rl post-ticket o/r#5)"; ok "post-ticket exits 0" $?
+has "post-ticket comments on the ticket" "repos/o/r/issues/5/comments" "$(cat "$tmp/ghpath")"
+has "the comment is the ticket's part" "Run log for o/r#5" "$(cat "$tmp/ghbody")"
+hasnt "the comment has no other ticket" "o/r#6" "$(cat "$tmp/ghbody")"
+rl post-ticket 5 >/dev/null 2>&1; ok "post-ticket needs owner/repo#N (exit 2)" "$([ $? -eq 2 ] && echo 0 || echo 1)"
+
+echo "run-log: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
