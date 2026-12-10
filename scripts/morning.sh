@@ -27,7 +27,11 @@
 #   implement args  passed on, e.g. --workspace or --repo api; OPTIVEM_RUN=script is always set
 #
 # Runs: claude -p "/optivem:implement <args>" --permission-mode auto [--permission-prompts none]
-#       --max-turns N --max-budget-usd X
+#       --max-turns N --max-budget-usd X --output-format json
+# Cost (optivem/claude-skills#412): each cycle's actual cost (total_cost_usd) and tokens (usage: input, output and
+# cache tokens) from the JSON result go into its log, onto its `cycle ... finished` line and, once the cycle named
+# its tracking issue, into a comment there; the last line sums the run (`run cost: $X over N cycles, ~$Y per ticket`,
+# per ticket over the tracking issue's ticked lines). The log keeps the result text, so the outcome lines read as before.
 # Between cycles, in the plugin's own repo (optivem/claude-skills), the installed plugin is updated to main's version
 # (version.sh update) only when `claude plugin validate .` passes there, so the next cycle runs the new skills.
 # --permission-prompts none (Claude Code v2.1.259+) denies any call that would prompt; it is added when this
@@ -90,7 +94,7 @@ export OPTIVEM_RUN=script   # tells implement a script started the run (optivem/
 # wait for them however long they take: --max-budget-usd and --max-turns bound the cycle (optivem/claude-skills#419)
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 prompt="/optivem:implement${args[*]:+ ${args[*]}}"
-cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget")
+cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget" --output-format json)
 if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
 
 # Which plugin version the cycles run (optivem/claude-skills#168); never stops the run.
@@ -194,7 +198,26 @@ update_plugin() {
 }
 gate_sh="${OPTIVEM_GATE_SH:-$here/gate.sh}"   # a stub in scripts/tests/morning.test.sh
 
+# A cycle's JSON result (optivem/claude-skills#412): $1 the JSON file, $2 the log. Appends the result text to the log
+# (anything that is not a JSON object: as it is) and sets cost (dollars, 2 decimals) and tokens; empty when not given.
+read_result() {
+  cost="" tokens=""
+  if jq -e 'type == "object"' "$1" >/dev/null 2>&1; then
+    jq -r '.result // empty' "$1" | tr -d '\r' >>"$2"
+    cost="$(jq -r '.total_cost_usd // empty | tostring' "$1" 2>/dev/null | tr -d '\r')"
+    if [[ "$cost" =~ ^[0-9]+(\.[0-9]+)?([eE]-?[0-9]+)?$ ]]; then cost="$(awk -v c="$cost" 'BEGIN { printf "%.2f", c }')"; else cost=""; fi
+    tokens="$(jq -r '.usage // empty | [.input_tokens, .output_tokens, .cache_creation_input_tokens, .cache_read_input_tokens]
+      | map(. // 0) | add | tostring' "$1" 2>/dev/null | tr -d '\r')"
+    [[ "$tokens" =~ ^[0-9]+$ ]] || tokens=""
+  else
+    cat "$1" >>"$2"
+  fi
+}
+run_cost=0 costed=0
+
 mkdir -p "$logdir"
+res="$(mktemp "${TMPDIR:-/tmp}/optivem-cycle-XXXXXX")" || exit 1
+trap 'rm -f "$res"' EXIT
 rc=0 n=0 outcome="" stop="" log="$logdir/implement-$(date +%Y-%m-%d-%H%M%S)-c0.log"
 while $watch || [ "$n" -lt "$cycles" ]; do
   if $watch; then stop="$(watch_stop)"; [ -z "$stop" ] || break; fi
@@ -203,14 +226,25 @@ while $watch || [ "$n" -lt "$cycles" ]; do
   log="$logdir/implement-$(date +%Y-%m-%d-%H%M%S)-c$n.log"
   { echo "# $(date -Iseconds) in $(pwd), cycle $n $of"; printf '# %q ' "${cmd[@]}"; echo; } >"$log"
   rc=0
-  "${cmd[@]}" </dev/null >>"$log" 2>&1 || rc=$?
+  "${cmd[@]}" </dev/null >"$res" 2>>"$log" || rc=$?
+  read_result "$res" "$log"
   outcome="$(grep -oE 'optivem-cycle: *(continue|done|no-progress)' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
   # The run names its tracking issue (optivem/claude-skills#156); an explicit --tracking wins.
   seen="$(grep -oE 'optivem-tracking: *[^/[:space:]]+/[^#[:space:]]+#[0-9]+' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
   if [ -n "$seen" ] && ! $tracking_given; then tracking="$seen"; fi
-  add_spent "$budget"
-  echo "# $(date -Iseconds) exit $rc, outcome ${outcome:-none}" >>"$log"
-  echo "optivem: cycle $n $of finished (exit $rc, outcome ${outcome:-none}); log: $log"
+  # The day's spend (watch mode) counts the actual cost; unknown: the cycle's whole budget.
+  add_spent "${cost:-$budget}"
+  if [ -n "$cost" ]; then spend="cost \$$cost${tokens:+, $tokens tokens}"; else spend="cost unknown${tokens:+, $tokens tokens}"; fi
+  if [ -n "$cost" ]; then
+    run_cost="$(awk -v a="$run_cost" -v b="$cost" 'BEGIN { printf "%.2f", a + b }')" costed=$((costed + 1))
+  fi
+  echo "# $(date -Iseconds) exit $rc, outcome ${outcome:-none}, $spend" >>"$log"
+  echo "optivem: cycle $n $of finished (exit $rc, outcome ${outcome:-none}, $spend); log: $log"
+  if [ -n "$tracking" ]; then
+    gh api -X POST "repos/${tracking%#*}/issues/${tracking##*#}/comments" \
+      -f body="Cycle $n: outcome ${outcome:-none}, exit $rc, $spend (run so far: \$$run_cost over $costed costed cycle(s)). Log: $log" \
+      >/dev/null 2>>"$log" || echo "optivem: could not post cycle $n's cost on $tracking (see $log)"
+  fi
   if $watch && [ "$rc" -eq 0 ] && [ "$outcome" = done ]; then
     # The ready queue is empty: re-check it with a script (no model tokens) until a ticket is ready.
     update_plugin
@@ -238,5 +272,16 @@ elif ! $watch && [ "$outcome" = continue ] && [ "$n" -ge "$cycles" ]; then
 elif [ "$outcome" = no-progress ]; then
   echo "optivem: stopped on no-progress; work is left for the next run"
   notify "cycle $n $of closed nothing (optivem-cycle: no-progress)" "$log"
+fi
+# The run's total (optivem/claude-skills#412), per ticket over the tracking issue's ticked lines when it has any.
+if [ "$n" -gt 0 ]; then
+  per="" done_n=""
+  if [ -n "$tracking" ] && [ "$costed" -gt 0 ]; then
+    done_n="$(gh api "repos/${tracking%#*}/issues/${tracking##*#}" --jq '.body // ""' 2>/dev/null | tr -d '\r' \
+      | grep -cE '^[[:space:]]*- \[[xX]\]' || true)"
+    [[ "$done_n" =~ ^[1-9][0-9]*$ ]] && per=", ~\$$(awk -v a="$run_cost" -v b="$done_n" 'BEGIN { printf "%.2f", a / b }') per ticket ($done_n done on $tracking)"
+  fi
+  unk=$((n - costed))
+  echo "optivem: run cost: \$$run_cost over $n cycle(s)${per}$([ "$unk" -eq 0 ] || echo "; $unk cycle(s) gave no cost")"
 fi
 exit "$rc"

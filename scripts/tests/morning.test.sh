@@ -17,7 +17,11 @@ cat > "$tmp/bin/claude" <<'SH'
 case "${1:-} ${2:-}" in
   "--help "*) echo "  --permission-prompts <target>" ;;
   "-p /optivem:implement"*) printf '%s|%s
-' "$2" "${OPTIVEM_RUN:-}" > "$STUB_DIR/prompt"; echo "summary"; [ -z "${STUB_TRACKING:-}" ] || echo "optivem-tracking: $STUB_TRACKING"; echo "optivem-cycle: $STUB_OUTCOME" ;;
+' "$2" "${OPTIVEM_RUN:-}" > "$STUB_DIR/prompt"
+    text="$(echo "summary"; [ -z "${STUB_TRACKING:-}" ] || echo "optivem-tracking: $STUB_TRACKING"; echo "optivem-cycle: $STUB_OUTCOME")"
+    if [ -n "${STUB_RAW:-}" ] || [[ " $* " != *" --output-format json "* ]]; then printf '%s\n' "$text"
+    else jq -cn --arg r "$text" '{type: "result", result: $r, total_cost_usd: 1.23456,
+      usage: {input_tokens: 1000, output_tokens: 200, cache_creation_input_tokens: 30, cache_read_input_tokens: 4000}}'; fi ;;
   "-p "*) printf '%s\n' "$2" >> "$STUB_DIR/push" ;;
 esac
 SH
@@ -31,7 +35,7 @@ case "$args" in
   *"repos/o/none/issues?state=open"*) ;;
   *"-X POST repos/o/r/issues/"*"/comments"*)
     n="${args#*repos/o/r/issues/}"; n="${n%%/*}"
-    while [ $# -gt 0 ]; do [ "$1" = -f ] && { printf '%s\n' "${2#body=}" > "$STUB_DIR/comment-$n"; shift; }; shift; done ;;
+    while [ $# -gt 0 ]; do [ "$1" = -f ] && { printf '%s\n' "${2#body=}" > "$STUB_DIR/comment-$n"; printf '%s\n' "${2#body=}" >> "$STUB_DIR/all-$n"; shift; }; shift; done ;;
   *"repos/o/r/issues/"*) printf '%s\n' "Last audit: never" "- [x] o/r#1 Done one" "- [ ] o/r#2 Left two" "  - [ ] o/r#3 Left three" ;;
   *) echo "gh stub: unexpected: $args" >&2; exit 1 ;;
 esac
@@ -151,8 +155,8 @@ export OPTIVEM_GATE_SH="$tmp/bin/gate"
 watch_reset() { rm -f "$STUB_DIR/sleep" "$STUB_DIR/gate-calls"; printf '%s\n' "$@" > "$STUB_DIR/gate"; }
 
 case="--watch: waits on an empty queue, re-checks, stops at the daily cap"
-settings '"dailyBudgetUsd": 50, "watchWaitMinutes": 3'; watch_reset 1 3 0; run done --watch
-ok "two cycles ran (cap 50, 25 a cycle)" "$(grep -c 'cycle [12] (watch) finished' <<<"$out" | grep -qx 2 && ! grep -q 'cycle 3' <<<"$out"; echo $?)"
+settings '"dailyBudgetUsd": 50, "watchWaitMinutes": 3'; watch_reset 1 3 0; STUB_RAW=1 run done --watch
+ok "two cycles ran (cap 50, no cost given: 25 a cycle)" "$(grep -c 'cycle [12] (watch) finished' <<<"$out" | grep -qx 2 && ! grep -q 'cycle 3' <<<"$out"; echo $?)"
 ok "waited 3 times, 180 s each" "$(grep -c '^180$' "$STUB_DIR/sleep" | grep -qx 3; echo $?)"
 ok "queue checked by the script, not claude" "$(grep -c '^implement -C \.$' "$STUB_DIR/gate-calls" | grep -qx 3; echo $?)"
 ok "a queue it can't read is not read as empty or ready" "$(grep -q 'could not read the ready queue (exit 3' <<<"$out"; echo $?)"
@@ -174,6 +178,21 @@ out="$(bash "$scripts/morning.sh" -C "$repo" --watch --once 2>&1)"; ok "--watch 
 out="$(bash "$scripts/morning.sh" -C "$repo" --until 07:00 2>&1)"; ok "--until without --watch refused" "$([ $? -eq 2 ]; echo $?)"
 settings; run done --watch --dry-run
 ok "dry run names the watch loop" "$(grep -q '^# watch: cycles until the daily cap (100 USD)' <<<"$out"; echo $?)"
+
+case="cycle cost (optivem/claude-skills#412)"
+unset OPTIVEM_GATE_SH
+rm -f "$STUB_DIR"/all-*; settings; STUB_TRACKING=o/r#55 run continue
+ok "cost and tokens on the cycle line" "$(grep -q 'cycle 1 of up to 2 finished (exit 0, outcome continue, cost \$1.23, 5230 tokens)' <<<"$out"; echo $?)"
+log1="$(sed -n 's/.*cycle 1 of up to 2 finished.*; log: //p' <<<"$out")"
+ok "cost in the log" "$(grep -q 'outcome continue, cost \$1.23, 5230 tokens' "$log1"; echo $?)"
+ok "the log keeps the result text" "$(grep -qx 'optivem-cycle: continue' "$log1"; echo $?)"
+ok "each cycle's cost commented on the tracking issue" "$(grep -c '^Cycle [12]: outcome continue, exit 0, cost \$1.23, 5230 tokens' "$STUB_DIR/all-55" | grep -qx 2; echo $?)"
+ok "running total in the comment" "$(grep -q 'run so far: \$2.46 over 2 costed' "$STUB_DIR/all-55"; echo $?)"
+ok "run total and per ticket (1 ticked line)" "$(grep -qx 'optivem: run cost: \$2.46 over 2 cycle(s), ~\$2.46 per ticket (1 done on o/r#55)' <<<"$out"; echo $?)"
+settings; STUB_RAW=1 run done --once
+ok "no JSON (an old claude): cost unknown" "$(grep -q 'outcome done, cost unknown)' <<<"$out" && grep -qx 'optivem: run cost: \$0 over 1 cycle(s); 1 cycle(s) gave no cost' <<<"$out"; echo $?)"
+settings '"dailyBudgetUsd": 2'; export OPTIVEM_GATE_SH="$tmp/bin/gate"; watch_reset 0; run done --watch
+ok "watch: the daily cap counts the actual cost" "$(grep -c 'cycle [12] (watch) finished' <<<"$out" | grep -qx 2 && grep -q 'daily cap (spent 2.46 of 2 USD' <<<"$out"; echo $?)"
 
 echo "morning: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
