@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Get work off the board - red pipelines first, then implement, verify and commit each ready ticket (lanes in parallel), asking nothing, and close what is done. /optivem:refine readies tickets. Takes refs, a filter, --workspace or nothing.
-argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--loop] [--top <N>]"
+argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--loop] [--top <N>] [--pipelines --repo <name>]"
 disable-model-invocation: true
 ---
 
