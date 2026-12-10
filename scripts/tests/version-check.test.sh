@@ -2,7 +2,8 @@
 # Tests for `version.sh --check` in a stale session (optivem/claude-skills#476), with a stubbed `curl` (on PATH) and a
 # plugin cache copy in a temp dir: the line tells the user to run /optivem:update and /reload-plugins, and when a newer
 # copy is already installed but not loaded, it names that copy and says only /reload-plugins is missing (plus the
-# update when that copy is not the latest); silent when current. No network.
+# update when that copy is not the latest); silent when current. Exit 3 when stale, 0 when current, offline or pinned
+# (optivem/claude-skills#639). No network.
 # Run: bash scripts/tests/version-check.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,6 +44,25 @@ check "the latest already installed: names it ($out)" \
 on_disk 2.11.2
 out="$(run 2.11.2)"
 check "current: silent ($out)" '[ -z "$out" ]'
+
+# The stop (optivem/claude-skills#639): exit 3 with the line when stale, so a skill that changes things stops on it;
+# exit 0 and no line when current; offline never stops; a pinned version (pluginAutoUpdate false) only warns.
+rc_run() { rm -f "$TMPDIR"/optivem-version-*; out="$(LATEST="$1" bash "$copy/scripts/version.sh" --check 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}")"; rc=$?; }
+on_disk 2.11.2; rc_run 2.13.0
+check "stale: exit 3 with one line (rc=$rc)" '[ "$rc" = 3 ] && [ "$(grep -c . <<<"$out")" = 1 ]'
+on_disk 2.11.2; rc_run 2.11.2
+check "current: exit 0, no line (rc=$rc, out=$out)" '[ "$rc" = 0 ] && [ -z "$out" ]'
+on_disk 2.11.2; rc_run ""
+check "offline: exit 0, no line, never a stop (rc=$rc, out=$out)" '[ "$rc" = 0 ] && [ -z "$out" ]'
+on_disk 2.12.1; rc_run ""
+check "offline, a newer copy installed: exit 3, names both (rc=$rc, out=$out)" \
+  '[ "$rc" = 3 ] && [[ "$out" == "optivem plugin 2.11.2 is loaded (2.12.1 installed): a newer copy is installed. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again." ]]'
+on_disk 2.11.2; printf '{"pluginAutoUpdate": false}\n' > "$HOME/.claude/optivem.json"; rc_run 2.13.0
+check "pinned (pluginAutoUpdate false), nothing newer installed: a warning, exit 0 (rc=$rc, out=$out)" \
+  '[ "$rc" = 0 ] && [[ "$out" == *"a newer version is out, the latest is 2.13.0 on main."*"Not a stop"* ]]'
+on_disk 2.12.1; rc_run 2.13.0
+check "pinned, a newer copy installed: still a stop (rc=$rc)" '[ "$rc" = 3 ]'
+rm -f "$HOME/.claude/optivem.json"
 
 echo "version-check: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
