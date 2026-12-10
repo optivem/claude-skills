@@ -31,7 +31,7 @@ fi
 
 # Every label must map before anything is written.
 while IFS= read -r l; do
-  [ -n "$(native_of "$l")" ] || { echo "label '$l' of $repo has no native status (Backlog, Todo, In progress, In review, Done): rename or delete it, then run /optivem:migrate again" >&2; exit 3; }
+  [ -n "$(native_of "$l")" ] || { echo "label '$l' of $repo has no native status (Backlog, Todo, In progress, In review, Done): rename or delete it, then run /optivem:setup again" >&2; exit 3; }
 done <<<"$labels"
 while IFS= read -r l; do
   st="$(native_of "$l")"

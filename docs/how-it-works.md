@@ -47,7 +47,7 @@ Other git commands (`status`, `log`, `diff`, `fetch`, `add`, `rebase --continue`
 
 A second `SessionStart` hook (`scripts/session-rules.sh`) loads the plugin's general working rules into every session (`hooks/session-rules.md`, about 300 tokens): fail fast, keep TODOs, no hardcoded local paths, mark a recommended option, cheaper tool first, issues not plan files, gh for remote work and sparing API calls. A repo's own `CLAUDE.md` wins where it differs. The rest of the general rules live where they apply: the guards above, the skills, and the version bump in `/optivem:implement` (optivem/claude-skills#471).
 
-A third `SessionStart` hook (`scripts/migrate.sh --hook`) says in one line when the current repo has a pending one-time migration between plugin versions ("run /optivem:migrate"); it never applies one. It checks the live state (labels, settings keys), at most once a day once nothing is pending.
+A third `SessionStart` hook (`scripts/migrate.sh --hook`) says in one line when the current repo has a pending one-time migration between plugin versions ("run /optivem:setup"); it never applies one. It checks the live state (labels, settings keys), at most once a day once nothing is pending.
 
 A `PermissionDenied` hook (`scripts/record-denial.sh`) records each call that auto mode's classifier denies (not your own denials or deny rules) as one line in `<repo>/.git/optivem-denied.log` (outside a repo: `~/.claude/optivem-denied.log`): time, tool, the command or path, and the reason. It does not ask for a retry, so the denial stands; an unattended `/optivem:implement` run reads the log after each ticket, marks that ticket stuck with the denial in its comment and **Needs your attention**, and carries on. Claude Code documents this event for hooks in general; plugin hooks use the same schema, but plugin support for it is not stated explicitly.
 
@@ -145,7 +145,7 @@ stateDiagram-v2
     state "In review" as InReview
 ```
 
-Labels sit beside the status, not in the flow: `decision` (settled in `/optivem:refine`'s single queue), `human` (closed in `/optivem:unblock`), `deferred` (your choice to postpone it, set only by you; never worked), `stuck` (implement tried and couldn't; `/optivem:refine` takes it) and `spike`. They describe the kind of ticket, not its place in the flow, and GitHub's statuses can't be extended. Repos that used `status: <role>` labels or the `statusSource` / `statuses` settings before: run `/optivem:migrate`. To defer a ticket for good, close it as not planned (`/optivem:triage` offers *Defer permanently* when it asks about a ticket); reopen it to bring it back.
+Labels sit beside the status, not in the flow: `decision` (settled in `/optivem:refine`'s single queue), `human` (closed in `/optivem:unblock`), `deferred` (your choice to postpone it, set only by you; never worked), `stuck` (implement tried and couldn't; `/optivem:refine` takes it) and `spike`. They describe the kind of ticket, not its place in the flow, and GitHub's statuses can't be extended. Repos that used `status: <role>` labels or the `statusSource` / `statuses` settings before: run `/optivem:setup`. To defer a ticket for good, close it as not planned (`/optivem:triage` offers *Defer permanently* when it asks about a ticket); reopen it to bring it back.
 
 ## Rank and priority
 

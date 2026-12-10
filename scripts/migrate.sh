@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time migrations between plugin versions (optivem/claude-skills#258): /optivem:migrate and /optivem:setup run it.
+# One-time migrations between plugin versions (optivem/claude-skills#258): /optivem:setup runs it (optivem/claude-skills#673).
 # Usage: migrate.sh [list | show [<name>] | apply [<name>] | --hook] [-C <dir>] [--workspace] [--repo <x>]...
 #   Scope: the current repo (-C <dir>, default .); --workspace or --repo <x>: as scope.sh resolves them.
 #   list   one line per repo and migration: `pending <owner/repo> <name>: <what is left>`, `done <owner/repo> <name>` or
@@ -8,7 +8,7 @@
 #   apply  applies each pending migration (or only <name>), then checks the live state again: `applied <owner/repo> <name>`
 #          or `failed <owner/repo> <name>: <what is still left>`; a migration that is not pending is a no-op.
 #   --hook the SessionStart FYI (never applies anything): when the current repo has a pending migration, one hook JSON line
-#          ("run /optivem:migrate"); silent otherwise, outside a repo, or within a day of a check that found nothing
+#          ("run /optivem:setup"); silent otherwise, outside a repo, or within a day of a check that found nothing
 #          (stamp `.git/optivem-migrate.stamp`). Always exits 0.
 # A migration is a script `scripts/migrations/<NNN>-<name>.sh` (run in name order; OPTIVEM_MIGRATIONS_DIR overrides the
 # folder for tests), called as `bash <file> check|show|apply <owner/repo> <clone>` with OPTIVEM_USER_SETTINGS set to the
@@ -92,7 +92,7 @@ if [ "$cmd" = --hook ]; then
     case "$state" in pending) names+=("$(basename "$f" .sh)") ;; error) errors=1 ;; esac
   done
   if [ "${#names[@]}" -gt 0 ]; then
-    msg="optivem: ${#names[@]} migration(s) pending for $slug ($(IFS=,; echo "${names[*]}" | sed 's/,/, /g')): run /optivem:migrate to see and apply them."
+    msg="optivem: ${#names[@]} migration(s) pending for $slug ($(IFS=,; echo "${names[*]}" | sed 's/,/, /g')): run /optivem:setup to see and apply them."
     jq -cn --arg m "$msg" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}'
   elif [ "$errors" -eq 0 ]; then
     date +%s > "$stamp" 2>/dev/null

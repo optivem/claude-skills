@@ -28,15 +28,15 @@ ok "names the unknown key" "$(grep -q 'unknown key "nope"' <<<"$err"; echo $?)"
 case=removed-statuses
 run '{"statuses":{"inReview":"In Review"},"statusSource":"labels"}'
 ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
-ok "statuses: says removed, names /optivem:migrate (optivem/claude-skills#259)" "$(grep -q '^\$\.statuses: removed.*native.*/optivem:migrate' <<<"$err"; echo $?)"
-ok "statusSource: says removed, names /optivem:migrate" "$(grep -q '^\$\.statusSource: removed.*native.*/optivem:migrate' <<<"$err"; echo $?)"
+ok "statuses: says removed, names /optivem:setup (optivem/claude-skills#259)" "$(grep -q '^\$\.statuses: removed.*native.*/optivem:setup' <<<"$err"; echo $?)"
+ok "statusSource: says removed, names /optivem:setup" "$(grep -q '^\$\.statusSource: removed.*native.*/optivem:setup' <<<"$err"; echo $?)"
 ok "not reported as unknown" "$(grep -q 'unknown key' <<<"$err"; [ $? -ne 0 ]; echo $?)"
 
 case=removed-boards
 run '{"repoBoard":"none","dependencyBoard":29}'
 ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
-ok "repoBoard: says removed (optivem/claude-skills#281)" "$(grep -q '^\$\.repoBoard: removed.*no GitHub project.*/optivem:migrate' <<<"$err"; echo $?)"
-ok "dependencyBoard: says removed" "$(grep -q '^\$\.dependencyBoard: removed.*no GitHub project.*/optivem:migrate' <<<"$err"; echo $?)"
+ok "repoBoard: says removed (optivem/claude-skills#281)" "$(grep -q '^\$\.repoBoard: removed.*no GitHub project.*/optivem:setup' <<<"$err"; echo $?)"
+ok "dependencyBoard: says removed" "$(grep -q '^\$\.dependencyBoard: removed.*no GitHub project.*/optivem:setup' <<<"$err"; echo $?)"
 ok "not reported as unknown" "$(grep -q 'unknown key' <<<"$err"; [ $? -ne 0 ]; echo $?)"
 
 case=removed-strategyRepo

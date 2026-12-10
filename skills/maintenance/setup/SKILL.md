@@ -37,7 +37,7 @@ bash "$S/config.sh" "<repo-dir>"
 
 Show which of `~/.claude/optivem.json` and `<repo>/.claude/optivem.json` exist, and the effective settings. If both files exist, no migration is pending (below) and nothing below suggests a change, say so and stop.
 
-**Pending migrations** (optivem/claude-skills#258): `bash "$S/migrate.sh" list -C "<repo-dir>"` (a `pending=<n>` last line). With any pending, run `bash "$S/migrate.sh" show -C "<repo-dir>"` and list what it would change in the confirm message (step 4); on yes, step 5 applies it first, before writing any settings file: `bash "$S/migrate.sh" apply -C "<repo-dir>"` (`applied` / `failed` lines; report a `failed` or `error` line under **Needs your attention**). `/optivem:migrate` stays the command of its own for the same thing.
+**Pending migrations** (optivem/claude-skills#258): `bash "$S/migrate.sh" list -C "<repo-dir>"` (a `pending=<n>` last line). With any pending, run `bash "$S/migrate.sh" show -C "<repo-dir>"` and list what it would change in the confirm message (step 4); on yes, step 5 applies it first, before writing any settings file: `bash "$S/migrate.sh" apply -C "<repo-dir>"` (`applied` / `failed` lines; report a `failed` or `error` line under **Needs your attention**). Setup is the only command that applies migrations (optivem/claude-skills#673): each migration checks the live state, so a run on another computer, or again, is a no-op for one already applied. A repo settings file a migration changed is committed with that repo's other setup files (one commit per repo).
 
 ## 3. Work out values
 

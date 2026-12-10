@@ -13,10 +13,10 @@ if [ "${1:-}" = "--validate" ]; then
   [ -f "$f" ] || { echo "optivem: $f not found" >&2; exit 1; }
   jq -e . "$f" >/dev/null 2>&1 || { echo "optivem: $f is not valid JSON" >&2; exit 1; }
   # Keys removed from the schema: a settings file that still has one gets this line, not "unknown key".
-  removed='{"$.repoBoard": "removed: the plugin uses no GitHub project (optivem/claude-skills#281); delete it, or run /optivem:migrate",
-    "$.dependencyBoard": "removed: the plugin uses no GitHub project; /optivem:board --workspace is the cross-repo view (optivem/claude-skills#281); delete it, or run /optivem:migrate",
-    "$.statusSource":"removed: ticket status is the GitHub native issue status (optivem/claude-skills#259); delete it, or run /optivem:migrate",
-    "$.statuses": "removed: the statuses are the GitHub native ones (Backlog, Todo, In progress, In review, Done), not settings (optivem/claude-skills#259); delete it, or run /optivem:migrate",
+  removed='{"$.repoBoard": "removed: the plugin uses no GitHub project (optivem/claude-skills#281); delete it, or run /optivem:setup",
+    "$.dependencyBoard": "removed: the plugin uses no GitHub project; /optivem:board --workspace is the cross-repo view (optivem/claude-skills#281); delete it, or run /optivem:setup",
+    "$.statusSource":"removed: ticket status is the GitHub native issue status (optivem/claude-skills#259); delete it, or run /optivem:setup",
+    "$.statuses": "removed: the statuses are the GitHub native ones (Backlog, Todo, In progress, In review, Done), not settings (optivem/claude-skills#259); delete it, or run /optivem:setup",
     "$.strategyRepo": "removed in 2.26.0: run records go to homeRepo (set it to the same repo, or the repo for run records); strategy tickets are routed by your CLAUDE.md or create --repo; delete it, or run /optivem:setup"}'
   errs="$(jq -r --slurpfile s "$here/../config/schema.json" --argjson removed "$removed" '
     def jtype: if type == "number" and . == floor then ["integer", "number"] else [type] end;

@@ -44,7 +44,7 @@ ok "changes nothing" "$([ -f "$repo/flag" ]; echo $?)"
 case="--hook, pending"
 out="$(cd "$repo" && bash "$scripts/migrate.sh" --hook)"; rc=$?
 ok "exit 0" "$rc"
-ok "one FYI line naming it" "$(jq -e '.systemMessage | test("1 migration\\(s\\) pending for o/r \\(001-flag\\).*/optivem:migrate")' <<<"$out" >/dev/null; echo $?)"
+ok "one FYI line naming it" "$(jq -e '.systemMessage | test("1 migration\\(s\\) pending for o/r \\(001-flag\\).*/optivem:setup")' <<<"$out" >/dev/null; echo $?)"
 ok "no stamp while pending" "$([ ! -f "$repo/.git/optivem-migrate.stamp" ]; echo $?)"
 
 case="apply by bare name"
