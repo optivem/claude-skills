@@ -45,6 +45,8 @@ Status steps go through `bash "$S/board.sh" -C <clone dir> <command>` (written `
 bash "$BOARD" -C <clone dir> list ready      # <owner/repo#N> #N <title>, open issues only
 ```
 
+Several repos (outside **Start-up in parallel**, e.g. **Keep looping**): one call for every repo, never a loop, `bash "$S/each-repo.sh" --dir <clone dir>... -- bash "$S/board.sh" -C {dir} list ready` (side by side, output in repo order; optivem/claude-skills#645).
+
 Pass `--json` (`list ready --json`) for one JSON object per line with the fields of the open list below plus `ref` (`owner/repo#N`) and `status`. The pre-work checks take the label and assignee skips from these lines (`workable`, `labels`, `assignees`), never from per-issue reads. `list intake --json` is the set triage may add to the queue in one call: the Backlog issues plus the open issues with no status yet, with `deferred`, `stuck`, `human` and `discussion` ones `workable: false`.
 
 The run takes every open issue in `ready` (Todo), in that order, up to `--top` or the `queueLimit` setting (`null`, the default: no limit; never a batch of your own choosing), and nothing from the backlog. Every ticket goes through the pre-work checks; one that isn't workable is left out with the reason in the hand-back, and the rest still run.
