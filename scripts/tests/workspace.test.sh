@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/workspace.sh --repo (repeatable) and the repos file (--scope, --missing --scope, --source, --generate-code-workspace; --code-workspace is unaffected).
+# Tests for scripts/workspace.sh --repo (repeatable) and the repos file (--scope, --missing --scope, --source, --generate-code-workspace; --code-workspace is unaffected);
+# a repo with no origin or a non-GitHub origin fails the listing (optivem/claude-skills#659).
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -82,6 +83,23 @@ ok "a file without a repos array is ignored" "$rc"
 
 case=gen-none; run --generate-code-workspace
 ok "generate without a repos file fails" "$([ "$rc" -eq 1 ]; echo $?)"
+
+# A repo whose origin is not a GitHub URL, or that has no origin, fails the listing with the folder, the cause and the
+# fix; it is never named `-` (optivem/claude-skills#659).
+ws3="$tmp/ws3"; mkdir -p "$ws3/good" "$ws3/bad"
+git -C "$ws3/good" init -q; git -C "$ws3/good" remote add origin "https://github.com/o/good.git"
+git -C "$ws3/bad" init -q
+case=no-origin; out="$(bash "$scripts/workspace.sh" "$ws3/good" 2>"$tmp/err")"; rc=$?
+ok "no origin: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "no origin: names the folder, the cause and the fix" "$(grep -q "bad.*no origin remote.*git -C .*bad.\{0,1\} remote add origin https://github.com/<owner>/<repo>" "$tmp/err"; echo $?)"
+ok "no origin: never prints - as a name" "$(! grep -q '^- ' <<<"$out"; echo $?)"
+git -C "$ws3/bad" remote add origin "https://gitlab.example.com/o/bad.git"
+case=non-github; out="$(bash "$scripts/workspace.sh" "$ws3/good" 2>"$tmp/err")"; rc=$?
+ok "non-GitHub origin: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "non-GitHub origin: names the folder, the URL and the fix" "$(grep -q "bad.*https://gitlab.example.com/o/bad.git.*git -C .*bad.\{0,1\} remote set-url origin https://github.com/<owner>/<repo>" "$tmp/err"; echo $?)"
+ok "non-GitHub origin: never prints - as a name" "$(! grep -q '^- ' <<<"$out"; echo $?)"
+case=other-repo-picked; out="$(bash "$scripts/workspace.sh" --repo good "$ws3/good" 2>"$tmp/err")"; rc=$?
+ok "--repo picking a GitHub repo is not failed by an unpicked one" "$rc"
 
 echo "workspace: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

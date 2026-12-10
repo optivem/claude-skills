@@ -2,7 +2,8 @@
 # List the git repos in the workspace: the `workspaceRoot` setting, or (when null) the parent folder of the current repo.
 # Usage: workspace.sh [--root] [--code-workspace | --scope] [repo-dir]
 #   (default)  one line per direct subfolder that is a git repo: <owner/repo> <path>
-#              (<owner/repo> is from the origin remote on github.com, or - when there is none)
+#              (<owner/repo> is from the origin remote on github.com; a listed repo with no origin, or an origin that is
+#              not a GitHub URL, fails with exit 1 naming the folder and the fix, optivem/claude-skills#659)
 #   --root     print only the workspace root
 #   --code-workspace  list only the git repos named in the workspace root's *.code-workspace `folders[].path`
 #              (relative paths resolve against the root; with no such file, all git subfolders, with a note on stderr)
@@ -99,7 +100,11 @@ emit() {
     done
     $hit || return 0
   fi
-  echo "${name:--} $d"
+  if [ -z "$name" ]; then
+    if [ -z "$url" ]; then die "$d: no origin remote; fix: git -C \"$d\" remote add origin https://github.com/<owner>/<repo>"; fi
+    die "$d: origin $url is not a GitHub URL; fix: git -C \"$d\" remote set-url origin https://github.com/<owner>/<repo>"
+  fi
+  echo "$name $d"
 }
 
 if $scope; then
