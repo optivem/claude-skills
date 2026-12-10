@@ -63,7 +63,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:board` | Show where the work stands, read-only; `--repo`, `--workspace`, `--run` |
 | `/optivem:characterize` | Cover a legacy app with acceptance tests; `--reference` |
 | `/optivem:create` | Turn an idea, bug or failure into tickets; `--repo`, `--type`, `--priority`, `--defer-questions` |
-| `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--once`, `--top` |
+| `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--loop`, `--top` |
 | `/optivem:kickoff` | Start a greenfield product from an idea; `--mockups` |
 | `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket |
 | `/optivem:progress` | Show how far the live implement run is, read-only, from any session; `--repo` |
@@ -135,6 +135,11 @@ Two sessions by role, which meet only through the ready queue (optivem/claude-sk
 - **Several repos at once**: one session is enough, `/optivem:implement --repo a,b` (or `--workspace`).
 
 ## Start the loops
+
+| You are | Use |
+|---|---|
+| Away (overnight, all day) | the scheduled loops: `/optivem:setup --loops` |
+| At the keyboard | `/optivem:implement` (ends when the ready queue is done; `--loop` to keep waiting) |
 
 Three scheduled loops can run the board for you on your own computer, each a local job that wakes up on a timer: **triage** daily, **refine** hourly (only while the ready queue holds fewer than `readyTarget` tickets) and **implement** every 15 minutes (the `loopMinutes` setting changes them). Each wake-up first asks a free `gh` check whether its queue has work and starts a windowless `claude -p` only then, so an idle wake-up costs no tokens. The loops hand work to each other only through the tickets: triage writes its findings on a ticket, refine readies it, implement works it. What needs you (a question, a `human` ticket) waits on its ticket for `/optivem:unblock` and `/optivem:refine`.
 
