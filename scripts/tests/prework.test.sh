@@ -16,7 +16,7 @@ cat > "$tmp/bin/gh" <<'SH'
 filter=""; path=""; gn=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; graphql) path=graphql; shift ;; n=*) gn="${1#n=}"; shift ;; *) shift ;; esac; done
 issue() { jq -nc --arg b "$2" --arg s "$3" --arg t "$4" --argjson a "$5" --argjson l "$6" \
-  '{number: $ARGS.positional[0]|tonumber, title: ("T" + $ARGS.positional[0]), created_at: "2026-01-01T00:00:00Z", comments: (($ARGS.positional[0]|tonumber) as $n | if ($n >= 7 and $n <= 11) or $n == 20 or $n == 21 then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
+  '{number: $ARGS.positional[0]|tonumber, title: ("T" + $ARGS.positional[0]), created_at: "2026-01-01T00:00:00Z", comments: (($ARGS.positional[0]|tonumber) as $n | if ($n >= 7 and $n <= 11) or $n == 20 or $n == 21 or ($n >= 30 and $n <= 33) then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
     assignees: ($a | map({login: .})), labels: ($l | map({name: .}))}' --args "$1"; }
 [ "$path" = repos/o/r/issues/1 ] && sleep 1  # the first ticket is the slowest: order must not follow finishing time
 case "$path" in
@@ -63,6 +63,11 @@ case "$path" in
   repos/o/r/issues/20/events|repos/o/r/issues/21/events) echo '[{"event":"labeled","label":{"name":"deferred"},"created_at":"2026-01-01T00:00:00Z","actor":{"login":"me"}},{"event":"unlabeled","label":{"name":"deferred"},"created_at":"2026-01-05T10:00:00Z","actor":{"login":"me"}},{"event":"labeled","label":{"name":"stuck"},"created_at":"2026-01-05T10:00:01Z","actor":{"login":"me"}}]' | jq -c "$filter" ;;
   repos/o/r/issues/20/comments) echo '[{"author_association":"OWNER","user":{"login":"me"},"created_at":"2026-01-05T10:00:03Z","body":"Relabelled deferred → stuck (plugin migration)"}]' | jq -c "$filter" ;;
   repos/o/r/issues/21/comments) echo '[{"author_association":"OWNER","user":{"login":"me"},"created_at":"2026-01-02T00:00:00Z","body":"Resume notes: x"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/30/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-01T00:00:00Z","body":"In run o/r#91"},{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"In run o/r#90"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/31/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"In run o/r#91"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/32/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"I will take this one myself."}]' | jq -c "$filter" ;;
+  repos/o/r/issues/33/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"In run o/r#92"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/30|repos/o/r/issues/31|repos/o/r/issues/32|repos/o/r/issues/33) issue "${path##*/}" $'## Done when\n- ok\n' open "" '["me"]' '[]' ;;
   repos/o/r/issues/*/events) echo '[]' | jq -c "$filter" ;;
   repos/o/r/issues/7/comments|repos/o/r/issues/8/comments|repos/o/r/issues/10/comments|repos/o/r/issues/11/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-01T12:00:00Z","body":"Resume notes: x"},{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: big, not split."},{"author_association":"NONE","created_at":"2026-01-04T00:00:00Z","body":"outside noise"}]' | jq -c "$filter" ;;
   repos/o/r/issues/9/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: x"},{"author_association":"OWNER","created_at":"2026-01-03T00:00:00Z","body":"Resume notes: y"}]' | jq -c "$filter" ;;
@@ -183,6 +188,18 @@ ok "#6 text on the bold Done when line itself: done_when true" "$([ "$(field 2 .
 run 20 21
 ok "#20 deferred removed by the migration (Relabelled comment, same account, seconds apart): not in removed_labels (got $(field 1 -c .removed_labels))" "$([ "$(field 1 '.removed_labels|length')" = 0 ]; echo $?)"
 ok "#21 deferred removed with no migration comment: the user's, in removed_labels (got $(field 2 -c .removed_labels))" "$([ "$(field 2 '.removed_labels|join(",")')" = deferred ]; echo $?)"
+
+# Stale claims (optivem/claude-skills#703): an assigned ticket whose newest `In run <ref>` comment names a closed or dead run.
+printf '#!/usr/bin/env bash\n[ "$3" = alive ] || exit 1\ncase "$4" in o/r#90) echo "dead $4 2020-01-01T00:00:00Z" ;; o/r#91) echo "live $4 2026-01-01T00:00:00Z" ;; o/r#92) echo "closed $4" ;; *) exit 1 ;; esac\n' > "$tmp/bin/stub-run-ticket.sh"
+export OPTIVEM_RUN_TICKET_SH="$tmp/bin/stub-run-ticket.sh"
+run 30 31 32 33 1
+ok "#30 newest claim names a dead run: stale_claim o/r#90 (got $(field 1 .stale_claim))" "$([ "$(field 1 .stale_claim)" = 'o/r#90' ]; echo $?)"
+ok "#31 claim names a live run: null" "$([ "$(field 2 '.stale_claim == null')" = true ]; echo $?)"
+ok "#32 assigned, no run claim (the user's): null, still a skip" "$([ "$(field 3 '.stale_claim == null')" = true ]; echo $?)"
+ok "#33 claim names a closed run: stale_claim o/r#92" "$([ "$(field 4 .stale_claim)" = 'o/r#92' ]; echo $?)"
+ok "#1 assigned, no comments: null" "$([ "$(field 5 '.stale_claim == null')" = true ]; echo $?)"
+run 2
+ok "#2 unassigned: stale_claim null" "$([ "$(field 1 '.stale_claim == null')" = true ]; echo $?)"
 
 # Kind (optivem/claude-skills#635): the native type, else the enhancement / bug label.
 run 1 22 23 2

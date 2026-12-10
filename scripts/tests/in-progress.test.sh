@@ -25,7 +25,7 @@ cat > "$tmp/bin/board.sh" <<'SH'
 [ ! -f "$STUB_DIR/rc" ] || exit "$(cat "$STUB_DIR/rc")"
 while [ $# -gt 0 ]; do case "$1" in -C) shift 2 ;; *) break ;; esac; done
 case "$1" in
-  list) cat "$STUB_DIR/list" ;;
+  list) if [ "$2" = ready ]; then cat "$STUB_DIR/ready" 2>/dev/null || true; else cat "$STUB_DIR/list"; fi ;;
   move) echo "$2 $3" >> "$STUB_DIR/moves" ;;
   *) exit 1 ;;
 esac
@@ -53,6 +53,10 @@ if [ "$method" = DELETE ]; then echo "$path" >> "$STUB_DIR/deletes"; echo '{}'; 
 case "$path" in
   user) data='{"login":"me"}' ;;
   repos/o/r/issues\?state=open*) data='[{"number":40,"title":"Implement run 2026-12-08","body":"Last audit: never\n- [ ] o/r#1 T1\n- [x] o/r#2 T2\n- [ ] o/r#12 T12"},{"number":41,"title":"Other","body":"- [ ] o/r#3 T3"},{"number":42,"title":"Implement run 2026-12-01","updated_at":"2020-01-02T00:00:00Z","body":"- [ ] o/r#13 T13"},{"number":43,"title":"Implement run 2026-12-07","updated_at":"'"$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"'","body":"- [ ] o/r#14 T14"}]' ;;
+  repos/o/r/issues/50/comments) data='[{"author_association":"OWNER","created_at":"2026-01-01T00:00:00Z","body":"In run o/r#91"},{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"In run o/r#90"}]' ;;
+  repos/o/r/issues/51/comments) data='[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"In run o/r#91"}]' ;;
+  repos/o/r/issues/52/comments) data='[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"mine, hands off"}]' ;;
+  repos/o/r/issues/53/comments) data='[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"In run o/r#92"}]' ;;
   repos/o/r/issues/40) data='{"body":"- [ ] o/r#1 T1"}' ;;
   repos/o/r/issues/1|repos/o/r/issues/2|repos/o/r/issues/10) data='{"body":"## Why\nx\n\n## Done when\n- it works"}' ;;
   repos/o/r/issues/*) data='{"body":"just an idea"}' ;;
@@ -149,6 +153,23 @@ echo '{"triage":{"staleInProgressHours":"soon"}}' > "$tmp/clone/.claude/optivem.
 run
 ok "a bad setting is an error naming it (rc $rc)" "$([ "$rc" = 1 ] && grep -q 'staleInProgressHours' "$tmp/err"; echo $?)"
 rm "$tmp/clone/.claude/optivem.json"
+
+case="stale claims on Ready tickets (optivem/claude-skills#703)"
+printf '#!/usr/bin/env bash\n[ "$3" = alive ] || exit 1\ncase "$4" in o/r#90) echo "dead $4 2020-01-01T00:00:00Z" ;; o/r#91) echo "live $4 2026-01-01T00:00:00Z" ;; o/r#92) echo "closed $4" ;; *) exit 1 ;; esac\n' > "$tmp/bin/run-ticket.sh"
+chmod +x "$tmp/bin/run-ticket.sh"; export OPTIVEM_RUN_TICKET_SH="$tmp/bin/run-ticket.sh"
+{ line 50 '["me"]' "$old"; line 51 '["me"]' "$old"; line 52 '["me"]' "$old"; line 53 '["me"]' "$old"; line 54 '[]' "$old"; line 55 '["bob"]' "$old"; } > "$STUB_DIR/ready"
+rm -f "$STUB_DIR/moves" "$STUB_DIR/deletes"
+run
+ok "dead run named by the newest claim: stale-ready" "$(has 'stale-ready o/r#50 o/r#90 - its claim names the run o/r#90, which is dead: nothing holds it - T50')"
+ok "closed run: stale-ready" "$(has 'stale-ready o/r#53 o/r#92 - its claim names the run o/r#92, which is closed: nothing holds it - T53')"
+ok "live run, no run claim, unassigned, someone else's: not listed" "$(! grep -qE '^stale-ready o/r#(51|52|54|55) ' <<<"$out"; echo $?)"
+ok "nothing unassigned without --apply" "$([ ! -f "$STUB_DIR/deletes" ]; echo $?)"
+run --apply
+ok "--apply unassigns the stale-ready ones only, no move" "$(grep -q '^unassigned o/r#50$' <<<"$out" && [ "$(grep -c 'issues/5[0-9]/assignees' "$STUB_DIR/deletes")" = 2 ] && ! grep -q '^o/r#5' "$STUB_DIR/moves"; echo $?)"
+: > "$STUB_DIR/list"; rm -f "$STUB_DIR/deletes"
+run
+ok "no in-progress tickets: stale-ready still listed (got rc $rc)" "$([ "$rc" = 0 ] && has 'stale-ready o/r#50 o/r#90 - its claim names the run o/r#90, which is dead: nothing holds it - T50' >/dev/null; echo $?)"
+rm -f "$STUB_DIR/ready"
 
 case="bad arguments"
 run --recent x

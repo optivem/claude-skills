@@ -37,11 +37,17 @@
 #   flagged <ref> - assigned to <logins>, no update since <time> (more than <N> hours) - <title>
 #                                             someone else's ticket with no update for --recent hours: flagged for the
 #                                             user, never moved or unassigned (optivem/claude-skills#681)
-# With --apply each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
+#   stale-ready <ref> <run> - <reason> - <title>
+#                                             a Ready ticket assigned to the current account whose newest `In run <ref>`
+#                                             claim comment names a run that run-ticket.sh alive reports closed or dead
+#                                             (optivem/claude-skills#703): nothing holds it, implement works it like any
+#                                             ready ticket; an assignment with no run claim is the user's and is not listed
+# With --apply each stale-ready line is followed by `unassigned <ref>` (it stays in Ready); each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3/4/5 as board.sh (opted out, no board, unreachable: nothing checked).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests/in-progress.test.sh
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/in-progress.test.sh
 
 usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -70,9 +76,33 @@ rc=0
 list="$(bash "$board_sh" -C "$top" list inProgress --json)" || rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
 list="$(tr -d '\r' <<<"$list")"
-[ -n "$list" ] || exit 0
 
+err=0
 [ -n "$me" ] || me="$(ghs api user --jq .login)" || die "could not read the current account (gh api user)"
+
+# Ready tickets assigned to $me whose run claim is stale (optivem/claude-skills#703): one comments call per assigned Ready
+# ticket, one alive call per claimed one. A Ready list that can't be read is skipped (the in-progress sort stands).
+stale_ready() {
+  local rl j ref n who comments run out
+  rl="$(bash "$board_sh" -C "$top" list ready --json 2>/dev/null | tr -d '\r')" || return 0
+  while IFS= read -r j; do
+    [ -n "$j" ] || continue
+    ref="$(jqr .ref <<<"$j")" who="$(jqr '.assignees // [] | join(",")' <<<"$j")"
+    [[ ",$who," == *",$me,"* ]] || continue
+    n="${ref#*#}"
+    comments="$(ghs api --paginate "repos/${ref%%#*}/issues/$n/comments" \
+      --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, body: (.body // "")}' 2>/dev/null | jq -sc '.')" || continue
+    run="$(jq -r '[.[] | select(.body | test("^[[:space:]]*In run [^[:space:]/#]+/[^[:space:]/#]+#[0-9]+")) | {at, run: (.body | capture("^[[:space:]]*In run (?<r>[^[:space:]/#]+/[^[:space:]/#]+#[0-9]+)").r)}] | sort_by(.at) | last.run // ""' <<<"$comments" | tr -d '\r')" || continue
+    [ -n "$run" ] || continue
+    out="$(bash "$run_ticket_sh" -C "$top" alive "$run" 2>/dev/null | tr -d '\r')" || continue
+    case "$out" in closed\ *|dead\ *) ;; *) continue ;; esac
+    echo "stale-ready $ref $run - its claim names the run $run, which is ${out%% *}: nothing holds it - $(jqr .title <<<"$j")"
+    [ -n "$apply" ] || continue
+    if ghs api -X DELETE "repos/${ref%%#*}/issues/$n/assignees" -f "assignees[]=$me" >/dev/null 2>&1; then echo "unassigned $ref"
+    else echo "failed $ref could not unassign $me"; err=1; fi
+  done <<<"$(tr -d '\r' <<<"$rl")"
+}
+if [ -z "$list" ]; then stale_ready; exit "$err"; fi
 if [ -z "$tracking_set" ]; then
   tracking="$(bash "$here/config.sh" --get homeRepo "$top" 2>/dev/null | tr -d '\r' || true)"
   [ -n "$tracking" ] && [ "$tracking" != null ] || tracking="$(repo_of "$top")"
@@ -128,7 +158,6 @@ for b in "$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/de
   [ -n "$b" ] && git -C "$top" rev-parse -q --verify "$b^{commit}" >/dev/null 2>&1 && ups+=("$b")
 done
 repo="$(repo_of "$top" 2>/dev/null || true)"
-err=0
 while IFS= read -r j; do
   [ -n "$j" ] || continue
   ref="$(jqr .ref <<<"$j")" title="$(jqr .title <<<"$j")"
@@ -186,4 +215,5 @@ while IFS= read -r j; do
   if out="$(bash "$board_sh" -C "$top" move "$ref" "$to" 2>&1)"; then echo "moved $ref $to"
   else echo "failed $ref $(tr -d '\r' <<<"$out" | tail -n1)"; err=1; fi
 done <<<"$list"
+stale_ready
 exit "$err"

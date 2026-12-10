@@ -43,6 +43,10 @@
 #    "shipped":null|["<sha>",...] (optivem/claude-skills#637: the short SHAs, newest first, at most 10, of the commits on the
 #    upstream default branch of the ticket's clone, as last fetched (origin/HEAD, origin/main, origin/master), that name the
 #    ref; a WIP, `Bump to` or partial commit doesn't count; [] none; null: no clone of its repo to check)
+#    "stale_claim":null|"<run ref>" (optivem/claude-skills#703: an assigned ticket whose newest own-people `In run <ref>`
+#    claim comment names a run that `run-ticket.sh alive` reports closed or dead: nothing holds it, so unassign it and work
+#    it like any ready ticket; null when unassigned, no claim comment, or the run is live; an assignment with no run claim
+#    is the user's: a skip)
 #    "touches":null|"<text>" (the body's `Touches:` line written by /optivem:refine, optivem/claude-skills#543: the
 #    likely files / build unit, which implement forms lanes from; a bold `**Touches**:` too; null when absent)
 #    "stale_blockers":[{"blocker","line"}] (optivem/claude-skills#613: an open blocker a `## Decisions` line says the
@@ -64,6 +68,7 @@ usage() { sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 
 # --start / --wait (optivem/claude-skills#581): stubs in scripts/tests/prework.test.sh
 sync_sh="${OPTIVEM_SYNC_SH:-$here/sync.sh}" pbugs_sh="${OPTIVEM_PIPELINE_BUGS_SH:-$here/pipeline-bugs.sh}" board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"
+run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"
 append() {  # append one line to the result file under a mkdir lock, so parallel steps never interleave
   local f="$1" line="$2" n=0
   until mkdir "$f.lock" 2>/dev/null; do n=$((n + 1)); [ "$n" -lt 600 ] || break; sleep 0.1; done
@@ -290,6 +295,16 @@ one() {
        unclear_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "unclear") | del(.k)] end),
        prose_wait: (if (.body | not_before) == null then $pw else null end)}' <<<"$issue")"
 
+  # stale_claim (optivem/claude-skills#703): one alive call, and only for an assigned ticket with an `In run <ref>` comment.
+  stale_claim=""
+  if [ "$(jq '.assignees | length' <<<"$line")" -gt 0 ]; then
+    claim_run="$(jq -r '[.[] | select(.body | test("^[[:space:]]*In run [^[:space:]/#]+/[^[:space:]/#]+#[0-9]+")) | {at, run: (.body | capture("^[[:space:]]*In run (?<r>[^[:space:]/#]+/[^[:space:]/#]+#[0-9]+)").r)}] | sort_by(.at) | last.run // ""' <<<"$own" | tr -d '\r')"
+    if [ -n "$claim_run" ]; then
+      alive_out="$(bash "$run_ticket_sh" -C "$dir" alive "$claim_run" 2>/dev/null | tr -d '\r')" || alive_out=""
+      case "$alive_out" in closed\ *|dead\ *) stale_claim="$claim_run" ;; esac
+    fi
+  fi
+
   nb="$(jq -r '.nb // ""' <<<"$line")"; nbr="$(jq -r '.nbr // ""' <<<"$line")"
   verdict=none
   if [ -n "$nb" ] && [ -n "$nbr" ] && [ "$nbr" != "$repo" ]; then
@@ -308,7 +323,7 @@ one() {
   sc="$(clone_of "$repo")"
   [ -z "$sc" ] || shipped="$(shipped_shas "$sc" "$ref")"
   [ -n "$shipped" ] || shipped=null
-  jq -c --arg v "$verdict" --argjson sh "$shipped" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .shipped = $sh' <<<"$line"
+  jq -c --arg v "$verdict" --argjson sh "$shipped" --arg sc "$stale_claim" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .shipped = $sh | .stale_claim = (if $sc == "" then null else $sc end)' <<<"$line"
   return 0
 }
 
