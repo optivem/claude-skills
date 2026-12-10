@@ -8,4 +8,4 @@ The rule for every UI design Claude makes for the user to approve before a UI is
 - **Approval**: the build waits for the user's explicit approval of the mockup; feedback changes the file, which is republished and asked again.
 - **The build reuses it**: the UI that follows starts from the mockup's template and stylesheet rather than starting over, and replaces the sample data with the real data.
 
-`/optivem:kickoff` shows the mockups its mockup phase makes (gh-optivem names that phase `prototype`) the same way: from the committed files, published as artifacts.
+`/optivem:kickoff` shows the mockups its mockup phase makes (gh-optivem names that phase `mockup` and writes it to `docs/mockups/`) the same way: from the committed files, published as artifacts.
