@@ -195,7 +195,7 @@ has "$tmp/stdout" "($calls GitHub calls)"
 has "$out.json" '"readyLow":3'
 # The exact call list on the page: grouped by kind, then every call (path) in order.
 has "$p" "The $calls GitHub calls of this build, by kind"
-has "$p" '<tr><td>last run of a workflow</td><td>4</td></tr>'
+has "$p" '<tr><td>last run of a workflow</td><td>5</td></tr>'
 has "$p" '<tr><td>open issues (per 100)</td><td>2</td></tr>'
 has "$p" 'ok    repos/o/web/actions/workflows/21/runs?status=completed&amp;per_page=1&amp;exclude_pull_requests=true&amp;branch=main'
 
