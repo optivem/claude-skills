@@ -23,6 +23,7 @@ printf 'name: Implement issues\non: workflow_dispatch\n' > "$w/implement.yml"
 out="$(bash "$pbw" "$repo" 2>&1)"
 check "render: pipeline names only, reusable and optivem ones left out" 'grep -q "^    workflows: \[\"Build\",\"Deploy\"\]" <<<"$out" && grep -qx "workflows: \[\"Build\",\"Deploy\"\]" <<<"$out"'
 check "render: the P0 label only" 'grep -q "^          labels: P0$" <<<"$out" && ! grep -q "project:" <<<"$out" && grep -q "^intake: labels" <<<"$out"'
+check "render: closes on the first green run (on-green: close-flaky)" 'grep -q "^          on-green: close-flaky" <<<"$out"'
 
 out="$(bash "$pbw" "$repo" 2>&1)"
 check "render: no project input and no board token (optivem/claude-skills#281)" '! grep -qE "project:|project-status:|project-token|PROJECT_TOKEN" <<<"$out" && ! grep -q "^warn intake:" <<<"$out"'

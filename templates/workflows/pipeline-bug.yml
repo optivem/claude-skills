@@ -1,6 +1,6 @@
 # Optivem: file a P0 Bug when one of the repo's pipeline workflows fails on the default branch, comment on a repeat
-# failure, and close the Bug on the first green run that includes a commit referencing it
-# (optivem/actions file-pipeline-bug). /optivem:implement then picks the Bug up like any ticket, with no pipeline scan.
+# failure, and close the Bug on the first green run (on-green: close-flaky; with no fix commit referencing it, it also
+# labels the Bug flaky) (optivem/actions file-pipeline-bug). /optivem:implement then picks the Bug up like any ticket, with no pipeline scan.
 # Install: /optivem:setup writes it as .github/workflows/pipeline-bug.yml with the repo's pipeline workflow names
 # under workflow_run.workflows, and rewrites it when they change (preflight warns when a watched name no longer exists).
 #
@@ -32,3 +32,4 @@ jobs:
       - uses: optivem/actions/file-pipeline-bug@v1
         with:
           labels: P0 # the intake inputs
+          on-green: close-flaky # close on the first green run; no fix commit since the red run: comment and label it flaky
