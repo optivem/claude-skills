@@ -225,6 +225,9 @@ has "$tmp/f.out" 're-rendered from'
 # Expanded details use the full row width (optivem/claude-skills#730): the .det panel is never laid out as the 4-column grid.
 has "$tmp/f/index.html" '.chk>summary,.chk>div:not(.det){display:grid;'; hasnt "$tmp/f/index.html" '.chk>div{'
 has "$tmp/f/index.html" '.det{display:block;'
+# Every link opens in a new tab (optivem/claude-skills#731): one <base target="_blank"> in the head, before any link.
+has "$tmp/f/index.html" '<base target="_blank">'
+[ "$(grep -n '<base target="_blank">' "$tmp/f/index.html" | cut -d: -f1)" -lt "$(grep -n '<a href' "$tmp/f/index.html" | head -1 | cut -d: -f1)" ]; ok $? "the base target comes before the first link"
 bash "$scripts/dashboard.sh" --from "$tmp/none.json" -o "$tmp/f2/index.html" >/dev/null 2>"$tmp/f2.err"; [ $? -eq 1 ]; ok $? "--from: a missing data file fails (exit 1)"
 rm -f "$STUB/gh.all"
 bash "$scripts/dashboard.sh" --from "$out.json" -o "$tmp/g/index.html" >/dev/null 2>"$tmp/g.err"

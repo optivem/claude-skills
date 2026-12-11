@@ -428,6 +428,7 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
 <html lang=\"en\"><head><meta charset=\"utf-8\">
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
 <meta name=\"color-scheme\" content=\"light dark\">
+<base target=\"_blank\">
 <title>Optivem Flow · \($headline | e)</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#14171f;--mut:#667085;--line:#e4e7ec;--card:#f8f9fb;--bad:#d92d20;--warn:#f79009;--ok:#12b76a}
