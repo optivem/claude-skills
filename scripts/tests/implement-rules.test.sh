@@ -217,5 +217,11 @@ has "implement closes with --ready-dependents" "through \`close.sh\` with \`--re
 has "auto-close passes the run's repos" "--ready-dependents --scope <the run's repos, comma-separated>" "$impl/auto-close.md"
 has "triage step 11 stays the safety net" "the safety net" "$impl/auto-close.md"
 
+# optivem/claude-skills#741: a closed spike drafts its dependents' refined bodies, which stay in Backlog.
+has "a spike drafts its dependents" "**Draft its dependents**" "$impl/SKILL.md"
+has "open choices become recommended open questions" "\`- [ ] <question> — Recommended: <answer>, because <why>\`" "$impl/SKILL.md"
+has "the dependent stays in Backlog" "The dependent stays in Backlog" "$impl/SKILL.md"
+has "the spike's closing comment names the drafted dependents" "\`Drafted: <ref>, <ref>\`" "$impl/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
