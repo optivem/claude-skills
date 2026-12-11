@@ -46,7 +46,8 @@
 #    of it) is not the user's and is left out, optivem/claude-skills#634)
 #    "shipped":null|["<sha>",...] (optivem/claude-skills#637: the short SHAs, newest first, at most 10, of the commits on the
 #    upstream default branch of the ticket's clone, as last fetched (origin/HEAD, origin/main, origin/master), that name the
-#    ref; a WIP, `Bump to` or partial commit doesn't count; [] none; null: no clone of its repo to check)
+#    full ref `owner/repo#N` (never a bare #N or another repo's #N, optivem/claude-skills#756);
+#    a WIP, `Bump to` or partial commit doesn't count; [] none; null: no clone of its repo to check)
 #    "stale_claim":null|"<run ref>" (optivem/claude-skills#703: an assigned ticket whose newest own-people `In run <ref>`
 #    claim comment names a run that `run-ticket.sh alive` reports closed or dead: nothing holds it, so unassign it and work
 #    it like any ready ticket; null when unassigned, no claim comment, or the run is live; an assignment with no run claim
@@ -175,8 +176,8 @@ done
 # The commits on <clone>'s upstream default branch naming <ref>, as a JSON array of short SHAs (optivem/claude-skills#637).
 shipped_shas() {
   local c="$1" ref="$2" n="${2#*#}" pat up out=""
-  pat="${ref%%#*}#${n}([^0-9]|\$)"
-  [ "${ref%%#*}" != "$(repo_of "$c" 2>/dev/null || true)" ] || pat="$pat|(^|[^0-9A-Za-z/_.-])#${n}([^0-9]|\$)"
+  # Only the full ref counts (optivem/claude-skills#756): a bare #N is often a plan item or another tracker's number.
+  pat="(^|[^0-9A-Za-z/_.-])${ref%%#*}#${n}([^0-9]|\$)"
   for up in "$(git -C "$c" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master; do
     [ -n "$up" ] && git -C "$c" rev-parse -q --verify "$up^{commit}" >/dev/null 2>&1 || continue
     out+="$(git -C "$c" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' \

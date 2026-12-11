@@ -216,14 +216,14 @@ ok "#23 no type, bug label: Bug from label" "$([ "$(field 3 '[.kind,.kind_from]|
 ok "#2 no type, no label: none" "$([ "$(field 4 '[.kind,.kind_from]|join("|")')" = '|none' ]; echo $?)"
 
 # Shipped (optivem/claude-skills#637): commits on the upstream default branch naming the ref.
-for m in "Add export (o/r#3)" "More export (#3)" "WIP: import (o/r#2)" "Part one (partial, o/r#5)" "Fix #30 only"; do
+for m in "Add export (o/r#3)" "More export (#3)" "Plan REL #3 done" "Other repo (x/other#3)" "Prefixed (xo/r#3)" "WIP: import (o/r#2)" "Part one (partial, o/r#5)" "Fix #30 only"; do
   git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$m"
 done
 git -C "$tmp/clone" update-ref refs/remotes/origin/main HEAD
 git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Local only (o/r#5)"
-s3="$(git -C "$tmp/clone" log --format=%h --grep='export' | tr -d '\r' | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+s3="$(git -C "$tmp/clone" log --format=%h --grep='Add export' | tr -d '\r' | jq -R -s -c 'split("\n") | map(select(length > 0))')"
 run 3 2 5 14
-ok "#3 two pushed commits name it (full ref and bare #3), newest first (got $(field 1 '.shipped|tojson'))" "$([ "$(field 1 '.shipped|tojson')" = "$s3" ] && [ "$(field 1 '.shipped|length')" = 2 ]; echo $?)"
+ok "#3 only the commit naming o/r#3 counts; a bare #3, REL #3, x/other#3 and xo/r#3 don't (optivem/claude-skills#756) (got $(field 1 '.shipped|tojson'))" "$([ "$(field 1 '.shipped|tojson')" = "$s3" ] && [ "$(field 1 '.shipped|length')" = 1 ]; echo $?)"
 ok "#2 only a WIP commit: none" "$([ "$(field 2 '.shipped|tojson')" = '[]' ]; echo $?)"
 ok "#5 a partial commit and an unpushed one: none (#30 is not #3 or #5)" "$([ "$(field 3 '.shipped|tojson')" = '[]' ]; echo $?)"
 
