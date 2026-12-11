@@ -1,11 +1,23 @@
 {
   "name": "optivem",
-  "version": "2.32.0",
+  "version": "2.33.0",
   "description": "Issue-driven, trunk-based development in four commands: /optivem:create, /optivem:triage, /optivem:refine (every question up front) and /optivem:implement (pipelines, solve, commit, tracking; asks nothing), plus kickoff and characterize (front doors for a new idea or a legacy app), board, commit, wrap-up, setup and version.",
-  "author": { "name": "Optivem" },
+  "author": {
+    "name": "Optivem"
+  },
   "homepage": "https://github.com/optivem/claude-skills",
   "repository": "https://github.com/optivem/claude-skills",
   "license": "MIT",
-  "skills": ["./skills/issues/", "./skills/git/", "./skills/maintenance/"],
-  "keywords": ["github", "issues", "project-board", "trunk-based-development", "planning"]
+  "skills": [
+    "./skills/issues/",
+    "./skills/git/",
+    "./skills/maintenance/"
+  ],
+  "keywords": [
+    "github",
+    "issues",
+    "project-board",
+    "trunk-based-development",
+    "planning"
+  ]
 }
