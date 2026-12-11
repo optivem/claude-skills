@@ -7,6 +7,13 @@
 #   -o <file>    the page (default: dashboard.html); calls.log is written next to it: one line per GitHub call
 #   --json       also write the collected data next to the page (<file>.json), the renderer's input
 #   --generated  the built-at text (default: now); --now <iso>: the time ages are counted from (tests)
+#   --previous <file|url>  the previous build's checks.json (default: <dashboard.siteUrl>/checks.json)
+# Notifications (optivem/claude-skills#679): the build writes checks.json next to the page (each check's color and status
+#   line, the only state kept). With OPTIVEM_NTFY_URL set (an ntfy.sh topic URL, a secret: never on a command line) and the
+#   previous states read, each check that is red now and was not red in the previous build sends one notification (title:
+#   the check, body: its status line); a row that stays red or turns yellow sends nothing. No previous build (first build,
+#   a 404) or an unreadable one: nothing is sent. A notification that fails to send makes the build exit 3, so the
+#   hosted host keeps the last good page and the previous states, and the next build tries again.
 # Settings, read from -C's clone (the tracking repo's settings on the hosted build):
 #   dashboard.readList  {<repo name>: [<workflow file name or glob>, ...]}: the pipelines whose last run is read; a repo
 #                       with no entry reads every active workflow (skipping reusable `_*` ones) - the main cost lever
@@ -24,7 +31,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '5,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-dir=. out=dashboard.html ws=false json=false repos=() generated="" now=""
+dir=. out=dashboard.html ws=false json=false repos=() generated="" now="" previous=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
@@ -34,6 +41,7 @@ while [ $# -gt 0 ]; do
     --json) json=true; shift ;;
     --generated) [ -n "${2:-}" ] || usage; generated="$2"; shift 2 ;;
     --now) [ -n "${2:-}" ] || usage; now="$2"; shift 2 ;;
+    --previous) [ -n "${2:-}" ] || usage; previous="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -399,16 +407,45 @@ footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{curs
    | group_by(.) | map("<tr><td>\(.[0] | e)</td><td>\(length)</td></tr>") | join(""))
 + "</table><pre>" + ([$d.callList[] | "\(.at)  \(if .ok then "ok  " else "FAIL" end)  \(.path)"] | join("\n") | e) + "</pre></details></footer>
 </main></body></html>"'
+render_checks="${render%%] as \$checks*}] as \$checks | (\$checks | map({(.nm): {s: .s, one: .one}}) | add)"
 mkdir -p "$(dirname "$out")" 2>/dev/null
+# The previous build's states are read before checks.json is overwritten (--previous may name that very file).
+prev="" prev_note="" src="$previous"
+if [ -z "$src" ]; then site="$(cfg dashboard.siteUrl)"; [ -z "$site" ] || src="${site%/}/checks.json"; fi
+if [ -n "$src" ]; then
+  if [[ "$src" =~ ^https?:// ]]; then
+    code="$(curl -sS --max-time 20 -o "$work/prev.json" -w '%{http_code}' "$src" 2>/dev/null)" || code=000
+    case "$code" in 200) prev="$(cat "$work/prev.json")" ;; 404) prev_note="no previous build to compare with ($src: 404)" ;;
+      *) prev_note="could not read the previous states ($src: HTTP $code)" ;; esac
+  elif [ -f "$src" ]; then prev="$(cat "$src")"
+  else prev_note="no previous states at $src"; fi
+  if [ -n "$prev" ] && ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$prev"; then prev=""; prev_note="the previous states are not a checks.json ($src)"; fi
+fi
 if ! jq -r --arg now "$now" "$render" <<<"$data" | tr -d '\r' >"$out" || [ ! -s "$out" ]; then
   echo "optivem: dashboard: could not write $out" >&2; exit 1
 fi
 { cat "$calls"; cat "$calls.note" 2>/dev/null; } >"$(dirname "$out")/calls.log" \
   || { echo "optivem: dashboard: could not write calls.log next to $out" >&2; exit 1; }
+checks_now="$(jq -c --arg now "$now" "$render_checks" <<<"$data" | tr -d '\r')" && [ -n "$checks_now" ] \
+  && printf '%s\n' "$checks_now" >"$(dirname "$out")/checks.json" \
+  || { echo "optivem: dashboard: could not write checks.json next to $out" >&2; exit 1; }
+notify_bad=0
+if [ -n "${OPTIVEM_NTFY_URL:-}" ]; then
+  if [ -z "$prev" ]; then echo "optivem: dashboard: no notification sent: ${prev_note:-no previous states (set dashboard.siteUrl or --previous)}" >&2
+  else
+    while IFS=$'\t' read -r nm one; do
+      [ -n "$nm" ] || continue
+      if curl -fsS --max-time 20 -H "Title: Optivem Flow: $nm is red" -H "Priority: high" -H "Tags: rotating_light" -d "$one" "$OPTIVEM_NTFY_URL" >/dev/null 2>"$work/ntfy.err"; then
+        echo "notified: $nm is red"
+      else notify_bad=$((notify_bad + 1)); echo "optivem: dashboard: could not send the notification for $nm: $(head -n1 "$work/ntfy.err" | tr -d '\r' | sed 's#https\?://[^ ]*#<url>#g')" >&2; fi
+    done < <(jq -r --argjson p "$prev" 'to_entries[] | select(.value.s == "red" and (($p[.key].s // "") != "red")) | [.key, .value.one] | @tsv' <<<"$checks_now" | tr -d '\r')
+  fi
+fi
 if $json; then printf '%s\n' "$data" >"$out.json" || { echo "optivem: dashboard: could not write $out.json" >&2; exit 1; }; fi
 jq -r '(.repos[] | select(.errors | length > 0) | "optivem: dashboard: \(.repo): \(.errors | join("; "))"),
        (if .runsError != "" then "optivem: dashboard: runs: \(.runsError)" else empty end)' <<<"$data" >&2
 echo "wrote $out ($(jq -r .calls <<<"$data") GitHub calls)"
 bad="$(jq '([.repos[] | select(.errors | length > 0)] | length) + (if .runsError != "" then 1 else 0 end)' <<<"$data" | tr -d '\r')"
+[ "$notify_bad" -eq 0 ] || { echo "optivem: dashboard: $notify_bad notifications not sent; the build fails so the next one tries again" >&2; exit 3; }
 [ "${bad:-1}" -eq 0 ] || { echo "optivem: dashboard: $bad read errors (above); the page shows them" >&2; exit 3; }
 exit 0

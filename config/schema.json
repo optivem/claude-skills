@@ -69,6 +69,11 @@
           "default": 10,
           "description": "The To refine check turns yellow when fewer tickets than this are Ready."
         },
+        "siteUrl": {
+          "type": "string",
+          "default": "",
+          "description": "The public URL of the published page. A build reads the previous build's <siteUrl>/checks.json to find the checks that turned red and sends one phone notification each (OPTIVEM_NTFY_URL, an ntfy.sh topic URL, in the build's environment; optivem/claude-skills#679). Empty: no previous states, nothing is sent."
+        },
         "roundsDays": {
           "type": "integer",
           "minimum": 1,

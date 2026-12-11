@@ -177,6 +177,44 @@ has "$p" '<tr><td>last run of a workflow</td><td>4</td></tr>'
 has "$p" '<tr><td>open issues (per 100)</td><td>2</td></tr>'
 has "$p" 'ok    repos/o/web/actions/workflows/21/runs?status=completed&amp;per_page=1&amp;exclude_pull_requests=true&amp;branch=main'
 
+# Phone notification (optivem/claude-skills#679): checks.json is written; red now and not red before notifies once; a stuck-red
+# row, yellow and a first build (no previous) send nothing. curl is a stub: it logs the notification posts and answers the
+# previous-states fetch from $CURL_CODE.
+has "$tmp/site/checks.json" '"Setup":{"s":"red","one":"2 of 2 repos need setup"}'
+cat > "$tmp/bin/curl" <<'SH'
+#!/usr/bin/env bash
+out="" w=false
+while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2 ;; -w) w=true; shift 2 ;; -H|-d|--max-time) printf '%s %s\n' "$1" "$2" >>"$STUB/curl.log"; shift 2 ;; *) last="$1"; shift ;; esac; done
+if $w; then [ "${CURL_CODE:-200}" != 200 ] || cp "$STUB/prev.json" "$out"; printf '%s' "${CURL_CODE:-200}"; exit 0; fi
+printf 'POST %s\n' "$last" >>"$STUB/curl.log"; [ "${NTFY_FAIL:-}" != 1 ] || { echo "curl: (22) 500 $last" >&2; exit 22; }
+SH
+chmod +x "$tmp/bin/curl"
+echo '{"Setup":{"s":"red","one":"old"},"Watchers":{"s":"yellow","one":"old"},"Stale":{"s":"red","one":"old"}}' > "$STUB/prev.json"
+nt() { # <out dir> <args...>: a build with the ntfy url set
+  local d="$1"; shift; : >"$STUB/curl.log"
+  OPTIVEM_NTFY_URL=https://ntfy.example/secret-topic bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/web" -o "$d/index.html" --now 2026-12-10T12:00:00Z "$@" 2>"$tmp/nt.err"
+}
+nt "$tmp/n1" --previous "$STUB/prev.json" >"$tmp/nt.out"; ok $? "a build with notifications exits 0"
+has "$tmp/nt.out" 'notified: Watchers is red'; has "$tmp/nt.out" 'notified: Trunk is red'; hasnt "$tmp/nt.out" 'notified: Setup'
+[ "$(grep -c '^POST ' "$STUB/curl.log")" = 2 ]; ok $? "two notifications: Setup stays red, Stale was red before and is green now"
+has "$STUB/curl.log" '-H Title: Optivem Flow: Watchers is red'
+has "$STUB/curl.log" '-d 1 of 2 watchers failing; 1 red pipeline with no ticket'
+has "$STUB/curl.log" 'POST https://ntfy.example/secret-topic'
+hasnt "$tmp/nt.err" 'secret-topic'
+nt "$tmp/n2" --previous "$tmp/n1/checks.json" >"$tmp/nt.out"; [ "$(grep -c '^POST ' "$STUB/curl.log")" = 0 ]; ok $? "a second build with the same states sends nothing"
+nt "$tmp/n3" --previous "$tmp/none.json" >"$tmp/nt.out"; [ "$(grep -c '^POST ' "$STUB/curl.log")" = 0 ]; ok $? "no previous states: nothing sent"
+has "$tmp/nt.err" 'no notification sent: no previous states at'
+printf '{ "homeRepo": "o/api", "dashboard": { "readList": { "web": ["dep*"] }, "readyLow": 3, "siteUrl": "https://site.example/" } }\n' > "$tmp/ws/api/.claude/optivem.json"
+CURL_CODE=404 nt "$tmp/n4" >"$tmp/nt.out"; [ "$(grep -c '^POST ' "$STUB/curl.log")" = 0 ]; ok $? "a first build (previous 404): nothing sent"
+has "$tmp/nt.err" 'no previous build to compare with (https://site.example/checks.json: 404)'
+nt "$tmp/n5" >"$tmp/nt.out"; [ "$(grep -c '^POST ' "$STUB/curl.log")" = 2 ]; ok $? "the previous states come from dashboard.siteUrl"
+has "$STUB/curl.log" 'Optivem Flow: Trunk is red'
+NTFY_FAIL=1 nt "$tmp/n6" --previous "$STUB/prev.json" >"$tmp/nt.out"; [ $? -eq 3 ]; ok $? "a notification that fails to send exits 3"
+has "$tmp/nt.err" 'could not send the notification for Watchers'; hasnt "$tmp/nt.err" 'secret-topic'
+printf '{ "homeRepo": "o/api", "dashboard": { "readList": { "web": ["dep*"] }, "readyLow": 3 } }\n' > "$tmp/ws/api/.claude/optivem.json"
+: >"$STUB/curl.log"; bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/web" -o "$tmp/n7/index.html" --previous "$STUB/prev.json" --now 2026-12-10T12:00:00Z >/dev/null 2>&1
+[ ! -s "$STUB/curl.log" ]; ok $? "without OPTIVEM_NTFY_URL nothing is sent"
+
 # A repo that can't be read: on the page and stderr, exit 3, the page still written; the others are still read.
 bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/old" -o "$tmp/e/index.html" --now 2026-12-10T12:00:00Z >/dev/null 2>"$tmp/err2"
 [ $? -eq 3 ]; ok $? "exit 3 with a read error"
