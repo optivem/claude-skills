@@ -2,7 +2,8 @@
 # Tests for cloud-setup.sh (optivem/claude-skills#617) with `gh`, `git` and `go` stubbed on PATH: gh-optivem is built
 # from the latest non-pre-release tag and installed as a release binary with its manifest; an installed copy is left
 # alone; a locally linked copy is replaced; no tag or no Go fails loudly (exit 1); each repo's .claude/cloud-setup.sh
-# runs from its root, and one failing doesn't stop the others. No network.
+# runs from its root, and one failing doesn't stop the others. No network. Finishes when `rm` on PATH is itself a wrapper
+# script (a sandbox's guard, optivem/claude-skills#725): the tool wrappers resolve real binaries.
 # Run: bash scripts/tests/cloud-setup.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,11 +45,28 @@ SH
 chmod +x "$tmp/bin/"*
 # PATH holds only the stubs and the tools the script needs (wrapped), so a Go installed on the machine never shows.
 mkdir -p "$tmp/tools"
+# Each tool wrapper runs the file PATH resolves the tool to (`type -P`: a shell function named rm, as a sandbox defines, would
+# make `exec rm` call this wrapper again; a guard script stays in the way, so a refusing rm still refuses). A
+# resolved wrapper script runs with the original PATH, so what it calls resolves outside these wrappers (optivem/claude-skills#725).
+orig_path="$PATH"
 for t in bash sh env sed grep sort cat mkdir rm mv cp mktemp tail head dirname basename tr chmod find ls awk cut uniq tee wc touch pwd readlink; do
-  p="$(command -v "$t" 2>/dev/null)" && [ -n "$p" ] && [ ! -e "$tmp/tools/$t" ] && { printf '#!/bin/sh\nexec "%s" "$@"\n' "$p" > "$tmp/tools/$t"; chmod +x "$tmp/tools/$t"; }
+  p="$(type -P "$t" 2>/dev/null)"; [ -n "$p" ] && [ ! -e "$tmp/tools/$t" ] || continue
+  if [ "$(head -c2 "$p" 2>/dev/null)" = '#!' ]; then
+    printf '#!/bin/sh\nPATH="%s" exec "%s" "$@"\n' "$orig_path" "$p" > "$tmp/tools/$t"
+  else
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$p" > "$tmp/tools/$t"
+  fi
+  chmod +x "$tmp/tools/$t"
 done
 export PATH="$tmp/bin:$tmp/tools"
 ext="$XDG_DATA_HOME/gh/extensions/gh-optivem"
+# A sandbox's rm guard defined as an exported shell function: `command -v rm` then names the function, and a wrapper that
+# ran `exec rm` called itself forever. The nested run of this file must get past the first reset and install.
+tmo="$(PATH="$orig_path" command -v timeout)"
+if [ -z "${OPTIVEM_RM_GUARD_NESTED:-}" ] && [ -n "$tmo" ]; then
+  out="$(OPTIVEM_RM_GUARD_NESTED=1 PATH="$orig_path" "$tmo" 120 bash -c 'rm() { command rm "$@"; }; export -f rm; exec bash "$0"' "$0" </dev/null 2>&1)"; rc=$?
+  check "finishes when rm is a shell function (a sandbox's guard, optivem/claude-skills#725)" '[ "$rc" = 0 ] && grep -q " 0 failed" <<<"$out"'
+fi
 reset() { rm -rf "$STUB_DIR"/* "$XDG_DATA_HOME"; printf 'abc\trefs/tags/v1.7.1\nabd\trefs/tags/v1.7.2\nabe\trefs/tags/v1.7.2-rc.351\nabf\trefs/tags/v1.10.0-rc.1\n' > "$STUB_DIR/tags"; }
 
 reset
@@ -59,6 +77,8 @@ check "clones the latest non-pre-release tag" 'grep -qx "clone v1.7.2" "$STUB_DI
 check "stamps the version into the build" 'grep -q "version.Version=1.7.2 " "$STUB_DIR/calls"'
 check "binary is installed" '[ -x "$ext/gh-optivem" ]'
 check "manifest names the repo and tag" 'grep -qx "owner: optivem" "$ext/manifest.yml" && grep -qx "tag: v1.7.2" "$ext/manifest.yml"'
+# The nested run (behind a wrapper rm guard) only needs to get past the first reset and install.
+if [ -n "${OPTIVEM_RM_GUARD_NESTED:-}" ]; then echo "cloud-setup.test.sh (nested): $pass passed, $fail failed"; [ "$fail" = 0 ]; exit; fi
 
 rm -f "$STUB_DIR/calls"
 out="$(bash "$scripts/cloud-setup.sh" gh-optivem 2>&1)"; rc=$?
