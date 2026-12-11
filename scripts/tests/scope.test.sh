@@ -29,7 +29,9 @@ case=missing; echo '{"repos": ["gamma", "nothere", "alpha"]}' > "$ws/home/testre
 ok "without --missing: output unchanged, warning on stderr" "$(head -1 <<<"$out" | grep -q '^scope scope.json 2 ' && ! grep -q '^missing' <<<"$out" && grep -q "'nothere' is listed" "$tmp/err"; echo $?)"
 run --missing
 ok "--missing: exit 0 (got $rc)" "$rc"
-ok "--missing: one missing line after the repos" "$([ "$(tail -1 <<<"$out")" = 'missing nothere' ] && [ "$(grep -c '^missing' <<<"$out")" -eq 1 ]; echo $?)"
+ok "--missing: one missing line after the repos, owner/repo and expected path (got $(tail -1 <<<"$out"))" "$(tail -1 <<<"$out" | grep -qE '^missing o/nothere .*/ws/nothere$' && [ "$(grep -c '^missing' <<<"$out")" -eq 1 ]; echo $?)"
+echo '{"repos": ["gamma", "other/elsewhere", "alpha"]}' > "$ws/home/testrepos.json"; run --missing
+ok "--missing: an owner/repo entry keeps its owner (got $(tail -1 <<<"$out"))" "$(tail -1 <<<"$out" | grep -qE '^missing other/elsewhere .*/ws/elsewhere$'; echo $?)"
 ok "--missing: count is the cloned repos" "$(head -1 <<<"$out" | grep -q '^scope scope.json 2 '; echo $?)"
 ok "--missing: no not-cloned warning on stderr" "$(! grep -q 'not cloned' "$tmp/err"; echo $?)"
 echo '{"repos": ["gamma", "home", "alpha"]}' > "$ws/home/testrepos.json"

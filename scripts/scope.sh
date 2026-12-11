@@ -6,8 +6,10 @@
 #   nothing: the repos of the repos file (scope.json) when the workspace has one, in its order; else the current repo.
 #   (Issue refs come before all of these; the skill handles them and does not call this script.)
 # Prints a first line `scope <repo|workspace|scope.json|current> <count>[ <repos file path>]`, then one `<owner/repo> <path>` line per repo.
-#   --missing (scope.json only): then one `missing <name>` line per listed repo with no clone, instead of its stderr warning,
-#   so a skill can report "N of M repos" (optivem/claude-skills#710). Without it the output is unchanged.
+#   --missing (scope.json only): then one `missing <owner/repo> <expected path>` line per listed repo with no clone, instead of
+#   its stderr warning, so a skill can clone it before Pull first (optivem/claude-skills#709) and report "N of M repos"
+#   (optivem/claude-skills#710). A bare name takes its owner from the home repo's origin (the repo holding the repos file);
+#   the path is the workspace root plus the name. Without --missing the output is unchanged.
 #   The preflight/status flag for the scope: scope.json → --scope, workspace → --workspace, otherwise per clone dir.
 # Exit 1: an unknown --repo, a broken repos file, or not in a git repo (workspace.sh's message on stderr).
 set -euo pipefail
@@ -51,4 +53,13 @@ fi
 n="$(grep -c . <<<"$list" || true)"
 echo "scope $kind $n$extra"
 [ -z "$list" ] || printf '%s\n' "$list"
-[ -z "$missing" ] || sed 's/^/missing /' <<<"$missing"
+[ -n "$missing" ] || exit 0
+root="$(bash "$here/workspace.sh" --root "$dir")"
+home="$(dirname "${extra# }")"
+url="$(git -C "$home" remote get-url origin 2>/dev/null || true)"
+owner="$(sed -E 's#^.*github\.com[:/]+##; s#\.git$##; s#/.*$##' <<<"$url")"
+while IFS= read -r m; do
+  m="${m%$'\r'}"; [ -n "$m" ] || continue
+  case "$m" in */*) slug="$m" ;; *) slug="${owner:+$owner/}$m" ;; esac
+  echo "missing $slug $root/${m##*/}"
+done <<<"$missing"
