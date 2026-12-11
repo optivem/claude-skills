@@ -64,23 +64,24 @@ if [ -z "$generated" ]; then  # the built-at time, in dashboard.timezone (an IAN
 fi
 num() { if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$1"; else echo "$2"; fi; }
 
-work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+work="$(mktemp -d)"; if command -v cygpath >/dev/null 2>&1; then work="$(cygpath -m "$work")"; fi  # Git Bash: a C:/ path the native jq can open
+trap 'rm -rf "$work"' EXIT
 calls="$work/calls.log"; : >"$calls"
 hdr=(-H "X-GitHub-Api-Version: 2026-03-10")
 # One GitHub call, logged to calls.log (time, ok|fail, path); the body on stdout. Never --paginate: pages are counted.
 api() {
-  local body rc=0
-  body="$(gh api "${hdr[@]}" "$1" 2>"$work/err.$BASHPID")" || rc=$?
+  local body rc=0 ef; ef="$(mktemp "$work/err.XXXXXX")"
+  body="$(gh api "${hdr[@]}" "$1" 2>"$ef")" || rc=$?
   printf '%s\t%s\t%s\n' "$(date -u +%H:%M:%S)" "$([ "$rc" -eq 0 ] && echo ok || echo fail)" "$1" >>"$calls"
-  [ "$rc" -eq 0 ] || { tr -d '\r' <"$work/err.$BASHPID" | head -n1 >&2; return 1; }
+  [ "$rc" -eq 0 ] || { tr -d '\r' <"$ef" | head -n1 >&2; return 1; }
   printf '%s' "$body"
 }
 # One GraphQL query, logged like api() (path `graphql <what>`).
 gql() {
-  local body rc=0
-  body="$(gh api graphql -f query="$2" 2>"$work/err.$BASHPID")" || rc=$?
+  local body rc=0 ef; ef="$(mktemp "$work/err.XXXXXX")"
+  body="$(gh api graphql -f query="$2" 2>"$ef")" || rc=$?
   printf '%s\t%s\t%s\n' "$(date -u +%H:%M:%S)" "$([ "$rc" -eq 0 ] && echo ok || echo fail)" "graphql $1" >>"$calls"
-  [ "$rc" -eq 0 ] || { tr -d '\r' <"$work/err.$BASHPID" | head -n1 >&2; return 1; }
+  [ "$rc" -eq 0 ] || { tr -d '\r' <"$ef" | head -n1 >&2; return 1; }
   printf '%s' "$body"
 }
 rate() { gh api rate_limit --jq '.resources.core | "\(.remaining) \(.limit) \(.reset)"' 2>/dev/null | tr -d '\r'; }

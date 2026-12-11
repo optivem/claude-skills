@@ -6,7 +6,8 @@
 # Run: bash scripts/tests/dashboard.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)"; if command -v cygpath >/dev/null 2>&1; then tmp="$(cygpath -m "$tmp")"; fi  # Git Bash: one C:/ path for bash and the native jq alike
+trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 ok() { if [ "$1" = 0 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $2"; fi; }
 has() { grep -qF -- "$2" "$1"; ok $? "expected in $(basename "$1"): $2"; }
@@ -14,7 +15,7 @@ hasnt() { ! grep -qF -- "$2" "$1"; ok $? "unexpected in $(basename "$1"): $2"; }
 
 export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
 export STUB="$tmp/stub"; mkdir -p "$STUB" "$tmp/bin"
-export PATH="$tmp/bin:$PATH"
+export PATH="$(if command -v cygpath >/dev/null 2>&1; then cygpath -u "$tmp/bin"; else echo "$tmp/bin"; fi):$PATH"  # a C:/ entry would split at the colon
 
 # gh stub: `gh api [-H x] <path> [--jq f]` -> the fixture for the path; o/old's issues fail like a missing repo.
 cat > "$tmp/bin/gh" <<'SH'

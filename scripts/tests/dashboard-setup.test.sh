@@ -4,7 +4,8 @@
 # No network: jq is on PATH, gh is a stub. Run: bash scripts/tests/dashboard-setup.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)"; if command -v cygpath >/dev/null 2>&1; then tmp="$(cygpath -m "$tmp")"; fi  # Git Bash: one C:/ path for bash and the native jq alike
+trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 export HOME="$tmp/home"; mkdir -p "$HOME"
 ok() { if [ "$1" = 0 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $2"; fi; }
@@ -31,7 +32,7 @@ case "$3" in *bad*) echo "not found" >&2; exit 1 ;; esac
 git init -q "$4" && git -C "$4" remote add origin "https://github.com/$3.git"
 EOF
 chmod +x "$tmp/stub/gh"
-export PATH="$tmp/stub:$PATH" GH_LOG="$tmp/gh.log"
+export PATH="$(if command -v cygpath >/dev/null 2>&1; then cygpath -u "$tmp/stub"; else echo "$tmp/stub"; fi):$PATH" GH_LOG="$tmp/gh.log"
 
 git -C "$tmp" init -q src; git -C "$tmp/src" remote add origin https://github.com/o/home.git
 printf '{"repos": ["home", "a", "x/b"]}\n' > "$tmp/src/scope.json"
@@ -71,6 +72,10 @@ bash "$scripts/dashboard-setup.sh" --bogus >/dev/null 2>&1; [ $? -eq 2 ]; ok $? 
 
 # Downloads are checked against a pinned SHA-256 (optivem/claude-skills#654). A PATH without jq and gh, `uname` saying
 # Linux x86_64 and a `curl` stub that writes $CURL_BODY: no network, the download path taken on any machine.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)  # the PATH-without-jq-and-gh below needs symlinks and a PATH of plain executables, which Windows Git Bash lacks
+  echo "dashboard-setup.test.sh: $pass passed, $fail failed (the download checksum cases are skipped on Windows Git Bash: no symlinks to build the tool-less PATH; CI runs them)"
+  [ "$fail" -eq 0 ]; exit $? ;;
+esac
 nt="$tmp/notools"; mkdir -p "$nt"
 nt2="$tmp/notools2"; mkdir -p "$nt2"
 IFS=: read -ra pdirs <<<"$PATH"
