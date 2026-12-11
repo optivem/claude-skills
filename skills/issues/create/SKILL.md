@@ -108,7 +108,7 @@ Show the draft in chat compactly: repo, type, priority, title, labels, blocked b
 
 Once the ticket-shaping questions are answered (none: straight after the draft), create without asking; the report lists what was created and, per ticket, how many open questions wait for the `implement` batch:
 
-Write the body to a file, then `bash "$S/issue.sh" create <owner/repo> "<title>" <body-file> <label>...` (the priority label included; none for no labels); it prints `<N> <url>`. Then set its native type: `bash "$S/issue-type.sh" <owner/repo>#<N> <Bug|Feature|Task>`. Exit **3** (owner has no issue types) or **5** (blocked from this session): say so once and go on without a type, never a label instead. Any other failure: pass the script's message on.
+Write the body to a file, then `bash "$S/issue.sh" create <owner/repo> "<title>" <body-file> <label>...` (the priority label included; none for no labels); it prints `<N> <url>`. Then set its native type: `bash "$S/issue-type.sh" <owner/repo>#<N> <Bug|Feature|Task>`. Exit **3** (owner has no issue types, or no type of that name) or **5** (repo not attached to the session): say so once and go on without a type, never a label instead. Any other failure: pass the script's message on.
 
 Create issues one at a time in a stable order, so references between them can use the real numbers. Then run Phase 4 for each one.
 
