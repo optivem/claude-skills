@@ -2,7 +2,9 @@
 # One-time migrations between plugin versions (optivem/claude-skills#258): /optivem:setup runs it (optivem/claude-skills#673).
 # Usage: migrate.sh [list | show [<name>] | apply [<name>] | --hook] [-C <dir>] [--workspace] [--repo <x>]...
 #   Scope: the current repo (-C <dir>, default .); --workspace or --repo <x>: as scope.sh resolves them.
-#   list   one line per repo and migration: `pending <owner/repo> <name>: <what is left>`, `done <owner/repo> <name>` or
+#   list   (skips the check of a migration the repo already did: its name is in `.git/optivem-migrate-done`, written when a
+#          check finds it done, optivem/claude-skills#734; `show` and `apply` always check the live state)
+#          one line per repo and migration: `pending <owner/repo> <name>: <what is left>`, `done <owner/repo> <name>` or
 #          `error <owner/repo> <name>: <message>`; last line `pending=<count>`.
 #   show   for each pending migration (or only <name>): `== <owner/repo> <name>`, then what applying it would change.
 #   apply  applies each pending migration (or only <name>), then checks the live state again: `applied <owner/repo> <name>`
@@ -104,9 +106,16 @@ list="$(repos)" || exit 3
 pending=0 rc=0
 while read -r slug path; do
   [ -n "${slug:-}" ] || continue
+  donefile="$(git -C "$path" rev-parse --absolute-git-dir 2>/dev/null | tr -d '\r')/optivem-migrate-done"
   for f in "${migrations[@]}"; do
     m="$(basename "$f" .sh)"
+    if [ "$cmd" = list ] && [ -f "$donefile" ] && grep -qxF -- "$m" "$donefile" 2>/dev/null; then
+      echo "done $slug $m"; continue
+    fi
     check "$f" "$slug" "$path"
+    if [ "$state" = done ] && [ "$donefile" != /optivem-migrate-done ]; then
+      grep -qxF -- "$m" "$donefile" 2>/dev/null || echo "$m" >> "$donefile" 2>/dev/null
+    fi
     case "$cmd:$state" in
       list:pending) echo "pending $slug $m: $detail"; pending=$((pending + 1)) ;;
       list:done) echo "done $slug $m" ;;

@@ -354,8 +354,10 @@ fi
 
 # --drift (optivem/claude-skills#582): what the repos still need after a plugin update, read-only and silent when nothing is.
 if $drift_mode; then
-  for d in "${dirs[@]}"; do
-    top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || continue
+  # The repos are checked side by side (up to 7 at once, optivem/claude-skills#734), each one's lines kept in repo order.
+  drift_one() { # <dir>
+    local d="$1" top name slug r pb sc mg mg_rc
+    top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || return 0
     name="$(basename "$top")"; slug="$(slug_of "$top")"
     r="$(lacks_rules "$top" | paste -sd, - | sed 's/,/, /g')"
     [ -z "$r" ] || echo "drift allow-rules $name: missing allow rules: $r"
@@ -380,7 +382,16 @@ if $drift_mode; then
         [ -z "$mg" ] || echo "drift migrate $name: migration(s) pending: $mg (bash scripts/migrate.sh show -C $top; setup applies them)"
       fi
     fi
+  }
+  dtmp="$(mktemp -d)"; di=0
+  for d in "${dirs[@]}"; do
+    drift_one "$d" > "$dtmp/$di.out" 2>&1 &
+    di=$((di + 1))
+    [ $((di % 7)) -ne 0 ] || wait
   done
+  wait
+  for ((k = 0; k < di; k++)); do cat "$dtmp/$k.out"; done
+  rm -rf "$dtmp"
   exit 0
 fi
 

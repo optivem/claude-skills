@@ -89,7 +89,15 @@ mkdir -p "$repo/.claude" "$repo/.github/workflows"; printf '{"sonar":{"enabled":
 drift
 check "--drift, sonar on without the caller: one sonar-caller line" 'grep -q "^drift sonar-caller repo: sonar.enabled is on but .github/workflows/sonar-findings.yml is missing" <<<"$out"'
 rm -rf "$repo/.claude/optivem.json" "$repo/.github"
+rm -f "$repo/.git/optivem-migrate-done"  # an earlier run stamped the migration done (optivem/claude-skills#734)
 STUB_DRIFT_STATUS=1 drift
 check "--drift, old status labels: one migrate line (optivem/claude-skills#672)" '[ "$(grep -c "^drift migrate repo: migration(s) pending: 001-status-labels" <<<"$out")" -eq 1 ]'
+# Repos are checked side by side, output still in the order given (optivem/claude-skills#734): the first repo (with a GitHub
+# origin, so it waits on gh) takes longer than the second (no origin), whose lines must still come second.
+repo2="$tmp/repo2"; git init -q "$repo2"
+out="$(bash "$plugin/scripts/preflight.sh" --drift "$repo" "$repo2" 2>&1)"
+check "--drift, two repos: both reported, in the order given" '[ "$(grep -n "^drift allow-rules " <<<"$out" | sed -E "s/^([0-9]+):drift allow-rules ([^:]*):.*/\2/" | paste -sd, -)" = "repo,repo2" ]'
+out="$(bash "$plugin/scripts/preflight.sh" --drift "$repo2" "$repo" 2>&1)"
+check "--drift, two repos reversed: reversed order" '[ "$(grep "^drift allow-rules " <<<"$out" | sed -E "s/^drift allow-rules ([^:]*):.*/\1/" | paste -sd, -)" = "repo2,repo" ]'
 
 finish preflight-workflows

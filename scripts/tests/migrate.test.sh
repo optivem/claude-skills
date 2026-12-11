@@ -84,6 +84,21 @@ run apply stuck
 ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
 ok "failed line" "$(grep -qx 'failed o/r 004-stuck: stuck' <<<"$out"; echo $?)"
 
+case="list skips the check of a migration it already found done (optivem/claude-skills#734)"
+rm -f "$OPTIVEM_MIGRATIONS_DIR"/*.sh "$repo/.git/optivem-migrate-done"
+printf 'echo x >> "%s/calls"; exit 1\n' "$tmp" > "$OPTIVEM_MIGRATIONS_DIR/005-counted.sh"
+run list
+ok "first list checks it once" "$([ "$(wc -l < "$tmp/calls")" -eq 1 ] && grep -qx 'done o/r 005-counted' <<<"$out"; echo $?)"
+ok "stamped" "$(grep -qx 005-counted "$repo/.git/optivem-migrate-done"; echo $?)"
+run list
+ok "second list still says done, no second check" "$([ "$(wc -l < "$tmp/calls")" -eq 1 ] && grep -qx 'done o/r 005-counted' <<<"$out"; echo $?)"
+printf 'echo x >> "%s/calls"; echo left; exit 0\n' "$tmp" > "$OPTIVEM_MIGRATIONS_DIR/006-pending.sh"
+run list
+ok "a pending one is checked every time and never stamped" "$(grep -qx 'pending o/r 006-pending: left' <<<"$out" && ! grep -q 006 "$repo/.git/optivem-migrate-done"; echo $?)"
+run apply counted
+ok "apply checks the live state" "$([ "$(wc -l < "$tmp/calls")" -eq 3 ]; echo $?)"
+rm -f "$OPTIVEM_MIGRATIONS_DIR"/*.sh
+
 case="no migrations folder"
 OPTIVEM_MIGRATIONS_DIR="$tmp/none" run list
 ok "exit 0, none pending" "$([ "$rc" -eq 0 ] && [ "$out" = 'pending=0' ]; echo $?)"
