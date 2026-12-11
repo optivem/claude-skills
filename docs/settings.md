@@ -23,7 +23,7 @@ Example `~/.claude/optivem.json` for a custom commit tool:
 }
 ```
 
-**Which repos a run covers** is not a setting: with no flag, the repos of the home repo's `scope.json`, else the current repo; `--repo a,b` (or `--repo a --repo b`) names them; `--workspace` takes every repo of the workspace, and `--repo` wins when both are given. To keep a repo out of runs (e.g. a review queue that `/optivem:implement` must never work), leave it out of `scope.json`; see [Scope flags](../skills/issues/shared-rules.md#scope-flags).
+**Which repos a run covers** is not a setting: with no flag, the repos of the home repo's `scope.json`, else the current repo; `--repo a,b` (or `--repo a --repo b`) names them; `--workspace` takes every repo of the workspace, and `--repo` wins when both are given. Every multi-repo skill follows this scope through the shared **Scope** step: `/optivem:board`, `/optivem:unblock`, `/optivem:implement`, `/optivem:refine`, `/optivem:triage`, `/optivem:setup`, `/optivem:commit`, `/optivem:wrap-up`, `/optivem:sync` and `/optivem:audit`. To keep a repo out of runs (e.g. a review queue that `/optivem:implement` must never work), leave it out of `scope.json`; see [Scope flags](../skills/issues/shared-rules.md#scope-flags).
 
 `/optivem:setup` writes these files for you. Ticket status is GitHub's native issue status (Backlog, Todo, In progress, In review, Done; optivem/claude-skills#259), so there is nothing to set for it; old `status: <role>` labels and the removed `statusSource` and `statuses` keys are moved over by `/optivem:setup`.
 
