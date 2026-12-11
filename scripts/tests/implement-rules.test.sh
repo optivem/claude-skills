@@ -158,7 +158,14 @@ has "unblock walks the human tickets" "--label human" "$src/skills/issues/unbloc
 # optivem/claude-skills#558: one session's run is bounded (implement.maxTickets, default 30): it stops at the next clean boundary and hands off.
 has "implement: the session bound is a setting" '**Session bound** (`implement.maxTickets`, default 30; optivem/claude-skills#558)' "$impl/SKILL.md"
 has "session bound: stops between tickets, never mid-ticket" "never mid-ticket" "$impl/SKILL.md"
-has "session bound: an interactive run prints the bare /clear line" "the bare \`/clear\`, then \`/optivem:implement\` line" "$impl/SKILL.md"
+# optivem/claude-skills#751: only worked tickets count; below largeContextTokens the run keeps going; a stop continues as a background run.
+has "session bound: an already-shipped close doesn't count" "A ticket closed as already shipped (**shipped, not verified**, and pre-work check 3: no worker, no new commit) and a skipped one don't count" "$impl/SKILL.md"
+has "session bound: only worked tickets count" "only the tickets this run worked, closed or stuck after a worker or inline work" "$impl/SKILL.md"
+has "session bound: below largeContextTokens the run keeps going" "an interactive run whose context is still below \`largeContextTokens\` keeps going on its own" "$impl/SKILL.md"
+has "session bound: stops only on a large context or an unknown size" "it stops only when the context is large, or when the bound is passed and the context size can't be told" "$impl/SKILL.md"
+has "session bound: an interactive stop continues as a background script run" 'nohup bash "$S/morning.sh" -C <clone dir> --tracking <run ref>' "$impl/SKILL.md"
+has "session bound: the hand-back names the log and tracking issue" "continued as a background run, log \`<log path>\`, tracking \`<run ref>\`" "$impl/SKILL.md"
+has "settings doc: maxTickets counts worked tickets only" "closing an already-shipped ticket and a skipped one don't count" "$src/docs/settings.md"
 has "session bound: a script-started run ends its cycle with continue" "\`optivem-cycle: continue\`" "$impl/SKILL.md"
 has "settings doc names implement.maxTickets" '"maxTickets": 30' "$src/docs/settings.md"
 tmpc="$(mktemp -d)"; git -C "$tmpc" init -q; mkdir -p "$tmpc/.claude" "$tmpc/home"
