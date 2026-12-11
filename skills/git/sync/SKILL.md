@@ -8,7 +8,7 @@ Pull then push without committing anything, like an IDE's "Sync" button (optivem
 
 `$ARGUMENTS` supports:
 
-- (none): the repos in scope, like the other multi-repo skills (optivem/claude-skills#711): **Scope first** ([shared-rules.md](../../issues/shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, report the source, *N of M repos* and missing clones): the scope.json repos when that file exists, else the current repo. What differs: syncing them is this skill's own work, below.
+- (none): the repos in scope, like the other multi-repo skills (optivem/claude-skills#711): **Scope first** ([shared-rules.md](../../issues/shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), report the source, *N of M repos* and missing clones): the scope.json repos when that file exists, else the current repo. What differs: syncing them is this skill's own work, below.
 - `--all` (or `--workspace`): every repo in the workspace, as before.
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key>` (empty for null).

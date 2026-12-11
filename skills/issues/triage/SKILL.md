@@ -13,7 +13,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Run
 
-**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, pull each clone, report the source, *N of M repos* and missing clones): no flag, the scope.json repos (several: **Workspace mode** below), else the current repo; `--repo <name>` (repeatable) or `--workspace`, as **Workspace mode** says.
+**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the scope.json repos (several: **Workspace mode** below), else the current repo; `--repo <name>` (repeatable) or `--workspace`, as **Workspace mode** says.
 
 **Pull first** (every mode, `--unattended` and workspace mode included; [shared-rules.md](../shared-rules.md) → **Pull first**): before step 1 and before any issue or code is read, bring every clone in scope up to date as that rule says (workspace mode: every repo of its list, one sync per clone), so a ticket fixed by another computer's push is seen as done.
 

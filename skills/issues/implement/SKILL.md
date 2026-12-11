@@ -25,7 +25,7 @@ This skill asks nothing. Every question is asked before the work, by `/optivem:r
 
 `$ARGUMENTS` (empty: none):
 
-- **Nothing**: the repos in `scope.json` when it exists, in its file order, else the current repo. **Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, pull each clone, report the source, *N of M repos* and missing clones) for every mode but refs. Several repos from scope.json run as `--workspace` does over exactly those repos, with `--scope` wherever a step says `--workspace`. Every step below, working each repo's **queue** (see Repo board) in board order.
+- **Nothing**: the repos in `scope.json` when it exists, in its file order, else the current repo. **Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones) for every mode but refs. Several repos from scope.json run as `--workspace` does over exactly those repos, with `--scope` wherever a step says `--workspace`. Every step below, working each repo's **queue** (see Repo board) in board order.
 - **`--repo <name>`** (repeatable, or a comma list `--repo a,b`): another repo in the workspace (see [Scope flags](../shared-rules.md)). With `--label <label>`, only its open issues with that label (no pipelines); each must be refined. Several `--repo` work as `--workspace` does (the **Solve order** across them, a lane and worker per repo, in parallel).
 - **`--pipelines --repo <name>`** (optivem/claude-skills#695): fix only that repo's open pipeline Bugs (`Pipeline red:`, oldest `P0` first) and nothing else (no ready queue, no Sonar, no `--loop`), then hand back; with none open, exit at once with the one line `nothing to fix: ...`. [pipelines.md](pipelines.md) → **Pipelines-only mode**.
 - **`--finish <run ref> [--lineage]`** (optivem/claude-skills#719): only the end-of-run of an orphaned run (its leading session was cleared or lost; the session-start hook names it): [rare-paths.md](rare-paths.md) → **Finish an orphaned run**. Nothing else runs.
@@ -58,7 +58,7 @@ The run takes every open issue in `ready` (Todo), in that order, up to `--top` o
 
 To set an issue's status: `bash "$BOARD" -C <clone dir> move <owner/repo#N> <role>`, with the role key (e.g. `inProgress`). If it fails, stop and pass its message on; never fall back to another status.
 
-Map each ticket's repo to its local clone with `bash "$S/workspace.sh"`. If there is no local clone, say so and skip that ticket.
+Map each ticket's repo to its local clone with `bash "$S/workspace.sh"`. If there is no local clone, clone it (scope step: [shared-rules.md](../shared-rules.md) → **Scope**, step 2, optivem/claude-skills#709); a ticket is skipped only when its clone failed, named under **Needs your attention** with the reason.
 
 ## Steps
 

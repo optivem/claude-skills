@@ -15,7 +15,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Scope
 
-**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, pull each clone, report the source, *N of M repos* and missing clones): no flag, the scope.json repos, else the current repo; `--repo <owner/repo|path>`, that repo; `--workspace`, every repo.
+**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the scope.json repos, else the current repo; `--repo <owner/repo|path>`, that repo; `--workspace`, every repo.
 
 The user may stop at any point: every answer is written onto its ticket as it is given, so what is answered is kept; the report lists what is left. The run is recorded on a **run ticket** (last section): opened once the tickets are listed, each ticket commented and ticked, closed at the end, or left open when the run was stopped or failed.
 

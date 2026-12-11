@@ -347,7 +347,7 @@ if $ws; then
   list="$(bash "$here/workspace.sh" $wflag 2>/dev/null)" || { fail "workspace: workspace.sh failed; run it to see why"; list=; }
   while read -r _ d; do [ -n "$d" ] && dirs+=("$d"); done <<<"$list"
   while IFS= read -r m; do
-    [ -n "$m" ] && warn "clone: $m is named in the $($scope && echo repos || echo .code-workspace) file but is not a git clone; clone it or remove it there"
+    [ -n "$m" ] && warn "clone: $m is named in the $($scope && echo repos || echo .code-workspace) file but is not a git clone; cloned by the run (shared-rules.md, Scope step 2), or remove it there"
   done < <(bash "$here/workspace.sh" --missing $($scope && echo --scope) 2>/dev/null)
 fi
 [ ${#dirs[@]} -gt 0 ] || dirs=(.)
