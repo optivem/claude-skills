@@ -249,6 +249,22 @@ done
 has "$tmp/p0/index.html" '<i class="dot red"></i>Waiting on you'
 has "$tmp/p0/index.html" 'P0 waits on you: api#8, run /optivem:unblock --pipelines'
 has "$tmp/p2/index.html" '<i class="dot yellow"></i>Waiting on you'; hasnt "$tmp/p2/index.html" 'P0 waits on you'
+# The Blocked check's fix names the command that moves the blocked group on (optivem/claude-skills#761): refine when a ticket waits on
+# an unrefined one or is stuck, implement when every blocked ticket waits on a Ready one; unblock stays on Waiting on you.
+mkdir -p "$tmp/bk1" "$tmp/bk2" "$tmp/bk3"
+tk='"updated":"2026-12-09T05:00:00Z","labels":[],"run":false,"deferred":false,"decision":false,"human":false,"notBefore":null,"pipelineRed":false'
+jq --arg tk "{$tk}" '.repos[0].issues = [{"n":11,"title":"Waits unrefined","status":"Todo","stuck":false,"blocked":true,"blockers":[]}
+  + ($tk | fromjson)]' "$tmp/saved.json" > "$tmp/saved.bk1.json"
+jq --arg tk "{$tk}" '.repos[0].issues = [{"n":12,"title":"Waits Ready","status":"Todo","stuck":false,"blocked":true,"blockers":[{"ref":"o/api#13","labels":[]}]} + ($tk | fromjson),
+  {"n":13,"title":"The Ready blocker","status":"Todo","stuck":false,"blocked":false} + ($tk | fromjson)]' "$tmp/saved.json" > "$tmp/saved.bk2.json"
+jq --arg tk "{$tk}" '.repos[0].issues = [{"n":14,"title":"Only stuck","status":"Backlog","stuck":true,"blocked":false} + ($tk | fromjson)]' "$tmp/saved.json" > "$tmp/saved.bk3.json"
+for i in 1 2 3; do bash "$scripts/dashboard.sh" --from "$tmp/saved.bk$i.json" -o "$tmp/bk$i/index.html" >/dev/null 2>&1; ok $? "--from: blocked case $i exits 0"; done
+has "$tmp/bk1/index.html" '<code>/optivem:refine</code>'; hasnt "$tmp/bk1/index.html" '1 ticket: 0 stuck, 1 waiting on a Ready'
+has "$tmp/bk2/index.html" '1 ticket: 0 stuck, 1 waiting on a Ready ticket, 0 waiting on an unrefined ticket'
+has "$tmp/bk3/index.html" '1 ticket: 1 stuck, 0 waiting on a Ready ticket, 0 waiting on an unrefined ticket'
+for i in 1 2 3; do sed -n 's#.*Blocked</span>\(.\{0,300\}\).*#\1#p' "$tmp/bk$i/index.html" | grep -o '<code>[^<]*</code>' > "$tmp/bk$i.fix"; done
+has "$tmp/bk1.fix" '/optivem:refine'; has "$tmp/bk2.fix" '/optivem:implement'; has "$tmp/bk3.fix" '/optivem:refine'
+hasnt "$tmp/bk1.fix" 'unblock'; hasnt "$tmp/bk2.fix" 'unblock'; hasnt "$tmp/bk3.fix" 'unblock'
 # Expanded details use the full row width (optivem/claude-skills#730): the .det panel is never laid out as the 4-column grid.
 has "$tmp/f/index.html" '.chk>summary,.chk>div:not(.det){display:grid;'; hasnt "$tmp/f/index.html" '.chk>div{'
 has "$tmp/f/index.html" '.det{display:block;'

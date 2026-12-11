@@ -412,7 +412,7 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
   {nm: "Blocked", s: (if ($blocked | length) > 0 then "yellow" else "green" end),
    one: (if ($blocked | length) == 0 then "Nothing blocked"
          else "\(plural($blocked | length; "ticket")): \($blocked | map(select(.stuck)) | length) stuck, \($waitOn | map(select(.waitsOn == "ready")) | length) waiting on a Ready ticket, \($waitOn | map(select(.waitsOn != "ready")) | length) waiting on an unrefined ticket" end),
-   fix: (if ($blocked | length) > 0 then cmd("/optivem:unblock") else null end),
+   fix: (if ($blocked | any(.stuck or .waitsOn != "ready")) then cmd("/optivem:refine") elif ($blocked | length) > 0 then cmd("/optivem:implement") else null end),
    body: (if ($blocked | length) == 0 then null else tlist([$blocked | sort_by(.updated)[] | (if .stuck then "stuck" elif .waitsOn == "ready" then "waiting on a Ready ticket" else "waiting on an unrefined ticket" end) as $k
      | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "\($k)\(if $by != "" then " (\($by))" else "" end) · \(.note)"]) end)},
   {nm: "Waiting on you", s: (if ($wP0 | length) > 0 then "red" elif ($wAsk | length) + ($wOver | length) > 0 then "yellow" else "green" end),
