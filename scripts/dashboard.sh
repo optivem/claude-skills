@@ -3,9 +3,14 @@
 # across the repos in scope, as one table of checks with the one command that fixes each, then the ticket counts.
 # No Claude session, no tokens, no JavaScript, no external requests; current state only, no history.
 # Usage: dashboard.sh [-C <dir>] [--workspace] [--repo <x>]... [-o <file>] [--json] [--generated <text>] [--now <iso>]
+#        dashboard.sh --from <data.json> [-o <file>]   re-render a page from saved data: no GitHub call, no clone
 #   scope        --repo (repeatable, as workspace.sh --repo), --workspace, else the scope.json repos, else the current repo
 #   -o <file>    the page (default: dashboard.html); calls.log is written next to it: one line per GitHub call
-#   --json       also write the collected data next to the page (<file>.json), the renderer's input
+#   --json       also write the collected data next to the page (<file>.json), the renderer's input: --from's input
+#   --from <f>   (optivem/claude-skills#732) render from a --json data file instead of collecting: no scope, no GitHub call,
+#                no clone (calls.log is written empty), no notification; the same page as the build that saved it but
+#                for the footer, which keeps the saved built-at time and adds "re-rendered from saved data"; ages are
+#                counted from the saved data's time (--now overrides it)
 #   --generated  the built-at text (default: now); --now <iso>: the time ages are counted from (tests)
 #   --previous <file|url>  the previous build's checks.json (default: <dashboard.siteUrl>/checks.json)
 # Notifications (optivem/claude-skills#679): the build writes checks.json next to the page (each check's color and status
@@ -29,7 +34,7 @@
 #   that publishes the page fails on 3.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '5,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 dir=. out=dashboard.html ws=false json=false repos=() generated="" now="" previous="" from=""
 while [ $# -gt 0 ]; do
