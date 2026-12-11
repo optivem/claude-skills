@@ -16,9 +16,16 @@
 #   waiting  <decision|human|review>  #<N>  <title>   what needs the user, one line per ticket at most (optivem/claude-skills#669):
 #                review (In review) before decision (the decision label, or a title starting with "Decide:") before human
 #   deferred  #<N>  <title>                          a deferred (or parked) ticket: counted apart, never as waiting on the user
-#   blocked  #<N>  <title>  <refs>                  an open issue with open blocked-by links (what blocks what, optivem/claude-skills#281):
+#   blocked  #<N>  <title>  <refs>  <blocked|chain>  <ready|unrefined>
+#                an open issue with open blocked-by links (what blocks what, optivem/claude-skills#281):
 #                the blockers as owner/repo#N, comma-separated; `error` when they can't be read. Derived from the native
 #                links in one batched query per repo on every read, never stored: no line once the last blocker closes (#697)
+#                Field 5 (optivem/claude-skills#743, the chain rule of #733): `blocked` (the derived sub-status under
+#                Backlog, next to deferred and human) when a blocker is not Ready or In progress, or is a `decision`,
+#                `spike` or `human` ticket, or is in a repo outside the ones read; `chain` when every blocker is a Ready or
+#                In progress ticket of a repo read (implement takes it after them). Field 6: `ready` when every blocker is
+#                Ready or In progress (waiting on a Ready ticket), `unrefined` when one is in Backlog, has no status or
+#                can't be told (outside the repos read; waiting on an unrefined ticket)
 #   stability  <closed>  <reopened>  <bugs>  <refs>  post-close stability (optivem/claude-skills#504): of the tickets closed
 #                in the last 7 days, how many were reopened after closing and how many pipeline Bugs ("Pipeline red: "
 #                titles) filed in those days name one of them (#N); <refs> the reopened tickets and the Bugs, comma-
@@ -125,27 +132,49 @@ one() {
   # What blocks what (optivem/claude-skills#697): the open blocked-by links of every open issue the list says is blocked,
   # in one batched GraphQL query per repo (an alias per issue), derived on every read and never stored, so a ticket's
   # `blocked` line goes away by itself once its last blocker closes. GraphQL refused: one REST call per issue instead.
-  local n t b q gq
-  q="$(jqr -s -r '[.[] | select(.blocked_by > 0) | "i\(.number): issue(number: \(.number)) { blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } } }"] | join(" ")' <<<"$issues")"
+  # Per open blocker one line `<N> TAB <blocker ref> TAB <labels>,- TAB <status, or ? when not read yet>` (never an empty
+  # field: read splits on tabs as whitespace).
+  local n t b q gq links="" st br bn k w
+  q="$(jqr -s -r '[.[] | select(.blocked_by > 0) | "i\(.number): issue(number: \(.number)) { blockedBy(first: 50) { nodes { number state repository { nameWithOwner } labels(first: 30) { nodes { name } } } } }"] | join(" ")' <<<"$issues")"
   [ -n "$q" ] || return 0
   if gq="$(ghs api graphql -f query="query { repository(owner: \"${repo%%/*}\", name: \"${repo#*/}\") { $q } }" \
-        --jq '.data.repository | to_entries[] | "\(.key | ltrimstr("i"))\t\([.value.blockedBy.nodes[]? | select(.state == "OPEN")
-              | "\(.repository.nameWithOwner)#\(.number)"] | join(","))"' 2>/dev/null)"; then
-    gq="$(tr -d '\r' <<<"$gq")"
+        --jq '.data.repository | to_entries[] | (.key | ltrimstr("i")) as $n | .value.blockedBy.nodes[]? | select(.state == "OPEN")
+              | "\($n)\t\(.repository.nameWithOwner)#\(.number)\t\([.labels.nodes[]?.name, "-"] | join(","))\t?"' 2>/dev/null)"; then
+    links="$(tr -d '\r' <<<"$gq")"
+  else
     while IFS=$'\t' read -r n t; do
       [ -n "$n" ] || continue
-      b="$(awk -F'\t' -v n="$n" '$1 == n { print $2; exit }' <<<"$gq")"
-      [ -z "$b" ] || say blocked "#$n" "$t" "$b"
+      if b="$(ghs api --paginate "${status_api[@]}" "repos/$repo/issues/$n/dependencies/blocked_by" \
+        --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\([.labels[]?.name, "-"] | join(","))\t\(.status.name // "?")"' 2>/dev/null)"; then
+        while IFS= read -r b; do [ -z "$b" ] || links+="$n"$'\t'"$b"$'\n'; done <<<"$(tr -d '\r' <<<"$b")"
+      else links+="$n"$'\t'"error"$'\t'"-"$'\t'"?"$'\n'; fi
     done < <(jqr -s -r '.[] | select(.blocked_by > 0) | "\(.number)\t\(.title)"' <<<"$issues")
-    return 0
   fi
-  while IFS=$'\t' read -r n t; do
+  # A blocker's status (optivem/claude-skills#743): this repo's from the open list; another repo read by this call, one REST
+  # read; a repo outside them stays unknown (it is outside the scope: never a chain).
+  local resolved=""
+  while IFS=$'\t' read -r n b k st; do
     [ -n "$n" ] || continue
-    b="$(ghs api --paginate "repos/$repo/issues/$n/dependencies/blocked_by" \
-      --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)"' 2>/dev/null)" || b=error
-    b="$(tr -d '\r' <<<"$b" | paste -sd, -)"
-    [ -z "$b" ] || say blocked "#$n" "$t" "$b"
-  done < <(jqr -s -r '.[] | select(.blocked_by > 0) | "\(.number)\t\(.title)"' <<<"$issues")
+    br="${b%%#*}" bn="${b#*#}"
+    if [ "$st" = "?" ] && [ "$b" != error ]; then
+      st=""
+      if [ "$br" = "$repo" ]; then st="$(jqr -s -r --argjson n "$bn" '[.[] | select(.number == $n) | .status // ""] | first // ""' <<<"$issues")"
+      elif [[ ",$scope_repos," == *",$br,"* ]]; then
+        st="$(ghs api "${status_api[@]}" "repos/$br/issues/$bn" --jq '.status.name // ""' 2>/dev/null | tr -d '\r')" || st=""
+      fi
+    fi
+    resolved+="$n"$'\t'"$b"$'\t'"$k"$'\t'"$st"$'\n'
+  done <<<"$links"
+  jqr -R -s -r --arg r "$repo" --arg sc "$scope_repos" --argjson is "$(jqr -s -c '[.[] | select(.blocked_by > 0) | {n: .number, title}]' <<<"$issues")" '
+    ($sc | split(",") | map(select(. != ""))) as $scope
+    | split("\n") | map(select(. != "") | split("\t") | {n: (.[0] | tonumber), ref: .[1], lb: ((.[2] // "") | ascii_downcase | split(",")),
+        st: ((.[3] // "") | ascii_downcase), inscope: ((.[1] | sub("#.*"; "")) as $br | ($br == $r) or ($scope | index($br) != null))}) as $all
+    | $is[] | .n as $n | .title as $t | [$all[] | select(.n == $n)] as $bs | select($bs | length > 0)
+    | ($bs | map(.st | IN("todo", "ready", "in progress"))) as $rd
+    | (if all($bs[]; .inscope and (.st | IN("todo", "ready", "in progress")) and (.lb | any(IN("decision", "spike", "human")) | not)) then "chain" else "blocked" end) as $k
+    | (if all($rd[]; .) then "ready" else "unrefined" end) as $w
+    | (if any($bs[]; .ref == "error") then "error" else ($bs | map(.ref) | join(",")) end) as $refs
+    | "\($r)\tblocked\t#\($n)\t\($t)\t\($refs)\t\($k)\t\($w)"' <<<"$resolved"
 }
 
 list="$(targets)" || { echo "optivem: could not resolve the repo(s) of '$dir'" >&2; exit 1; }
@@ -153,6 +182,7 @@ list="$(targets)" || { echo "optivem: could not resolve the repo(s) of '$dir'" >
 # The repos are read in parallel (one background job each, 1-3 minutes per repo, mostly the pipelines), so a
 # multi-repo read takes as long as the slowest repo, not the sum (optivem/home#51); the output keeps the list order.
 first_repo="" out_dir="$(mktemp -d)" n=0
+scope_repos="$(awk '{ print $1 }' <<<"$list" | paste -sd, -)"  # the repos read: a blocker outside them is never a chain
 trap 'rm -rf "$out_dir"' EXIT
 while read -r repo path; do
   [ -n "${repo:-}" ] || continue

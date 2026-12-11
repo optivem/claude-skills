@@ -130,7 +130,7 @@ has "status${tab}In progress${tab}inProgress${tab}0"
 has "status${tab}In review${tab}inReview${tab}1"
 has "waiting${tab}review$tab#9${tab}Stale label CRLF"
 has "status${tab}(intake)$tab-${tab}1"
-has "blocked$tab#1${tab}Fix login${tab}o/r#3,o/other#9"
+has "blocked$tab#1${tab}Fix login${tab}o/r#3,o/other#9${tab}blocked${tab}unrefined"
 lacks "blocked$tab#2"
 ok "[$case] blockers read in one batched query, no per-issue call (optivem/claude-skills#697)" \
   "$([ "$(grep -c '^graphql$' "$STUB_DIR/calls.log")" -eq 1 ] && ! grep -q dependencies "$STUB_DIR/calls.log"; echo $?)"
@@ -140,7 +140,24 @@ sed 's/"OPEN"/"CLOSED"/g' "$tmp/graphql.keep" > "$STUB_DIR/graphql.json"
 run; lacks "blocked$tab#1"
 case="blocked: GraphQL refused, REST per issue"
 rm -f "$STUB_DIR/graphql.json"
-run; has "blocked$tab#1${tab}Fix login${tab}o/r#3,o/other#9"
+run; has "blocked$tab#1${tab}Fix login${tab}o/r#3,o/other#9${tab}blocked${tab}unrefined"
+cp "$tmp/graphql.keep" "$STUB_DIR/graphql.json"
+case="blocked: the chain rule and the Ready vs unrefined split (optivem/claude-skills#743)"
+# Only o/r#2 (Todo) blocks: a chain, waiting on a Ready ticket.
+cat > "$STUB_DIR/graphql.json" <<'JSON'
+{"data": {"repository": {"i1": {"blockedBy": {"nodes": [{"number": 2, "state": "OPEN", "repository": {"nameWithOwner": "o/r"}, "labels": {"nodes": []}}]}}}}}
+JSON
+run; has "blocked$tab#1${tab}Fix login${tab}o/r#2${tab}chain${tab}ready"
+# o/r#6 is Todo but a human ticket: blocked, though waiting on a Ready ticket.
+cat > "$STUB_DIR/graphql.json" <<'JSON'
+{"data": {"repository": {"i1": {"blockedBy": {"nodes": [{"number": 6, "state": "OPEN", "repository": {"nameWithOwner": "o/r"}, "labels": {"nodes": [{"name": "human"}]}}]}}}}}
+JSON
+run; has "blocked$tab#1${tab}Fix login${tab}o/r#6${tab}blocked${tab}ready"
+# o/r#3 is in Backlog: blocked, waiting on an unrefined ticket.
+cat > "$STUB_DIR/graphql.json" <<'JSON'
+{"data": {"repository": {"i1": {"blockedBy": {"nodes": [{"number": 3, "state": "OPEN", "repository": {"nameWithOwner": "o/r"}, "labels": {"nodes": []}}]}}}}}
+JSON
+run; has "blocked$tab#1${tab}Fix login${tab}o/r#3${tab}blocked${tab}unrefined"
 cp "$tmp/graphql.keep" "$STUB_DIR/graphql.json"
 case=native
 has "last-run$tab#40${tab}open${tab}2/3${tab}Implement run 2026-12-01"

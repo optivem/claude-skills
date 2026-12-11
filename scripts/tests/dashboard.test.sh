@@ -23,6 +23,7 @@ path="" filter=""
 while [ $# -gt 0 ]; do
   case "$1" in --jq) filter="$2"; shift 2 ;; -H|-X|-f) shift 2 ;; api) shift ;; *) [ -n "$path" ] || path="$1"; shift ;; esac
 done
+[ "$path" != graphql ] || { echo "graphql" >>"$STUB/graphql.log"; [ -f "$STUB/graphql.json" ] || { echo "HTTP 403" >&2; exit 1; }; cat "$STUB/graphql.json"; exit 0; }
 r="$(sed -nE 's#^repos/o/([^/]+)/.*#\1#p' <<<"$path")"
 case "$path" in
   rate_limit) f="$STUB/rate.json" ;;
@@ -30,6 +31,7 @@ case "$path" in
   repos/o/old/issues*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   repos/o/*/issues\?state=closed\&labels=run*) f="$STUB/closed-runs.json" ;;
   repos/o/*/issues\?state=closed*) f="$STUB/$r.closed.json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
+  repos/o/*/issues/*/dependencies/blocked_by*) f="$STUB/blocked_by.$(sed -nE 's#.*/issues/([0-9]+)/dependencies.*#\1#p' <<<"$path").json" ;;
   repos/o/*/issues/*/events*) f="$STUB/events.$(sed -nE 's#.*/issues/([0-9]+)/events.*#\1#p' <<<"$path").json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
   repos/o/*/issues/*/comments*) f="$STUB/comments.$(sed -nE 's#.*/issues/([0-9]+)/comments.*#\1#p' <<<"$path").json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
   repos/o/*/issues\?state=open\&per_page=100\&page=*) f="$STUB/$r.issues.${path##*page=}.json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
@@ -104,6 +106,9 @@ echo '[{"body":"In run o/api#51"},{"body":"In run o/api#50"},{"body":"In run o/a
 echo '[{"body":"In run o/api#50"}]' > "$STUB/comments.21.json"
 echo '[{"number":51,"title":"Refine run 2026-12-08","repository_url":"https://api.github.com/repos/o/api"},{"number":52,"title":"Implement run 2026-12-07","repository_url":"https://api.github.com/repos/o/api"}]' > "$STUB/closed-runs.json"
 
+# Blockers (optivem/claude-skills#743): api#5 waits on web#1 (Backlog, human): blocked, waiting on an unrefined ticket.
+echo '{"data":{"repository":{"i5":{"blockedBy":{"nodes":[{"number":1,"state":"OPEN","repository":{"nameWithOwner":"o/web"},"labels":{"nodes":[{"name":"human"}]}},
+  {"number":2,"state":"CLOSED","repository":{"nameWithOwner":"o/web"},"labels":{"nodes":[]}}]}}}}}' > "$STUB/graphql.json"
 out="$tmp/site/index.html"
 bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/web" -o "$out" --json \
   --generated "2026-12-10 12:00" --now 2026-12-10T12:00:00Z >"$tmp/stdout" 2>"$tmp/err"
@@ -135,7 +140,10 @@ has "$p" '1 run idle, 1 ticket In progress idle'
 has "$p" '<code>/optivem:triage --stale</code>'
 has "$p" 'Implement run 2026-12-10 (1/3)'
 # 5 Blocked, 6 Waiting on you: counts only on the status line.
-has "$p" '2 tickets: 1 stuck, 1 waiting on another'
+has "$p" '2 tickets: 1 stuck, 0 waiting on a Ready ticket, 1 waiting on an unrefined ticket'
+has "$p" 'waiting on an unrefined ticket (web#1)'
+has "$p" '<tr><td>blockers (one query per repo)</td><td>1</td></tr>'
+[ "$(grep -c . "$STUB/graphql.log")" = 1 ]; ok $? "one batched blocker query for the repo with a blocked ticket, none for the other"
 has "$p" '2 tickets: 1 decision, 1 human, 0 review'
 # 7 Ready to build (someone is In progress: green), 8 Not triaged, 9 To refine (3 Ready, low 3: green), 10 Deferred.
 has "$p" '1 In progress, 3 Ready'
@@ -159,7 +167,7 @@ has "$p" '<div class="v">1</div><div class="l">No status</div>'
 has "$p" '<div class="v">5</div><div class="l">Backlog</div>'
 has "$p" '<div class="v">3</div><div class="l">Ready</div>'
 has "$p" 'expedite: 2 red pipelines'
-has "$p" '2 deferred · 2 decision / human · 1 stuck / blocked'
+has "$p" '2 deferred · 2 decision / human · 1 blocked'
 has "$p" '<b class="bad">1 red</b> of 1'
 # Escaping and self-containment.
 has "$p" 'Decide: &lt;b&gt;storage&lt;/b&gt; &amp; &quot;more&quot;'; hasnt "$p" '<b>storage</b>'
@@ -176,6 +184,16 @@ has "$p" "The $calls GitHub calls of this build, by kind"
 has "$p" '<tr><td>last run of a workflow</td><td>4</td></tr>'
 has "$p" '<tr><td>open issues (per 100)</td><td>2</td></tr>'
 has "$p" 'ok    repos/o/web/actions/workflows/21/runs?status=completed&amp;per_page=1&amp;exclude_pull_requests=true&amp;branch=main'
+
+# The chain rule and the Ready split (optivem/claude-skills#743): api#5 waits only on web#2 (Todo, stuck label, not
+# decision/spike/human): a chain, not blocked, waiting on a Ready ticket. GraphQL refused: one REST call per blocked ticket.
+rm -f "$STUB/graphql.json"
+echo '[{"number":2,"state":"open","repository_url":"https://api.github.com/repos/o/web","labels":[]}]' > "$STUB/blocked_by.5.json"
+bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/web" -o "$tmp/c/index.html" --now 2026-12-10T12:00:00Z >/dev/null 2>"$tmp/c.err"
+ok $? "a chain build exits 0 (REST blockers)"
+has "$tmp/c/index.html" '2 tickets: 1 stuck, 1 waiting on a Ready ticket, 0 waiting on an unrefined ticket'
+has "$tmp/c/index.html" '2 deferred · 2 decision / human'; hasnt "$tmp/c/index.html" '1 blocked</div>'
+has "$tmp/c/calls.log" 'repos/o/api/issues/5/dependencies/blocked_by?per_page=100'
 
 # Phone notification (optivem/claude-skills#679): checks.json is written; red now and not red before notifies once; a stuck-red
 # row, yellow and a first build (no previous) send nothing. curl is a stub: it logs the notification posts and answers the

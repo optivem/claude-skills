@@ -19,7 +19,7 @@
 #                       with no entry reads every active workflow (skipping reusable `_*` ones) - the main cost lever
 #   dashboard.readyLow  To refine turns yellow below this many Ready tickets (default 10)
 #   runStaleHours, triage.staleInProgressHours, parkedLabel, sonar.enabled (per repo), homeRepo (the run tickets)
-# The calls, about 80 for 7 repos, and they don't grow with the ticket count the way the old page's did
+# The calls, about 80 for 7 repos (plus one batched GraphQL blocker query per repo with a blocked ticket, optivem/claude-skills#743), and they don't grow with the ticket count the way the old page's did
 # (optivem/claude-skills#670 measured 1,323): per repo the open issues (1 per 100), the workflow list (1), the last
 # completed run on the default branch of each read-list workflow and of each watcher (1 each), the labels (1); the open
 # run tickets (1). The watcher trigger list is read from the local clone (pipeline-bug-workflow.sh --check, no call). It
@@ -58,6 +58,14 @@ api() {
   local body rc=0
   body="$(gh api "${hdr[@]}" "$1" 2>"$work/err.$BASHPID")" || rc=$?
   printf '%s\t%s\t%s\n' "$(date -u +%H:%M:%S)" "$([ "$rc" -eq 0 ] && echo ok || echo fail)" "$1" >>"$calls"
+  [ "$rc" -eq 0 ] || { tr -d '\r' <"$work/err.$BASHPID" | head -n1 >&2; return 1; }
+  printf '%s' "$body"
+}
+# One GraphQL query, logged like api() (path `graphql <what>`).
+gql() {
+  local body rc=0
+  body="$(gh api graphql -f query="$2" 2>"$work/err.$BASHPID")" || rc=$?
+  printf '%s\t%s\t%s\n' "$(date -u +%H:%M:%S)" "$([ "$rc" -eq 0 ] && echo ok || echo fail)" "graphql $1" >>"$calls"
   [ "$rc" -eq 0 ] || { tr -d '\r' <"$work/err.$BASHPID" | head -n1 >&2; return 1; }
   printf '%s' "$body"
 }
@@ -112,6 +120,28 @@ one() {
         blocked: ((.issue_dependencies_summary.blocked_by // 0) > 0),
         notBefore: ((.body // "") | [match("(?m)^Not before:[ \t]*(?:[^ \t/]+/[^ \t]+[ \t]+)?v?([^ \t\r\n]+)"; "g").captures[0].string] | first // null),
         pipelineRed: (.title | startswith("Pipeline red: ")) }]' "$tag.pages" >"$tag.issues" || errs+=("could not parse the open issues")
+
+  # The open blockers of each blocked ticket (optivem/claude-skills#743), derived on every build, never stored: one batched
+  # GraphQL query per repo (an alias per ticket); GraphQL refused: one REST call per blocked ticket. The renderer applies the
+  # chain rule (optivem/claude-skills#733) with the blockers' statuses from the tickets read.
+  local bq gq bl='{}' bn
+  bq="$(jq -r '[.[] | select(.blocked) | "i\(.n): issue(number: \(.n)) { blockedBy(first: 50) { nodes { number state repository { nameWithOwner } labels(first: 30) { nodes { name } } } } }"] | join(" ")' "$tag.issues" 2>/dev/null)"
+  if [ -n "$bq" ]; then
+    if gq="$(gql "$repo blockers" "query { repository(owner: \"${repo%%/*}\", name: \"${repo#*/}\") { $bq } }" 2>/dev/null)"; then
+      bl="$(jq -c '.data.repository | with_entries(.key |= ltrimstr("i") | .value |= [.blockedBy.nodes[]? | select(.state == "OPEN")
+        | {ref: "\(.repository.nameWithOwner)#\(.number)", labels: [.labels.nodes[]?.name | ascii_downcase]}])' <<<"$gq")" \
+        || { bl='{}'; errs+=("could not parse the blockers"); }
+    else
+      for bn in $(jq -r '.[] | select(.blocked) | .n' "$tag.issues" | tr -d '\r'); do
+        if body="$(api "repos/$repo/issues/$bn/dependencies/blocked_by?per_page=100")"; then
+          bl="$(jq -c --arg n "$bn" --argjson b "$body" '. + {($n): [$b[] | select(.state == "open")
+            | {ref: "\(.repository_url | sub(".*/repos/"; ""))#\(.number)", labels: [.labels[]?.name | ascii_downcase]}]}' <<<"$bl")"
+        else errs+=("could not read the blockers of #$bn"); fi
+      done
+    fi
+    jq -c --argjson bl "$bl" 'map(if .blocked then . + {blockers: ($bl[(.n | tostring)] // null)} else . end)' "$tag.issues" >"$tag.issues.b" \
+      && mv "$tag.issues.b" "$tag.issues" || errs+=("could not join the blockers")
+  fi
 
   # Rounds per ticket (optivem/claude-skills#742): the tickets closed in the window, newest first, at most $rounds_max; per ticket
   # its events (the moves back to Backlog, the `stuck` label) and its comments (the `In run <ref>` ones, joined to the run tickets).
@@ -238,6 +268,16 @@ def tick: {ref: "\(.repo | short)#\(.n)", url: iss(.repo; .n), title, note: ago(
 def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">\(.ref | e)</a> \(.title | e)<span class=\"age\">\(.note // "" | e)</span></li>"] | join("")) + "</ul>";
 . as $d
 | [$d.repos[] | . as $r | .issues[] | select(.run | not) | . + {repo: $r.repo}] as $tk
+# The derived `blocked` sub-status (optivem/claude-skills#743, the chain rule of #733): a ticket waits on a blocker that is
+# not Ready or In progress, or is a decision, spike or human ticket, or is outside the repos read; a ticket whose blockers
+# all chain is not blocked. waitsOn: `ready` when every blocker is Ready or In progress, else `unrefined`.
+| ($tk | map({key: "\(.repo)#\(.n)", value: .}) | from_entries) as $byRef
+| ($tk | map(if .blocked | not then . + {chainBlocked: false, waitsOn: null}
+    elif (.blockers // []) | length == 0 then . + {chainBlocked: true, waitsOn: "unrefined"}
+    else . + ([.blockers[] | . as $b | $byRef[$b.ref] as $x | (if $x then ($x.status // "" | ascii_downcase) else null end) as $s
+        | {rd: ($s != null and ($s | IN("todo", "in progress"))),
+           hold: ($x == null or (($s // "") | IN("todo", "in progress") | not) or any(($b.labels + ($x.labels // []))[]; IN("decision", "spike", "human")))}]
+      | {chainBlocked: any(.[]; .hold), waitsOn: (if all(.[]; .rd) then "ready" else "unrefined" end)}) end)) as $tk
 | ($tk | map(select(.status == null))) as $intake
 | ($tk | map(select(st == "backlog"))) as $backlog
 | ($tk | map(select(st == "todo"))) as $ready
@@ -254,6 +294,7 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
 | ($d.runs | map(select(hours(.updated) > $d.runStaleHours))) as $staleRuns
 | ($prog | map(select(hours(.updated) > $d.ipStaleHours))) as $staleIp
 | ($tk | map(select(.stuck or .blocked))) as $blocked
+| ($blocked | map(select(.stuck | not))) as $waitOn
 | ($tk | map(select((.deferred | not) and (.decision or .human or (st == "in review"))))) as $waiting
 | ($tk | map(select(.deferred and (.notBefore == null or ((.notBefore | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and .notBefore <= ($now[:10])))))) as $due
 | [
@@ -297,9 +338,10 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
            + [$staleIp[] | tick | .note = "idle \(.note)"]) end)},
   {nm: "Blocked", s: (if ($blocked | length) > 0 then "yellow" else "green" end),
    one: (if ($blocked | length) == 0 then "Nothing blocked"
-         else "\(plural($blocked | length; "ticket")): \($blocked | map(select(.stuck)) | length) stuck, \($blocked | map(select(.blocked and (.stuck | not))) | length) waiting on another" end),
+         else "\(plural($blocked | length; "ticket")): \($blocked | map(select(.stuck)) | length) stuck, \($waitOn | map(select(.waitsOn == "ready")) | length) waiting on a Ready ticket, \($waitOn | map(select(.waitsOn != "ready")) | length) waiting on an unrefined ticket" end),
    fix: (if ($blocked | length) > 0 then cmd("/optivem:unblock") else null end),
-   body: (if ($blocked | length) == 0 then null else tlist([$blocked | sort_by(.updated)[] | (if .stuck then "stuck" else "blocked" end) as $k | tick | .note = "\($k) · \(.note)"]) end)},
+   body: (if ($blocked | length) == 0 then null else tlist([$blocked | sort_by(.updated)[] | (if .stuck then "stuck" elif .waitsOn == "ready" then "waiting on a Ready ticket" else "waiting on an unrefined ticket" end) as $k
+     | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "\($k)\(if $by != "" then " (\($by))" else "" end) · \(.note)"]) end)},
   {nm: "Waiting on you", s: (if ($waiting | length) > 0 then "yellow" else "green" end),
    one: (if ($waiting | length) == 0 then "Nothing waits on you"
          else "\(plural($waiting | length; "ticket")): \($waiting | map(select(.decision)) | length) decision, \($waiting | map(select(.human and (.decision | not))) | length) human, \($waiting | map(select((st == "in review") and (.decision | not) and (.human | not))) | length) review" end),
@@ -326,11 +368,12 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
   ] as $checks
 | ($checks | map(select(.s == "red")) | length) as $nr | ($checks | map(select(.s == "yellow")) | length) as $ny
 | (if $nr > 0 then "\(plural($nr; "check")) red" elif $ny > 0 then "\(plural($ny; "check")) waiting on you" else "All clear" end) as $headline
-| def bar($xs): {n: ($xs | length), plain: ($xs | map(select((.deferred or .decision or .human or .stuck or .blocked) | not)) | length),
+| def bar($xs): {n: ($xs | length), plain: ($xs | map(select((.deferred or .decision or .human or .stuck or .chainBlocked) | not)) | length),
     deferred: ($xs | map(select(.deferred)) | length), dh: ($xs | map(select((.deferred | not) and (.decision or .human))) | length),
-    stuck: ($xs | map(select((.deferred | not) and ((.decision or .human) | not) and (.stuck or .blocked))) | length)};
-  def seg($b): [["plain", $b.plain], ["deferred", $b.deferred], ["dh", $b.dh], ["stuck", $b.stuck]] | map(select(.[1] > 0));
-  def segname: {plain: "plain", deferred: "deferred", dh: "decision / human", stuck: "stuck / blocked"}[.];
+    stuck: ($xs | map(select((.deferred | not) and ((.decision or .human) | not) and .stuck)) | length),
+    blocked: ($xs | map(select((.deferred | not) and ((.decision or .human or .stuck) | not) and .chainBlocked)) | length)};
+  def seg($b): [["plain", $b.plain], ["deferred", $b.deferred], ["dh", $b.dh], ["blocked", $b.blocked], ["stuck", $b.stuck]] | map(select(.[1] > 0));
+  def segname: {plain: "plain", deferred: "deferred", dh: "decision / human", blocked: "blocked", stuck: "stuck"}[.];
 ([[$d.runs[], $d.runsClosed[]][] | {(.ref): .title}] | add // {}) as $rt
 | ([$d.repos[] | . as $r | (.rounds // [])[] | . as $t
     | ([$t.runs[] | select(($rt[.] // "") | startswith("Refine run"))] | length) as $pa
@@ -362,7 +405,7 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:60
 .flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.col{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
 .col .v{font-size:26px;font-weight:700}.col .l{font-weight:600}.col .s{color:var(--mut);font-size:12px;margin-top:4px}
 .sb{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line);margin-top:8px}
-.plain{background:#5fd39a}.deferred{background:#8fa0bf}.dh{background:#ffc04d}.stuck{background:#ff5c95}
+.plain{background:#5fd39a}.deferred{background:#8fa0bf}.dh{background:#ffc04d}.stuck{background:#ff5c95}.blocked{background:#b18cf2}
 .key{display:flex;flex-wrap:wrap;gap:14px;color:var(--mut);font-size:13px;margin:8px 0}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
 footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{cursor:pointer}.calls pre{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:420px;overflow:auto}
 </style></head><body><main>
@@ -381,7 +424,7 @@ footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{curs
      + (if (seg($b) | length) > 1 then ([seg($b)[] | "\(.[1]) \(.[0] | segname)"] | join(" · ")) elif $b.n == 0 then ($why | e) else "" end)
      + (if $nm == "Ready" and ($red | length) > 0 then "<br><b class=\"bad\">expedite: \(plural($red | length; "red pipeline"))</b>" else "" end)
      + "</div></div>"] | join(""))
-+ "</div><div class=\"key\">" + (["plain", "deferred", "dh", "stuck"] | map("<span><i class=\"\(.)\"></i>\(segname)</span>") | join("")) + "</div>"
++ "</div><div class=\"key\">" + (["plain", "deferred", "dh", "blocked", "stuck"] | map("<span><i class=\"\(.)\"></i>\(segname)</span>") | join("")) + "</div>"
 + "<h2>Rounds per ticket</h2><p class=\"sub\">"
 + (if ($rounds | length) == 0 then "No ticket closed in the last \($d.roundsDays) days"
    else "\(plural($rounds | length; "ticket")) closed in the last \($d.roundsDays) days · average \(avg("total")) rounds (\(avg("returns")) back to Backlog, \(avg("stuck")) stuck, \(avg("passes")) refine passes)" end)
@@ -402,6 +445,7 @@ footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{curs
 + "<details class=\"calls\"><summary>The \($d.calls) GitHub calls of this build, by kind ▸</summary><table class=\"g\"><tr><th>Kind</th><th>Calls</th></tr>"
 + ([$d.callList[] | .path | if test("/actions/workflows/[0-9]+/runs") then "last run of a workflow" elif test("/actions/workflows") then "workflow list"
       elif test("state=closed&labels=run") then "closed run tickets" elif test("labels=run") then "run tickets"
+      elif test("^graphql .* blockers$") then "blockers (one query per repo)" elif test("/dependencies/blocked_by") then "blockers of a ticket"
       elif test("/issues/[0-9]+/events") then "ticket events" elif test("/issues/[0-9]+/comments") then "ticket comments"
       elif test("state=closed") then "closed tickets" elif test("/issues") then "open issues (per 100)" elif test("/labels") then "labels" else "other" end]
    | group_by(.) | map("<tr><td>\(.[0] | e)</td><td>\(length)</td></tr>") | join(""))
