@@ -79,5 +79,27 @@ printf '{"name":"optivem","version":"2.12.0"}\n' > "$clone/.claude-plugin/plugin
 on_disk 2.11.2; cd "$clone"; rc_run 2.13.0; cd "$tmp"
 check "a clone not at the latest version is no own release: stop (rc=$rc)" '[ "$rc" = 3 ]'
 
+# The stopped command (optivem/claude-skills#729): --command "<text>" ends the stop line with the command, ready to paste;
+# a long or multi-line text is saved to a file the line names; without it the line is unchanged.
+printf '{"name":"optivem","version":"2.11.2","repository":"https://github.com/optivem/claude-skills"}\n' > "$copy/.claude-plugin/plugin.json"
+bt='`'
+cmd_run() { rm -f "$TMPDIR"/optivem-version-*; out="$(LATEST=2.13.0 bash "$copy/scripts/version.sh" --check --command "$1" 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}")"; rc=$?; }
+on_disk 2.11.2; cmd_run '/optivem:create whenever implement finishes, post it'
+check "command: the line ends with it, ready to paste (rc=$rc, out=$out)" \
+  '[ "$rc" = 3 ] && [[ "$out" == *"Run /optivem:update, then /reload-plugins, then run: ${bt}/optivem:create whenever implement finishes, post it${bt}" ]]'
+on_disk 2.13.0; cmd_run '/optivem:sync'
+check "command, latest installed (rc=$rc, out=$out)" '[[ "$out" == *"Run /reload-plugins, then run: ${bt}/optivem:sync${bt}" ]]'
+on_disk 2.12.1; rm -f "$TMPDIR"/optivem-version-*; out="$(LATEST="" bash "$copy/scripts/version.sh" --check --command "/optivem:sync" 2>&1 | tr -d '\r')"
+check "command, offline newer copy: the line ends with it ($out)" '[[ "$out" == *"Run /reload-plugins, then run: ${bt}/optivem:sync${bt}" ]]'
+long="/optivem:create $(printf 'x%.0s' $(seq 1 250))"
+on_disk 2.11.2; cmd_run "$long"
+check "long command: saved to a file the line names, text intact (out=$out)" \
+  'f="$TMPDIR/optivem-stopped-command.txt"; [[ "$out" == *"then run: the command saved in $f"* ]] && [ "$(tr -d "\r\n" < "$f")" = "$long" ] && [ "$(grep -c . <<<"$out")" = 1 ]'
+ml=$'/optivem:create line one\nline two'
+on_disk 2.11.2; cmd_run "$ml"
+check "multi-line command: saved to the file, both lines kept" '[ "$(grep -c . "$TMPDIR/optivem-stopped-command.txt")" = 2 ] && [[ "$out" == *"saved in"* ]]'
+on_disk 2.11.2; rc_run 2.13.0
+check "no command: the line is unchanged ($out)" '[[ "$out" == *"then run this command again." ]]'
+
 echo "version-check: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

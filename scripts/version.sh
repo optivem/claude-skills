@@ -27,6 +27,9 @@
 #                             with pluginAutoUpdate false and nothing newer installed (a pinned version) the line is a
 #                             warning, exit 0. Silent, exit 0, when current or offline (never a stop).
 #                             --check --hook prints it as SessionStart hook JSON (user + model), always exit 0.
+#        version.sh --check --command "<text>"   the same, and the stop line ends with the stopped command, ready to paste
+#                             (`then run: `<text>``); a text over 200 characters or with a newline is saved to
+#                             ${CLAUDE_SCRATCHPAD:-$TMPDIR}/optivem-stopped-command.txt and the line names that file (#729)
 #        version.sh --check --status   the same cached answer as installed=<v>, latest=<v> (empty when offline) and
 #                             status=up-to-date|update-available|unknown, for preflight.sh (optivem/claude-skills#133)
 set -euo pipefail
@@ -156,6 +159,21 @@ rules_note() { # <scripts dir> <version>
 # session that ran the hook still has the old commands loaded, so the message points Claude at the new copy's skill
 # files; the next session loads the new version. A failed update says to update by hand (/reload-plugins after it).
 # The pluginAutoUpdate setting false pins the installed version: the hook then only warns.
+# The stop line's ending (optivem/claude-skills#729): "run this command again." becomes the stopped command itself, ready to
+# paste (--command "<text>"); a long or multi-line one is saved to a file and the line names the file.
+stopped_cmd=""
+again() {
+  local t="$1" c="$stopped_cmd" f
+  [ -n "$c" ] || { printf '%s' "$t"; return 0; }
+  if [ "${#c}" -le 200 ] && [[ "$c" != *$'\n'* ]]; then c="\`$c\`"
+  else
+    f="${CLAUDE_SCRATCHPAD:-${TMPDIR:-/tmp}}/optivem-stopped-command.txt"
+    printf '%s\n' "$stopped_cmd" > "$f" 2>/dev/null || true
+    c="the command saved in $f (paste its content)"
+  fi
+  printf '%s' "${t%run this command again.}run: $c"
+}
+
 quick_check() {
   local hook="${1:-}" installed slug cache latest="" line out path note="" gh_note=""
   installed="$(installed_version)" || return 0
@@ -193,7 +211,7 @@ quick_check() {
       if [ -n "$d" ] && [ "$d" != "$installed" ] && [ "$(printf '%s\n%s\n' "$installed" "$d" | sort -V | tail -n1)" = "$d" ]; then
         local fix="Run /reload-plugins"
         if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "$d" "$latest" | sort -V | tail -n1)" != "$d" ]; then fix="Run /optivem:update, then /reload-plugins"; fi
-        echo "optivem plugin $installed is loaded ($d installed): a newer copy is installed. $fix, then run this command again."
+        echo "optivem plugin $installed is loaded ($d installed): a newer copy is installed. $(again "$fix, then run this command again.")"
         exit 3
       fi
     fi
@@ -241,7 +259,7 @@ quick_check() {
       fi
     fi
     [ "${CLAUDE_CODE_REMOTE:-}" = true ] && how="Update: claude plugin update optivem@claude-skills, then a new session (it loads the new version), then run this command again."
-    echo "optivem plugin $installed is loaded ($disk installed): a newer version is out, the latest is $latest on main. $how"
+    echo "optivem plugin $installed is loaded ($disk installed): a newer version is out, the latest is $latest on main. $(again "$how")"
     exit 3
   fi
   line="optivem plugin $installed: a newer version is out, the latest is $latest on main. $how"
@@ -368,5 +386,6 @@ case "$#:${1:-}" in
   2:gh-optivem) [ "$2" = --check ] || usage; gh_optivem_versions ;;
   1:--check) quick_check ;;
   2:--check) case "$2" in --hook|--status) quick_check "$2" ;; *) usage ;; esac ;;
+  3:--check) [ "$2" = --command ] || usage; stopped_cmd="$3"; quick_check ;;
   *) usage ;;
 esac
