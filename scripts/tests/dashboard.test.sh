@@ -120,7 +120,7 @@ p="$out"
 has "$p" '<h1>Optivem Flow</h1>'
 has "$p" '<title>Optivem Flow · 3 checks red</title>'
 has "$p" '2 repos by --repo · built 2026-12-10 12:00'
-has "$p" 'href="https://github.com/o/api/actions/workflows/dashboard.yml">Refresh now'
+has "$p" 'href="https://github.com/o/api/actions/workflows/dashboard.yml" target="_blank" rel="noopener">Refresh now'
 # 1 Setup: api has no watcher, web's watcher misses Deploy and web lacks the stuck label.
 has "$p" '2 of 2 repos need setup'
 has "$p" '<code>/optivem:setup</code>'

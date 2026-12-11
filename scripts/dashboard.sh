@@ -454,7 +454,7 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:60
 .key{display:flex;flex-wrap:wrap;gap:14px;color:var(--mut);font-size:13px;margin:8px 0}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
 footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{cursor:pointer}.calls pre{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:420px;overflow:auto}
 </style></head><body><main>
-<header><h1>Optivem Flow</h1>" + (if $d.track != "" and $d.track != "none" then "<a href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\">Refresh now</a>" else "" end) + "</header>
+<header><h1>Optivem Flow</h1>" + (if $d.track != "" and $d.track != "none" then "<a href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\" target=\"_blank\" rel=\"noopener\">Refresh now</a>" else "" end) + "</header>
 <p class=\"sub\">\($headline | e) · \($d.scope | e) · built \($d.generated | e)</p>
 <div class=\"tally\"><span><i class=\"dot red\"></i>\($nr) red</span><span><i class=\"dot yellow\"></i>\($ny) yellow</span><span><i class=\"dot green\"></i>\($checks | map(select(.s == "green")) | length) green</span></div>
 <h2>Checks</h2>"
