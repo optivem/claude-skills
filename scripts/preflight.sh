@@ -160,6 +160,8 @@ tc_hosts() { # <tool>: the hosts its install line downloads from
     dotnet) echo "dot.net builds.dotnet.microsoft.com api.nuget.org" ;;
     java) echo "archive.ubuntu.com security.ubuntu.com repo.maven.apache.org" ;;
     node) echo "nodejs.org registry.npmjs.org" ;;
+    go) echo "go.dev dl.google.com proxy.golang.org" ;;
+    python) echo "archive.ubuntu.com security.ubuntu.com pypi.org files.pythonhosted.org" ;;
   esac
 }
 major_of() { grep -oE '[0-9]+' <<<"$1" | head -n1; }
@@ -197,6 +199,24 @@ tc_install() { # <tool>: the line that installs it (in the session, or in the cl
       else
         echo "curl -fsSL https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1"
       fi ;;
+    go) # the newest release of the pinned major.minor (or the newest release), from go.dev's release list (optivem/claude-skills#726)
+      n="$(grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?' <<<"$spec" | head -n1)"
+      if [[ "$n" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "curl -fsSL https://go.dev/dl/go$n.linux-amd64.tar.gz | tar -xz -C /usr/local && ln -sf /usr/local/go/bin/go /usr/local/bin/go && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt"
+      else
+        echo "v=\"\$(curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r '[.[] | select(.version | startswith(\"go${n}\"))][0].version')\" && curl -fsSL \"https://go.dev/dl/\$v.linux-amd64.tar.gz\" | tar -xz -C /usr/local && ln -sf /usr/local/go/bin/go /usr/local/bin/go && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt"
+      fi ;;
+    python) # the distribution's python3, or the pinned major.minor when apt has it
+      n="$(grep -oE '[0-9]+\.[0-9]+' <<<"$spec" | head -n1)"
+      if [ -n "$n" ]; then echo "apt-get update && apt-get install -y python$n python$n-venv python3-pip"
+      else echo "apt-get update && apt-get install -y python3 python3-venv python3-pip"; fi ;;
+  esac
+}
+have_bin() { # <tool>: exit 0 when installed (Python is python3; the cloud image keeps Go in /usr/local/go/bin)
+  case "$1" in
+    python) command -v python3 >/dev/null 2>&1 ;;
+    go) command -v go >/dev/null 2>&1 || [ -x /usr/local/go/bin/go ] ;;
+    *) command -v "$1" >/dev/null 2>&1 ;;
   esac
 }
 have_version() { # <tool>: the installed version, or empty
@@ -204,6 +224,7 @@ have_version() { # <tool>: the installed version, or empty
     dotnet) dotnet --version 2>/dev/null | head -n1 ;;
     node) node --version 2>/dev/null | head -n1 ;;
     java) local j; j="$(java -version 2>&1 | head -n1 | sed -E 's/^[^"]*"([^"]*)".*/\1/')"; echo "${j#1.}" ;;
+    go) { go version 2>/dev/null || /usr/local/go/bin/go version 2>/dev/null; } | sed -nE 's/^go version go([0-9.]+).*/\1/p' ;;
     python) python3 --version 2>/dev/null | head -n1 | sed 's/^Python //' ;;
   esac
 }
@@ -212,7 +233,12 @@ pin_ok() { # <tool> <kind> <spec> <installed version>: exit 1 when the installed
   if [ "$1" = python ]; then
     hm="$(grep -oE '^[0-9]+\.[0-9]+' <<<"$4")"; sm="$(grep -oE '[0-9]+\.[0-9]+' <<<"$3" | head -n1)"
     [ -n "$hm" ] && [ -n "$sm" ] || return 0
-    [ "$hm" = "$sm" ]; return
+    if [ "$2" = exact ]; then [ "$hm" = "$sm" ]; else [ "$(printf '%s\n%s\n' "$sm" "$hm" | sort -V | head -n1)" = "$sm" ]; fi; return
+  fi
+  if [ "$1" = go ]; then # go.mod's `go 1.22` is a minimum: major.minor at least
+    hm="$(grep -oE '^[0-9]+\.[0-9]+' <<<"$4")"; sm="$(grep -oE '[0-9]+\.[0-9]+' <<<"$3" | head -n1)"
+    [ -n "$hm" ] && [ -n "$sm" ] || return 0
+    [ "$(printf '%s\n%s\n' "$sm" "$hm" | sort -V | head -n1)" = "$sm" ]; return
   fi
   hm="$(major_of "$4")"; sm="$(major_of "$3")"
   [ -n "$hm" ] && [ -n "$sm" ] || return 0
@@ -224,6 +250,8 @@ detect() { # <clone top> <repo name>: adds to needs, pins and images what the re
   grep -qE '\.(csproj|sln)$' <<<"$files" && needs+=("dotnet $name")
   grep -qxE 'pom\.xml|build\.gradle(\.kts)?' <<<"$files" && needs+=("java $name")
   grep -qx 'package\.json' <<<"$files" && needs+=("node $name")
+  grep -qx 'go\.mod' <<<"$files" && needs+=("go $name")
+  grep -qxE '\.python-version|pyproject\.toml' <<<"$files" && needs+=("python $name")
   # Versions the repo pins (root files only; warn-only, optivem/claude-skills#201): "<tool>\t<repo>\t<kind>\t<spec>\t<source>"
   if [ -f "$top/global.json" ]; then
     v="$(jq -r '.sdk.version // empty' "$top/global.json" 2>/dev/null || true)"
@@ -251,6 +279,14 @@ detect() { # <clone top> <repo name>: adds to needs, pins and images what the re
       break
     fi
   done
+  if [ -f "$top/go.mod" ]; then
+    v="$(tr -d '\r' <"$top/go.mod" | sed -nE 's/^go[[:space:]]+([0-9]+\.[0-9]+(\.[0-9]+)?).*/\1/p' | head -n1)"
+    [ -n "$v" ] && pins+=("go"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"go.mod")
+  fi
+  if [ -f "$top/pyproject.toml" ] && [ ! -f "$top/.python-version" ]; then
+    v="$(tr -d '\r' <"$top/pyproject.toml" | sed -nE 's/^requires-python[[:space:]]*=[[:space:]]*"[^0-9]*([0-9]+\.[0-9]+).*/\1/p' | head -n1)"
+    [ -n "$v" ] && pins+=("python"$'\t'"$name"$'\t'min$'\t'"$v"$'\t'"pyproject.toml requires-python")
+  fi
   if [ -f "$top/.python-version" ]; then
     v="$(head -n1 "$top/.python-version" | tr -d '\r' | awk '{ print $1 }')"
     [ -n "$v" ] && pins+=("python"$'\t'"$name"$'\t'exact$'\t'"$v"$'\t'".python-version")
@@ -258,10 +294,10 @@ detect() { # <clone top> <repo name>: adds to needs, pins and images what the re
   if [ -f "$top/.tool-versions" ]; then # asdf/mise: "<tool> <version>..." per line
     while read -r f v _; do
       case "$f" in
-        nodejs|node) f=node ;; dotnet|dotnet-core) f=dotnet ;; java) ;; python) ;; *) continue ;;
+        nodejs|node) f=node ;; dotnet|dotnet-core) f=dotnet ;; golang|go) f=go ;; java) ;; python) ;; *) continue ;;
       esac
       [ -n "$v" ] || continue
-      case "$f" in dotnet|java) k=min ;; *) k=exact ;; esac
+      case "$f" in dotnet|java|go) k=min ;; *) k=exact ;; esac
       pins+=("$f"$'\t'"$name"$'\t'"$k"$'\t'"$v"$'\t'".tool-versions")
     done < <(tr -d '\r' <"$top/.tool-versions" | sed 's/#.*//')
   fi
@@ -281,9 +317,9 @@ if $needs_mode; then
     top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { echo "$d is not a git clone" >&2; exit 2; }
     slug="$(slug_of "$top")"; detect "$top" "${slug:-$top}"
   done
-  for t in dotnet java node docker; do
+  for t in dotnet java node go python docker; do
     printf '%s\n' "${needs[@]+"${needs[@]}"}" | grep -q "^$t " || continue
-    st=missing; command -v "$t" >/dev/null 2>&1 && st=installed
+    st=missing; have_bin "$t" && st=installed
     if [ "$t" = docker ]; then echo "toolchain docker $st -"; continue; fi
     if [ "$st" = installed ] && [ -n "$(pin_of "$t")" ]; then
       IFS=$'\t' read -r k spec <<<"$(pin_of "$t")"
@@ -648,14 +684,16 @@ fi
 
 # Toolchains (cloud only): one line per missing tool, naming the repos that need it. Its download hosts reachable: the run
 # installs it itself (info); a host blocked: warn naming it, with the environment fix.
-for t in dotnet java node docker; do
+for t in dotnet java node go python docker; do
   repos="$(printf '%s\n' "${needs[@]+"${needs[@]}"}" | sed -n "s/^$t //p" | paste -sd, - | sed 's/,/, /g')"
   [ -n "$repos" ] || continue
-  command -v "$t" >/dev/null 2>&1 && { ok "toolchain: $t (needed by $repos)"; continue; }
+  have_bin "$t" && { ok "toolchain: $t (needed by $repos)"; continue; }
   case "$t" in
     dotnet) why=".csproj/.sln" ;;
     java) why="pom.xml/build.gradle" ;;
     node) why="package.json" ;;
+    go) why="go.mod" ;;
+    python) why=".python-version/pyproject.toml" ;;
     docker) info "toolchain: docker is not available in this cloud session and can't be installed there, so $repos's system tests (compose files) are skipped in the cloud; run them on your computer"; continue ;;
   esac
   # shellcheck disable=SC2046
@@ -698,8 +736,7 @@ fi
 # Pinned versions (cloud only, warn-only): the installed tool must satisfy what the repo pins (the major; Python major.minor).
 for p in "${pins[@]+"${pins[@]}"}"; do
   IFS=$'\t' read -r t repo kind spec src <<<"$p"
-  bin="$t"; [ "$t" = python ] && bin=python3
-  command -v "$bin" >/dev/null 2>&1 || continue
+  have_bin "$t" || continue
   have="$(have_version "$t" || true)"
   pin_ok "$t" "$kind" "$spec" "$have" && continue
   case "$t" in

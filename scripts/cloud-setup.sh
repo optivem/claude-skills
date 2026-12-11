@@ -15,7 +15,7 @@
 #
 #   3. `draft <clone> [--write]` (optivem/claude-skills#712, for /optivem:setup; not part of the environment's run):
 #      drafts the repo's own `.claude/cloud-setup.sh` from its build files, the toolchains its gate needs as
-#      `preflight.sh --needs` detects them (dotnet, java, node; docker is named in a comment, it can't run in a cloud
+#      `preflight.sh --needs` detects them (dotnet, java, node, go, python; docker is named in a comment, it can't run in a cloud
 #      session), each with preflight's install line (at the version the repo pins), run when `command -v` doesn't find it,
 #      and the download hosts the environment must allow. Prints the script; with --write, writes it to <clone>/.claude/ when
 #      that file is missing (an existing one is never overwritten: `cloud-setup: ... exists, left as it is`).
@@ -81,7 +81,7 @@ repo_scripts() {
 }
 
 draft() { # <clone> [--write]
-  local clone="${1:-}" write=false needs t line pins pin hosts="" body="" docker=false f nl=$'\n'
+  local clone="${1:-}" write=false bin needs t line pins pin hosts="" body="" docker=false f nl=$'\n'
   [ "${2:-}" = --write ] && write=true
   [ -n "$clone" ] && { [ "$#" = 1 ] || { [ "$#" = 2 ] && $write; }; } || { echo "Usage: cloud-setup.sh draft <clone> [--write]" >&2; exit 2; }
   # Host probes are skipped (OPTIVEM_PROBE_CURL=true): the draft only needs the toolchains, their install lines and hosts.
@@ -93,7 +93,8 @@ draft() { # <clone> [--write]
     if [ "$t" = docker ]; then docker=true; continue; fi
     pin="$(awk -v t="$t" '$2 == t {print $3 " (" $4 ")"; exit}' <<<"$pins")"
     hosts="$hosts $(awk -v t="toolchain:$t" '$1 == "host" && $4 == t {printf "%s ", $2}' <<<"$needs")"
-    body+="$nl# $t${pin:+, the repo pins $pin}${nl}command -v $t >/dev/null 2>&1 || { $line; }$nl"
+    bin="$t"; [ "$t" = python ] && bin=python3
+    body+="$nl# $t${pin:+, the repo pins $pin}${nl}command -v $bin >/dev/null 2>&1 || { $line; }$nl"
   done < <(grep '^toolchain ' <<<"$needs" || true)
   f="$clone/.claude/cloud-setup.sh"
   [ -n "$body" ] || { echo "cloud-setup: $clone: no toolchain to install, nothing to draft"; return; }

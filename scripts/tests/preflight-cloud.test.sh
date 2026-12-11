@@ -136,4 +136,23 @@ git -C "$repo" rm -q --cached global.json package.json .tool-versions; rm -f "$r
 rm -f "$nobin/docker"
 git -C "$repo" rm -q --cached App.csproj system-test/docker-compose.yml; rm -rf "$repo/App.csproj" "$repo/system-test"
 
+# Go and Python (optivem/claude-skills#726): go.mod, .python-version and pyproject.toml are detected, with install lines.
+printf 'module x\n\ngo 1.22\n' > "$repo/go.mod"; printf '[project]\nrequires-python = ">=3.11"\n' > "$repo/pyproject.toml"
+git -C "$repo" add go.mod pyproject.toml
+needs
+check "--needs: go missing, install line resolves the newest 1.22 release" 'grep -q "^toolchain go [a-z]* .*go.dev/dl/?mode=json.*startswith(\"go1.22\").*linux-amd64.tar.gz" <<<"$out"'
+check "--needs: python missing, install line from pyproject requires-python" 'grep -qx "toolchain python [a-z]* apt-get update && apt-get install -y python3.11 python3.11-venv python3-pip" <<<"$out"'
+check "--needs: go and python pins" 'grep -qxF "pin go 1.22 go.mod a/b" <<<"$out" && grep -qxF "pin python 3.11 pyproject.toml requires-python a/b" <<<"$out"'
+check "--needs: go and python hosts probed" 'grep -qx "host go.dev reachable toolchain:go" <<<"$out" && grep -qx "host pypi.org reachable toolchain:python" <<<"$out"'
+printf '3.12.1\n' > "$repo/.python-version"; printf 'module x\n\ngo 1.23.4\n' > "$repo/go.mod"; git -C "$repo" add .python-version
+needs
+check "--needs: .python-version wins over pyproject, exact pin" 'grep -qx "toolchain python [a-z]* apt-get update && apt-get install -y python3.12 python3.12-venv python3-pip" <<<"$out"'
+check "--needs: a full go.mod version installs that tarball" 'grep -q "^toolchain go [a-z]* curl -fsSL https://go.dev/dl/go1.23.4.linux-amd64.tar.gz" <<<"$out"'
+printf '#!/usr/bin/env bash\necho "go version go1.22.3 linux/amd64"\n' > "$nobin/go"; chmod +x "$nobin/go"
+printf '#!/usr/bin/env bash\necho "Python 3.12.4"\n' > "$nobin/python3"; chmod +x "$nobin/python3"
+needs
+check "--needs: go older than go.mod: outdated; python meeting the pin: installed" 'grep -q "^toolchain go outdated " <<<"$out" && grep -q "^toolchain python installed " <<<"$out"'
+rm -f "$nobin/go" "$nobin/python3"
+git -C "$repo" rm -qf --cached go.mod pyproject.toml .python-version; rm -f "$repo/go.mod" "$repo/pyproject.toml" "$repo/.python-version"
+
 finish preflight-cloud

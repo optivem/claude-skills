@@ -40,5 +40,15 @@ check "draft: not a clone, exit 1 naming it" '[ "$rc" = 1 ] && grep -q "is not a
 out="$(bash "$scripts/cloud-setup.sh" draft 2>&1)"; rc=$?
 check "draft: no clone, usage exit 2" '[ "$rc" = 2 ]'
 
+# A Go + Python repo (optivem/claude-skills#726): go.mod and .python-version are detected and drafted.
+g="$tmp/draft-go"; mkdir -p "$g"; git init -q "$g"
+printf 'module x\n\ngo 1.22\n' > "$g/go.mod"; printf '3.12\n' > "$g/.python-version"; git -C "$g" add -A
+out="$(OPTIVEM_PROBE_CURL=false bash "$scripts/cloud-setup.sh" draft "$g" 2>&1)"; rc=$?
+check "draft Go/Python: exit 0, a script" '[ "$rc" = 0 ] && head -n1 <<<"$out" | grep -qx "#!/usr/bin/env bash"'
+check "draft Go: pinned, guarded by command -v go" 'grep -qx "# go, the repo pins 1.22 (go.mod)" <<<"$out" && grep -q "^command -v go >/dev/null 2>&1 || { v=.*go.dev/dl" <<<"$out"'
+check "draft Python: guarded by command -v python3, at the pinned version" 'grep -qx "# python, the repo pins 3.12 (.python-version)" <<<"$out" && grep -qx "command -v python3 >/dev/null 2>&1 || { apt-get update && apt-get install -y python3.12 python3.12-venv python3-pip; }" <<<"$out"'
+check "draft Go/Python: names the hosts to allow" 'grep -q "must allow: .*go.dev.*pypi.org" <<<"$out"'
+check "draft Go/Python: valid bash" 'bash -n <(printf "%s\n" "$out")'
+
 echo "cloud-setup-draft.test.sh: $pass passed, $fail failed"
 [ "$fail" = 0 ]
