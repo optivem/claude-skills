@@ -26,6 +26,11 @@
 #                In progress ticket of a repo read (implement takes it after them). Field 6: `ready` when every blocker is
 #                Ready or In progress (waiting on a Ready ticket), `unrefined` when one is in Backlog, has no status or
 #                can't be told (outside the repos read; waiting on an unrefined ticket)
+#   stuck-chain  #<N>  <title>  <root blocker ref>  <why>   (optivem/claude-skills#745) a ticket whose chain of blockers is
+#                stuck: a blocker on it (the direct one, then its own blockers) is in Backlog or has no status, is `deferred`
+#                or `human`, or has had no update for longer than the triage.stuckChainDays setting (default 14); the root
+#                blocker is the end of the chain (a blocker with no open blocker of its own). For Needs your attention.
+#   cycle  <ref -> ref -> ... -> ref>              blocked-by links that form a cycle (an error: nothing in it can start)
 #   stability  <closed>  <reopened>  <bugs>  <refs>  post-close stability (optivem/claude-skills#504): of the tickets closed
 #                in the last 7 days, how many were reopened after closing and how many pipeline Bugs ("Pipeline red: "
 #                titles) filed in those days name one of them (#N); <refs> the reopened tickets and the Bugs, comma-
@@ -75,7 +80,7 @@ one() {
   local repo="$1" path="$2" issues role name
   issues="$(ghs api "${status_api[@]}" --paginate "repos/$repo/issues?state=open&per_page=100" \
     --jq '.[] | select(.pull_request | not) | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {number, title, body: (.body // ""), labels: [.labels[].name],
-           assigned: (.assignees | length > 0), status: (.status.name // null), created_at, blocked_by: (.issue_dependencies_summary.blocked_by // 0),
+           assigned: (.assignees | length > 0), status: (.status.name // null), created_at, updated_at, blocked_by: (.issue_dependencies_summary.blocked_by // 0),
            p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}' 2>/dev/null)" \
     || { printf '%s\terror\tcould not list the open issues\n' "$repo"; return; }
   say() { printf '%s\t%s\n' "$repo" "$(IFS=$'\t'; echo "$*")"; }
@@ -135,25 +140,25 @@ one() {
   # Per open blocker one line `<N> TAB <blocker ref> TAB <labels>,- TAB <status, or ? when not read yet>` (never an empty
   # field: read splits on tabs as whitespace).
   local n t b q gq links="" st br bn k w
-  q="$(jqr -s -r '[.[] | select(.blocked_by > 0) | "i\(.number): issue(number: \(.number)) { blockedBy(first: 50) { nodes { number state repository { nameWithOwner } labels(first: 30) { nodes { name } } } } }"] | join(" ")' <<<"$issues")"
+  q="$(jqr -s -r '[.[] | select(.blocked_by > 0) | "i\(.number): issue(number: \(.number)) { blockedBy(first: 50) { nodes { number state repository { nameWithOwner } labels(first: 30) { nodes { name } } updatedAt } } }"] | join(" ")' <<<"$issues")"
   [ -n "$q" ] || return 0
   if gq="$(ghs api graphql -f query="query { repository(owner: \"${repo%%/*}\", name: \"${repo#*/}\") { $q } }" \
         --jq '.data.repository | to_entries[] | (.key | ltrimstr("i")) as $n | .value.blockedBy.nodes[]? | select(.state == "OPEN")
-              | "\($n)\t\(.repository.nameWithOwner)#\(.number)\t\([.labels.nodes[]?.name, "-"] | join(","))\t?"' 2>/dev/null)"; then
+              | "\($n)\t\(.repository.nameWithOwner)#\(.number)\t\([.labels.nodes[]?.name, "-"] | join(","))\t?\t\(.updatedAt // "-")"' 2>/dev/null)"; then
     links="$(tr -d '\r' <<<"$gq")"
   else
     while IFS=$'\t' read -r n t; do
       [ -n "$n" ] || continue
       if b="$(ghs api --paginate "${status_api[@]}" "repos/$repo/issues/$n/dependencies/blocked_by" \
-        --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\([.labels[]?.name, "-"] | join(","))\t\(.status.name // "?")"' 2>/dev/null)"; then
+        --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\([.labels[]?.name, "-"] | join(","))\t\(.status.name // "?")\t\(.updated_at // "-")"' 2>/dev/null)"; then
         while IFS= read -r b; do [ -z "$b" ] || links+="$n"$'\t'"$b"$'\n'; done <<<"$(tr -d '\r' <<<"$b")"
-      else links+="$n"$'\t'"error"$'\t'"-"$'\t'"?"$'\n'; fi
+      else links+="$n"$'\t'"error"$'\t'"-"$'\t'"?"$'\t'"-"$'\n'; fi
     done < <(jqr -s -r '.[] | select(.blocked_by > 0) | "\(.number)\t\(.title)"' <<<"$issues")
   fi
   # A blocker's status (optivem/claude-skills#743): this repo's from the open list; another repo read by this call, one REST
   # read; a repo outside them stays unknown (it is outside the scope: never a chain).
-  local resolved=""
-  while IFS=$'\t' read -r n b k st; do
+  local resolved="" u
+  while IFS=$'\t' read -r n b k st u; do
     [ -n "$n" ] || continue
     br="${b%%#*}" bn="${b#*#}"
     if [ "$st" = "?" ] && [ "$b" != error ]; then
@@ -163,7 +168,8 @@ one() {
         st="$(ghs api "${status_api[@]}" "repos/$br/issues/$bn" --jq '.status.name // ""' 2>/dev/null | tr -d '\r')" || st=""
       fi
     fi
-    resolved+="$n"$'\t'"$b"$'\t'"$k"$'\t'"$st"$'\n'
+    if [ "${u:--}" = - ] && [ "$br" = "$repo" ]; then u="$(jqr -s -r --argjson n "$bn" '[.[] | select(.number == $n) | .updated_at // "-"] | first // "-"' <<<"$issues")"; fi
+    resolved+="$n"$'\t'"$b"$'\t'"$k"$'\t'"${st:-}"$'\t'"${u:--}"$'\n'
   done <<<"$links"
   jqr -R -s -r --arg r "$repo" --arg sc "$scope_repos" --argjson is "$(jqr -s -c '[.[] | select(.blocked_by > 0) | {n: .number, title}]' <<<"$issues")" '
     ($sc | split(",") | map(select(. != ""))) as $scope
@@ -175,6 +181,35 @@ one() {
     | (if all($rd[]; .) then "ready" else "unrefined" end) as $w
     | (if any($bs[]; .ref == "error") then "error" else ($bs | map(.ref) | join(",")) end) as $refs
     | "\($r)\tblocked\t#\($n)\t\($t)\t\($refs)\t\($k)\t\($w)"' <<<"$resolved"
+
+  # Stuck chains and cycles (optivem/claude-skills#745), from the same links: the graph is this repo's blocked tickets and
+  # their blockers; a node is known from the open list (this repo) or from the link (labels, status, last update).
+  local days; days="$(cfg_get triage.stuckChainDays "$path")"; [[ "$days" =~ ^[0-9]+$ ]] || days=14
+  jqr -R -s -r --arg r "$repo" --argjson days "$days" --argjson now "${STATUS_NOW:-0}" \
+    --argjson is "$(jqr -s -c '[.[] | select(.blocked_by > 0) | {n: .number, title}]' <<<"$issues")" \
+    --argjson known "$(jqr -s -c --arg r "$repo" 'map({key: "\($r)#\(.number)", value: {st: ((.status // "") | ascii_downcase), lb: (.labels | map(ascii_downcase)), up: (.updated_at // "-")}}) | from_entries' <<<"$issues")" '
+    ($now | if . == 0 then (now | floor) else . end) as $t
+    | split("\n") | map(select(. != "") | split("\t") | select(.[1] != "error")
+        | {from: "\($r)#\(.[0])", ref: .[1], lb: ((.[2] // "") | ascii_downcase | split(",")), st: ((.[3] // "") | ascii_downcase), up: (.[4] // "-")}) as $all
+    | (([$all[] | {key: .ref, value: {st, lb, up}}] | from_entries) + $known) as $node
+    | (reduce $all[] as $e ({}; .[$e.from] += [$e.ref])) as $edges
+    | def why($x): ($node[$x] // null) as $d
+        | if $d == null then null
+          elif any($d.lb[]; . == "deferred" or . == "parked") then "deferred"
+          elif any($d.lb[]; . == "human") then "human"
+          elif $d.st == "backlog" then "in Backlog" elif $d.st == "" or $d.st == "?" then "no status"
+          elif $d.up != "-" and (($t - ($d.up | sub("\\.[0-9]+"; "") | fromdateiso8601)) / 86400) > $days
+            then "no update for \((($t - ($d.up | sub("\\.[0-9]+"; "") | fromdateiso8601)) / 86400) | floor) days" else null end;
+      def chain($x; $seen): if ($seen | index([$x])) != null or ($seen | length) > 30 then $seen
+        else (($edges[$x] // [])[0]) as $nx | if $nx == null then $seen + [$x] else chain($nx; $seen + [$x]) end end;
+      def cyc($x; $stack): if ($stack | index([$x])) != null then [$stack[($stack | index([$x])):]]
+        elif ($stack | length) > 30 then [] else [($edges[$x] // [])[] as $y | cyc($y; $stack + [$x])[]] end;
+      ([$edges | keys[] as $s | cyc($s; [])[] | (index([min])) as $i | .[$i:] + .[:$i]] | unique) as $cycles
+      | ($cycles[] | "\($r)\tcycle\t\(. + [.[0]] | join(" -> "))"),
+        ($is[] | .n as $n | .title as $tt | "\($r)#\($n)" as $me
+         | first(($edges[$me] // [])[] as $b | chain($b; [$me]) | .[1:] as $c
+             | ([$c[] | why(.) | select(. != null)] | first) as $w | select($w != null) | {root: ($c | last), why: $w})
+         | "\($r)\tstuck-chain\t#\($n)\t\($tt)\t\(.root)\t\(.why)")' <<<"$resolved"
 }
 
 list="$(targets)" || { echo "optivem: could not resolve the repo(s) of '$dir'" >&2; exit 1; }

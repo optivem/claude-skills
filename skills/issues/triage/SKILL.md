@@ -79,6 +79,8 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
     - No replacement and `state_reason` is `completed`: the wait is over; remove the link (a default).
     - No replacement and any other reason (`not_planned`, or none): ask under Questions, with a recommendation (remove the link, or keep it and say why).
 
+    **Shipped blocker** (optivem/claude-skills#745): an **open** blocker whose work already shipped (`bash "$S/prework.sh" -C <clone dir> <blocker ref>` lists a non-empty `shipped`: commits on the default branch name it) and whose Done when checks out against the code is closed as done with that evidence (the commits, the Done-when items met), through `bash "$S/close.sh" <blocker ref> <file> --ready-dependents`, so its dependents are freed at once; a stale blocked-by link keeps a ticket blocked for nothing. One whose Done when isn't met stays open, named under Needs your attention with what is missing. Listed under **Stale blockers** in the report.
+
     **Ready but blocked** (optivem/claude-skills#744): a Ready ticket with an open blocker that breaks the chain rule (shared-rules.md → **What Ready holds**: the blocker is in Backlog or has no status, is a `decision`, `spike` or `human` ticket, or sits in a repo outside the scope; `status.sh` prints it as a `blocked` line with `blocked` in its fifth field) goes back to **Backlog** (`bash "$BOARD" -C <clone dir> move <ref> backlog`, a default, Apply), with a comment naming the blocker; a chained one (every blocker Ready or In progress) stays in Ready.
 
     A blocker that is still **open** is stale when the blocked ticket's own `## Decisions` say it no longer waits on it (optivem/claude-skills#613): run `bash "$S/prework.sh" -C <clone dir> <ref>...` once for the kept issues with an open blocker and read `stale_blockers` and `unclear_blockers` (`{blocker, line}` each):
@@ -141,6 +143,7 @@ A single markdown report with these sections:
 - #NN waits on #OLD (closed: <evidence>) → #NEW | link removed (completed) | ask: <question>
 - #NN waits on #M (open; its Decisions: "<line>") → link removed | ask: <question>
 - #NN Ready, blocked by #M (<status or label>) → back to Backlog
+- #NN waits on #M (open, shipped in <sha>) → #M closed as done | open: <what is missing>
 
 ## Unclear (need user input)
 - #NN — <title> — <question>

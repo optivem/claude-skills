@@ -289,6 +289,11 @@
           "type": "integer",
           "minimum": 1,
           "description": "A ticket marked in progress with no commit or claim in this many hours is stale (scripts/in-progress.sh); also the quiet time after which another account's in-progress ticket is flagged (default 1)"
+        },
+        "stuckChainDays": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "A blocker with no update for more than this many days makes its dependents' chain stuck (scripts/status.sh stuck-chain lines, the board's Needs your attention; default 14)"
         }
       }
     },

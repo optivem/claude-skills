@@ -159,6 +159,35 @@ cat > "$STUB_DIR/graphql.json" <<'JSON'
 JSON
 run; has "blocked$tab#1${tab}Fix login${tab}o/r#3${tab}blocked${tab}unrefined"
 cp "$tmp/graphql.keep" "$STUB_DIR/graphql.json"
+case="stuck chains and cycles (optivem/claude-skills#745)"
+run; has "stuck-chain$tab#1${tab}Fix login${tab}o/r#3${tab}in Backlog"
+cp "$STUB_DIR/issues.json" "$tmp/issues.keep"
+# o/r#21 waits on o/r#22 (Todo, fresh), which waits on o/r#24 (Todo, no update since 2020): stuck, the root o/r#24.
+# o/r#25 and o/r#26 wait on each other: a cycle. o/r#27 waits on o/r#28 (Todo, fresh): not stuck.
+fresh="$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ)"
+cat > "$STUB_DIR/issues.json" <<JSON
+[{"number": 21, "title": "Top", "body": "", "issue_dependencies_summary": {"blocked_by": 1}, "status": {"name": "Backlog"}, "updated_at": "$fresh", "labels": [], "assignees": []},
+ {"number": 22, "title": "Middle", "body": "", "issue_dependencies_summary": {"blocked_by": 1}, "status": {"name": "Todo"}, "updated_at": "$fresh", "labels": [], "assignees": []},
+ {"number": 24, "title": "Root", "body": "", "status": {"name": "Todo"}, "updated_at": "2020-01-01T00:00:00Z", "labels": [], "assignees": []},
+ {"number": 25, "title": "A", "body": "", "issue_dependencies_summary": {"blocked_by": 1}, "status": {"name": "Backlog"}, "updated_at": "$fresh", "labels": [], "assignees": []},
+ {"number": 26, "title": "B", "body": "", "issue_dependencies_summary": {"blocked_by": 1}, "status": {"name": "Todo"}, "updated_at": "$fresh", "labels": [], "assignees": []},
+ {"number": 27, "title": "Fine", "body": "", "issue_dependencies_summary": {"blocked_by": 1}, "status": {"name": "Backlog"}, "updated_at": "$fresh", "labels": [], "assignees": []},
+ {"number": 28, "title": "Moving", "body": "", "status": {"name": "In progress"}, "updated_at": "$fresh", "labels": [], "assignees": []}]
+JSON
+node() { printf '{"blockedBy": {"nodes": [{"number": %s, "state": "OPEN", "repository": {"nameWithOwner": "o/r"}, "labels": {"nodes": []}, "updatedAt": "%s"}]}}' "$1" "$2"; }
+printf '{"data": {"repository": {"i21": %s, "i22": %s, "i25": %s, "i26": %s, "i27": %s}}}' "$(node 22 "$fresh")" "$(node 24 2020-01-01T00:00:00Z)" \
+  "$(node 26 "$fresh")" "$(node 25 "$fresh")" "$(node 28 "$fresh")" > "$STUB_DIR/graphql.json"
+run
+ok "[$case] a quiet root two links down: stuck, the root named" "$(grep -qE "^o/r${tab}stuck-chain${tab}#21${tab}Top${tab}o/r#24${tab}no update for [0-9]+ days$" <<<"$out"; echo $?)"
+ok "[$case] the middle ticket too" "$(grep -qE "^o/r${tab}stuck-chain${tab}#22${tab}Middle${tab}o/r#24${tab}no update for [0-9]+ days$" <<<"$out"; echo $?)"
+has "cycle${tab}o/r#25 -> o/r#26 -> o/r#25"
+ok "[$case] a cycle is reported once" "$([ "$(grep -c "${tab}cycle${tab}" <<<"$out")" = 1 ]; echo $?)"
+lacks "stuck-chain$tab#27"
+mkdir -p "$repo/.claude"; cp "$repo/.claude/optivem.json" "$tmp/settings.keep"
+jq '. + {triage: {stuckChainDays: 1000000}}' "$tmp/settings.keep" > "$repo/.claude/optivem.json"
+run; lacks "stuck-chain$tab#21"
+cp "$tmp/settings.keep" "$repo/.claude/optivem.json"
+cp "$tmp/issues.keep" "$STUB_DIR/issues.json"; cp "$tmp/graphql.keep" "$STUB_DIR/graphql.json"
 case=native
 has "last-run$tab#40${tab}open${tab}2/3${tab}Implement run 2026-12-01"
 has "run${tab}o/r#50${tab}1/2${tab}stale${tab}refine${tab}9h${tab}Refine run"

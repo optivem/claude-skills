@@ -236,5 +236,11 @@ has "status line from progress.sh --counts" 'bash "$S/progress.sh" <state file> 
 has "status line: zero counts left out" "a count of 0 is left out; nothing processed: *Status: nothing processed*" "$impl/end-of-run.md"
 has "status line: also on the tracking issue" "The same line goes into the comment posted on the tracking issue at hand-back" "$impl/end-of-run.md"
 
+# optivem/claude-skills#745: triage closes shipped blockers; the board flags stuck chains and cycles.
+has "triage closes a shipped blocker with evidence" "**Shipped blocker**" "$src/skills/issues/triage/SKILL.md"
+has "the board flags stuck chains" "each **stuck chain** (\`stuck-chain\` line" "$src/skills/issues/board/SKILL.md"
+has "the board reports a cycle as an error" "each **cycle** as an error" "$src/skills/issues/board/SKILL.md"
+has "settings doc names triage.stuckChainDays" '"stuckChainDays": 14' "$src/docs/settings.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
