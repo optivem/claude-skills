@@ -62,7 +62,7 @@ The one step every skill that works over repos runs first (optivem/claude-skills
 
 ## What Ready holds
 
-Ready holds tickets whose blockers are closed, Ready or In progress (never a `decision`, `spike` or `human` blocker; a blocker in another repo only when both repos are in one run's scope), so a chain readies together and `/optivem:implement` orders it, blockers first (optivem/claude-skills#736).
+Ready holds tickets whose blockers are closed, Ready or In progress (never a `decision`, `spike` or `human` blocker; a blocker in another repo only when both repos are in one run's scope), so a chain readies together and `/optivem:implement` orders it, blockers first (optivem/claude-skills#736). A ticket that is **`blocked`** by that rule (a blocker in Backlog or with no status, a `decision`, `spike` or `human` blocker, or one outside the scope) belongs in **Backlog**: `/optivem:implement` skips it at pickup and hands a ticket found blocked mid-work back to Backlog, and `/optivem:triage` moves a Ready ticket that became blocked back to Backlog; a blocked hand-back never goes to Ready (optivem/claude-skills#744).
 
 ## Board exit 3, 4, 5
 

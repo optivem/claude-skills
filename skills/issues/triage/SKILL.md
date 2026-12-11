@@ -79,6 +79,8 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
     - No replacement and `state_reason` is `completed`: the wait is over; remove the link (a default).
     - No replacement and any other reason (`not_planned`, or none): ask under Questions, with a recommendation (remove the link, or keep it and say why).
 
+    **Ready but blocked** (optivem/claude-skills#744): a Ready ticket with an open blocker that breaks the chain rule (shared-rules.md → **What Ready holds**: the blocker is in Backlog or has no status, is a `decision`, `spike` or `human` ticket, or sits in a repo outside the scope; `status.sh` prints it as a `blocked` line with `blocked` in its fifth field) goes back to **Backlog** (`bash "$BOARD" -C <clone dir> move <ref> backlog`, a default, Apply), with a comment naming the blocker; a chained one (every blocker Ready or In progress) stays in Ready.
+
     A blocker that is still **open** is stale when the blocked ticket's own `## Decisions` say it no longer waits on it (optivem/claude-skills#613): run `bash "$S/prework.sh" -C <clone dir> <ref>...` once for the kept issues with an open blocker and read `stale_blockers` and `unclear_blockers` (`{blocker, line}` each):
     - In `stale_blockers` (a Decisions line says "no longer waits on", "not blocked by", "doesn't wait on" the blocker): remove the link, `bash "$S/link.sh" unblock <repo>#<N> <blocker>`, and comment on the ticket quoting that Decisions line (*"Removed the blocked-by link to <blocker>: its `## Decisions` say: > <line>"*) (a default, Apply).
     - In `unclear_blockers` (a Decisions line names the blocker but doesn't clearly say the ticket no longer waits on it): ask under Questions, with a recommendation; never remove it on your own reading.
@@ -138,6 +140,7 @@ A single markdown report with these sections:
 ## Stale blockers (re-pointed or unlinked by default; every open issue, also those outside an incremental triage set)
 - #NN waits on #OLD (closed: <evidence>) → #NEW | link removed (completed) | ask: <question>
 - #NN waits on #M (open; its Decisions: "<line>") → link removed | ask: <question>
+- #NN Ready, blocked by #M (<status or label>) → back to Backlog
 
 ## Unclear (need user input)
 - #NN — <title> — <question>

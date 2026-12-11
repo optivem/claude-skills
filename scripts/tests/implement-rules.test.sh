@@ -223,5 +223,12 @@ has "open choices become recommended open questions" "\`- [ ] <question> — Rec
 has "the dependent stays in Backlog" "The dependent stays in Backlog" "$impl/SKILL.md"
 has "the spike's closing comment names the drafted dependents" "\`Drafted: <ref>, <ref>\`" "$impl/SKILL.md"
 
+# optivem/claude-skills#744: a blocked ticket is skipped at pickup and handed back to Backlog, never Ready.
+has "implement skips a blocked ticket at pickup" "It is **\`blocked\`** (the chain rule" "$impl/SKILL.md"
+has "a chained ticket is taken after its blockers" "A **chained** ticket" "$impl/SKILL.md"
+has "found blocked mid-work: back to Backlog" "or to **backlog** when it was found **blocked** mid-work" "$impl/end-of-run.md"
+has "shared rules: a blocked hand-back never goes to Ready" "a blocked hand-back never goes to Ready" "$src/skills/issues/shared-rules.md"
+has "triage moves Ready but blocked tickets to Backlog" "**Ready but blocked**" "$src/skills/issues/triage/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
