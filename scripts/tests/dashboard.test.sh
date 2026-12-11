@@ -123,7 +123,7 @@ ok $? "exit 0 when every read is whole"
 p="$out"
 has "$p" '<h1>Optivem Flow</h1>'
 has "$p" '<title>Optivem Flow · 3 checks red</title>'
-has "$p" '2 repos by --repo · built 2026-12-10 12:00'
+has "$p" '2 repos by --repo · <span id="built" data-gen="2026-12-10 12:00">built 2026-12-10 12:00</span>'
 has "$p" 'href="https://github.com/o/api/actions/workflows/dashboard.yml" target="_blank" rel="noopener">Refresh now'
 has "$p" 'Waiting for the new build'
 has "$p" 'fetch("data.json"'
@@ -185,7 +185,7 @@ has "$p" '2 deferred · 2 decision / human · 1 blocked'
 has "$p" '<b class="bad">1 red</b> of 1'
 # Escaping and self-containment.
 has "$p" 'Decide: &lt;b&gt;storage&lt;/b&gt; &amp; &quot;more&quot;'; hasnt "$p" '<b>storage</b>'
-hasnt "$p" '<script'; hasnt "$p" 'http://'
+hasnt "$p" '<script src'; hasnt "$p" '<script>alert'; hasnt "$p" 'http://'
 # calls.log and the footer.
 calls="$(grep -c $'\t' "$tmp/site/calls.log")"
 has "$p" "This build: $calls GitHub calls in"
