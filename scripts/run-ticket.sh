@@ -11,9 +11,9 @@
 #        run-ticket.sh [-C <dir>] close <run> --failed <what>   comment what failed or cut the run off, leave it open
 #        run-ticket.sh [-C <dir>] runs [--json] [--repo <owner/repo>] [--stale-hours <N>]
 #                                                               the open run tickets with their tickets (one query)
-#        run-ticket.sh [-C <dir>] dead [--apply] [--repo <owner/repo>] [--stale-hours <N>] [--run <owner/repo#N>]
+#        run-ticket.sh [-C <dir>] dead [--apply] [--repo <owner/repo>] [--stale-hours <N>] [--run <owner/repo#N> [--finish [--lineage]]]
 #                                                               the dead runs and what to do with their tickets
-#        run-ticket.sh [-C <dir>] orphans [--repo <owner/repo>] [--session <id>] [--computer <name>] [--hook]
+#        run-ticket.sh [-C <dir>] orphans [--repo <owner/repo>] [--session <id>] [--computer <name>] [--lineage] [--hook]
 #                                                               this computer's open runs led by another session
 #        run-ticket.sh [-C <dir>] alive <run> [--stale-hours <N>]
 #                                                               `live|dead <run> <last write>` or `closed <run>`
@@ -43,15 +43,20 @@
 # `failed <ticket> <why>` (exit 1) and its run stays open for the next run to retry.
 # alive (optivem/claude-skills#681): whether the run that holds a ticket (e.g. the run named by issue.sh claim's exit 4)
 # is still running, by the same own-write measure as dead: implement takes over a dead run's ticket instead of skipping it.
-# dead --run <ref> looks at that run only; with --stale-hours 0 it is dead at once: `/optivem:implement --finish <ref>`
-# ends an orphaned run's bookkeeping with it (optivem/claude-skills#719).
+# dead --run <ref> looks at that run only. --finish (`/optivem:implement --finish <ref>`, optivem/claude-skills#719): the
+# run is ended now when it is quiet past --stale-hours, or at once with --lineage (this session led it before a /clear);
+# a run that wrote more recently, without --lineage, is refused: `live <run> <last write>` on stderr, exit 4.
 # orphans (optivem/claude-skills#719): the open run tickets whose `Computer:` is this computer (--computer, default the
-# host name) and whose `Session:` is not this session (--session, default $CLAUDE_SESSION_ID): a run whose leading
-# session may be gone (a /clear, a lost or ended session), so nothing runs its end-of-run. One line each:
-#   orphan <run> <kind> <session> <last write>
-# --hook: the SessionStart hook form (hooks/hooks.json): reads the hook JSON on stdin (session_id, source, cwd) and prints
-# hook JSON telling the session about each orphan and how to finish it (`/optivem:implement --finish <run>`), or nothing.
-# It always exits 0: a session never fails to start on it (no setting, no network, GraphQL blocked: nothing printed).
+# host name), whose `Session:` is not this session (--session, default $CLAUDE_SESSION_ID) and that are quiet past the
+# runStaleHours setting (no write of their own, as `dead` reads it): a run whose leading session is gone. With --lineage
+# (the session was cleared on this computer, so a run of this computer may be the one it led) a run that still writes is
+# listed too, marked `live`. One line each:
+#   orphan <run> <kind> <session> <last write> <stale|live>
+# --hook: the SessionStart hook form (hooks/hooks.json): reads the hook JSON on stdin (session_id, source, cwd; source
+# `clear` means --lineage) and prints hook JSON telling the session about each orphan and how to finish it
+# (`/optivem:implement --finish <run>`), or nothing when there is none or run tickets are off. When the check can't be
+# made (no jq, a failed read, GraphQL or the repo refused, a timeout) it prints a one-line systemMessage saying so. It
+# always exits 0: a session never fails to start on it.
 # (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api), but for the last-write read, which
 # tries GraphQL first and falls back to REST.
 # The links are a checklist and comments, not sub-issues.
@@ -94,7 +99,8 @@ last_write() {
   # own writes are its creation and its comments (each run step comments on its run ticket, so that is close enough).
   local c i
   i="$(ghs api "repos/$1/issues/$2" --jq '.created_at')" || return 1
-  c="$(ghs api "repos/$1/issues/$2/comments?per_page=100" --jq '[.[] | .created_at, .updated_at] | max // ""')" || return 1
+  # Every page (optivem/claude-skills#719): a run with more than 100 comments has its newest write on a later page.
+  c="$(ghs api --paginate "repos/$1/issues/$2/comments?per_page=100" --jq '.[] | .created_at, .updated_at')" || return 1
   printf '%s\n%s\n' "$i" "$c" | tr -d '\r' | grep -E '^[0-9]{4}-' | sort | tail -n1
 }
 
@@ -297,9 +303,10 @@ case "$cmd" in
     if [ $(( now - t )) -ge $(( hours * 3600 )) ]; then echo "dead $run $last"; else echo "live $run $last"; fi
     ;;
   orphans)
-    repo="" session="${CLAUDE_SESSION_ID:-}" computer="" hook=0
+    repo="" session="${CLAUDE_SESSION_ID:-}" computer="" hook=0 lineage=0
     while [ $# -gt 0 ]; do
       case "$1" in
+        --lineage) lineage=1; shift ;;
         --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
         --session) [ $# -ge 2 ] || usage; session="$2"; shift 2 ;;
         --computer) [ $# -ge 2 ] || usage; computer="$2"; shift 2 ;;
@@ -308,7 +315,11 @@ case "$cmd" in
       esac
     done
     if [ "$hook" -eq 1 ]; then
-      command -v jq >/dev/null 2>&1 || exit 0
+      # Indeterminate is never "no orphan": say the check could not be made (optivem/claude-skills#719).
+      cant() { local m="optivem: could not check for orphaned implement runs: $1"
+        if command -v jq >/dev/null 2>&1; then jq -cn --arg m "$m" '{systemMessage: $m}'
+        else printf '{"systemMessage": "%s"}\n' "$(tr -d '"\\' <<<"$m")"; fi; exit 0; }
+      command -v jq >/dev/null 2>&1 || cant "jq is not installed"
       input="$(cat 2>/dev/null || true)"
       sid="$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null | tr -d '\r')" || sid=""
       src="$(jq -r '.source // empty' <<<"$input" 2>/dev/null | tr -d '\r')" || src=""
@@ -316,14 +327,28 @@ case "$cmd" in
       [ -n "$sid" ] || sid="$session"
       [ -n "$cwd" ] && [ -d "$cwd" ] || cwd="$dir"
       args=(-C "$cwd" orphans --session "${sid:-none}")
+      [ "$src" != clear ] || args+=(--lineage)
       [ -z "$repo" ] || args+=(--repo "$repo")
       [ -z "$computer" ] || args+=(--computer "$computer")
-      found="$(bash "${BASH_SOURCE[0]}" "${args[@]}" </dev/null 2>/dev/null | tr -d '\r')" || exit 0
+      to=(); command -v timeout >/dev/null 2>&1 && to=(timeout "${RUN_TICKET_HOOK_TIMEOUT:-15}")
+      errh="$(mktemp)"; hrc=0
+      found="$("${to[@]}" bash "${BASH_SOURCE[0]}" "${args[@]}" </dev/null 2>"$errh")" || hrc=$?
+      found="$(tr -d '\r' <<<"$found")"; why="$(tr -d '\r' <"$errh" | grep . | tail -n1 || true)"; rm -f "$errh"
+      case "$hrc" in
+        0) ;;
+        3) exit 0 ;;  # run tickets are off (homeRepo: none): nothing to check
+        124|137) cant "the check timed out" ;;
+        *) cant "${why:-the check failed (exit $hrc)}" ;;
+      esac
       [ -n "$found" ] || exit 0
       msg=""
-      while read -r _ r k s w; do
+      while read -r _ r k s w st; do
         [ -n "$r" ] || continue
-        msg+="${msg:+$'\n'}optivem: the open $k run $r of this computer is led by another session ($s, last write $w); finish it with \`/optivem:implement --finish $r\`."
+        if [ "$st" = live ]; then
+          msg+="${msg:+$'\n'}optivem: the open $k run $r of this computer still writes (session $s, last write $w): if this session led it before the /clear, finish it with \`/optivem:implement --finish $r --lineage\`; if another session leads it, leave it."
+        else
+          msg+="${msg:+$'\n'}optivem: the open $k run $r of this computer is quiet (session $s, last write $w): its session looks gone; finish it with \`/optivem:implement --finish $r\`."
+        fi
       done <<<"$found"
       if [ "$src" = clear ]; then
         msg+=$'\n'"This session was cleared: if it led that run, the run's end-of-run has not run (verify the shipped tickets, release the claims, close the run)."
@@ -336,6 +361,9 @@ case "$cmd" in
     fi
     [ -n "$repo" ] || repo="$(run_repo)"
     [ -n "$computer" ] || computer="${COMPUTERNAME:-$(hostname)}"
+    hours="$(bash "$here/config.sh" --get runStaleHours "$dir" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
+    [[ "$hours" =~ ^[0-9]+$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours"
+    now="${RUN_TICKET_NOW:-0}"; [ "$now" != 0 ] || now="$(date +%s)"
     raw="$(ghs api --paginate "repos/$repo/issues?state=open&labels=run&per_page=100" \
       --jq '.[] | select(.pull_request | not) | {number, body: (.body // "")}')" \
       || die "could not list the open run tickets of $repo"
@@ -352,20 +380,28 @@ case "$cmd" in
       [ -z "$session" ] || [ "$rs" != "$session" ] || continue
       num="$(jqr .number <<<"$j")"
       last="$(last_write "$repo" "$num")" || die "could not read the last write of the run $repo#$num"
-      echo "orphan $repo#$num ${rk:-run} ${rs// /_} ${last:-unknown}"
+      t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
+      [ "$t" -gt 0 ] || die "could not read the last write of the run $repo#$num (got '$last')"
+      if [ $(( now - t )) -ge $(( hours * 3600 )) ]; then st=stale; else st=live; fi
+      # A live run is another session's unless this session was cleared from it (its lineage).
+      [ "$st" = stale ] || [ "$lineage" -eq 1 ] || continue
+      echo "orphan $repo#$num ${rk:-run} ${rs// /_} $last $st"
     done
     ;;
   dead)
-    apply=0 repo="" hours="" only=""
+    apply=0 repo="" hours="" only="" finish=0 lineage=0
     while [ $# -gt 0 ]; do
       case "$1" in
         --apply) apply=1; shift ;;
+        --finish) finish=1; shift ;;
+        --lineage) lineage=1; shift ;;
         --run) [ $# -ge 2 ] || usage; check_ref "$2"; only="$2"; shift 2 ;;
         --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
         --stale-hours) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; hours="$2"; shift 2 ;;
         *) usage ;;
       esac
     done
+    [ "$finish" -eq 0 ] || [ -n "$only" ] || { echo "optivem: dead --finish needs --run <owner/repo#N>" >&2; exit 2; }
     [ -n "$repo" ] || repo="$(run_repo)"
     if [ -z "$hours" ]; then
       hours="$(bash "$here/config.sh" --get runStaleHours "$dir" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
@@ -376,6 +412,8 @@ case "$cmd" in
       || die "could not list the open run tickets of $repo"
     [ -n "$raw" ] || exit 0
     now="${RUN_TICKET_NOW:-0}"; [ "$now" != 0 ] || now="$(date +%s)"
+    # --finish (optivem/claude-skills#719): this session's own cleared run ends at once; any other only when quiet.
+    if [ "$finish" -eq 1 ] && [ "$lineage" -eq 1 ]; then hours=0; fi
     me="" err=0
     mapfile -t runs_json <<<"$(tr -d '\r' <<<"$raw")"
     for j in "${runs_json[@]}"; do
@@ -385,7 +423,14 @@ case "$cmd" in
       last="$(last_write "$repo" "$num")" || die "could not read the last write of the run $run"
       t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
       [ "$t" -gt 0 ] || die "could not read the last write of the run $run (got '$last')"
-      [ $(( now - t )) -ge $(( hours * 3600 )) ] || continue
+      if [ $(( now - t )) -lt $(( hours * 3600 )) ]; then
+        if [ "$finish" -eq 1 ]; then
+          echo "live $run $last" >&2
+          echo "optivem: $run wrote at $last, less than $hours hours ago: it looks led by a live session; finish only a run this session led before a /clear (--lineage), or wait until it is quiet" >&2
+          exit 4
+        fi
+        continue
+      fi
       echo "dead $run $last"
       done_list="" left_list="" bad=0
       mapfile -t open_refs < <(jqr .body <<<"$j" | sed -nE 's/^[[:space:]]*- \[ \] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/\1/p')

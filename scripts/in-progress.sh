@@ -134,7 +134,8 @@ last_write() {
     tr -d '\r' <<<"$w"; return 0
   fi
   i="$(ghs api "repos/$1/issues/$2" --jq '.created_at')" || return 1
-  c="$(ghs api "repos/$1/issues/$2/comments?per_page=100" --jq '[.[] | .created_at, .updated_at] | max // ""')" || return 1
+  # Every page (optivem/claude-skills#719): a run with more than 100 comments has its newest write on a later page.
+  c="$(ghs api --paginate "repos/$1/issues/$2/comments?per_page=100" --jq '.[] | .created_at, .updated_at')" || return 1
   printf '%s\n%s\n' "$i" "$c" | tr -d '\r' | grep -E '^[0-9]{4}-' | sort | tail -n1
 }
 # A run is live only while it writes (optivem/claude-skills#650): its last own write is the newest of its creation, its

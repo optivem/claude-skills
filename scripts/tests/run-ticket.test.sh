@@ -16,10 +16,10 @@ unset CLAUDE_SESSION_ID
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" | head -n1 >> "$STUB_DIR/calls"
-filter="" path="" method=GET declare_f=() gn=""
+filter="" path="" method=GET declare_f=() gn="" paginate=0
 
 while [ $# -gt 0 ]; do
-  case "$1" in --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;; -f|-F) declare_f+=("$2"); shift 2 ;; api|--paginate) shift ;; *) path="$1"; shift ;; esac
+  case "$1" in --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;; -f|-F) declare_f+=("$2"); shift 2 ;; api) shift ;; --paginate) paginate=1; shift ;; *) path="$1"; shift ;; esac
 done
 for f in ${declare_f[@]+"${declare_f[@]}"}; do
   case "$f" in
@@ -30,7 +30,10 @@ for f in ${declare_f[@]+"${declare_f[@]}"}; do
 done
 [ "$method" != GET ] || [ ${#declare_f[@]} -eq 0 ] || method=POST
 case "$method $path" in
-  "POST graphql") jq -r "$filter" <<<"$(cat "$STUB_DIR/write-$gn.json")" ;;
+  "POST graphql") [ ! -f "$STUB_DIR/nogql" ] || { echo "HTTP 403: GraphQL is not available" >&2; exit 1; }
+    jq -r "$filter" <<<"$(cat "$STUB_DIR/write-$gn.json")" ;;
+  "GET repos/o/r/issues/"*"/comments?per_page=100")  # page 1 only, every page with --paginate
+    if [ "$paginate" = 1 ]; then for p in "$STUB_DIR"/comments-*.json; do jq -r "$filter" "$p"; done; else jq -r "$filter" "$STUB_DIR/comments-1.json"; fi ;;
   "GET user") jq -r "$filter" <<<'{"login":"me"}' ;;
   "GET repos/o/r/issues/"[0-9]*) jq -r "$filter" <<<"$(cat "$STUB_DIR/issue-${path##*/}.json")" ;;
   "GET repos/"*/issues\?state=open*) jq -c "$filter" <<<"$(cat "$STUB_DIR/runs.json")" ;;
@@ -228,20 +231,48 @@ ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "the named run is dead though it wrote 30 minutes ago" "$(has 'dead o/hq#81 2026-12-09T11:30:00Z')"
 ok "the other run is not looked at" "$(grep -q 'o/hq#80' <<<"$out"; [ $? = 1 ]; echo $?)"
 
-case="orphans: this computer's runs led by another session (optivem/claude-skills#719)"
-jq -n '[{number:90,body:"Run kind: implement\nSession: s-old\nComputer: PC-1\nStarted: x\n"},{number:91,body:"Run kind: refine\nSession: s-now\nComputer: pc-1\n"},{number:92,body:"Run kind: implement\nSession: s-x\nComputer: other\n"}]' > "$STUB_DIR/runs.json"
+case="orphans: this computer's quiet runs, or live ones of this session's lineage (optivem/claude-skills#719)"
+# o/hq#90 (s-old) wrote 10 minutes ago: live; o/hq#93 (s-older) last wrote 4 hours ago: stale; #91 is this session's; #92
+# another computer's.
+jq -n '[{number:90,body:"Run kind: implement\nSession: s-old\nComputer: PC-1\nStarted: x\n"},{number:91,body:"Run kind: refine\nSession: s-now\nComputer: pc-1\n"},{number:92,body:"Run kind: implement\nSession: s-x\nComputer: other\n"},{number:93,body:"Run kind: implement\nSession: not known\nComputer: pc-1\n"}]' > "$STUB_DIR/runs.json"
 echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-09T10:00:00Z","lastEditedAt":null,"comments":{"nodes":[{"createdAt":"2026-12-09T11:50:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-90.json"
+echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-09T07:00:00Z","lastEditedAt":null,"comments":{"nodes":[{"createdAt":"2026-12-09T08:00:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-93.json"
 run orphans --repo o/hq --computer pc-1 --session s-now
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "another session's run of this computer is listed, even while it writes" "$([ "$out" = 'orphan o/hq#90 implement s-old 2026-12-09T11:50:00Z' ]; echo $?)"
+ok "a quiet run of this computer is listed; a live run of another session is not (got $out)" "$([ "$out" = 'orphan o/hq#93 implement not_known 2026-12-09T08:00:00Z stale' ]; echo $?)"
+run orphans --repo o/hq --computer pc-1 --session s-now --lineage
+ok "--lineage (a cleared session): the live run is listed too, marked live" "$([ "$(has 'orphan o/hq#90 implement s-old 2026-12-09T11:50:00Z live')" = 0 ] && [ "$(has 'orphan o/hq#93 implement not_known 2026-12-09T08:00:00Z stale')" = 0 ]; echo $?)"
 hook_out="$(printf '{"session_id":"s-now","source":"clear","cwd":"%s"}' "$tmp/clone" | bash "$scripts/run-ticket.sh" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"; rc=$?
 ok "--hook: exit 0 (got $rc)" "$rc"
-ok "--hook: hook JSON naming the run and the finish command" "$(jq -e '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | test("o/hq#90") and test("/optivem:implement --finish o/hq#90") and test("cleared"))' <<<"$hook_out" >/dev/null; echo $?)"
+ok "--hook after /clear: the live run offered with --lineage, the quiet one plainly" "$(jq -e '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | test("--finish o/hq#90 --lineage") and test("--finish o/hq#93`") and test("cleared"))' <<<"$hook_out" >/dev/null; echo $?)"
+hook_out="$(printf '{"session_id":"s-now","source":"startup","cwd":"%s"}' "$tmp/clone" | bash "$scripts/run-ticket.sh" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"
+ok "--hook at startup: a live run of another session is not offered" "$(jq -e '.hookSpecificOutput.additionalContext | (test("o/hq#90") | not) and test("o/hq#93")' <<<"$hook_out" >/dev/null; echo $?)"
 hook_out="$(printf '{"session_id":"s-old","source":"resume"}' | bash "$scripts/run-ticket.sh" -C "$tmp/clone" orphans --hook --repo o/hq --computer nobody 2>"$tmp/err")"; rc=$?
 ok "--hook: no orphan of this computer: nothing printed (got '$hook_out')" "$([ "$rc" -eq 0 ] && [ -z "$hook_out" ]; echo $?)"
-rm -f "$STUB_DIR/runs.json"
+echo 'not json' > "$STUB_DIR/runs.json"   # the run list read fails
 hook_out="$(printf '{"session_id":"s-now"}' | bash "$scripts/run-ticket.sh" -C "$tmp/clone" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"; rc=$?
-ok "--hook: a failed read prints nothing and exits 0 (got $rc '$hook_out')" "$([ "$rc" -eq 0 ] && [ -z "$hook_out" ]; echo $?)"
+ok "--hook: a failed read is said, never taken as no orphan, exit 0 (got $rc '$hook_out')" "$([ "$rc" -eq 0 ] && jq -e '.systemMessage | startswith("optivem: could not check for orphaned implement runs: ")' <<<"$hook_out" >/dev/null; echo $?)"
+
+case="dead --finish: a live run is refused unless it is this session's lineage (optivem/claude-skills#719)"
+jq -n '[{number:90,body:"Run kind: implement\n\n## Tickets\n"},{number:93,body:"Run kind: implement\n\n## Tickets\n"}]' > "$STUB_DIR/runs.json"
+run dead --repo o/hq --run o/hq#90 --finish --apply
+ok "a run that wrote 10 minutes ago: exit 4, named, nothing closed (got $rc)" "$([ "$rc" -eq 4 ] && grep -q '^live o/hq#90 ' "$tmp/err" && [ "$(field 'state=closed')" -ne 0 ]; echo $?)"
+run dead --repo o/hq --run o/hq#90 --finish --lineage --apply
+ok "--lineage: ended at once (got $rc: $(cat "$tmp/err"))" "$([ "$rc" -eq 0 ] && grep -q '^closed o/hq#90$' <<<"$out"; echo $?)"
+run dead --repo o/hq --run o/hq#93 --finish --apply
+ok "a quiet run: ended without --lineage" "$([ "$rc" -eq 0 ] && grep -q '^closed o/hq#93$' <<<"$out"; echo $?)"
+run dead --repo o/hq --finish
+ok "--finish needs --run (exit 2)" "$([ "$rc" -eq 2 ]; echo $?)"
+
+case="last write over REST reads every comment page (optivem/claude-skills#719)"
+# GraphQL refused; o/r#95's newest comment is on page 2: alive must see it, not only page 1.
+touch "$STUB_DIR/nogql"
+printf '{"state":"open","created_at":"2026-12-08T00:00:00Z"}' > "$STUB_DIR/issue-95.json"
+echo '[{"created_at":"2026-12-09T01:00:00Z","updated_at":"2026-12-09T01:00:00Z"}]' > "$STUB_DIR/comments-1.json"
+echo '[{"created_at":"2026-12-09T11:40:00Z","updated_at":"2026-12-09T11:40:00Z"}]' > "$STUB_DIR/comments-2.json"
+run alive o/r#95
+ok "the newest write on page 2 keeps the run live (got $out)" "$([ "$out" = 'live o/r#95 2026-12-09T11:40:00Z' ]; echo $?)"
+rm -f "$STUB_DIR/nogql"
 unset RUN_TICKET_NOW
 
 echo "run-ticket: $pass passed, $fail failed"

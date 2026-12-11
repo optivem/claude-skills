@@ -205,10 +205,10 @@ has "skip and stuck verdicts are spot-checked" "**Spot-check the subagent's \`sk
 has "an overturned verdict gets an FYI line" "Pre-work verdict overturned: <ref>: <why>" "$impl/SKILL.md"
 
 # optivem/claude-skills#719: an orphaned run is finished (end-of-run only), and /clear while leading a run is warned about.
-has "implement takes --finish" "**\`--finish <run ref>\`**" "$impl/SKILL.md"
+has "implement takes --finish" "**\`--finish <run ref> [--lineage]\`**" "$impl/SKILL.md"
 has "rare paths: finish an orphaned run" "## Finish an orphaned run" "$impl/rare-paths.md"
 has "finish: only the end-of-run, never the work" "Only the end-of-run runs, never the work" "$impl/rare-paths.md"
-has "finish: the run's tickets through dead --run" "dead --apply --run <run ref> --stale-hours 0" "$impl/rare-paths.md"
+has "finish: the run's tickets through dead --run" "dead --apply --run <run ref> --finish" "$impl/rare-paths.md"
 has "warn before /clear while leading a run" "**No \`/clear\` while this session leads a run**" "$impl/SKILL.md"
 has "the session-start hook finds orphaned runs" "run-ticket.sh\\\" orphans --hook" "$src/hooks/hooks.json"
 
