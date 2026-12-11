@@ -123,6 +123,20 @@ if [ "$tracking" != none ]; then
     done < <(jqr .body <<<"$j")
   done <<<"$(tr -d '\r' <<<"$issues")"
 fi
+# The run ticket's last own write: the newest of its creation, its last body edit and its last comment (ISO time). GraphQL
+# first; a session that refuses GraphQL (a cloud session) falls back to REST, which has no body-edit time, so creation and
+# comments count (each run step comments on its run ticket; optivem/claude-skills#719).
+last_write() {
+  local w i c
+  if w="$(gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){createdAt lastEditedAt comments(last:1){nodes{createdAt lastEditedAt}}}}}' \
+      -f o="${1%%/*}" -f r="${1#*/}" -F n="$2" \
+      --jq '.data.repository.issue | [.createdAt, .lastEditedAt, (.comments.nodes[]? | .createdAt, .lastEditedAt)] | map(select(. != null and . != "")) | max // ""' 2>/dev/null)"; then
+    tr -d '\r' <<<"$w"; return 0
+  fi
+  i="$(ghs api "repos/$1/issues/$2" --jq '.created_at')" || return 1
+  c="$(ghs api "repos/$1/issues/$2/comments?per_page=100" --jq '[.[] | .created_at, .updated_at] | max // ""')" || return 1
+  printf '%s\n%s\n' "$i" "$c" | tr -d '\r' | grep -E '^[0-9]{4}-' | sort | tail -n1
+}
 # A run is live only while it writes (optivem/claude-skills#650): its last own write is the newest of its creation, its
 # last body edit and its last comment, never updatedAt. A run quiet longer than runStaleHours holds nothing.
 now="$(date +%s)" quiet=""
@@ -132,10 +146,7 @@ if [ -n "$held" ]; then
   for r in $(awk '{ print $1 }' <<<"$held" | sort -u); do
     [ "$r" != "$ending" ] || continue
     rr="${r%%#*}"
-    last="$(ghs api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){createdAt lastEditedAt comments(last:1){nodes{createdAt lastEditedAt}}}}}' \
-      -f o="${rr%%/*}" -f r="${rr#*/}" -F n="${r#*#}" \
-      --jq '.data.repository.issue | [.createdAt, .lastEditedAt, (.comments.nodes[]? | .createdAt, .lastEditedAt)] | map(select(. != null and . != "")) | max // ""' | tr -d '\r')" \
-      || die "could not read the last write of the run $r"
+    last="$(last_write "$rr" "${r#*#}")" || die "could not read the last write of the run $r"
     t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
     [ "$t" -gt 0 ] || die "could not read the last write of the run $r (got '$last')"
     [ $(( now - t )) -lt $(( run_hours * 3600 )) ] || quiet+="$r $last"$'\n'

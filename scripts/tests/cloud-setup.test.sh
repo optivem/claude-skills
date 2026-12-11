@@ -6,7 +6,9 @@
 # Run: bash scripts/tests/cloud-setup.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+# The cleanup never waits: no stdin (a guard that refuses rm may prompt) and a message when it can't remove the dir
+# (optivem/claude-skills#719).
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp" </dev/null 2>/dev/null || echo "cloud-setup.test: could not remove $tmp (refused?); remove it by hand" >&2' EXIT
 export HOME="$tmp/home" XDG_DATA_HOME="$tmp/data"; mkdir -p "$HOME"
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 pass=0; fail=0

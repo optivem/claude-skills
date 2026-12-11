@@ -221,6 +221,27 @@ run alive o/r#80; ok "a run quiet for 4 hours: dead, its tickets can be taken ov
 run alive o/r#80 --stale-hours 5; ok "--stale-hours 5: live (got $out)" "$([ "$out" = 'live o/r#80 2026-12-09T08:00:00Z' ]; echo $?)"
 run alive o/r#82; ok "a closed run (got $out)" "$([ "$out" = 'closed o/r#82' ]; echo $?)"
 run alive nope; ok "bad ref: exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
+
+case="dead --run: one run, dead at once with --stale-hours 0 (optivem/claude-skills#719)"
+run dead --repo o/hq --run o/hq#81 --stale-hours 0
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "the named run is dead though it wrote 30 minutes ago" "$(has 'dead o/hq#81 2026-12-09T11:30:00Z')"
+ok "the other run is not looked at" "$(grep -q 'o/hq#80' <<<"$out"; [ $? = 1 ]; echo $?)"
+
+case="orphans: this computer's runs led by another session (optivem/claude-skills#719)"
+jq -n '[{number:90,body:"Run kind: implement\nSession: s-old\nComputer: PC-1\nStarted: x\n"},{number:91,body:"Run kind: refine\nSession: s-now\nComputer: pc-1\n"},{number:92,body:"Run kind: implement\nSession: s-x\nComputer: other\n"}]' > "$STUB_DIR/runs.json"
+echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-09T10:00:00Z","lastEditedAt":null,"comments":{"nodes":[{"createdAt":"2026-12-09T11:50:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-90.json"
+run orphans --repo o/hq --computer pc-1 --session s-now
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "another session's run of this computer is listed, even while it writes" "$([ "$out" = 'orphan o/hq#90 implement s-old 2026-12-09T11:50:00Z' ]; echo $?)"
+hook_out="$(printf '{"session_id":"s-now","source":"clear","cwd":"%s"}' "$tmp/clone" | bash "$scripts/run-ticket.sh" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"; rc=$?
+ok "--hook: exit 0 (got $rc)" "$rc"
+ok "--hook: hook JSON naming the run and the finish command" "$(jq -e '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | test("o/hq#90") and test("/optivem:implement --finish o/hq#90") and test("cleared"))' <<<"$hook_out" >/dev/null; echo $?)"
+hook_out="$(printf '{"session_id":"s-old","source":"resume"}' | bash "$scripts/run-ticket.sh" -C "$tmp/clone" orphans --hook --repo o/hq --computer nobody 2>"$tmp/err")"; rc=$?
+ok "--hook: no orphan of this computer: nothing printed (got '$hook_out')" "$([ "$rc" -eq 0 ] && [ -z "$hook_out" ]; echo $?)"
+rm -f "$STUB_DIR/runs.json"
+hook_out="$(printf '{"session_id":"s-now"}' | bash "$scripts/run-ticket.sh" -C "$tmp/clone" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"; rc=$?
+ok "--hook: a failed read prints nothing and exits 0 (got $rc '$hook_out')" "$([ "$rc" -eq 0 ] && [ -z "$hook_out" ]; echo $?)"
 unset RUN_TICKET_NOW
 
 echo "run-ticket: $pass passed, $fail failed"

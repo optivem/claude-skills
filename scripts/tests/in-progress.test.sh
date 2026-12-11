@@ -40,6 +40,7 @@ while [ $# -gt 0 ]; do
   case "$1" in --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;; -f|-F) [[ "$2" != n=* ]] || gn="${2#n=}"; shift 2 ;; api) shift ;; *) path="$1"; shift ;; esac
 done
 if [ "$path" = graphql ]; then
+  if [ -f "$STUB_DIR/nogql" ]; then echo "HTTP 403: GraphQL is blocked in this session" >&2; exit 1; fi
   fresh="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
   case "$gn" in
     40) data="{\"data\":{\"repository\":{\"issue\":{\"createdAt\":\"2020-01-01T00:00:00Z\",\"lastEditedAt\":null,\"comments\":{\"nodes\":[{\"createdAt\":\"$fresh\",\"lastEditedAt\":null}]}}}}}" ;;
@@ -57,7 +58,10 @@ case "$path" in
   repos/o/r/issues/51/comments) data='[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"In run o/r#91"}]' ;;
   repos/o/r/issues/52/comments) data='[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"mine, hands off"}]' ;;
   repos/o/r/issues/53/comments) data='[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"In run o/r#92"}]' ;;
-  repos/o/r/issues/40) data='{"body":"- [ ] o/r#1 T1"}' ;;
+  repos/o/r/issues/40) data='{"created_at":"2020-01-01T00:00:00Z","body":"- [ ] o/r#1 T1"}' ;;
+  repos/o/r/issues/40/comments\?per_page=100) data='[{"created_at":"'"$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"'","updated_at":null}]' ;;
+  repos/o/r/issues/42/comments\?per_page=100|repos/o/r/issues/43/comments\?per_page=100) data='[]' ;;
+  repos/o/r/issues/42|repos/o/r/issues/43) data='{"created_at":"2020-01-02T00:00:00Z","body":"just an idea"}' ;;
   repos/o/r/issues/1|repos/o/r/issues/2|repos/o/r/issues/10) data='{"body":"## Why\nx\n\n## Done when\n- it works"}' ;;
   repos/o/r/issues/*) data='{"body":"just an idea"}' ;;
   *) echo "gh stub: unexpected: $path" >&2; exit 1 ;;
@@ -97,6 +101,15 @@ case="a dead run holds nothing (optivem/claude-skills#650)"
 ok "a run that wrote 5 minutes ago: live" "$(has 'live o/r#1 - unticked in the open run o/r#40 - T1')"
 ok "a run quiet past runStaleHours: stale, names the run and its last write" "$(has 'stale o/r#13 backlog - its run o/r#42 is quiet, last write 2020-01-02T00:00:00Z (more than 2 hours ago) - T13')"
 ok "a quiet run whose updated_at is recent (a transfer): still stale" "$(has 'stale o/r#14 backlog - its run o/r#43 is quiet, last write 2020-01-02T00:00:00Z (more than 2 hours ago) - T14')"
+
+case="GraphQL refused: the run's last write is read over REST (optivem/claude-skills#719)"
+touch "$STUB_DIR/nogql"
+run
+rm -f "$STUB_DIR/nogql"
+ok "exit 0 without GraphQL (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "a run that commented 5 minutes ago: live" "$(has 'live o/r#1 - unticked in the open run o/r#40 - T1')"
+ok "a run quiet since its creation: stale" "$(has 'stale o/r#13 backlog - its run o/r#42 is quiet, last write 2020-01-02T00:00:00Z (more than 2 hours ago) - T13')"
+run
 
 case="shipped, not verified (#436)"
 ok "a pushed commit names it: shipped" "$(has "shipped o/r#7 $s7 - no running implement run holds it, but commit $s7 on origin/main names it - T7")"

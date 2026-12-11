@@ -13,6 +13,8 @@
 # for a SKILL.md, `<skill>/SKILL.md`), or when a `# Covers: <prefix>...` header line names a prefix of the path (a
 # test that scans a whole folder). Nothing selected prints `no tests for the changed files` and exits 0.
 # --jobs defaults to the number of CPUs (at most 16). Each test file makes its own temp dir, so they run side by side.
+# Each test file runs with no stdin and is stopped after RUN_TEST_TIMEOUT seconds (default 900; 0: no limit), with a
+# `timed out` line in its output (optivem/claude-skills#719).
 set -uo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 tests_dir="$repo/scripts/tests"
@@ -23,11 +25,12 @@ while [ $# -gt 0 ]; do
     --changed) mode=changed; shift; if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then base="$1"; shift; fi ;;
     --for) mode=for; shift; while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do paths+=("$1"); shift; done ;;
     --list) list=true; shift ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "run.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 if [ -z "$jobs" ]; then jobs="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"; [ "$jobs" -gt 16 ] && jobs=16; fi
+limit="${RUN_TEST_TIMEOUT:-900}"; case "$limit" in ''|*[!0-9]*) echo "run.sh: RUN_TEST_TIMEOUT needs a whole number of seconds" >&2; exit 2 ;; esac
 case "$jobs" in ''|*[!0-9]*) echo "run.sh: --jobs needs a positive number" >&2; exit 2 ;; esac
 jobs=$((10#$jobs)); [ "$jobs" -gt 0 ] || { echo "run.sh: --jobs needs a positive number" >&2; exit 2; }
 [ "$mode" != for ] || [ ${#paths[@]} -gt 0 ] || { echo "run.sh: --for needs at least one path" >&2; exit 2; }
@@ -71,7 +74,14 @@ out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 ms() { date +%s%3N; }
 run_one() {  # $1 test file, $2 index
   local s e rc
-  s="$(ms)"; bash "$repo/$1" >"$out/$2.log" 2>&1; rc=$?; e="$(ms)"
+  s="$(ms)"
+  # No stdin, and a time limit: a test that waits (e.g. its cleanup's rm refused by a guard that prompts) fails fast with
+  # a message instead of hanging the gate (optivem/claude-skills#719).
+  if [ "$limit" -gt 0 ] && command -v timeout >/dev/null 2>&1; then
+    timeout -k 10 "$limit" bash "$repo/$1" >"$out/$2.log" 2>&1 </dev/null; rc=$?
+    [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || echo "run.sh: $1 timed out after ${limit}s and was stopped (a hung command or cleanup?)" >>"$out/$2.log"
+  else bash "$repo/$1" >"$out/$2.log" 2>&1 </dev/null; rc=$?; fi
+  e="$(ms)"
   echo "$rc $((e - s))" >"$out/$2.rc"
   if [ "$rc" -eq 0 ]; then st=pass; else st=FAIL; fi
   LC_ALL=C printf '%s %6.1fs %s\n' "$st" "$(LC_ALL=C awk -v m=$((e - s)) 'BEGIN{print m/1000}')" "$1"

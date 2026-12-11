@@ -51,5 +51,16 @@ check "a failure: exit 1, its output shown" '[ "$rc" -eq 1 ] && grep -q "^FAIL .
 out="$(bash "$run" --jobs 0 2>&1)"; rc=$?
 check "--jobs 0 refused" '[ "$rc" -eq 2 ]'
 
+rm -f "$r/scripts/tests/bad.test.sh"
+# A test that waits on stdin or hangs is stopped with a message, never waits forever (optivem/claude-skills#719).
+printf '#!/usr/bin/env bash\nread -r x || echo "stdin is closed"\nexit 0\n' >"$r/scripts/tests/stdin.test.sh"
+out="$(bash "$run" --for scripts/tests/stdin.test.sh)"; rc=$?
+check "a test reads no stdin" '[ "$rc" -eq 0 ]'
+printf '#!/usr/bin/env bash\nsleep 30\n' >"$r/scripts/tests/hang.test.sh"
+out="$(RUN_TEST_TIMEOUT=2 bash "$run" --for scripts/tests/hang.test.sh)"; rc=$?
+check "a hung test: stopped after RUN_TEST_TIMEOUT, named" '[ "$rc" -eq 1 ] && grep -q "hang.test.sh timed out after 2s" <<<"$out"'
+out="$(RUN_TEST_TIMEOUT=x bash "$run" --list 2>&1)"; rc=$?
+check "a bad RUN_TEST_TIMEOUT refused" '[ "$rc" -eq 2 ]'
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

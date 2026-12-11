@@ -11,8 +11,10 @@
 #        run-ticket.sh [-C <dir>] close <run> --failed <what>   comment what failed or cut the run off, leave it open
 #        run-ticket.sh [-C <dir>] runs [--json] [--repo <owner/repo>] [--stale-hours <N>]
 #                                                               the open run tickets with their tickets (one query)
-#        run-ticket.sh [-C <dir>] dead [--apply] [--repo <owner/repo>] [--stale-hours <N>]
+#        run-ticket.sh [-C <dir>] dead [--apply] [--repo <owner/repo>] [--stale-hours <N>] [--run <owner/repo#N>]
 #                                                               the dead runs and what to do with their tickets
+#        run-ticket.sh [-C <dir>] orphans [--repo <owner/repo>] [--session <id>] [--computer <name>] [--hook]
+#                                                               this computer's open runs led by another session
 #        run-ticket.sh [-C <dir>] alive <run> [--stale-hours <N>]
 #                                                               `live|dead <run> <last write>` or `closed <run>`
 # <kind> is implement, refine or unblock; the title is `<Kind> run <date>` and the body lists the run kind, session,
@@ -41,14 +43,24 @@
 # `failed <ticket> <why>` (exit 1) and its run stays open for the next run to retry.
 # alive (optivem/claude-skills#681): whether the run that holds a ticket (e.g. the run named by issue.sh claim's exit 4)
 # is still running, by the same own-write measure as dead: implement takes over a dead run's ticket instead of skipping it.
-# (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api), but for dead's last-write read.
+# dead --run <ref> looks at that run only; with --stale-hours 0 it is dead at once: `/optivem:implement --finish <ref>`
+# ends an orphaned run's bookkeeping with it (optivem/claude-skills#719).
+# orphans (optivem/claude-skills#719): the open run tickets whose `Computer:` is this computer (--computer, default the
+# host name) and whose `Session:` is not this session (--session, default $CLAUDE_SESSION_ID): a run whose leading
+# session may be gone (a /clear, a lost or ended session), so nothing runs its end-of-run. One line each:
+#   orphan <run> <kind> <session> <last write>
+# --hook: the SessionStart hook form (hooks/hooks.json): reads the hook JSON on stdin (session_id, source, cwd) and prints
+# hook JSON telling the session about each orphan and how to finish it (`/optivem:implement --finish <run>`), or nothing.
+# It always exits 0: a session never fails to start on it (no setting, no network, GraphQL blocked: nothing printed).
+# (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api), but for the last-write read, which
+# tries GraphQL first and falls back to REST.
 # The links are a checklist and comments, not sub-issues.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 run tickets are off (homeRepo: none), 5 as lib.sh (session block).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/run-ticket.test.sh
 
@@ -284,11 +296,71 @@ case "$cmd" in
     now="${RUN_TICKET_NOW:-0}"; [ "$now" != 0 ] || now="$(date +%s)"
     if [ $(( now - t )) -ge $(( hours * 3600 )) ]; then echo "dead $run $last"; else echo "live $run $last"; fi
     ;;
+  orphans)
+    repo="" session="${CLAUDE_SESSION_ID:-}" computer="" hook=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
+        --session) [ $# -ge 2 ] || usage; session="$2"; shift 2 ;;
+        --computer) [ $# -ge 2 ] || usage; computer="$2"; shift 2 ;;
+        --hook) hook=1; shift ;;
+        *) usage ;;
+      esac
+    done
+    if [ "$hook" -eq 1 ]; then
+      command -v jq >/dev/null 2>&1 || exit 0
+      input="$(cat 2>/dev/null || true)"
+      sid="$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null | tr -d '\r')" || sid=""
+      src="$(jq -r '.source // empty' <<<"$input" 2>/dev/null | tr -d '\r')" || src=""
+      cwd="$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null | tr -d '\r')" || cwd=""
+      [ -n "$sid" ] || sid="$session"
+      [ -n "$cwd" ] && [ -d "$cwd" ] || cwd="$dir"
+      args=(-C "$cwd" orphans --session "${sid:-none}")
+      [ -z "$repo" ] || args+=(--repo "$repo")
+      [ -z "$computer" ] || args+=(--computer "$computer")
+      found="$(bash "${BASH_SOURCE[0]}" "${args[@]}" </dev/null 2>/dev/null | tr -d '\r')" || exit 0
+      [ -n "$found" ] || exit 0
+      msg=""
+      while read -r _ r k s w; do
+        [ -n "$r" ] || continue
+        msg+="${msg:+$'\n'}optivem: the open $k run $r of this computer is led by another session ($s, last write $w); finish it with \`/optivem:implement --finish $r\`."
+      done <<<"$found"
+      if [ "$src" = clear ]; then
+        msg+=$'\n'"This session was cleared: if it led that run, the run's end-of-run has not run (verify the shipped tickets, release the claims, close the run)."
+      else
+        msg+=$'\n'"If its session is gone (a /clear, a lost or ended session), its end-of-run has not run (verify the shipped tickets, release the claims, close the run)."
+      fi
+      msg+=" Offer the user to finish it (recommended: its work is pushed, only the bookkeeping is missing), or to leave it when another session still leads it."
+      jq -cn --arg m "$msg" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}'
+      exit 0
+    fi
+    [ -n "$repo" ] || repo="$(run_repo)"
+    [ -n "$computer" ] || computer="${COMPUTERNAME:-$(hostname)}"
+    raw="$(ghs api --paginate "repos/$repo/issues?state=open&labels=run&per_page=100" \
+      --jq '.[] | select(.pull_request | not) | {number, body: (.body // "")}')" \
+      || die "could not list the open run tickets of $repo"
+    [ -n "$raw" ] || exit 0
+    lc() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
+    mapfile -t runs_json <<<"$(tr -d '\r' <<<"$raw")"
+    for j in "${runs_json[@]}"; do
+      [ -n "$j" ] || continue
+      b="$(jqr .body <<<"$j")"
+      rc_="$(sed -n 's/^Computer: //p' <<<"$b" | head -n1)"
+      rs="$(sed -n 's/^Session: //p' <<<"$b" | head -n1)"
+      rk="$(sed -n 's/^Run kind: //p' <<<"$b" | head -n1)"
+      [ "$(lc "$rc_")" = "$(lc "$computer")" ] || continue
+      [ -z "$session" ] || [ "$rs" != "$session" ] || continue
+      num="$(jqr .number <<<"$j")"
+      last="$(last_write "$repo" "$num")" || die "could not read the last write of the run $repo#$num"
+      echo "orphan $repo#$num ${rk:-run} ${rs// /_} ${last:-unknown}"
+    done
+    ;;
   dead)
-    apply=0 repo="" hours=""
+    apply=0 repo="" hours="" only=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --apply) apply=1; shift ;;
+        --run) [ $# -ge 2 ] || usage; check_ref "$2"; only="$2"; shift 2 ;;
         --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
         --stale-hours) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; hours="$2"; shift 2 ;;
         *) usage ;;
@@ -309,6 +381,7 @@ case "$cmd" in
     for j in "${runs_json[@]}"; do
       [ -n "$j" ] || continue
       num="$(jqr .number <<<"$j")"; run="$repo#$num"
+      [ -z "$only" ] || [ "$run" = "$only" ] || continue
       last="$(last_write "$repo" "$num")" || die "could not read the last write of the run $run"
       t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
       [ "$t" -gt 0 ] || die "could not read the last write of the run $run (got '$last')"

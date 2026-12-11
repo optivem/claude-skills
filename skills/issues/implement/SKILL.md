@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Get work off the board - red pipelines first, then implement, verify and commit each ready ticket (lanes in parallel), asking nothing, and close what is done. /optivem:refine readies tickets. Takes refs, a filter, --workspace or nothing.
-argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--loop] [--top <N>] [--pipelines --repo <name>]"
+argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--loop] [--top <N>] [--pipelines --repo <name>] [--finish <run ref>]"
 disable-model-invocation: true
 ---
 
@@ -28,6 +28,7 @@ This skill asks nothing. Every question is asked before the work, by `/optivem:r
 - **Nothing**: the repos in `scope.json` when it exists, in its file order, else the current repo. **Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, pull each clone, report the source, *N of M repos* and missing clones) for every mode but refs. Several repos from scope.json run as `--workspace` does over exactly those repos, with `--scope` wherever a step says `--workspace`. Every step below, working each repo's **queue** (see Repo board) in board order.
 - **`--repo <name>`** (repeatable, or a comma list `--repo a,b`): another repo in the workspace (see [Scope flags](../shared-rules.md)). With `--label <label>`, only its open issues with that label (no pipelines); each must be refined. Several `--repo` work as `--workspace` does (the **Solve order** across them, a lane and worker per repo, in parallel).
 - **`--pipelines --repo <name>`** (optivem/claude-skills#695): fix only that repo's open pipeline Bugs (`Pipeline red:`, oldest `P0` first) and nothing else (no ready queue, no Sonar, no `--loop`), then hand back; with none open, exit at once with the one line `nothing to fix: ...`. [pipelines.md](pipelines.md) → **Pipelines-only mode**.
+- **`--finish <run ref>`** (optivem/claude-skills#719): only the end-of-run of an orphaned run (its leading session was cleared or lost; the session-start hook names it): [rare-paths.md](rare-paths.md) → **Finish an orphaned run**. Nothing else runs.
 - **`--workspace`**: every repo, ordered by **Solve order**; what says `--workspace` also holds for several `--repo`.
 - **Issue refs**: `#12` (current repo), `api#12`, `my-org/api#12`, or an issue URL; several allowed. Skips steps 0 and 1: only those tickets, from the pre-work checks on; each must be refined (pre-work check 4).
 - A script-started run is marked by the environment variable `OPTIVEM_RUN=script` instead (set by `scripts/morning.sh` and `templates/workflows/implement.yml`; read it with `echo "${OPTIVEM_RUN:-}"`). A stale plugin stops the run before any other work: the cycle ends with the version line in its log (see **Version first**, optivem/claude-skills#639).
@@ -184,6 +185,7 @@ At step 3, read [tracking.md](tracking.md) and follow it (the tracking issue; th
 
 - **The issue is the source of truth.** No plan files: a ticket's steps are its `## Steps` checklist. Progress lives in commits (which reference the issue), ticked checkboxes and the ticket's comments.
 - **Never close, reopen or comment on an issue without approval**, except the defaults above, the assignment claim, the status moves (inProgress on claim, the waiting states, ready on hand-back, backlog when stuck), a Bug's Diagnosis section, the `## Decisions` lines, stuck, blocker and discovery-note comments, the `stuck` label, and the Steps checklist and its ticks above.
+- **No `/clear` while this session leads a run** (optivem/claude-skills#719): a cleared session leaves the run with nobody to end it. When the user asks to clear (or says they will), warn first and offer to finish the run (hand back now) or hand it off (`run-ticket.sh close --failed`, then `/optivem:implement` resumes); clearing anyway is the user's call, and the session-start hook then offers `--finish <run ref>`.
 - **At most one line of narration between tool calls**: between two tool calls this session says at most one short line; progress goes in the progress table and the tracking issue (optivem/claude-skills#517).
 - **The board sets the order.** Never move a ticket the user ranked or reorder the queue yourself (see Solve order); only `/optivem:refine` adds tickets to the queue.
 - **Commit only the repo and files the ticket touched**, via the `commitCommand` setting (or `$S/commit.sh` when it is null) with explicit paths, always as `--repo <clone path> --paths "<files>" "<message>"` (positional message, never `-m`; `--repo` an absolute path or bare repo name, never `.`; optivem/claude-skills#242); never a sweep of other sessions' changes. Its exit 6 (conflict, aborted) or 7 (refused) blocks that ticket: mark it stuck, never resolve it yourself.
