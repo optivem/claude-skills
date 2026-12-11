@@ -342,6 +342,9 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
 | ($waiting | map(select(.stuck))) as $wStuck
 | ($wStuck | map(select(.over))) as $wOver
 | ($waiting | map(select(.decision or .human or (st == "in review")))) as $wAsk
+# A P0 ticket that waits on the user (optivem/claude-skills#766): human, stuck or decision, or a Pipeline red: Bug blocked by a human ticket.
+| ($tk | map(select((.deferred | not) and (.labels | index("p0") != null)
+    and (.decision or .human or .stuck or (.pipelineRed and any((.blockers // [])[]; (.labels // []) | index("human") != null)))))) as $wP0
 | ($tk | map(select(.deferred and (.notBefore == null or ((.notBefore | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and .notBefore <= ($now[:10])))))) as $due
 | [
   {nm: "Setup", s: (if ($setupBad | length) + ($readBad | length) > 0 then "red" else "green" end),
@@ -388,11 +391,12 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
    fix: (if ($blocked | length) > 0 then cmd("/optivem:unblock") else null end),
    body: (if ($blocked | length) == 0 then null else tlist([$blocked | sort_by(.updated)[] | (if .stuck then "stuck" elif .waitsOn == "ready" then "waiting on a Ready ticket" else "waiting on an unrefined ticket" end) as $k
      | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "\($k)\(if $by != "" then " (\($by))" else "" end) · \(.note)"]) end)},
-  {nm: "Waiting on you", s: (if ($wAsk | length) + ($wOver | length) > 0 then "yellow" else "green" end),
-   one: (if ($waiting | length) == 0 then "Nothing waits on you"
+  {nm: "Waiting on you", s: (if ($wP0 | length) > 0 then "red" elif ($wAsk | length) + ($wOver | length) > 0 then "yellow" else "green" end),
+   one: ((if ($wP0 | length) > 0 then "P0 waits on you: \($wP0 | map("\(.repo | short)#\(.n)") | join(", ")), run /optivem:unblock --pipelines; " else "" end)
+        + if ($waiting | length) == 0 then "Nothing waits on you"
          else "\(plural($waiting | length; "ticket")): \($waiting | map(select(.decision)) | length) decision, \($waiting | map(select(.human and (.decision | not))) | length) human, \($waiting | map(select((st == "in review") and (.decision | not) and (.human | not))) | length) review"
            + (if ($wStuck | length) > 0 then "; \($wStuck | length) stuck, \($wOver | length) over \($sh) h" else "" end) end),
-   fix: (if ($wAsk | length) > 0 then cmd("/optivem:unblock") elif ($wStuck | length) > 0 then cmd("/optivem:refine") else null end),
+   fix: (if ($wP0 | length) > 0 then cmd("/optivem:unblock --pipelines") elif ($wAsk | length) > 0 then cmd("/optivem:unblock") elif ($wStuck | length) > 0 then cmd("/optivem:refine") else null end),
    body: (if ($waiting | length) == 0 then null else tlist(
      [$wOver | sort_by(.since)[], ($wStuck | map(select(.over | not)) | sort_by(.since)[]) | . as $x | tick
        | .note = "stuck \(ago($x.since)) · /optivem:refine \($x.repo)#\($x.n)" | .over = $x.over]

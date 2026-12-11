@@ -224,6 +224,15 @@ has "$tmp/f/index.html" '<span class="age">stuck 1 h · /optivem:refine o/api#4<
 has "$tmp/f/index.html" '<i class="dot green"></i>Waiting on you'
 has "$tmp/f/index.html" '1 ticket: 0 decision, 0 human, 0 review; 1 stuck, 0 over 4 h'
 has "$tmp/f.out" 're-rendered from'
+# A P0 that waits on the user turns Waiting on you red (optivem/claude-skills#766); a P2 one stays yellow.
+mkdir -p "$tmp/p0" "$tmp/p2"
+for pr in p0 p2; do
+  jq --arg pr "$pr" '.repos[0].issues = [{"n":8,"title":"Rotate","status":"Backlog","updated":"2026-12-09T05:00:00Z","labels":[$pr,"human"],"run":false,"deferred":false,"decision":false,"human":true,"stuck":false,"blocked":false,"notBefore":null,"pipelineRed":false}]' "$tmp/saved.json" > "$tmp/saved.$pr.json"
+  bash "$scripts/dashboard.sh" --from "$tmp/saved.$pr.json" -o "$tmp/$pr/index.html" >/dev/null 2>&1; ok $? "--from: $pr build exits 0"
+done
+has "$tmp/p0/index.html" '<i class="dot red"></i>Waiting on you'
+has "$tmp/p0/index.html" 'P0 waits on you: api#8, run /optivem:unblock --pipelines'
+has "$tmp/p2/index.html" '<i class="dot yellow"></i>Waiting on you'; hasnt "$tmp/p2/index.html" 'P0 waits on you'
 # Expanded details use the full row width (optivem/claude-skills#730): the .det panel is never laid out as the 4-column grid.
 has "$tmp/f/index.html" '.chk>summary,.chk>div:not(.det){display:grid;'; hasnt "$tmp/f/index.html" '.chk>div{'
 has "$tmp/f/index.html" '.det{display:block;'
