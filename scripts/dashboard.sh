@@ -75,6 +75,9 @@ read_list="$(cfg dashboard.readList)"; [ -n "$read_list" ] || read_list='{}'
 jq -e 'type == "object"' >/dev/null 2>&1 <<<"$read_list" \
   || { echo "optivem: dashboard: the dashboard.readList setting is not an object of repo name to workflow list" >&2; exit 1; }
 ready_low="$(num "$(cfg dashboard.readyLow)" 10)"
+rounds_days="$(num "$(cfg dashboard.roundsDays)" 7)"
+rounds_max=25   # most closed tickets per repo whose events and comments are read (2 calls each)
+since="$(jq -rn --arg n "$now" --argjson d "$rounds_days" '(($n | fromdateiso8601) - $d * 86400) | todate')"
 run_stale="$(num "$(cfg runStaleHours)" 2)"
 ip_stale="$(num "$(cfg triage.staleInProgressHours)" 12)"
 parked="$(cfg parkedLabel)"; [ -n "$parked" ] || parked=deferred
@@ -101,6 +104,28 @@ one() {
         blocked: ((.issue_dependencies_summary.blocked_by // 0) > 0),
         notBefore: ((.body // "") | [match("(?m)^Not before:[ \t]*(?:[^ \t/]+/[^ \t]+[ \t]+)?v?([^ \t\r\n]+)"; "g").captures[0].string] | first // null),
         pipelineRed: (.title | startswith("Pipeline red: ")) }]' "$tag.pages" >"$tag.issues" || errs+=("could not parse the open issues")
+
+  # Rounds per ticket (optivem/claude-skills#742): the tickets closed in the window, newest first, at most $rounds_max; per ticket
+  # its events (the moves back to Backlog, the `stuck` label) and its comments (the `In run <ref>` ones, joined to the run tickets).
+  local closed='[]' rounds='[]' cn ct cc ev cm
+  if body="$(api "repos/$repo/issues?state=closed&since=$since&per_page=100")"; then
+    closed="$(jq -c --arg since "$since" --argjson max "$rounds_max" '[.[] | select(.pull_request | not)
+      | select(.closed_at != null and .closed_at >= $since) | select([.labels[].name | ascii_downcase] | index("run") | not)
+      | {n: .number, title, closed: .closed_at}] | sort_by(.closed) | reverse | .[:$max]' <<<"$body")" || { closed='[]'; errs+=("could not parse the closed tickets"); }
+  else errs+=("could not list the closed tickets"); fi
+  while IFS=$'\t' read -r cn cc ct; do
+    [ -n "$cn" ] || continue
+    if ! ev="$(api "repos/$repo/issues/$cn/events?per_page=100")"; then errs+=("could not read the events of #$cn"); continue; fi
+    if ! cm="$(api "repos/$repo/issues/$cn/comments?per_page=100")"; then errs+=("could not read the comments of #$cn"); continue; fi
+    rounds="$(jq -c --arg ref "${name}#$cn" --arg url "https://github.com/$repo/issues/$cn" --arg title "$ct" --arg closed "$cc" --argjson ev "$ev" --argjson cm "$cm" '
+      def nm: (if type == "object" then (.name // "") else (. // "") end) | ascii_downcase;
+      . + [{ref: $ref, url: $url, title: $title, closed: $closed,
+        returns: ([$ev[] | select((.event // "") | test("status")) | select(((.to // .to_status // .status) | nm) == "backlog"
+                  and (((.from // .from_status // .previous_status) | nm) | IN("todo", "ready", "in progress")))] | length),
+        stuck: ([$ev[] | select(.event == "labeled" and ((.label.name // "") | ascii_downcase) == "stuck")] | length),
+        runs: ([$cm[] | (.body // "") | capture("^\\s*In run (?<r>[^\\s/#]+/[^\\s/#]+#[0-9]+)")? | .r] | unique)}]' <<<"$rounds")" \
+      || errs+=("could not count the rounds of #$cn")
+  done < <(jq -r '.[] | [.n, .closed, .title] | @tsv' <<<"$closed" | tr -d '\r')
 
   br="$(git -C "$path" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')"; [ -n "$br" ] || br=main
   wfs='[]'
@@ -133,11 +158,11 @@ one() {
   check="$(bash "$here/pipeline-bug-workflow.sh" --check "$path" 2>/dev/null | tr -d '\r' | head -n1)"
   sonar="$(cfg sonar.enabled "$path")"
   jq -n -c --arg repo "$repo" --slurpfile issues "$tag.issues" --argjson runs "$runs" --argjson labels "$labels" \
-    --arg check "$check" --arg sonar "$sonar" --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
+    --arg check "$check" --arg sonar "$sonar" --argjson rounds "$rounds" --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
     ["p0","p1","p2","p3","decision","spike","human","deferred","live-check","setup","stuck","run"] as $need
     | ($runs | map(select(.role == "pipeline"))) as $pl
     | ([$check | capture("unwatched=(?<u>\\[[^]]*\\])").u | (try fromjson catch [])] | first // []) as $unw
-    | { repo: $repo, errors: $errs, issues: ($issues[0] // []), pipelines: $pl, watchers: ($runs | map(select(.role == "watcher"))),
+    | { repo: $repo, errors: $errs, issues: ($issues[0] // []), rounds: $rounds, pipelines: $pl, watchers: ($runs | map(select(.role == "watcher"))),
         setup: {
           watcher: (if ($check | startswith("missing")) then "bad" elif ($check | startswith("none")) or ($pl | length) == 0 then "na"
                     elif $check == "" then "bad" else "ok" end),
@@ -153,12 +178,16 @@ while read -r repo path; do
   one "$repo" "$path" >"$work/repo.$n" 2>"$work/repo.$n.err" </dev/null &
   n=$((n + 1))
 done <<<"$list"
-runs_json='[]' runs_err=""
+runs_json='[]' runs_err="" runs_closed='[]'
 if [ -n "$track" ] && [ "$track" != none ]; then
   if body="$(api "repos/$track/issues?state=open&labels=run&per_page=100")"; then
     runs_json="$(jq -c '[.[] | {ref: "\(.repository_url | sub(".*/repos/"; ""))#\(.number)", title, updated: .updated_at,
       total: ((.body // "") | [scan("(?m)^\\s*- \\[[ xX]\\]")] | length), done: ((.body // "") | [scan("(?m)^\\s*- \\[[xX]\\]")] | length)}]' <<<"$body")"
   else runs_err="could not list the open run tickets of $track"; fi
+  # The closed run tickets of the window: the titles tell which `In run` comments were refine passes.
+  if body="$(api "repos/$track/issues?state=closed&labels=run&since=$since&per_page=100")"; then
+    runs_closed="$(jq -c '[.[] | {ref: "\(.repository_url | sub(".*/repos/"; ""))#\(.number)", title}]' <<<"$body")"
+  else [ -n "$runs_err" ] || runs_err="could not list the closed run tickets of $track"; fi
 fi
 wait
 r1="$(rate)"; t1="$(date +%s)"
@@ -177,12 +206,12 @@ done <<<"$missing"
 [ -z "$missing" ] || scope_text="$((count + $(grep -c . <<<"$missing"))) repos from scope.json"
 
 printf '%s' "$all" >"$work/all.json"
-data="$(jq -n -c --slurpfile repos "$work/all.json" --argjson runs "$runs_json" --arg runsErr "$runs_err" --arg scope "$scope_text" \
+data="$(jq -n -c --slurpfile repos "$work/all.json" --argjson runs "$runs_json" --argjson runsClosed "$runs_closed" --argjson roundsDays "$rounds_days" --arg runsErr "$runs_err" --arg scope "$scope_text" \
   --arg gen "$generated" --arg now "$now" --arg track "$track" --argjson readyLow "$ready_low" --argjson runStale "$run_stale" \
   --argjson ipStale "$ip_stale" --arg r1 "$r1" --argjson secs "$((t1 - t0))" --argjson calls "$(grep -c . "$calls")" \
   --rawfile callList "$calls" '
   {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, runStaleHours: $runStale, ipStaleHours: $ipStale,
-   repos: $repos[0], runs: $runs, runsError: $runsErr, calls: $calls, seconds: $secs,
+   repos: $repos[0], runs: $runs, runsClosed: $runsClosed, roundsDays: $roundsDays, runsError: $runsErr, calls: $calls, seconds: $secs,
    callList: ($callList | split("\n") | map(select(length > 0) | split("\t") | {at: .[0], ok: (.[1] == "ok"), path: .[2]})),
    rate: ($r1 | split(" ") | if length == 3 then {left: (.[0] | tonumber), limit: (.[1] | tonumber), reset: (.[2] | tonumber)} else null end)}')" \
   || { echo "optivem: dashboard: could not assemble the data" >&2; exit 1; }
@@ -294,6 +323,11 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
     stuck: ($xs | map(select((.deferred | not) and ((.decision or .human) | not) and (.stuck or .blocked))) | length)};
   def seg($b): [["plain", $b.plain], ["deferred", $b.deferred], ["dh", $b.dh], ["stuck", $b.stuck]] | map(select(.[1] > 0));
   def segname: {plain: "plain", deferred: "deferred", dh: "decision / human", stuck: "stuck / blocked"}[.];
+([[$d.runs[], $d.runsClosed[]][] | {(.ref): .title}] | add // {}) as $rt
+| ([$d.repos[] | . as $r | (.rounds // [])[] | . as $t
+    | ([$t.runs[] | select(($rt[.] // "") | startswith("Refine run"))] | length) as $pa
+    | $t + {repo: $r.repo, passes: $pa, total: ($t.returns + $t.stuck + $pa)}]) as $rounds
+| def avg($k): if ($rounds | length) == 0 then 0 else ($rounds | map(.[$k]) | add) / ($rounds | length) * 10 | round / 10 end;
 [["No status", $intake, "not triaged"], ["Backlog", $backlog, ""], ["Ready", $ready, ""], ["In progress", $prog, "nothing pulling"], ["In review", $review, ""]] as $cols
 | "<!doctype html>
 <html lang=\"en\"><head><meta charset=\"utf-8\">
@@ -340,6 +374,13 @@ footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{curs
      + (if $nm == "Ready" and ($red | length) > 0 then "<br><b class=\"bad\">expedite: \(plural($red | length; "red pipeline"))</b>" else "" end)
      + "</div></div>"] | join(""))
 + "</div><div class=\"key\">" + (["plain", "deferred", "dh", "stuck"] | map("<span><i class=\"\(.)\"></i>\(segname)</span>") | join("")) + "</div>"
++ "<h2>Rounds per ticket</h2><p class=\"sub\">"
++ (if ($rounds | length) == 0 then "No ticket closed in the last \($d.roundsDays) days"
+   else "\(plural($rounds | length; "ticket")) closed in the last \($d.roundsDays) days · average \(avg("total")) rounds (\(avg("returns")) back to Backlog, \(avg("stuck")) stuck, \(avg("passes")) refine passes)" end)
++ "</p>"
++ (if ($rounds | map(select(.total > 0)) | length) == 0 then "" else
+   "<table class=\"g\"><tr><th>Worst tickets</th><th>Back to Backlog</th><th>Stuck</th><th>Refine passes</th><th>Rounds</th></tr>"
+   + ([$rounds | map(select(.total > 0)) | sort_by(-.total, .closed)[:5][] | "<tr><td><a href=\"\(.url | e)\">\(.ref | e)</a> \(.title | e)</td><td>\(.returns)</td><td>\(.stuck)</td><td>\(.passes)</td><td>\(.total)</td></tr>"] | join("")) + "</table>" end)
 + "<h2>Per repo</h2><table><tr><th>Repo</th><th>Pipelines</th><th>No status</th><th>Backlog</th><th>Ready</th><th>In progress</th><th>In review</th></tr>"
 + ([$d.repos[] | .repo as $r | .pipelines as $p
    | "<tr><td><a href=\"https://github.com/\($r | e)/issues\">\($r | e)</a></td><td>"
@@ -352,7 +393,9 @@ footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{curs
 + " · <a href=\"calls.log\">calls.log</a>. Made by <code>scripts/dashboard.sh</code> of the optivem plugin: one static page, current state only, no history, no Claude session."
 + "<details class=\"calls\"><summary>The \($d.calls) GitHub calls of this build, by kind ▸</summary><table class=\"g\"><tr><th>Kind</th><th>Calls</th></tr>"
 + ([$d.callList[] | .path | if test("/actions/workflows/[0-9]+/runs") then "last run of a workflow" elif test("/actions/workflows") then "workflow list"
-      elif test("labels=run") then "run tickets" elif test("/issues") then "open issues (per 100)" elif test("/labels") then "labels" else "other" end]
+      elif test("state=closed&labels=run") then "closed run tickets" elif test("labels=run") then "run tickets"
+      elif test("/issues/[0-9]+/events") then "ticket events" elif test("/issues/[0-9]+/comments") then "ticket comments"
+      elif test("state=closed") then "closed tickets" elif test("/issues") then "open issues (per 100)" elif test("/labels") then "labels" else "other" end]
    | group_by(.) | map("<tr><td>\(.[0] | e)</td><td>\(length)</td></tr>") | join(""))
 + "</table><pre>" + ([$d.callList[] | "\(.at)  \(if .ok then "ok  " else "FAIL" end)  \(.path)"] | join("\n") | e) + "</pre></details></footer>
 </main></body></html>"'

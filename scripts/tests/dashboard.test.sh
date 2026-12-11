@@ -28,6 +28,10 @@ case "$path" in
   rate_limit) f="$STUB/rate.json" ;;
   repos/o/*/issues\?state=open\&labels=run*) f="$STUB/runs.json" ;;
   repos/o/old/issues*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  repos/o/*/issues\?state=closed\&labels=run*) f="$STUB/closed-runs.json" ;;
+  repos/o/*/issues\?state=closed*) f="$STUB/$r.closed.json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
+  repos/o/*/issues/*/events*) f="$STUB/events.$(sed -nE 's#.*/issues/([0-9]+)/events.*#\1#p' <<<"$path").json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
+  repos/o/*/issues/*/comments*) f="$STUB/comments.$(sed -nE 's#.*/issues/([0-9]+)/comments.*#\1#p' <<<"$path").json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
   repos/o/*/issues\?state=open\&per_page=100\&page=*) f="$STUB/$r.issues.${path##*page=}.json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
   repos/o/*/actions/workflows\?*) f="$STUB/$r.workflows.json" ;;
   repos/o/*/actions/workflows/*/runs*) id="$(sed -nE 's#.*/workflows/([0-9]+)/runs.*#\1#p' <<<"$path")"; f="$STUB/run.$id.json"
@@ -86,6 +90,20 @@ echo '{"workflow_runs":[{"conclusion":"failure","html_url":"https://github.com/o
 echo '{"workflow_runs":[{"conclusion":"success","html_url":"https://github.com/o/web/actions/runs/222","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.22.json"
 echo '[{"number":50,"title":"Implement run 2026-12-10","updated_at":"2026-12-10T06:00:00Z","repository_url":"https://api.github.com/repos/o/api","body":"- [x] o/api#1\n- [ ] o/api#7\n- [ ] o/web#2"}]' > "$STUB/runs.json"
 
+# Rounds per ticket (optivem/claude-skills#742), window 7 days from 2026-12-10: api#20 went Todo -> Backlog twice, was labeled
+# stuck once and had one refine pass (run 51) and one implement run (50); api#21 had no extra round; api#22 closed before the window.
+echo '[{"number":20,"title":"Round <trip>","closed_at":"2026-12-09T10:00:00Z","labels":[]},
+ {"number":21,"title":"Clean one","closed_at":"2026-12-05T10:00:00Z","labels":[]},
+ {"number":22,"title":"Old one","closed_at":"2026-11-01T10:00:00Z","labels":[]},
+ {"number":23,"title":"Implement run 2026-12-09","closed_at":"2026-12-09T11:00:00Z","labels":[{"name":"run"}]},
+ {"number":24,"title":"A PR","closed_at":"2026-12-09T11:00:00Z","labels":[],"pull_request":{}}]' > "$STUB/api.closed.json"
+echo '[{"event":"status_changed","from":"Todo","to":"Backlog"},{"event":"status_changed","from":{"name":"In progress"},"to":{"name":"Backlog"}},
+ {"event":"status_changed","from":"Backlog","to":"Todo"},{"event":"labeled","label":{"name":"stuck"}},{"event":"labeled","label":{"name":"P1"}}]' > "$STUB/events.20.json"
+echo '[{"event":"status_changed","from":"Backlog","to":"Todo"},{"event":"status_changed","from":"Todo","to":"In progress"}]' > "$STUB/events.21.json"
+echo '[{"body":"In run o/api#51"},{"body":"In run o/api#50"},{"body":"In run o/api#51"},{"body":"just a comment"}]' > "$STUB/comments.20.json"
+echo '[{"body":"In run o/api#50"}]' > "$STUB/comments.21.json"
+echo '[{"number":51,"title":"Refine run 2026-12-08","repository_url":"https://api.github.com/repos/o/api"},{"number":52,"title":"Implement run 2026-12-07","repository_url":"https://api.github.com/repos/o/api"}]' > "$STUB/closed-runs.json"
+
 out="$tmp/site/index.html"
 bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/web" -o "$out" --json \
   --generated "2026-12-10 12:00" --now 2026-12-10T12:00:00Z >"$tmp/stdout" 2>"$tmp/err"
@@ -125,6 +143,15 @@ has "$p" '1 ticket with no status'
 has "$p" '3 Ready is enough for now'
 has "$p" '1 deferred ticket due or with no Not before line'
 has "$p" 'due 2026-12-01'; hasnt "$p" 'Later too'
+# Rounds per ticket: api#20 = 2 back to Backlog + 1 stuck + 1 refine pass (run 51, counted once; run 50 is an implement run) = 4; api#21 = 0.
+has "$p" '2 tickets closed in the last 7 days · average 2 rounds (1 back to Backlog, 0.5 stuck, 0.5 refine passes)'
+has "$p" '<td><a href="https://github.com/o/api/issues/20">api#20</a> Round &lt;trip&gt;</td><td>2</td><td>1</td><td>1</td><td>4</td>'
+hasnt "$p" 'Clean one</td>'; hasnt "$p" 'Old one'; hasnt "$p" 'A PR</td>'
+has "$p" '<tr><td>ticket events</td><td>2</td></tr>'
+has "$p" '<tr><td>ticket comments</td><td>2</td></tr>'
+has "$p" '<tr><td>closed tickets</td><td>2</td></tr>'
+has "$p" '<tr><td>closed run tickets</td><td>1</td></tr>'
+has "$tmp/site/calls.log" 'repos/o/api/issues?state=closed&since=2026-12-03T12:00:00Z&per_page=100'
 # Status lines never name tickets.
 [ "$(grep -oE '<span class="one">[^<]*' "$p" | grep -cE '#[0-9]')" = 0 ]; ok $? "status lines are counts only"
 # Ticket counts: run tickets and PRs are not tickets; the expedite line under Ready.
@@ -161,6 +188,7 @@ has "$tmp/err2" '1 read errors (above)'
 
 # The read list setting (optivem/claude-skills#721): defaults {} (every active workflow) and readyLow 10; a wrong shape fails.
 [ "$(bash "$scripts/config.sh" --get dashboard.readList "$tmp/ws/web" | tr -d '\r ')" = '{}' ]; ok $? "dashboard.readList defaults to {}"
+[ "$(bash "$scripts/config.sh" --get dashboard.roundsDays "$tmp/ws/web" | tr -d '\r')" = 7 ]; ok $? "dashboard.roundsDays defaults to 7"
 [ "$(bash "$scripts/config.sh" --get dashboard.readyLow "$tmp/ws/web" | tr -d '\r')" = 10 ]; ok $? "dashboard.readyLow defaults to 10"
 printf '{ "dashboard": { "readList": ["shop"] } }\n' > "$tmp/bad.json"
 ! bash "$scripts/config.sh" --validate "$tmp/bad.json" >/dev/null 2>&1; ok $? "the schema refuses a readList that is not an object"

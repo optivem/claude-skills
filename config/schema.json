@@ -68,6 +68,12 @@
           "minimum": 0,
           "default": 10,
           "description": "The To refine check turns yellow when fewer tickets than this are Ready."
+        },
+        "roundsDays": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 7,
+          "description": "The Rounds per ticket section covers the tickets closed in the last this many days (optivem/claude-skills#742)."
         }
       }
     },
