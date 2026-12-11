@@ -157,7 +157,7 @@ At step 6, read [end-of-run.md](end-of-run.md) → **Hand back** and follow it.
 
 ## Auto-close
 
-A finished ticket (every commit pushed, its gate passed, every Done-when item verified) is closed without asking through `close.sh`: read [auto-close.md](auto-close.md) before the run's first close (an already-done ticket, a shipped one, or a finished one) and follow it, for the tracking issue too.
+A finished ticket (every commit pushed, its gate passed, every Done-when item verified) is closed without asking through `close.sh` with `--ready-dependents`, which moves its refined, now-free dependents to Ready (optivem/claude-skills#737): read [auto-close.md](auto-close.md) before the run's first close (an already-done ticket, a shipped one, or a finished one) and follow it, for the tracking issue too.
 
 ## Solve order
 

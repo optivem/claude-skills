@@ -7,8 +7,10 @@ A ticket is **finished** when every commit is pushed, its gate passed and every 
 ```bash
 printf '%s\n' "Done in <sha(s)>, released in v<version>." > <scratchpad>/close-<N>.md   # no versioning: "Done in <sha(s)>."
 # a CI or Sonar Done-when item, one line each: "<item>: checked by CI, not awaited (<sha>)."
-bash "$S/close.sh" <owner/repo>#<N> <scratchpad>/close-<N>.md
+bash "$S/close.sh" <owner/repo>#<N> <scratchpad>/close-<N>.md --ready-dependents --scope <the run's repos, comma-separated>
 ```
+
+**Free its dependents** (optivem/claude-skills#737): `--ready-dependents` moves each ticket the closed one blocked to Ready in the same run when it is refined (a Done when, no open question) and its open blockers are none, or only Ready or In progress ones that are not `decision`, `spike` or `human` tickets and sit in a repo of the run (the chain rule of optivem/claude-skills#733): `ready <ref>`; any other is `left <ref> - <why>` and stays where it is. List the `ready` lines under FYI; a `--loop` run (optivem/claude-skills#407) picks them up at its next round, and a run still working its queue adds them like any ready ticket. A blocker closed outside a run is left to `/optivem:triage` step 11 (**Stale blockers**), the safety net.
 
 **Watch tickets** ([shared rules](../shared-rules.md) → **No watch tickets**, optivem/claude-skills#629): a ticket in scope found open only to watch for a recurrence (a shipped one or a ready one alike) is closed as a default, reason `not_planned`, with the comment `Closed: no watch tickets (optivem/claude-skills#629). Refile as a new Bug if it recurs, with its fresh evidence.` (`bash "$S/close.sh" <owner/repo>#<N> <file> --reason not_planned`), listed under FYI; never a `deferred`, `human` or decision ticket. Implement never leaves a ticket open, `stuck` or in progress to watch for a recurrence.
 

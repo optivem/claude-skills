@@ -2,10 +2,11 @@
 # Comment on an issue, then close it (REST). One script call, so a single allow rule covers it: auto mode has
 # denied a raw `gh api -X PATCH ... state=closed` in unattended runs (optivem/claude-skills#122).
 #
-# Usage: close.sh <owner/repo#N> <comment-file> [--reason completed|not_planned|duplicate]
+# Usage: close.sh <owner/repo#N> <comment-file> [--reason completed|not_planned|duplicate] [--ready-dependents [--scope <repos>]]
 #   <owner/repo#N>   the issue (#N or N: the current directory's repo)
 #   <comment-file>   the closing comment's body (e.g. "Done in <sha>."); posted first
 #   --reason         the close reason (default completed; /optivem:triage uses not_planned for obsolete and duplicates)
+#   --ready-dependents  free the tickets it blocked (below); --scope: the run's repos, comma-separated
 # An issue already closed is left as it is (no comment); prints `closed <ref>` or `already closed <ref>`.
 # Its native status is then set to Done (optivem/claude-skills#259), also for an issue already closed (a retry after a
 # failed move): closing does not move the status itself.
@@ -13,16 +14,24 @@
 # has no open sub-issue left, the parent is closed as completed too (this script, so up the chain), with a comment listing
 # the closed sub-issues; prints `closed parent <ref>`. Also checked for an issue already closed (a retry).
 #
+# --ready-dependents (optivem/claude-skills#737; /optivem:implement passes it): each open ticket the closed one blocked
+# (native blocked-by links) that is in Backlog (or has no status), refined (a `Done when` section, no unticked `- [ ]`
+# under `Open questions`) and whose open blockers are none, or only Ready or In progress ones that are not `decision`,
+# `spike` or `human` tickets and are in a repo of the run (the closed ticket's repo, the dependent's repo and --scope;
+# the chain rule of optivem/claude-skills#733), moves to Ready: `ready <ref>`. Every other one prints `left <ref> - <why>`.
+#
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 5 the repo isn't attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
-ref="" file="" reason=completed
+ref="" file="" reason=completed ready_deps="" scope=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --ready-dependents) ready_deps=1; shift ;;
+    --scope) [ -n "${2:-}" ] || usage; scope="$2"; shift 2 ;;
     --reason) [ -n "${2:-}" ] || usage; reason="$2"; shift 2 ;;
     -h|--help) usage ;;
     -*) usage ;;
@@ -78,3 +87,39 @@ if [ -n "${pref:-}" ] && [ "$pstate" = open ]; then
     sed '1s/^closed /closed parent /' <<<"$pout"
   fi
 fi
+
+# Free the tickets it blocked (optivem/claude-skills#737): a refined Backlog ticket with no blocker left (or only a chain
+# of Ready or In progress ones) moves to Ready in the same run, so a looping run picks it up.
+[ -n "$ready_deps" ] || exit 0
+deps="$(ghs api --paginate "repos/$repo/issues/$num/dependencies/blocking" \
+  --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)"')" \
+  || die "closed $repo#$num, but could not read the tickets it blocked (run close.sh again to retry)"
+for d in $deps; do
+  dr="${d%%#*}" dn="${d#*#}"
+  st="$(bash "$here/board.sh" -R "$dr" get "$d" 2>/dev/null)" || { echo "left $d - could not read its status"; continue; }
+  case "$(tr '[:upper:]' '[:lower:]' <<<"$st")" in
+    ''|backlog) ;;
+    *) echo "left $d - status $st"; continue ;;
+  esac
+  body="$(ghs api "repos/$dr/issues/$dn" --jq '.body // ""')" || { echo "left $d - could not read it"; continue; }
+  refined="$(tr -d '\r' <<<"$body" | awk '
+    /^[[:space:]]*(#+[[:space:]]*|\*\*)Done when/ { dw = 1 }
+    /^[[:space:]]*(#+[[:space:]]*|\*\*)Open questions/ { oq = 1; next }
+    oq && /^[[:space:]]*(#+[[:space:]]|\*\*[A-Z])/ { oq = 0 }
+    oq && /^[[:space:]]*- \[ \] / { open++ }
+    END { print (dw && !open) ? "yes" : "no" }')"
+  if [ "$refined" != yes ]; then echo "left $d - not refined (no Done when, or an open question)"; continue; fi
+  bl="$(ghs api --paginate "${status_api[@]}" "repos/$dr/issues/$dn/dependencies/blocked_by" \
+    --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\(.status.name // "")\t\([.labels[]?.name] | join(","))"')" \
+    || { echo "left $d - could not read its blockers"; continue; }
+  hold="$(tr -d '\r' <<<"$bl" | jq -Rrs --arg sc "$scope,$repo,$dr" '
+    ($sc | split(",") | map(select(. != ""))) as $scope
+    | split("\n") | map(select(. != "") | split("\t") | {ref: .[0], st: ((.[1] // "") | ascii_downcase), lb: ((.[2] // "") | ascii_downcase | split(","))})
+    | map(select(((.st == "todo" or .st == "ready" or .st == "in progress")
+        and (.lb | any(IN("decision", "spike", "human")) | not)
+        and ((.ref | sub("#.*"; "")) as $br | $scope | index($br) != null)) | not) | .ref) | join(", ")')" \
+    || { echo "left $d - could not read its blockers"; continue; }
+  if [ -n "$hold" ]; then echo "left $d - blocked by $hold"; continue; fi
+  if bash "$here/board.sh" -R "$dr" move "$d" ready >/dev/null; then echo "ready $d"
+  else echo "left $d - could not move it to Ready"; fi
+done

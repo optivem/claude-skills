@@ -18,17 +18,22 @@ cat > "$tmp/bin/gh" <<'SH'
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 f="${@: -1}"
 case "$*" in
+  *"repos/o/r/issues/20/dependencies/blocking --jq "*) jq -r "$f" "$STUB_DIR/blocking.json" ;;
+  *"repos/o/r/issues/2"[1-9]"/dependencies/blocked_by --jq "*) n="$(sed -E 's#.*issues/([0-9]+)/dependencies.*#\1#' <<<"$*")"; jq -r "$f" "$STUB_DIR/blocked-$n.json" ;;
+  "api repos/o/r/issues/2"[1-9]" --jq .body // \"\"") n="$(sed -E 's#.*issues/([0-9]+) .*#\1#' <<<"$*")"; cat "$STUB_DIR/body-$n" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/2"[1-9]" --jq .status.name // \"\"") n="$(sed -E 's#.*issues/([0-9]+) .*#\1#' <<<"$*")"; cat "$STUB_DIR/status-$n" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/2"[1-9]" -f status=Todo") echo "{}" ;;
   "api repos/o/r/issues/5/parent --jq "*) echo '{"number":6,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/8/parent --jq "*) echo '{"number":9,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/11/parent --jq "*) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
   "api repos/o/r/issues/"*"/parent --jq "*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   "api --paginate repos/o/r/issues/6/sub_issues?per_page=100 --jq "*) echo '[{"number":7,"title":"first","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"},{"number":5,"title":"last","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"}]' | jq -r "$f" ;;
   "api --paginate repos/o/r/issues/9/sub_issues?per_page=100 --jq "*) echo '[{"number":8,"title":"done","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"},{"number":10,"title":"open","state":"open","state_reason":null,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -r "$f" ;;
-  "api repos/o/r/issues/"@(5|6|8|11)" --jq .state") echo open ;;
-  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(5|6|8|11)" --jq .status.name // \"\"") echo "In progress" ;;
-  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(5|6|8|11)" -f status=Done") echo "{}" ;;
-  "api repos/o/r/issues/"@(5|6|8|11)"/comments -F body=@"*) cp "${4#body=@}" "$STUB_DIR/comment-$(cut -d/ -f5 <<<"$2")"; echo https://x ;;
-  "api -X PATCH repos/o/r/issues/"@(5|6|8|11)" "*) echo closed ;;
+  "api repos/o/r/issues/"@(5|6|8|11|20)" --jq .state") echo open ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(5|6|8|11|20)" --jq .status.name // \"\"") echo "In progress" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(5|6|8|11|20)" -f status=Done") echo "{}" ;;
+  "api repos/o/r/issues/"@(5|6|8|11|20)"/comments -F body=@"*) cp "${4#body=@}" "$STUB_DIR/comment-$(cut -d/ -f5 <<<"$2")"; echo https://x ;;
+  "api -X PATCH repos/o/r/issues/"@(5|6|8|11|20)" "*) echo closed ;;
   "api repos/o/r/issues/1 --jq .state") echo open ;;
   "api repos/o/r/issues/2 --jq .state") echo closed ;;
   "api repos/o/r/issues/3 --jq .state") echo closed ;;
@@ -115,6 +120,36 @@ STUB_GET_FAIL=1 run o/r#1 "$tmp/c.md"
 ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
 ok "closed anyway" "$(grep -q 'state=closed' "$STUB_DIR/calls"; echo $?)"
 ok "message names the problem" "$(grep -q 'could not read its status' "$tmp/err"; echo $?)"
+
+case="--ready-dependents: refined, now-free dependents move to Ready (optivem/claude-skills#737)"
+# o/r#20 blocks: #21 (refined, Backlog, no other blocker: ready), #22 (refined, also blocked by o/r#30 in Backlog: left),
+# #23 (not refined: left), #24 (also blocked by a spike In progress: left), #25 (also blocked by o/r#32 Ready: a chain,
+# ready), #26 (already Ready: left), #27 (blocked by a Ready ticket of a repo outside the run: left).
+mk() { echo "$2" > "$STUB_DIR/status-$1"; printf '%b' "$3" > "$STUB_DIR/body-$1"; printf '%s' "$4" > "$STUB_DIR/blocked-$1.json"; }
+dep() { printf '{"number":%s,"state":"open","repository_url":"https://api.github.com/repos/%s","status":{"name":"%s"},"labels":[%s]}' "$1" "$2" "$3" "$4"; }
+ref='## Why\nx\n\n## Done when\n- it works\n\n## Open questions\n- [x] a? - Recommended: b\n'
+printf '[%s]' "$(for n in 21 22 23 24 25 26 27; do printf '%s{"number":%s,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' "$([ "$n" = 21 ] || echo ,)" "$n"; done)" > "$STUB_DIR/blocking.json"
+mk 21 Backlog "$ref" '[]'
+mk 22 Backlog "$ref" "[$(dep 30 o/r Backlog '')]"
+mk 23 Backlog '## Why\nx\n\n## Open questions\n- [ ] which?\n' '[]'
+mk 24 '' "$ref" "[$(dep 31 o/r 'In progress' '{"name":"spike"}')]"
+mk 25 Backlog "$ref" "[$(dep 32 o/r Todo '')]"
+mk 26 Todo "$ref" '[]'
+mk 27 Backlog "$ref" "[$(dep 33 o/other Todo '')]"
+run o/r#20 "$tmp/c.md" --ready-dependents
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "free and refined: ready" "$(grep -qx 'ready o/r#21' <<<"$out"; echo $?)"
+ok "a Backlog blocker left: left, named" "$(grep -qx 'left o/r#22 - blocked by o/r#30' <<<"$out"; echo $?)"
+ok "not refined: left" "$(grep -q '^left o/r#23 - not refined' <<<"$out"; echo $?)"
+ok "a spike blocker: left" "$(grep -qx 'left o/r#24 - blocked by o/r#31' <<<"$out"; echo $?)"
+ok "a chain of a Ready blocker: ready" "$(grep -qx 'ready o/r#25' <<<"$out"; echo $?)"
+ok "already Ready: left alone" "$(grep -qx 'left o/r#26 - status Todo' <<<"$out"; echo $?)"
+ok "a Ready blocker outside the run's repos: left" "$(grep -qx 'left o/r#27 - blocked by o/other#33' <<<"$out"; echo $?)"
+ok "only the freed ones are moved" "$([ "$(grep -c 'status=Todo' "$STUB_DIR/calls")" = 2 ]; echo $?)"
+run o/r#20 "$tmp/c.md" --ready-dependents --scope o/other
+ok "--scope o/other: its Ready blocker chains" "$(grep -qx 'ready o/r#27' <<<"$out"; echo $?)"
+run o/r#20 "$tmp/c.md"
+ok "without --ready-dependents: nothing moved" "$(! grep -q 'status=Todo' "$STUB_DIR/calls" && ! grep -q '^ready ' <<<"$out"; echo $?)"
 
 echo "close: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

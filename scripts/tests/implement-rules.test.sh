@@ -212,5 +212,10 @@ has "finish: the run's tickets through dead --run" "dead --apply --run <run ref>
 has "warn before /clear while leading a run" "**No \`/clear\` while this session leads a run**" "$impl/SKILL.md"
 has "the session-start hook finds orphaned runs" "run-ticket.sh\\\" orphans --hook" "$src/hooks/hooks.json"
 
+# optivem/claude-skills#737: a close frees its refined dependents to Ready in the same run.
+has "implement closes with --ready-dependents" "through \`close.sh\` with \`--ready-dependents\`" "$impl/SKILL.md"
+has "auto-close passes the run's repos" "--ready-dependents --scope <the run's repos, comma-separated>" "$impl/auto-close.md"
+has "triage step 11 stays the safety net" "the safety net" "$impl/auto-close.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
