@@ -5,16 +5,14 @@
 # <issue> is owner/repo#N, an issue URL, or #N / N for the current repo.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 the repo's owner has no issue types (a user account, or an
-# organization with none enabled): carry on without a type, never fall back to labels; 5 the type can't be set from
-# this session (GitHub GraphQL blocked, e.g. a cloud/phone session, or the repo isn't attached to it): treat it
+# organization with none enabled, or no type of that name): carry on without a type, never fall back to labels; 5 the
+# repo isn't attached to this session (add_repo): treat it
 # like 3.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-blocked_msg="the issue type can't be set from this session (GitHub GraphQL is blocked, e.g. a cloud/phone session); skipping it"
 . "$here/lib.sh"
-gql() { ghs api graphql -H "GraphQL-Features: issue_types" "$@"; }
 
 # Split an issue ref into "<owner/repo> <N>".
 parse() {
@@ -43,25 +41,16 @@ if [ $# -eq 1 ]; then
   exit 0
 fi
 
-data="$(gql -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$num" -f query='
-query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
-  issue(number:$number){id}
-  owner{__typename ... on Organization{issueTypes(first:50){nodes{id name isEnabled}}}}}}')" \
-  || die "could not read $repo#$num (does it exist, and is gh authenticated with repo scope?)"
-issue_id="$(jq -r '.data.repository.issue.id // empty' <<<"$data")"
-[ -n "$issue_id" ] || die "issue $repo#$num not found"
-
-want="$2"
-types="$(jq -r '.data.repository.owner.issueTypes.nodes // [] | .[] | select(.isEnabled) | "\(.id)\t\(.name)"' <<<"$data")"
-if [ -z "$types" ]; then
-  echo "optivem: ${repo%%/*} has no issue types enabled (only organizations have them: Settings > Planning > Issue types); $repo#$num keeps no type" >&2
-  exit 3
+# Setting goes through REST too (PATCH with type=<name>), which works in cloud sessions where GraphQL is refused. REST
+# answers 422 for a type name the owner doesn't have: no issue types enabled, or no such name (optivem/claude-skills#718).
+want="$(tr '[:upper:]' '[:lower:]' <<<"$2")"; want="$(tr '[:lower:]' '[:upper:]' <<<"${want:0:1}")${want:1}"
+errf2="$(mktemp)"; trap 'rm -f "$errf2"' EXIT
+if ! name="$(ghs api -X PATCH "repos/$repo/issues/$num" -f type="$want" --jq '.type.name // ""' 2>"$errf2")"; then
+  if grep -q 'HTTP 422' "$errf2"; then
+    echo "optivem: ${repo%%/*} has no issue type '$want' (only organizations have issue types: Settings > Planning > Issue types); $repo#$num keeps no type" >&2
+    exit 3
+  fi
+  cat "$errf2" >&2
+  die "could not set the type of $repo#$num to '$want' (does it exist, and is there write access to $repo?)"
 fi
-match="$(awk -F'\t' -v w="$want" 'tolower($2)==tolower(w){print; exit}' <<<"$types")"
-[ -n "$match" ] || die "${repo%%/*} has no issue type '$want'; it has: $(cut -f2 <<<"$types" | paste -sd, - | sed 's/,/, /g')"
-type_id="${match%%$'\t'*}" type_name="${match#*$'\t'}"
-
-gql -f issue="$issue_id" -f type="$type_id" -f query='
-mutation($issue:ID!,$type:ID!){updateIssueIssueType(input:{issueId:$issue,issueTypeId:$type}){issue{issueType{name}}}}' >/dev/null \
-  || die "could not set the type of $repo#$num to '$want' (no write access to $repo?)"
-echo "$repo#$num type: $type_name"
+echo "$repo#$num type: ${name:-$want}"
