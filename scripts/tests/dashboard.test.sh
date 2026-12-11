@@ -222,6 +222,9 @@ has "$tmp/f/index.html" '<span class="age">stuck 1 h · /optivem:refine o/api#4<
 has "$tmp/f/index.html" '<i class="dot green"></i>Waiting on you'
 has "$tmp/f/index.html" '1 ticket: 0 decision, 0 human, 0 review; 1 stuck, 0 over 4 h'
 has "$tmp/f.out" 're-rendered from'
+# Expanded details use the full row width (optivem/claude-skills#730): the .det panel is never laid out as the 4-column grid.
+has "$tmp/f/index.html" '.chk>summary,.chk>div:not(.det){display:grid;'; hasnt "$tmp/f/index.html" '.chk>div{'
+has "$tmp/f/index.html" '.det{display:block;'
 bash "$scripts/dashboard.sh" --from "$tmp/none.json" -o "$tmp/f2/index.html" >/dev/null 2>"$tmp/f2.err"; [ $? -eq 1 ]; ok $? "--from: a missing data file fails (exit 1)"
 rm -f "$STUB/gh.all"
 bash "$scripts/dashboard.sh" --from "$out.json" -o "$tmp/g/index.html" >/dev/null 2>"$tmp/g.err"
