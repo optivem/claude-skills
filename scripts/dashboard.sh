@@ -348,7 +348,10 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
 | ($tk | map(select(st == "in review"))) as $review
 | ([$d.repos[] | select(.setup.watcher == "bad" or (.setup.unwatched | length) > 0 or .setup.sonar == "bad" or ((.setup.missingLabels // []) | length) > 0)]) as $setupBad
 | ($d.repos | map(select((.errors | length) > 0))) as $readBad
-| ([$d.repos[] | . as $r | .watchers[] | select((.enabled | not) or .state == "fail") | . + {repo: $r.repo}]) as $wBad
+# A watcher is broken (disabled, last run failed) or stale (its last completed run is older than 7 days, with the default of pipeline-watch.sh
+# max age): the repo is then not watched, and a dead watcher looks like "all green" (optivem/claude-skills#696).
+| ([$d.repos[] | . as $r | .watchers[] | select((.enabled | not) or .state == "fail" or (.at != null and hours(.at) > 168))
+    | . + {repo: $r.repo, stale: ((.enabled) and .state != "fail")}]) as $wBad
 | ([$d.repos[] | .watchers | length] | add // 0) as $wAll
 | ([$d.repos[] | . as $r | .pipelines[] | select(.state == "fail") | . as $p
     | . + {repo: $r.repo, ticket: ([$r.issues[] | select(.pipelineRed) | select((.title | ascii_downcase) as $t
@@ -382,12 +385,13 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
      + ([$readBad[] | "<p class=\"bad\">\(.repo | e): \(.errors | join("; ") | e)</p>"] | join("")) end)},
   {nm: "Watchers", s: (if ($wBad | length) + ($untracked | length) > 0 then "red" else "green" end),
    one: ((if ($wBad | length) > 0 then "\($wBad | length) of \($wAll) watchers failing" else "All \($wAll) watchers passing" end)
-        + (if ($untracked | length) > 0 then "; \(plural($untracked | length; "red pipeline")) with no ticket" else "" end)),
+        + (if ($untracked | length) > 0 then "; \(plural($untracked | length; "red pipeline")) with no ticket" else "" end)
+        + (if ($wBad | length) > 0 then "; \(plural($wBad | map(.repo) | unique | length; "repo")) not watched" else "" end)),
    fix: (if ($wBad | length) > 0 then "<a href=\"\($wBad[0].url // "https://github.com/\($wBad[0].repo)/actions" | e)\">Open its last run</a>"
          elif ($untracked | length) > 0 then cmd("/optivem:create \($untracked[0].url)") else null end),
    body: (if ($wBad | length) + ($untracked | length) == 0 then null else
      "<ul class=\"t\">" + ([$wBad[] | "<li>\(.repo | e): <a href=\"\(.url // "https://github.com/\(.repo)/actions" | e)\">\(.file | e).yml</a> "
-         + (if .enabled then "failed its last run" else "is disabled: <code>gh workflow enable \(.file | e).yml -R \(.repo | e)</code>" end) + "</li>"] | join(""))
+         + (if .stale then "last ran \(ago(.at)) ago: not watched" elif .enabled then "failed its last run: not watched" else "is disabled, not watched: <code>gh workflow enable \(.file | e).yml -R \(.repo | e)</code>" end) + "</li>"] | join(""))
      + ([$untracked[] | "<li>\(.repo | e): <a href=\"\(.url | e)\">\(.name | e)</a> is red and no open Pipeline red ticket names it: its watcher missed it</li>"] | join("")) + "</ul>" end)},
   {nm: "Trunk", s: (if ($red | length) > 0 then "red" else "green" end),
    one: (if ($red | length) == 0 then "Every pipeline read is green"

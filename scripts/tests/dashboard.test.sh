@@ -232,6 +232,14 @@ has "$tmp/f/index.html" '<span class="age">stuck 1 h · /optivem:refine o/api#4<
 has "$tmp/f/index.html" '<i class="dot green"></i>Waiting on you'
 has "$tmp/f/index.html" '1 ticket: 0 decision, 0 human, 0 review; 1 stuck, 0 over 4 h'
 has "$tmp/f.out" 're-rendered from'
+# A watcher whose last completed run is older than 7 days is stale: the repo reads "not watched" and the row is red (optivem/claude-skills#696).
+jq '.repos[0].watchers = [{"role":"watcher","file":"pipeline-bug","name":"pipeline-bug","enabled":true,"state":"pass","url":"https://github.com/o/api/actions/runs/9","at":"2026-11-20T08:00:00Z"}]' "$tmp/saved.json" > "$tmp/saved.stale.json"
+bash "$scripts/dashboard.sh" --from "$tmp/saved.stale.json" -o "$tmp/ws1/index.html" >/dev/null 2>&1; ok $? "--from: a stale watcher exits 0"
+has "$tmp/ws1/index.html" '1 of 1 watchers failing; 1 repo not watched'
+has "$tmp/ws1/index.html" 'last ran 19 d ago: not watched'
+jq '.repos[0].watchers[0].at = "2026-12-08T08:00:00Z"' "$tmp/saved.stale.json" > "$tmp/saved.fresh.json"
+bash "$scripts/dashboard.sh" --from "$tmp/saved.fresh.json" -o "$tmp/ws2/index.html" >/dev/null 2>&1; ok $? "--from: a recent watcher exits 0"
+has "$tmp/ws2/index.html" 'All 1 watchers passing'; hasnt "$tmp/ws2/index.html" 'not watched'
 # A P0 that waits on the user turns Waiting on you red (optivem/claude-skills#766); a P2 one stays yellow.
 mkdir -p "$tmp/p0" "$tmp/p2"
 for pr in p0 p2; do

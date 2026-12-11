@@ -144,6 +144,17 @@ Only when the user typed `--loops` (optivem/claude-skills#561). It starts, lists
 
 The report names the jobs started or removed, the logs (`~/.claude/optivem-runs/loops.log`, and `<loop>-<time>.log` per started run) and that questions the loops leave on tickets are answered in `/optivem:unblock` and `/optivem:refine`.
 
+## Cloud pipeline watch
+
+Only when the user typed `--loops` and asks for the watch to run while no computer is on (optivem/claude-skills#696, part of #668). Pipelines are watched all the time, not only when a session runs, so one **cloud scheduled task** (claude.ai, every 30 to 60 minutes, the repos of the scope attached, the cloud environment of `scripts/cloud-setup.sh`) runs this and nothing else:
+
+1. `bash "$S/pipeline-watch.sh" --workspace` first: a script, no agent, no model call. Its last line is the verdict.
+2. Verdict `nothing` (exit 1): stop. An idle wake-up costs no tokens.
+3. Verdict `work` (exit 0, open pipeline Bugs no run works on): start `/optivem:implement --pipelines`.
+4. Verdict `failure` (exit 3, a watcher missing, disabled, failing or silent): do not start a fix; the dashboard shows the repo as **not watched** (Watchers check, red) and the fix is `/optivem:setup --repo <repo>` or the `gh workflow enable` line it names. Any unworked Bug lines it printed still go to `/optivem:implement --pipelines`.
+
+A pipeline Bug reaches the user's moves (the dashboard's Waiting on you) only when its fix is stuck (a secret, an approval, a release) or past its normal time (`stuckFlagHours`); a broken or stale watcher (no completed run for 7 days) always does. Registering the task is a step in claude.ai: show the user this text and the repos to attach; setup cannot create it.
+
 ## Report
 
 Plugin gaps setup hits are proposed as improvement tickets and filed on the user's yes ([shared-rules.md](../../issues/shared-rules.md), **Plugin gaps**).
