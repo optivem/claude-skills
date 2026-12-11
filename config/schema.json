@@ -53,6 +53,12 @@
       "default": 2,
       "description": "Hours without an update after which an open run ticket (label run, opened by implement, refine or unblock) counts as stale in /optivem:board: the run died without closing its ticket."
     },
+    "stuckFlagHours": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 4,
+      "description": "Hours a stuck ticket (label stuck) may stay stuck, counted from its last Stuck: or Not refined: comment, before /optivem:board puts it at the top of Needs your attention and the dashboard shows it yellow (optivem/claude-skills#717)."
+    },
     "dashboard": {
       "type": "object",
       "additionalProperties": false,

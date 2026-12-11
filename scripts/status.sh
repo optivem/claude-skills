@@ -16,6 +16,9 @@
 #   waiting  <decision|human|review>  #<N>  <title>   what needs the user, one line per ticket at most (optivem/claude-skills#669):
 #                review (In review) before decision (the decision label, or a title starting with "Decide:") before human
 #   deferred  #<N>  <title>                          a deferred (or parked) ticket: counted apart, never as waiting on the user
+#   stuck  #<N>  <title>  <hours>h  <over|ok>  /optivem:refine <owner/repo>#<N>   (optivem/claude-skills#717) a `stuck` ticket
+#                (not deferred): hours since its last `Stuck:` / `Not refined:` comment (none: its last update); `over` past
+#                the stuckFlagHours setting (default 4): at the top of the board's Needs your attention; the command moves it
 #   blocked  #<N>  <title>  <refs>  <blocked|chain>  <ready|unrefined>
 #                an open issue with open blocked-by links (what blocks what, optivem/claude-skills#281):
 #                the blockers as owner/repo#N, comma-separated; `error` when they can't be read. Derived from the native
@@ -133,6 +136,22 @@ one() {
         then "\($r)\twaiting\tdecision\t#\(.number)\t\(.title)"
       elif any($l[]; . == "human") then "\($r)\twaiting\thuman\t#\(.number)\t\(.title)"
       else empty end' <<<"$issues"
+
+  # Stuck tickets (optivem/claude-skills#717): how long each (not deferred) has been stuck, since its last `Stuck:` or
+  # `Not refined:` comment (one comments read per stuck ticket; none found or unreadable: its last update), `over` past the
+  # stuckFlagHours setting (default 4), and the command that moves it.
+  local sh sn su stt ss
+  sh="$(cfg_get stuckFlagHours "$path")"; [[ "$sh" =~ ^[0-9]+$ ]] || sh=4
+  while IFS=$'\t' read -r sn su stt; do
+    [ -n "$sn" ] || continue
+    ss="$(ghs api --paginate "repos/$repo/issues/$sn/comments?per_page=100" \
+      --jq '.[] | select((.body // "") | test("^\\s*(Stuck|Not refined):")) | .created_at' 2>/dev/null | tr -d '\r' | tail -n1)" || ss=""
+    jqr -n -r --arg r "$repo" --argjson n "$sn" --arg t "$stt" --arg at "${ss:-$su}" --argjson h "$sh" --argjson now "${STATUS_NOW:-0}" '
+      ($now | if . == 0 then (now | floor) else . end) as $t0
+      | (if $at == "-" or $at == "" then 0 else ($t0 - ($at | sub("\\.[0-9]+"; "") | fromdateiso8601)) / 3600 end) as $age
+      | "\($r)\tstuck\t#\($n)\t\($t)\t\($age | floor)h\t\(if $age > $h then "over" else "ok" end)\t/optivem:refine \($r)#\($n)"'
+  done < <(jqr -s -r '.[] | ([.labels[] | ascii_downcase]) as $l | select(any($l[]; . == "stuck") and (any($l[]; IN("deferred", "parked")) | not))
+    | "\(.number)\t\(.updated_at // "-")\t\(.title)"' <<<"$issues")
 
   # What blocks what (optivem/claude-skills#697): the open blocked-by links of every open issue the list says is blocked,
   # in one batched GraphQL query per repo (an alias per issue), derived on every read and never stored, so a ticket's

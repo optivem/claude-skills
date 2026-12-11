@@ -105,6 +105,8 @@ echo '[{"event":"status_changed","from":"Todo","to":"Backlog"},{"event":"status_
 echo '[{"event":"status_changed","from":"Backlog","to":"Todo"},{"event":"status_changed","from":"Todo","to":"In progress"}]' > "$STUB/events.21.json"
 echo '[{"body":"In run o/api#51"},{"body":"In run o/api#50"},{"body":"In run o/api#51"},{"body":"just a comment"}]' > "$STUB/comments.20.json"
 echo '[{"body":"In run o/api#50"}]' > "$STUB/comments.21.json"
+# Stuck since (optivem/claude-skills#717): web#2 was marked not refined at 06:00 (a later plain comment doesn't count): 6 h, over 4.
+echo '[{"body":"Not refined: no Done when","created_at":"2026-12-10T06:00:00Z"},{"body":"ok","created_at":"2026-12-10T11:00:00Z"}]' > "$STUB/comments.2.json"
 echo '[{"number":51,"title":"Refine run 2026-12-08","repository_url":"https://api.github.com/repos/o/api"},{"number":52,"title":"Implement run 2026-12-07","repository_url":"https://api.github.com/repos/o/api"}]' > "$STUB/closed-runs.json"
 
 # Blockers (optivem/claude-skills#743): api#5 waits on web#1 (Backlog, human): blocked, waiting on an unrefined ticket.
@@ -145,7 +147,9 @@ has "$p" '2 tickets: 1 stuck, 0 waiting on a Ready ticket, 1 waiting on an unref
 has "$p" 'waiting on an unrefined ticket (web#1)'
 has "$p" '<tr><td>blockers (one query per repo)</td><td>1</td></tr>'
 [ "$(grep -c . "$STUB/graphql.log")" = 1 ]; ok $? "one batched blocker query for the repo with a blocked ticket, none for the other"
-has "$p" '2 tickets: 1 decision, 1 human, 0 review'
+has "$p" '3 tickets: 1 decision, 1 human, 0 review; 1 stuck, 1 over 4 h'
+has "$p" '<span class="age over">stuck 6 h · /optivem:refine o/web#2</span>'
+has "$tmp/site/calls.log" 'repos/o/web/issues/2/comments?per_page=100'
 # 7 Ready to build (someone is In progress: green), 8 Not triaged, 9 To refine (3 Ready, low 3: green), 10 Deferred.
 has "$p" '1 In progress, 3 Ready'
 has "$p" '1 ticket with no status'
@@ -157,7 +161,7 @@ has "$p" '2 tickets closed in the last 7 days · average 2 rounds (1 back to Bac
 has "$p" '<td><a href="https://github.com/o/api/issues/20">api#20</a> Round &lt;trip&gt;</td><td>2</td><td>1</td><td>1</td><td>4</td>'
 hasnt "$p" 'Clean one</td>'; hasnt "$p" 'Old one'; hasnt "$p" 'A PR</td>'
 has "$p" '<tr><td>ticket events</td><td>2</td></tr>'
-has "$p" '<tr><td>ticket comments</td><td>2</td></tr>'
+has "$p" '<tr><td>ticket comments</td><td>3</td></tr>'
 has "$p" '<tr><td>closed tickets</td><td>2</td></tr>'
 has "$p" '<tr><td>closed run tickets</td><td>1</td></tr>'
 has "$tmp/site/calls.log" 'repos/o/api/issues?state=closed&since=2026-12-03T12:00:00Z&per_page=100'
@@ -202,7 +206,8 @@ cat > "$tmp/saved.json" <<'JSON'
 {"scope":"1 repo by --repo","generated":"2026-12-09 08:00","now":"2026-12-09T08:00:00Z","track":"","readyLow":3,"runStaleHours":2,"ipStaleHours":12,
  "runs":[],"runsClosed":[],"roundsDays":7,"runsError":"","calls":7,"seconds":3,"callList":[{"at":"08:00:00","ok":true,"path":"repos/o/api/labels?per_page=100"}],"rate":null,
  "repos":[{"repo":"o/api","errors":[],"rounds":[],"pipelines":[],"watchers":[],"setup":{"watcher":"na","unwatched":[],"sonar":"na","missingLabels":[]},
-  "issues":[{"n":3,"title":"Saved one","status":"Todo","updated":"2026-12-09T05:00:00Z","labels":[],"run":false,"deferred":false,"decision":false,"human":false,"stuck":false,"blocked":false,"notBefore":null,"pipelineRed":false}]}]}
+  "issues":[{"n":3,"title":"Saved one","status":"Todo","updated":"2026-12-09T05:00:00Z","labels":[],"run":false,"deferred":false,"decision":false,"human":false,"stuck":false,"blocked":false,"notBefore":null,"pipelineRed":false},
+   {"n":4,"title":"Fresh stuck","status":"Backlog","updated":"2026-12-09T06:00:00Z","labels":["stuck"],"run":false,"deferred":false,"decision":false,"human":false,"stuck":true,"stuckSince":"2026-12-09T06:30:00Z","blocked":false,"notBefore":null,"pipelineRed":false}]}]}
 JSON
 rm -f "$STUB/gh.all"
 bash "$scripts/dashboard.sh" --from "$tmp/saved.json" -o "$tmp/f/index.html" >"$tmp/f.out" 2>"$tmp/f.err"
@@ -212,6 +217,10 @@ ok $? "--from: exit 0 ($(cat "$tmp/f.err"))"
 has "$tmp/f/index.html" 'built 2026-12-09 08:00'
 has "$tmp/f/index.html" 'This build: 7 GitHub calls in 3 s · re-rendered from saved data'
 has "$tmp/f/index.html" '1 ticket Ready, nobody working on one'
+# A stuck ticket under the stuckFlagHours default (since its stuck comment, 1 h): listed, the row stays green (optivem/claude-skills#717).
+has "$tmp/f/index.html" '<span class="age">stuck 1 h · /optivem:refine o/api#4</span>'
+has "$tmp/f/index.html" '<i class="dot green"></i>Waiting on you'
+has "$tmp/f/index.html" '1 ticket: 0 decision, 0 human, 0 review; 1 stuck, 0 over 4 h'
 has "$tmp/f.out" 're-rendered from'
 bash "$scripts/dashboard.sh" --from "$tmp/none.json" -o "$tmp/f2/index.html" >/dev/null 2>"$tmp/f2.err"; [ $? -eq 1 ]; ok $? "--from: a missing data file fails (exit 1)"
 rm -f "$STUB/gh.all"

@@ -24,7 +24,8 @@
 #                       with no entry reads every active workflow (skipping reusable `_*` ones) - the main cost lever
 #   dashboard.readyLow  To refine turns yellow below this many Ready tickets (default 10)
 #   runStaleHours, triage.staleInProgressHours, parkedLabel, sonar.enabled (per repo), homeRepo (the run tickets)
-# The calls, about 80 for 7 repos (plus one batched GraphQL blocker query per repo with a blocked ticket, optivem/claude-skills#743), and they don't grow with the ticket count the way the old page's did
+#   stuckFlagHours      a stuck ticket stuck longer than this turns the Waiting on you row yellow (default 4)
+# The calls, about 80 for 7 repos (plus one batched GraphQL blocker query per repo with a blocked ticket, optivem/claude-skills#743, and one comments read per stuck ticket, optivem/claude-skills#717), and they don't grow with the ticket count the way the old page's did
 # (optivem/claude-skills#670 measured 1,323): per repo the open issues (1 per 100), the workflow list (1), the last
 # completed run on the default branch of each read-list workflow and of each watcher (1 each), the labels (1); the open
 # run tickets (1). The watcher trigger list is read from the local clone (pipeline-bug-workflow.sh --check, no call). It
@@ -112,6 +113,7 @@ rounds_max=25   # most closed tickets per repo whose events and comments are rea
 since="$(jq -rn --arg n "$now" --argjson d "$rounds_days" '(($n | fromdateiso8601) - $d * 86400) | todate')"
 run_stale="$(num "$(cfg runStaleHours)" 2)"
 ip_stale="$(num "$(cfg triage.staleInProgressHours)" 12)"
+stuck_hours="$(num "$(cfg stuckFlagHours)" 4)"
 parked="$(cfg parkedLabel)"; [ -n "$parked" ] || parked=deferred
 track="$(cfg homeRepo)"
 
@@ -157,6 +159,20 @@ one() {
     fi
     jq -c --argjson bl "$bl" 'map(if .blocked then . + {blockers: ($bl[(.n | tostring)] // null)} else . end)' "$tag.issues" >"$tag.issues.b" \
       && mv "$tag.issues.b" "$tag.issues" || errs+=("could not join the blockers")
+  fi
+
+  # Stuck since (optivem/claude-skills#717): per stuck ticket the time of its last `Stuck:` or `Not refined:` comment, one
+  # call each; none found: null (the renderer counts from its last update).
+  local sk sj='{}'
+  for sk in $(jq -r '.[] | select(.stuck and (.run | not)) | .n' "$tag.issues" 2>/dev/null | tr -d '\r'); do
+    if body="$(api "repos/$repo/issues/$sk/comments?per_page=100")"; then
+      sj="$(jq -c --arg n "$sk" --argjson c "$body" '. + {($n): ([$c[] | select((.body // "") | test("^\\s*(Stuck|Not refined):")) | .created_at] | last)}' <<<"$sj")" \
+        || errs+=("could not parse the comments of #$sk")
+    else errs+=("could not read the comments of #$sk"); fi
+  done
+  if [ "$sj" != '{}' ]; then
+    jq -c --argjson s "$sj" 'map(if .stuck then . + {stuckSince: ($s[(.n | tostring)] // null)} else . end)' "$tag.issues" >"$tag.issues.s" \
+      && mv "$tag.issues.s" "$tag.issues" || errs+=("could not join the stuck times")
   fi
 
   # Rounds per ticket (optivem/claude-skills#742): the tickets closed in the window, newest first, at most $rounds_max; per ticket
@@ -262,9 +278,9 @@ done <<<"$missing"
 printf '%s' "$all" >"$work/all.json"
 data="$(jq -n -c --slurpfile repos "$work/all.json" --argjson runs "$runs_json" --argjson runsClosed "$runs_closed" --argjson roundsDays "$rounds_days" --arg runsErr "$runs_err" --arg scope "$scope_text" \
   --arg gen "$generated" --arg now "$now" --arg track "$track" --argjson readyLow "$ready_low" --argjson runStale "$run_stale" \
-  --argjson ipStale "$ip_stale" --arg r1 "$r1" --argjson secs "$((t1 - t0))" --argjson calls "$(grep -c . "$calls")" \
+  --argjson ipStale "$ip_stale" --argjson stuckHours "$stuck_hours" --arg r1 "$r1" --argjson secs "$((t1 - t0))" --argjson calls "$(grep -c . "$calls")" \
   --rawfile callList "$calls" '
-  {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, runStaleHours: $runStale, ipStaleHours: $ipStale,
+  {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, runStaleHours: $runStale, ipStaleHours: $ipStale, stuckHours: $stuckHours,
    repos: $repos[0], runs: $runs, runsClosed: $runsClosed, roundsDays: $roundsDays, runsError: $runsErr, calls: $calls, seconds: $secs,
    callList: ($callList | split("\n") | map(select(length > 0) | split("\t") | {at: .[0], ok: (.[1] == "ok"), path: .[2]})),
    rate: ($r1 | split(" ") | if length == 3 then {left: (.[0] | tonumber), limit: (.[1] | tonumber), reset: (.[2] | tonumber)} else null end)}')" \
@@ -282,7 +298,7 @@ def plural($n; $w): "\($n) \($w)\(if $n == 1 then "" else "s" end)";
 def cmd($c): "<code>\($c | e)</code>";
 def st: (.status // "") | ascii_downcase;
 def tick: {ref: "\(.repo | short)#\(.n)", url: iss(.repo; .n), title, note: ago(.updated)};
-def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">\(.ref | e)</a> \(.title | e)<span class=\"age\">\(.note // "" | e)</span></li>"] | join("")) + "</ul>";
+def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">\(.ref | e)</a> \(.title | e)<span class=\"age\(if .over then " over" else "" end)\">\(.note // "" | e)</span></li>"] | join("")) + "</ul>";
 . as $d
 | [$d.repos[] | . as $r | .issues[] | select(.run | not) | . + {repo: $r.repo}] as $tk
 # The derived `blocked` sub-status (optivem/claude-skills#743, the chain rule of #733): a ticket waits on a blocker that is
@@ -295,6 +311,10 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
         | {rd: ($s != null and ($s | IN("todo", "in progress"))),
            hold: ($x == null or (($s // "") | IN("todo", "in progress") | not) or any(($b.labels + ($x.labels // []))[]; IN("decision", "spike", "human")))}]
       | {chainBlocked: any(.[]; .hold), waitsOn: (if all(.[]; .rd) then "ready" else "unrefined" end)}) end)) as $tk
+# How long a stuck ticket has been stuck (optivem/claude-skills#717): since its last Stuck: / Not refined: comment, else its
+# last update; `over` past the stuckFlagHours setting.
+| ($d.stuckHours // 4) as $sh
+| ($tk | map(if .stuck then (.stuckSince // .updated) as $s | . + {since: $s, over: (hours($s) > $sh)} else . end)) as $tk
 | ($tk | map(select(.status == null))) as $intake
 | ($tk | map(select(st == "backlog"))) as $backlog
 | ($tk | map(select(st == "todo"))) as $ready
@@ -312,7 +332,10 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
 | ($prog | map(select(hours(.updated) > $d.ipStaleHours))) as $staleIp
 | ($tk | map(select(.stuck or .blocked))) as $blocked
 | ($blocked | map(select(.stuck | not))) as $waitOn
-| ($tk | map(select((.deferred | not) and (.decision or .human or (st == "in review"))))) as $waiting
+| ($tk | map(select((.deferred | not) and (.decision or .human or (st == "in review") or .stuck)))) as $waiting
+| ($waiting | map(select(.stuck))) as $wStuck
+| ($wStuck | map(select(.over))) as $wOver
+| ($waiting | map(select(.decision or .human or (st == "in review")))) as $wAsk
 | ($tk | map(select(.deferred and (.notBefore == null or ((.notBefore | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and .notBefore <= ($now[:10])))))) as $due
 | [
   {nm: "Setup", s: (if ($setupBad | length) + ($readBad | length) > 0 then "red" else "green" end),
@@ -359,11 +382,15 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
    fix: (if ($blocked | length) > 0 then cmd("/optivem:unblock") else null end),
    body: (if ($blocked | length) == 0 then null else tlist([$blocked | sort_by(.updated)[] | (if .stuck then "stuck" elif .waitsOn == "ready" then "waiting on a Ready ticket" else "waiting on an unrefined ticket" end) as $k
      | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "\($k)\(if $by != "" then " (\($by))" else "" end) · \(.note)"]) end)},
-  {nm: "Waiting on you", s: (if ($waiting | length) > 0 then "yellow" else "green" end),
+  {nm: "Waiting on you", s: (if ($wAsk | length) + ($wOver | length) > 0 then "yellow" else "green" end),
    one: (if ($waiting | length) == 0 then "Nothing waits on you"
-         else "\(plural($waiting | length; "ticket")): \($waiting | map(select(.decision)) | length) decision, \($waiting | map(select(.human and (.decision | not))) | length) human, \($waiting | map(select((st == "in review") and (.decision | not) and (.human | not))) | length) review" end),
-   fix: (if ($waiting | length) > 0 then cmd("/optivem:unblock") else null end),
-   body: (if ($waiting | length) == 0 then null else tlist([$waiting | sort_by(.updated)[] | tick]) end)},
+         else "\(plural($waiting | length; "ticket")): \($waiting | map(select(.decision)) | length) decision, \($waiting | map(select(.human and (.decision | not))) | length) human, \($waiting | map(select((st == "in review") and (.decision | not) and (.human | not))) | length) review"
+           + (if ($wStuck | length) > 0 then "; \($wStuck | length) stuck, \($wOver | length) over \($sh) h" else "" end) end),
+   fix: (if ($wAsk | length) > 0 then cmd("/optivem:unblock") elif ($wStuck | length) > 0 then cmd("/optivem:refine") else null end),
+   body: (if ($waiting | length) == 0 then null else tlist(
+     [$wOver | sort_by(.since)[], ($wStuck | map(select(.over | not)) | sort_by(.since)[]) | . as $x | tick
+       | .note = "stuck \(ago($x.since)) · /optivem:refine \($x.repo)#\($x.n)" | .over = $x.over]
+     + [$waiting | map(select(.stuck | not)) | sort_by(.updated)[] | tick]) end)},
   {nm: "Ready to build", s: (if ($ready | length) > 0 and ($prog | length) == 0 then "yellow" else "green" end),
    one: (if ($prog | length) > 0 then "\($prog | length) In progress, \($ready | length) Ready"
          elif ($ready | length) > 0 then "\(plural($ready | length; "ticket")) Ready, nobody working on one" else "Nothing Ready" end),
@@ -409,7 +436,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-app
 main{max-width:1000px;margin:0 auto;padding:28px 20px 48px}a{color:inherit;text-decoration-color:var(--mut)}
 header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
 h1{font-size:28px;margin:0}h2{font-size:15px;margin:30px 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
-.sub,.age,footer{color:var(--mut)}.sub{margin:4px 0 0}.age{margin-left:8px;font-size:13px}
+.sub,.age,footer{color:var(--mut)}.sub{margin:4px 0 0}.age{margin-left:8px;font-size:13px}.age.over{color:var(--warn);font-weight:600}
 .tally{display:flex;gap:14px;margin:14px 0 0;font-weight:600}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
 .red{background:var(--bad)}.yellow{background:var(--warn)}.green{background:var(--ok)}.bad{color:var(--bad)}

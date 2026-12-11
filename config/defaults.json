@@ -6,6 +6,7 @@
   "refineLimit": null,
   "readyTarget": 5,
   "runStaleHours": 2,
+  "stuckFlagHours": 4,
   "dashboard": { "readList": {}, "readyLow": 10, "roundsDays": 7, "siteUrl": "" },
   "progressTailMinutes": 15,
   "directBelow": 5,

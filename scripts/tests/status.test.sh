@@ -34,6 +34,7 @@ case "$path" in
   graphql) f="$STUB_DIR/graphql.json" ;;
   repos/*/issues/events\?*) f="$STUB_DIR/events.json" ;;
   repos/*/issues/1/dependencies/blocked_by) f="$STUB_DIR/blockers.json" ;;
+  repos/*/issues/*/comments*) f="$STUB_DIR/comments.$(sed -nE 's#.*/issues/([0-9]+)/comments.*#\1#p' <<<"$path").json" ;;
   repos/*/issues\?state=all*) f="$STUB_DIR/all.json" ;;
   repos/*/issues\?*) f="$STUB_DIR/issues.json" ;;
   search/issues*) f="$STUB_DIR/search.json" ;;
@@ -188,6 +189,25 @@ jq '. + {triage: {stuckChainDays: 1000000}}' "$tmp/settings.keep" > "$repo/.clau
 run; lacks "stuck-chain$tab#21"
 cp "$tmp/settings.keep" "$repo/.claude/optivem.json"
 cp "$tmp/issues.keep" "$STUB_DIR/issues.json"; cp "$tmp/graphql.keep" "$STUB_DIR/graphql.json"
+case="stuck since (optivem/claude-skills#717)"
+# o/r#31 stuck since its Stuck: comment 6 h ago (a later plain comment doesn't count): over the 4 h default. o/r#32 stuck, no
+# comments readable: since its last update 2 h ago, ok. o/r#33 stuck but deferred: no line.
+export STATUS_NOW="$(date -u -d 2026-12-10T12:00:00Z +%s)"
+cat > "$STUB_DIR/issues.json" <<'JSON'
+[{"number": 31, "title": "Old stuck", "body": "", "status": {"name": "Backlog"}, "updated_at": "2026-12-10T11:00:00Z", "labels": [{"name": "Stuck"}], "assignees": []},
+ {"number": 32, "title": "New stuck", "body": "", "status": {"name": "Backlog"}, "updated_at": "2026-12-10T10:00:00Z", "labels": [{"name": "stuck"}], "assignees": []},
+ {"number": 33, "title": "Deferred stuck", "body": "", "status": {"name": "Backlog"}, "updated_at": "2026-12-10T10:00:00Z", "labels": [{"name": "stuck"}, {"name": "deferred"}], "assignees": []}]
+JSON
+echo '[{"body": "Not refined: no Done when", "created_at": "2026-12-09T12:00:00Z"}, {"body": "Stuck: the gate failed twice", "created_at": "2026-12-10T06:00:00Z"}, {"body": "a note", "created_at": "2026-12-10T11:00:00Z"}]' > "$STUB_DIR/comments.31.json"
+run
+has "stuck$tab#31${tab}Old stuck${tab}6h${tab}over$tab/optivem:refine o/r#31"
+has "stuck$tab#32${tab}New stuck${tab}2h${tab}ok$tab/optivem:refine o/r#32"
+lacks "stuck$tab#33"
+jq '. + {stuckFlagHours: 8}' "$tmp/settings.keep" > "$repo/.claude/optivem.json"
+run; has "stuck$tab#31${tab}Old stuck${tab}6h${tab}ok$tab/optivem:refine o/r#31"
+cp "$tmp/settings.keep" "$repo/.claude/optivem.json"
+unset STATUS_NOW
+cp "$tmp/issues.keep" "$STUB_DIR/issues.json"
 case=native
 has "last-run$tab#40${tab}open${tab}2/3${tab}Implement run 2026-12-01"
 has "run${tab}o/r#50${tab}1/2${tab}stale${tab}refine${tab}9h${tab}Refine run"
