@@ -109,4 +109,21 @@ check "shared-rules.md Report format: script output for the user goes in the mes
 grep -q "verbatim as markdown into your own message" "$skills/implement/SKILL.md"
 check "implement/SKILL.md Progress table: the output is copied into the message" '[ $? -eq 0 ]'
 
+# --counts (optivem/claude-skills#728): the hand-back's status line from the state file and the run's lists; 0s left out.
+{ row "a" o/r#1 "One" sonnet small done 1000 1600 - abc
+  row "" o/r#2 "Two" sonnet small committed 1600 1700 - abd
+  row "" o/r#3 "Three" sonnet small blocked 1700 1800 - ""
+  row "b" o/r#4 "Four" sonnet small stuck "" "" - ""
+  row "" o/r#5 "Five" sonnet small done 1000 1100 - ""
+  row "" o/r#6 "Six" sonnet small queued "" "" - ""; } >"$tmp/c1"
+out="$(bash "$scripts/progress.sh" "$tmp/c1" --counts --skipped "o/r#7, o/r#8" --already-done o/r#5 --split-closed 1 --queue-left 2)"
+check "counts: every kind, an already-done ref in the state file counted once" '[ "$out" = "Status: 8 processed · 2 implemented and closed · 1 already done · 1 split-closed · 2 skipped · 1 blocked · 1 stuck · 3 left in the ready queue" ]'
+out="$(bash "$scripts/progress.sh" "$tmp/c1" --counts)"
+check "counts: zero counts left out" '[ "$out" = "Status: 5 processed · 3 implemented and closed · 1 blocked · 1 stuck · 1 left in the ready queue" ]'
+: >"$tmp/c0"
+out="$(bash "$scripts/progress.sh" "$tmp/c0" --counts)"
+check "counts: nothing processed says so" '[ "$out" = "Status: nothing processed" ]'
+out="$(bash "$scripts/progress.sh" "$tmp/c0" --counts --queue-left 4)"
+check "counts: nothing processed, the queue left named" '[ "$out" = "Status: nothing processed · 4 left in the ready queue" ]'
+
 echo "progress.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

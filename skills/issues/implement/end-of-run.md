@@ -29,7 +29,15 @@ On any stop, hand back (step 6). The hand-back names the stop (*Loop stopped: id
 
 Before the run ticket is closed, end the open steps and post the run log one last time ([tracking.md](tracking.md) → **Run log**: `post <run ref>`, and `post-ticket` for every ticket closed or deferred since the last post).
 
-In the **Report format**: the Verdict, then **Needs your attention** (items 2, 6 and 10), then **FYI** (items 1, 3 to 5 and 7), then **Next** (item 8), then the **Cycle line** (item 9).
+**Status line** (optivem/claude-skills#728): the hand-back's second paragraph, right after the Verdict, is the run's counts, from the progress state file and the run's own lists, never counted by hand:
+
+```bash
+bash "$S/progress.sh" <state file> --counts --skipped "<the skip list's refs>" --already-done "<refs closed as already done>" --split-closed "<refs split-closed>" --queue-left <ready tickets not taken>
+```
+
+It prints one line, e.g. *Status: 7 processed · 4 implemented and closed · 1 already done · 1 skipped · 1 stuck · 2 left in the ready queue* (a count of 0 is left out; nothing processed: *Status: nothing processed*). The same line goes into the comment posted on the tracking issue at hand-back.
+
+In the **Report format**: the Verdict, then the status line, then **Needs your attention** (items 2, 6 and 10), then **FYI** (items 1, 3 to 5 and 7), then **Next** (item 8), then the **Cycle line** (item 9).
 
 1. Per ticket: done / blocked / stuck / skipped (every skipped ticket with its sort reason), commit SHAs, gate output (pass/fail with the evidence), and every decision you or the worker made on the user's behalf. Never claim "done" without evidence. For a split big ticket, list the sub-issues created and the state of each.
 2. If a person needs to verify something (UI behaviour, a judgment call), say exactly what to check.

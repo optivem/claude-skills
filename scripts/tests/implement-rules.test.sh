@@ -230,5 +230,11 @@ has "found blocked mid-work: back to Backlog" "or to **backlog** when it was fou
 has "shared rules: a blocked hand-back never goes to Ready" "a blocked hand-back never goes to Ready" "$src/skills/issues/shared-rules.md"
 has "triage moves Ready but blocked tickets to Backlog" "**Ready but blocked**" "$src/skills/issues/triage/SKILL.md"
 
+# optivem/claude-skills#728: the hand-back's status line, right after the Verdict, from progress.sh --counts.
+has "hand-back: a status line after the Verdict" "the Verdict, then the status line, then **Needs your attention**" "$impl/end-of-run.md"
+has "status line from progress.sh --counts" 'bash "$S/progress.sh" <state file> --counts' "$impl/end-of-run.md"
+has "status line: zero counts left out" "a count of 0 is left out; nothing processed: *Status: nothing processed*" "$impl/end-of-run.md"
+has "status line: also on the tracking issue" "The same line goes into the comment posted on the tracking issue at hand-back" "$impl/end-of-run.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

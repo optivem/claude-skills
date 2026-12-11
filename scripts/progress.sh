@@ -2,6 +2,7 @@
 # Renders an implement run's progress report from its state file (optivem/claude-skills#452, #428): the same output in
 # the session (/optivem:progress, implement) and in the run's tracking issue.
 # Usage: progress.sh <state-file> [--now <epoch>] [--summary] [--source <text>] [--tracking <ref>] [--budget <tokens>] [--tail <minutes>]
+#        progress.sh <state-file> --counts [--skipped <list>] [--already-done <list>] [--split-closed <list>] [--queue-left <N>]
 #   The state file has one tab-separated row per ticket, in solve order, lanes grouped (lines starting with # are skipped):
 #     lane  ref  title  model  size  status  start  end  tokens  sha  [batch]
 #   lane: empty means the lane of the row above; size: small|medium|big (~10 / ~30 / ~90 min); status: queued|running|
@@ -27,12 +28,27 @@
 # or the finished ones took longer than their estimates together; else on pace.
 # --summary prints only the Verdict line: the session shows that line, the tracking issue the full report
 # (optivem/claude-skills#544). An empty state file prints `Progress · Verdict: no run in progress`.
+# --counts (optivem/claude-skills#728): the hand-back's status line, the run's counts in one line, a count of 0 left out:
+#   Status: <N> processed · <I> implemented and closed · <A> already done · <S> split-closed · <K> skipped · <B> blocked
+#           · <T> stuck · <R> left in the ready queue
+#   (nothing processed: `Status: nothing processed`, then ` · <R> left in the ready queue` when R is not 0). From the state
+#   file: done and committed rows are implemented and closed, blocked and stuck rows as named, a queued or running row is
+#   left in the ready queue. A <list> is the run's own list (the skip list, the already-done and split-closed closes): refs
+#   separated by commas or spaces, or a bare count; a ref also in the state file counts once, under its list. --queue-left:
+#   the ready tickets the run did not take (e.g. past --top). processed = implemented + already done + split-closed +
+#   skipped + blocked + stuck.
 # Exit codes: 0 ok, 1 the state file is malformed, 2 bad arguments.
 set -euo pipefail
 usage() { sed -n '4,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 f="" now="$(date +%s)" summary=0 source="state file" tracking="" budget="" tail=15
+counts=0 c_skip="" c_already="" c_split="" c_qleft=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --counts) counts=1; shift ;;
+    --skipped) [ $# -ge 2 ] || usage; c_skip="$2"; shift 2 ;;
+    --already-done) [ $# -ge 2 ] || usage; c_already="$2"; shift 2 ;;
+    --split-closed) [ $# -ge 2 ] || usage; c_split="$2"; shift 2 ;;
+    --queue-left) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; c_qleft="$2"; shift 2 ;;
     --now) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; now="$2"; shift 2 ;;
     --summary) summary=1; shift ;;
     --source) [ $# -ge 2 ] && [ -n "$2" ] || usage; source="$2"; shift 2 ;;
@@ -44,6 +60,31 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -f "$f" ] || usage
+if [ "$counts" -eq 1 ]; then
+  # A list: a bare count, or refs separated by commas or spaces (one per line out).
+  refs() { [[ "$1" =~ ^[0-9]+$ ]] && return 0; tr ', ' '\n\n' <<<"$1" | sed '/^$/d' | sort -u; }
+  cnt() { if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$1"; else refs "$1" | grep -c . || true; fi; }
+  listed="$( { refs "$c_skip"; refs "$c_already"; refs "$c_split"; } | sort -u)"
+  read -r impl blk stk left <<<"$(tr -d '\r' <"$f" | awk -F'\t' -v listed="$listed" '
+    BEGIN { n = split(listed, l, "\n"); for (i = 1; i <= n; i++) if (l[i] != "") skip[l[i]] = 1 }
+    /^#/ || /^[ \t]*$/ { next }
+    NF < 10 { printf "optivem: progress.sh: line %d has %d fields, expected 10 or 11\n", NR, NF > "/dev/stderr"; bad = 1; exit 1 }
+    ($2 in skip) { next }
+    $6 == "done" || $6 == "committed" { im++ } $6 == "blocked" { b++ } $6 == "stuck" { s++ } $6 == "queued" || $6 == "running" { q++ }
+    END { if (!bad) print im + 0, b + 0, s + 0, q + 0 }')" || exit 1
+  [ -n "${impl:-}" ] || exit 1
+  ad="$(cnt "$c_already")" sc="$(cnt "$c_split")" sk="$(cnt "$c_skip")"
+  ql=$((left + c_qleft)); proc=$((impl + ad + sc + sk + blk + stk))
+  line=""
+  add() { [ "$1" -eq 0 ] || line+="${line:+ · }$1 $2"; }
+  if [ "$proc" -eq 0 ]; then line="nothing processed"; else
+    add "$proc" processed; add "$impl" "implemented and closed"; add "$ad" "already done"; add "$sc" split-closed
+    add "$sk" skipped; add "$blk" blocked; add "$stk" stuck
+  fi
+  add "$ql" "left in the ready queue"
+  echo "Status: $line"
+  exit 0
+fi
 tr -d '\r' <"$f" | awk -F'\t' -v now="$now" -v summary="$summary" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
 function dur(s) { s = int(s); if (s < 0) s = 0; return s >= 3600 ? int(s / 3600) "h " int((s % 3600) / 60) "m" : int(s / 60) "m" }
 function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
