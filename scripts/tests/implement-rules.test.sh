@@ -137,6 +137,9 @@ has "large context: the bare command" 'then `/optivem:implement` continues"*' "$
 has "large context: only at a clean boundary" "print one line at the next **clean boundary**" "$impl/SKILL.md"
 has "claim as the lane starts, not up front" "for each ticket as its lane starts" "$impl/SKILL.md"
 has "implementer returns one line per ticket" "return **one line per ticket**" "$src/agents/implementer.md"
+has "implementer reads only the part it needs (optivem/claude-skills#749)" "**Read only the part you need**" "$src/agents/implementer.md"
+has "implementer never cats several files at once" "Never \`cat\` several files in one Bash call" "$src/agents/implementer.md"
+has "implementer greps a saved tool output" "is grepped or read in parts, never whole" "$src/agents/implementer.md"
 
 # optivem/claude-skills#550: one review agent per lane, in the background.
 has "one review per lane, in the background" "**One review per lane, in the background**" "$impl/SKILL.md"
