@@ -107,6 +107,40 @@ o/r#5${tab}P2${tab}five
 o/r#2${tab}P0${tab}two${tab}skipped: split parent (2 open sub-issues)
 o/r#6${tab}P1${tab}six${tab}skipped: blocked by o/x#99
 o/r#1${tab}P2${tab}one${tab}skipped: blocked by o/r#6, itself skipped"
+# Chains (optivem/claude-skills#736): an open blocker that is Ready or In progress does not block; a decision, spike or
+# human blocker, an unready one and one in a repo outside the run still do.
+printf 'o/r#50\tTodo\t\n' > "$STUB_DIR/blockers-5"
+run; want "a Ready blocker chains" "o/r#4${tab}P0${tab}four
+o/r#5${tab}P2${tab}five"
+printf 'o/r#50\tIn progress\tbug\n' > "$STUB_DIR/blockers-6"
+run --with-skipped; want "an In progress blocker chains (#6 and so #1 are kept)" "o/r#4${tab}P0${tab}four
+o/r#6${tab}P1${tab}six
+o/r#1${tab}P2${tab}one
+o/r#5${tab}P2${tab}five
+o/r#2${tab}P0${tab}two${tab}skipped: split parent (2 open sub-issues)"
+printf 'o/r#50\tTodo\tdecision\n' > "$STUB_DIR/blockers-5"
+run --with-skipped; want "a decision blocker stays in Backlog" "o/r#4${tab}P0${tab}four
+o/r#6${tab}P1${tab}six
+o/r#1${tab}P2${tab}one
+o/r#2${tab}P0${tab}two${tab}skipped: split parent (2 open sub-issues)
+o/r#5${tab}P2${tab}five${tab}skipped: blocked by o/r#50"
+printf 'o/r#50\tTodo\tSpike\n' > "$STUB_DIR/blockers-5"; run; want "a spike blocker blocks" "o/r#4${tab}P0${tab}four
+o/r#6${tab}P1${tab}six
+o/r#1${tab}P2${tab}one"
+printf 'o/r#50\tTodo\thuman\n' > "$STUB_DIR/blockers-5"; run; want "a human blocker blocks" "o/r#4${tab}P0${tab}four
+o/r#6${tab}P1${tab}six
+o/r#1${tab}P2${tab}one"
+printf 'o/r#50\tBacklog\t\n' > "$STUB_DIR/blockers-5"; run; want "a Backlog non-candidate blocker blocks" "o/r#4${tab}P0${tab}four
+o/r#6${tab}P1${tab}six
+o/r#1${tab}P2${tab}one"
+printf 'o/x#50\tTodo\t\n' > "$STUB_DIR/blockers-5"; run; want "a Ready blocker in another repo blocks outside the scope" "o/r#4${tab}P0${tab}four
+o/r#6${tab}P1${tab}six
+o/r#1${tab}P2${tab}one"
+OPTIVEM_REFINE_SCOPE="o/x" run; want "a Ready blocker in another repo chains when both repos are in scope" "o/r#4${tab}P0${tab}four
+o/r#6${tab}P1${tab}six
+o/r#1${tab}P2${tab}one
+o/r#5${tab}P2${tab}five"
+echo "o/r#4" > "$STUB_DIR/blockers-5"; rm -f "$STUB_DIR/blockers-6"; echo "o/x#99" > "$STUB_DIR/blockers-6"
 # Deferred tickets (optivem/claude-skills#610): never candidates, never read; --with-skipped lists them as
 # "skipped: deferred" (the old `parked` too), after the first pass's skips; an outside account's is left out.
 cp "$STUB_DIR/board.jsonl" "$STUB_DIR/board.keep"

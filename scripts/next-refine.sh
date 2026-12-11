@@ -4,7 +4,9 @@
 # --top or the `refineLimit` setting (null: all). A cheap first pass (optivem/claude-skills#437) drops, before any full
 # read, the split parents (open sub-issues) and the tickets blocked by an open issue that is not a candidate of this run,
 # directly or through a candidate that is itself dropped: one REST read per candidate (its dependency and sub-issue
-# counts), plus its blocked-by list only when it has blockers. The cut comes after the drop.
+# counts), plus its blocked-by list only when it has blockers. The cut comes after the drop. An open blocker that is
+# Ready or In progress does not block (a chain, optivem/claude-skills#736), unless it is a `decision`, `spike` or `human`
+# ticket or in a repo outside the run (this clone's repo plus the comma-separated env OPTIVEM_REFINE_SCOPE).
 # Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped] [--to-target] [--skip-unchanged]
 #   -C <dir>    the clone (default: the current directory)
 #   --top <N>   at most N tickets (overrides refineLimit)
@@ -162,16 +164,25 @@ while IFS= read -r c; do
   info="$(ghs api "repos/$r/issues/$n" --jq '"\((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)) \(.issue_dependencies_summary.blocked_by // 0)"')" \
     || die "could not read $ref (its sub-issue and blocker counts)"
   read -r subs nb <<<"$(tr -d '\r' <<<"$info")"
-  bl="[]"
+  bl='{"all":[],"chain":[]}'
   if [ "${nb:-0}" -gt 0 ] 2>/dev/null; then
     bl="$(ghs api --paginate "repos/$r/issues/$n/dependencies/blocked_by" \
-      --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)"' | tr -d '\r' | jq -Rsc 'split("\n") | map(select(. != ""))')" \
+      --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\(.status.name // "")\t\([.labels[]?.name] | join(","))"' | tr -d '\r' \
+      | jq -Rsc --arg r "$r" --arg sc "${OPTIVEM_REFINE_SCOPE:-}" '
+          ($sc | split(",") | map(select(. != "")) + [$r]) as $scope
+          | split("\n") | map(select(. != "") | split("\t") | {ref: .[0], st: ((.[1] // "") | ascii_downcase), lb: ((.[2] // "") | ascii_downcase | split(","))})
+          # A chain (optivem/claude-skills#736): a blocker that is Ready or In progress, not a decision/spike/human ticket, in a repo of the run.
+          | {all: map(.ref), chain: map(select((.st == "todo" or .st == "ready" or .st == "in progress")
+              and (.lb | any(IN("decision", "spike", "human")) | not)
+              and ((.ref | sub("#.*"; "")) as $br | $scope | index($br) != null)) | .ref)}')" \
       || die "could not read the blockers of $ref"
   fi
-  facts+="$(jq -c --argjson b "$bl" --arg s "${subs:-0}" '. + {subs: ($s | tonumber), blockers: $b}' <<<"$c")"$'\n'
+  facts+="$(jq -c --argjson b "$bl" --arg s "${subs:-0}" '. + {subs: ($s | tonumber), blockers: ($b.all - $b.chain)}' <<<"$c")"$'\n'
 done <<<"$cands"
 
-# Drop split parents and blocked tickets, transitively, then cut.
+# Drop split parents and blocked tickets, transitively, then cut. A blocker that is Ready or In progress (not a
+# decision, spike or human ticket; a repo of the run: this clone's, plus OPTIVEM_REFINE_SCOPE, comma-separated) chains:
+# it does not block (optivem/claude-skills#736).
 jq -r -s --arg top "$top" --argjson sk "$skipped" '
   . as $c | ($c | map(.ref)) as $all
   | ($c | map({key: .ref, value: (if .subs > 0 then "split parent (\(.subs) open sub-issues)"

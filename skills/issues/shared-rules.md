@@ -60,6 +60,10 @@ The one step every skill that works over repos runs first (optivem/claude-skills
 
 `board`, `unblock`, `triage`, `refine` (its decision queue included), `implement` and `audit` bring **every clone in the run's scope** up to date, before any code or issue is read, so no run works from a stale picture (optivem/claude-skills#480): a fix pushed from another computer is seen, and a ticket another session shipped is not started again. (`commit`, `wrap-up` and `sync` pull as their own work; `setup` pulls through the commits it makes.) One `bash "$S/sync.sh" <clone dir>` per clone (or the `syncCommand` setting, run **inside** that clone with no argument: `cd <clone dir> && <syncCommand>`, since a custom sync command such as `gh optivem sync` takes no path and syncs the repo it runs in; every `syncCommand` call of a skill has this shape); several clones a few at a time, at most 4 at once (e.g. `printf '%s\n' <clone dirs> | xargs -P 4 -I{} bash "$S/sync.sh" {}`; the per-clone lock keeps two syncs of one clone apart). **Each sync targets only its own clone**: never `sync.sh --all` or a `syncCommand` run outside the clone or with `--workspace`, so another repo's uncommitted work never shows up as this run's failure. A clone with uncommitted changes (`sync.sh` skips it and says so in its line) or whose pull fails gets one line under **Needs your attention**, and the run goes on without pulling it: never stashed by hand, never silent.
 
+## What Ready holds
+
+Ready holds tickets whose blockers are closed, Ready or In progress (never a `decision`, `spike` or `human` blocker; a blocker in another repo only when both repos are in one run's scope), so a chain readies together and `/optivem:implement` orders it, blockers first (optivem/claude-skills#736).
+
 ## Board exit 3, 4, 5
 
 `board.sh` reads and sets GitHub's native issue statuses over REST (optivem/claude-skills#259); its exit 5 means the repo isn't attached to this session: say so once and skip that repo's status steps.
