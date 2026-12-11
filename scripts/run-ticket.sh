@@ -24,14 +24,14 @@
 # one), the computer to the host name. A run that fails or is cut off is never closed as if finished: close --failed.
 # runs lists the open `run` tickets of the run-record repo in one REST query, each with its checklist and a stale flag:
 # no write of its own for more than --stale-hours (default: the runStaleHours setting, 2): a run that died without
-# closing. The age is counted from the run ticket's latest own write (creation, body edit or comment, as `dead` reads it;
+# closing. The age is counted from the run ticket's latest own write (creation or comment, as `dead` reads it;
 # optivem/claude-skills#686), never updated_at, which a label or cross-reference bumps.
 # --json: one object per run {ref, title, kind, session, computer, started, updated_at, last_write, age_hours, stale, ticked,
 # total, items: [{ref, title, done, outcome}]}; the text form (the board's "In a run" section, optivem/claude-skills#600):
 #   run<TAB><run ref><TAB><ticked>/<total><TAB>stale|ok<TAB><kind><TAB><age>h<TAB><title>
 #   item<TAB><run ref><TAB>done|open<TAB><ticket ref><TAB><title and outcome>
-# dead (optivem/claude-skills#602): an open run ticket with no write of its own (its creation, a body edit or a comment,
-# read with one GraphQL call per run; never updated_at, which a transfer, label or cross-reference bumps) for longer than
+# dead (optivem/claude-skills#602): an open run ticket with no write of its own (its creation or a comment, read over
+# REST; never updated_at, which a transfer, label or cross-reference bumps) for longer than
 # --stale-hours (default: runStaleHours) is a run that died without closing. Every run kind runs it at its start.
 # Per dead run `dead <run> <last write>`, then per unticked ticket of it one line:
 #   return <run> <ticket> <ready|backlog>   in progress, nothing shipped: back to ready (its body has a Done when) or backlog
@@ -55,10 +55,10 @@
 # --hook: the SessionStart hook form (hooks/hooks.json): reads the hook JSON on stdin (session_id, source, cwd; source
 # `clear` means --lineage) and prints hook JSON telling the session about each orphan and how to finish it
 # (`/optivem:implement --finish <run>`), or nothing when there is none or run tickets are off. When the check can't be
-# made (no jq, a failed read, GraphQL or the repo refused, a timeout) it prints a one-line systemMessage saying so. It
+# made (no jq, a failed read, the repo refused, a timeout) it prints a one-line systemMessage saying so. It
 # always exits 0: a session never fails to start on it.
-# (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api), but for the last-write read, which
-# tries GraphQL first and falls back to REST.
+# (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api), never GraphQL, so it works in a
+# cloud session (optivem/claude-skills#753).
 # The links are a checklist and comments, not sub-issues.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 run tickets are off (homeRepo: none), 5 as lib.sh (session block).
@@ -87,16 +87,10 @@ run_repo() {
   if [ -n "$v" ]; then echo "$v"; else repo_of "$dir" || die "could not resolve the repo of '$dir' from its origin remote"; fi
 }
 
-# The run ticket's last own write: the newest of its creation, its last body edit and its last comment (ISO time).
+# The run ticket's last own write: the newest of its creation and its comments (ISO time). REST only, so `dead`, `alive`,
+# `orphans` and `runs` work in a cloud session, which blocks GraphQL (optivem/claude-skills#753); REST has no body-edit
+# time, but each run step comments on its run ticket (the heartbeat), so creation and comments are its writes.
 last_write() {
-  local w
-  if w="$(gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){createdAt lastEditedAt comments(last:1){nodes{createdAt lastEditedAt}}}}}' \
-      -f o="${1%%/*}" -f r="${1#*/}" -F n="$2" \
-      --jq '.data.repository.issue | [.createdAt, .lastEditedAt, (.comments.nodes[]? | .createdAt, .lastEditedAt)] | map(select(. != null and . != "")) | max // ""' 2>/dev/null)"; then
-    tr -d '\r' <<<"$w"; return 0
-  fi
-  # GraphQL refused (a cloud session blocks it, optivem/claude-skills#713): REST has no body-edit time, so the run's
-  # own writes are its creation and its comments (each run step comments on its run ticket, so that is close enough).
   local c i
   i="$(ghs api "repos/$1/issues/$2" --jq '.created_at')" || return 1
   # Every page (optivem/claude-skills#719): a run with more than 100 comments has its newest write on a later page.
@@ -246,7 +240,7 @@ case "$cmd" in
       --jq '.[] | select(.pull_request | not) | {number, title, updated_at, body: (.body // "")}')" \
       || die "could not list the open run tickets of $repo"
     [ -n "$raw" ] || exit 0
-    # The age is that of the run ticket's own latest write (last_write: creation, body edit or comment), never updated_at,
+    # The age is that of the run ticket's own latest write (last_write: creation or comment), never updated_at,
     # which a label, transfer or cross-reference bumps (optivem/claude-skills#686); the same rule as `dead`.
     withw=""
     while IFS= read -r j; do

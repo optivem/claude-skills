@@ -30,12 +30,17 @@ for f in ${declare_f[@]+"${declare_f[@]}"}; do
 done
 [ "$method" != GET ] || [ ${#declare_f[@]} -eq 0 ] || method=POST
 case "$method $path" in
-  "POST graphql") [ ! -f "$STUB_DIR/nogql" ] || { echo "HTTP 403: GraphQL is not available" >&2; exit 1; }
-    jq -r "$filter" <<<"$(cat "$STUB_DIR/write-$gn.json")" ;;
-  "GET repos/o/r/issues/"*"/comments?per_page=100")  # page 1 only, every page with --paginate
-    if [ "$paginate" = 1 ]; then for p in "$STUB_DIR"/comments-*.json; do jq -r "$filter" "$p"; done; else jq -r "$filter" "$STUB_DIR/comments-1.json"; fi ;;
+  "POST graphql") echo "HTTP 403: GraphQL is not available in this session" >&2; exit 1 ;;  # a cloud session (#753)
+  "GET repos/"*/issues/[0-9]*"/comments?per_page=100")  # comments-<N>-<page>.json: page 1 only, every page with --paginate
+    n="${path%/comments*}"; n="${n##*/}"; pages=("$STUB_DIR"/comments-"$n"-*.json)
+    if [ ! -f "${pages[0]}" ]; then jq -r "$filter" <<<'[]'
+    elif [ "$paginate" = 1 ]; then for p in "${pages[@]}"; do jq -r "$filter" "$p"; done; else jq -r "$filter" "${pages[0]}"; fi ;;
   "GET user") jq -r "$filter" <<<'{"login":"me"}' ;;
-  "GET repos/o/r/issues/"[0-9]*) jq -r "$filter" <<<"$(cat "$STUB_DIR/issue-${path##*/}.json")" ;;
+  "GET repos/"*/issues/[0-9]*)  # issue-<N>.json, with created_at from created-<N>; else the body file
+    n="${path##*/}"
+    if [ -f "$STUB_DIR/issue-$n.json" ] || [ -f "$STUB_DIR/created-$n" ]; then
+      jq -r "$filter" <<<"$(jq -n --argjson i "$(cat "$STUB_DIR/issue-$n.json" 2>/dev/null || echo '{}')" --arg c "$(cat "$STUB_DIR/created-$n" 2>/dev/null)" '$i + (if $c == "" then {} else {created_at: $c} end)')"
+    else jq -r "$filter" <<<"$(jq -n --rawfile b "$STUB_DIR/body" '{body: $b}')"; fi ;;
   "GET repos/"*/issues\?state=open*) jq -c "$filter" <<<"$(cat "$STUB_DIR/runs.json")" ;;
   "GET repos/"*/labels\?*) cat "$STUB_DIR/labels" ;;
   "POST repos/"*/labels) ;;
@@ -47,6 +52,10 @@ SH
 chmod +x "$tmp/bin/gh"
 git init -q "$tmp/clone" && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
 
+# A run ticket's own writes over REST: writes <N> <created> [<comment time>...] (created-<N>, comments-<N>-1.json).
+writes() { local n="$1" c="$2"; shift 2; printf '%s' "$c" > "$STUB_DIR/created-$n"
+  printf '%s\n' "$@" | jq -R 'select(. != "") | {created_at: ., updated_at: .}' | jq -s . > "$STUB_DIR/comments-$n-1.json"; }
+nogql() { grep -q graphql "$STUB_DIR/calls" 2>/dev/null; [ $? = 1 ]; echo $?; }
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
 run() { rm -f "$STUB_DIR/calls" "$STUB_DIR/fields" "$STUB_DIR/patched" "$STUB_DIR/lastbody"; out="$(bash "$scripts/run-ticket.sh" -C "$tmp/clone" "$@" 2>"$tmp/err")"; rc=$?; }
 called() { grep -qF -- "$1" "$STUB_DIR/calls" 2>/dev/null; echo $?; }
@@ -143,13 +152,14 @@ Started: 2026-12-09T08:00:00Z
 - [ ] o/r#6 Import'
 b2='Run kind: implement\n- [ ] o/r#1 One'
 jq -n --arg b1 "$(printf '%b' "$body1")" --arg b2 "$(printf '%b' "$b2")" '[{number:70,title:"Refine run 2026-12-09",updated_at:"2026-12-09T09:00:00Z",body:$b1},{number:71,title:"Implement run 2026-12-08",updated_at:"2026-12-09T09:30:00Z",body:$b2},{number:72,title:"a PR",pull_request:{},updated_at:"2026-12-09T01:00:00Z",body:""}]' > "$STUB_DIR/runs.json"
-# Own writes: #70 commented at 09:00 (fresh); #71 last wrote at 01:00 while its updated_at is bumped to 09:30 by a label
+# Own writes: #70 commented at 09:00 (fresh); #71 last commented at 01:00 while its updated_at is bumped to 09:30 by a label
 # (optivem/claude-skills#686), so it is stale.
-echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-09T08:00:00Z","lastEditedAt":null,"comments":{"nodes":[{"createdAt":"2026-12-09T09:00:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-70.json"
-echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-08T22:00:00Z","lastEditedAt":"2026-12-09T01:00:00Z","comments":{"nodes":[]}}}}}' > "$STUB_DIR/write-71.json"
+writes 70 2026-12-09T08:00:00Z 2026-12-09T09:00:00Z
+writes 71 2026-12-08T22:00:00Z 2026-12-09T01:00:00Z
 export RUN_TICKET_NOW="$(date -u -d 2026-12-09T10:00:00Z +%s)"
 run runs --json
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "REST only: no GraphQL call (optivem/claude-skills#753)" "$(nogql)"
 ok "one query for the list" "$([ "$(grep -c 'state=open&labels=run' "$STUB_DIR/calls")" -eq 1 ]; echo $?)"
 ok "two runs, the PR dropped" "$([ "$(wc -l <<<"$out")" -eq 2 ]; echo $?)"
 ok "fresh run (1h, default 2h): not stale, with its checklist" "$(jq -e -s '.[0] | .ref == "o/r#70" and .kind == "refine" and .session == "s" and .computer == "pc" and .age_hours == 1 and .stale == false and .ticked == 1 and .total == 2 and .items[0].outcome == "moved to ready" and .items[0].done == true and .items[1].done == false' <<<"$out" >/dev/null; echo $?)"
@@ -174,8 +184,8 @@ case="dead runs (optivem/claude-skills#602)"
 export RUN_TICKET_NOW="$(date -u -d 2026-12-09T12:00:00Z +%s)"
 b80='Run kind: implement\n\n## Tickets\n- [ ] o/r#11 A\n- [ ] o/r#12 B\n- [ ] o/r#13 C\n- [x] o/r#14 D - done abc\n- [ ] o/r#15 E\n- [ ] o/r#17 G'
 jq -n --arg b80 "$(printf '%b' "$b80")" '[{number:80,title:"Implement run 2026-12-08",updated_at:"2026-12-09T11:59:00Z",body:$b80},{number:81,title:"Refine run 2026-12-09",updated_at:"2026-12-09T01:00:00Z",body:"- [ ] o/r#16 F"}]' > "$STUB_DIR/runs.json"
-echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-08T00:00:00Z","lastEditedAt":"2026-12-09T08:00:00Z","comments":{"nodes":[{"createdAt":"2026-12-09T07:00:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-80.json"
-echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-09T01:00:00Z","lastEditedAt":null,"comments":{"nodes":[{"createdAt":"2026-12-09T11:30:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-81.json"
+writes 80 2026-12-08T00:00:00Z 2026-12-09T07:00:00Z 2026-12-09T08:00:00Z
+writes 81 2026-12-09T01:00:00Z 2026-12-09T11:30:00Z
 for n in 11 13 15; do printf '{"state":"open","body":"## Done when\\n- ok","assignees":[{"login":"me"}]}' > "$STUB_DIR/issue-$n.json"; done
 printf '{"state":"open","body":"just an idea","assignees":[{"login":"me"}]}' > "$STUB_DIR/issue-12.json"
 printf '{"state":"closed","body":"x","assignees":[]}' > "$STUB_DIR/issue-17.json"
@@ -197,6 +207,7 @@ has() { grep -qxF -- "$1" <<<"$out"; echo $?; }
 run dead --repo o/hq
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "the quiet run is dead, from its own writes, not updated_at" "$(has 'dead o/hq#80 2026-12-09T08:00:00Z')"
+ok "REST only: no GraphQL call (optivem/claude-skills#753)" "$(nogql)"
 ok "the run that wrote 30 minutes ago is not" "$(grep -q 'o/hq#81' <<<"$out"; [ $? = 1 ]; echo $?)"
 ok "in progress with a Done when: back to ready" "$(has 'return o/hq#80 o/r#11 ready')"
 ok "in progress without one: back to backlog" "$(has 'return o/hq#80 o/r#12 backlog')"
@@ -213,7 +224,7 @@ ok "--apply: comments on each returned ticket" "$(called 'repos/o/r/issues/12/co
 ok "--apply: the shipped ticket is not touched" "$([ "$(called 'repos/o/r/issues/13/')" -ne 0 ] || ! grep -q 'issues/13/comments\|issues/13/assignees' "$STUB_DIR/calls"; echo $?)"
 ok "--apply: the run gets the cut-off note" "$(called 'repos/o/hq/issues/80/comments -f body=Run cut off: no write since 2026-12-09T08:00:00Z (more than 2 hours), closed as not completed. Returned: o/r#11 (ready), o/r#12 (backlog). Left: o/r#13 (shipped in')"
 ok "--apply: closed as not completed" "$(field 'state_reason=not_planned')"
-ok "--apply: the live run is not closed" "$([ "$(called 'repos/o/hq/issues/81')" -ne 0 ]; echo $?)"
+ok "--apply: the live run is not closed" "$(grep -qE 'repos/o/hq/issues/81(/comments)? -f' "$STUB_DIR/calls"; [ $? = 1 ]; echo $?)"
 rm -f "$STUB_DIR/moves"
 
 case="alive (optivem/claude-skills#681)"
@@ -235,8 +246,8 @@ case="orphans: this computer's quiet runs, or live ones of this session's lineag
 # o/hq#90 (s-old) wrote 10 minutes ago: live; o/hq#93 (s-older) last wrote 4 hours ago: stale; #91 is this session's; #92
 # another computer's.
 jq -n '[{number:90,body:"Run kind: implement\nSession: s-old\nComputer: PC-1\nStarted: x\n"},{number:91,body:"Run kind: refine\nSession: s-now\nComputer: pc-1\n"},{number:92,body:"Run kind: implement\nSession: s-x\nComputer: other\n"},{number:93,body:"Run kind: implement\nSession: not known\nComputer: pc-1\n"}]' > "$STUB_DIR/runs.json"
-echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-09T10:00:00Z","lastEditedAt":null,"comments":{"nodes":[{"createdAt":"2026-12-09T11:50:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-90.json"
-echo '{"data":{"repository":{"issue":{"createdAt":"2026-12-09T07:00:00Z","lastEditedAt":null,"comments":{"nodes":[{"createdAt":"2026-12-09T08:00:00Z","lastEditedAt":null}]}}}}}' > "$STUB_DIR/write-93.json"
+writes 90 2026-12-09T10:00:00Z 2026-12-09T11:50:00Z
+writes 93 2026-12-09T07:00:00Z 2026-12-09T08:00:00Z
 run orphans --repo o/hq --computer pc-1 --session s-now
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "a quiet run of this computer is listed; a live run of another session is not (got $out)" "$([ "$out" = 'orphan o/hq#93 implement not_known 2026-12-09T08:00:00Z stale' ]; echo $?)"
@@ -265,14 +276,13 @@ run dead --repo o/hq --finish
 ok "--finish needs --run (exit 2)" "$([ "$rc" -eq 2 ]; echo $?)"
 
 case="last write over REST reads every comment page (optivem/claude-skills#719)"
-# GraphQL refused; o/r#95's newest comment is on page 2: alive must see it, not only page 1.
-touch "$STUB_DIR/nogql"
+# o/r#95's newest comment is on page 2: alive must see it, not only page 1.
 printf '{"state":"open","created_at":"2026-12-08T00:00:00Z"}' > "$STUB_DIR/issue-95.json"
-echo '[{"created_at":"2026-12-09T01:00:00Z","updated_at":"2026-12-09T01:00:00Z"}]' > "$STUB_DIR/comments-1.json"
-echo '[{"created_at":"2026-12-09T11:40:00Z","updated_at":"2026-12-09T11:40:00Z"}]' > "$STUB_DIR/comments-2.json"
+echo '[{"created_at":"2026-12-09T01:00:00Z","updated_at":"2026-12-09T01:00:00Z"}]' > "$STUB_DIR/comments-95-1.json"
+echo '[{"created_at":"2026-12-09T11:40:00Z","updated_at":"2026-12-09T11:40:00Z"}]' > "$STUB_DIR/comments-95-2.json"
 run alive o/r#95
 ok "the newest write on page 2 keeps the run live (got $out)" "$([ "$out" = 'live o/r#95 2026-12-09T11:40:00Z' ]; echo $?)"
-rm -f "$STUB_DIR/nogql"
+ok "REST only: no GraphQL call (optivem/claude-skills#753)" "$(nogql)"
 unset RUN_TICKET_NOW
 
 echo "run-ticket: $pass passed, $fail failed"

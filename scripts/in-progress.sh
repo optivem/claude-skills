@@ -28,7 +28,7 @@
 #   stale <ref> <ready|backlog> - <reason> - <title>
 #                                             no running run holds it: back to ready (its body has a Done when) or to
 #                                             backlog (not refined). A tracking issue with no write of its own (its
-#                                             creation, a body edit or a comment; never updatedAt, which a transfer,
+#                                             creation or a comment, read over REST; never updatedAt, which a transfer,
 #                                             label or cross-reference bumps) for longer than the runStaleHours setting
 #                                             is a dead run: it holds nothing, the reason names it and its last write
 #                                             (optivem/claude-skills#650)
@@ -123,23 +123,18 @@ if [ "$tracking" != none ]; then
     done < <(jqr .body <<<"$j")
   done <<<"$(tr -d '\r' <<<"$issues")"
 fi
-# The run ticket's last own write: the newest of its creation, its last body edit and its last comment (ISO time). GraphQL
-# first; a session that refuses GraphQL (a cloud session) falls back to REST, which has no body-edit time, so creation and
-# comments count (each run step comments on its run ticket; optivem/claude-skills#719).
+# The run ticket's last own write: the newest of its creation and its comments (ISO time). REST only, so it works in a
+# cloud session, which blocks GraphQL (optivem/claude-skills#753); REST has no body-edit time, but each run step comments
+# on its run ticket (the heartbeat), so creation and comments are its writes.
 last_write() {
-  local w i c
-  if w="$(gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){createdAt lastEditedAt comments(last:1){nodes{createdAt lastEditedAt}}}}}' \
-      -f o="${1%%/*}" -f r="${1#*/}" -F n="$2" \
-      --jq '.data.repository.issue | [.createdAt, .lastEditedAt, (.comments.nodes[]? | .createdAt, .lastEditedAt)] | map(select(. != null and . != "")) | max // ""' 2>/dev/null)"; then
-    tr -d '\r' <<<"$w"; return 0
-  fi
+  local i c
   i="$(ghs api "repos/$1/issues/$2" --jq '.created_at')" || return 1
   # Every page (optivem/claude-skills#719): a run with more than 100 comments has its newest write on a later page.
   c="$(ghs api --paginate "repos/$1/issues/$2/comments?per_page=100" --jq '.[] | .created_at, .updated_at')" || return 1
   printf '%s\n%s\n' "$i" "$c" | tr -d '\r' | grep -E '^[0-9]{4}-' | sort | tail -n1
 }
-# A run is live only while it writes (optivem/claude-skills#650): its last own write is the newest of its creation, its
-# last body edit and its last comment, never updatedAt. A run quiet longer than runStaleHours holds nothing.
+# A run is live only while it writes (optivem/claude-skills#650): its last own write is the newest of its creation and
+# its comments, never updatedAt. A run quiet longer than runStaleHours holds nothing.
 now="$(date +%s)" quiet=""
 if [ -n "$held" ]; then
   run_hours="$(bash "$here/config.sh" --get runStaleHours "$top" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"

@@ -31,7 +31,7 @@ case "$1" in
 esac
 SH
 # gh stub: o/r#40 is an open run holding o/r#1 (unticked) and o/r#2 (ticked); bodies of #1 and #2 have a Done when.
-# Its last own write (graphql) is a comment 5 minutes ago. o/r#42 (holds o/r#13) last wrote in 2020; o/r#43 (holds
+# Its last own write (over REST) is a comment 5 minutes ago. o/r#42 (holds o/r#13) last wrote in 2020; o/r#43 (holds
 # o/r#14) too, but its updated_at is recent (a transfer bumped it): both are dead runs (optivem/claude-skills#650).
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -39,16 +39,7 @@ filter="" path="" method="" gn=""
 while [ $# -gt 0 ]; do
   case "$1" in --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;; -f|-F) [[ "$2" != n=* ]] || gn="${2#n=}"; shift 2 ;; api) shift ;; *) path="$1"; shift ;; esac
 done
-if [ "$path" = graphql ]; then
-  if [ -f "$STUB_DIR/nogql" ]; then echo "HTTP 403: GraphQL is blocked in this session" >&2; exit 1; fi
-  fresh="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
-  case "$gn" in
-    40) data="{\"data\":{\"repository\":{\"issue\":{\"createdAt\":\"2020-01-01T00:00:00Z\",\"lastEditedAt\":null,\"comments\":{\"nodes\":[{\"createdAt\":\"$fresh\",\"lastEditedAt\":null}]}}}}}" ;;
-    42|43) data='{"data":{"repository":{"issue":{"createdAt":"2020-01-01T00:00:00Z","lastEditedAt":"2020-01-02T00:00:00Z","comments":{"nodes":[]}}}}}' ;;
-    *) echo "gh stub: unexpected graphql n=$gn" >&2; exit 1 ;;
-  esac
-  jq -r "$filter" <<<"$data"; exit 0
-fi
+if [ "$path" = graphql ]; then echo graphql >> "$STUB_DIR/gql"; echo "HTTP 403: GraphQL is blocked in this session" >&2; exit 1; fi
 method="${method:-GET}"
 if [ "$method" = DELETE ]; then echo "$path" >> "$STUB_DIR/deletes"; echo '{}'; exit 0; fi
 case "$path" in
@@ -102,11 +93,11 @@ ok "a run that wrote 5 minutes ago: live" "$(has 'live o/r#1 - unticked in the o
 ok "a run quiet past runStaleHours: stale, names the run and its last write" "$(has 'stale o/r#13 backlog - its run o/r#42 is quiet, last write 2020-01-02T00:00:00Z (more than 2 hours ago) - T13')"
 ok "a quiet run whose updated_at is recent (a transfer): still stale" "$(has 'stale o/r#14 backlog - its run o/r#43 is quiet, last write 2020-01-02T00:00:00Z (more than 2 hours ago) - T14')"
 
-case="GraphQL refused: the run's last write is read over REST (optivem/claude-skills#719)"
-touch "$STUB_DIR/nogql"
+case="REST only: the run's last write never uses GraphQL, which a cloud session blocks (optivem/claude-skills#753)"
+rm -f "$STUB_DIR/gql"
 run
-rm -f "$STUB_DIR/nogql"
-ok "exit 0 without GraphQL (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "no GraphQL call" "$([ ! -f "$STUB_DIR/gql" ]; echo $?)"
 ok "a run that commented 5 minutes ago: live" "$(has 'live o/r#1 - unticked in the open run o/r#40 - T1')"
 ok "a run quiet since its creation: stale" "$(has 'stale o/r#13 backlog - its run o/r#42 is quiet, last write 2020-01-02T00:00:00Z (more than 2 hours ago) - T13')"
 run
