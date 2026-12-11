@@ -220,7 +220,26 @@ one() {
     esac
     [ -n "$role" ] || continue
     q="repos/$repo/actions/workflows/$id/runs?status=completed&per_page=1&exclude_pull_requests=true"
-    [ "$role" = watcher ] || q+="&branch=$br"
+    # A workflow that runs on tag pushes only has a default-branch run from a manual dispatch, so it is read on any ref.
+    onbr=1; [ "$role" = watcher ] && onbr=0
+    if [ "$onbr" = 1 ]; then
+      wff=""; for x in yml yaml; do [ -f "$path/.github/workflows/$f.$x" ] && { wff="$path/.github/workflows/$f.$x"; break; }; done
+      if [ -n "$wff" ]; then
+        trig="$(tr -d '\r' <"$wff" | awk '
+          { l = $0; sub(/[ \t]+#.*$/, "", l); if (l ~ /^[ \t]*(#|$)/) next; match(l, /^ */); ind = RLENGTH }
+          ind == 0 { inon = (l ~ /^("on"|'"'"'on'"'"'|on):/); if (inon) { seen = 1; if (l ~ /push/ && l ~ /tags/) tag = 1 } push = 0; next }
+          inon { if (l ~ /^ *push:/) { push = 1; pind = ind; if (l ~ /tags/) tag = 1; next }
+                 if (push && ind <= pind) push = 0
+                 if (push && l ~ /^ *tags:/) tag = 1 }
+          END { print (!seen ? "unparsed" : (tag ? "tag" : "plain")) }')"
+        case "$trig" in
+          tag) onbr=0 ;;
+          plain) ;;
+          *) errs+=("could not read the triggers of $f"); continue ;;
+        esac
+      fi
+    fi
+    [ "$onbr" = 0 ] || q+="&branch=$br"
     if body="$(api "$q")"; then
       runs="$(jq -c --arg role "$role" --arg f "$f" --arg nm "$w" --arg st "$st" --argjson b "$body" '. + [{role: $role, file: $f, name: $nm, enabled: ($st == "active"),
         state: (($b.workflow_runs // [])[0] | if . == null then "none"

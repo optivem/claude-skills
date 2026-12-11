@@ -54,6 +54,7 @@ done
 printf 'name: CI\non: push\n' > "$tmp/ws/api/.github/workflows/ci.yml"
 printf 'name: Deploy\non: push\n' > "$tmp/ws/web/.github/workflows/deploy.yml"
 printf 'name: Other\non: push\n' > "$tmp/ws/web/.github/workflows/other.yml"
+printf 'name: Deploy tag\non:\n  push:\n    tags:\n      - "v*"  # a tag-triggered pipeline\n  workflow_dispatch:\n' > "$tmp/ws/web/.github/workflows/deploy-tag.yml"
 printf 'name: pipeline-bug\non:\n  workflow_run:\n    workflows: ["Other"]\n    types: [completed]\n' > "$tmp/ws/web/.github/workflows/pipeline-bug.yml"
 mkdir -p "$tmp/ws/api/.claude"
 printf '{ "homeRepo": "o/api", "dashboard": { "readList": { "web": ["dep*"] }, "readyLow": 3 } }\n' > "$tmp/ws/api/.claude/optivem.json"
@@ -86,10 +87,13 @@ echo '{"workflows":[{"id":11,"name":"CI","state":"active","path":".github/workfl
  {"id":14,"name":"Off","state":"disabled_manually","path":".github/workflows/off.yml"}]}' > "$STUB/api.workflows.json"
 echo '{"workflows":[{"id":21,"name":"Deploy","state":"active","path":".github/workflows/deploy.yml"},
  {"id":23,"name":"Other","state":"active","path":".github/workflows/other.yml"},
+ {"id":24,"name":"Deploy tag","state":"active","path":".github/workflows/deploy-tag.yml"},
  {"id":22,"name":"pipeline-bug","state":"disabled_manually","path":".github/workflows/pipeline-bug.yml"}]}' > "$STUB/web.workflows.json"
 echo '{"workflow_runs":[{"conclusion":"failure","html_url":"https://github.com/o/api/actions/runs/111","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.11.json"
 echo '{"workflow_runs":[{"conclusion":"success","html_url":"https://github.com/o/api/actions/runs/112","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.12.json"
 echo '{"workflow_runs":[{"conclusion":"failure","html_url":"https://github.com/o/web/actions/runs/211","updated_at":"2026-12-08T12:00:00Z"}]}' > "$STUB/run.21.json"
+# Deploy tag (optivem/claude-skills#767): runs on tag pushes; its latest default-branch run (a dispatch) would be red, its latest tag run is green.
+echo '{"workflow_runs":[{"conclusion":"success","html_url":"https://github.com/o/web/actions/runs/241","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.24.json"
 echo '{"workflow_runs":[{"conclusion":"success","html_url":"https://github.com/o/web/actions/runs/222","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.22.json"
 echo '[{"number":50,"title":"Implement run 2026-12-10","updated_at":"2026-12-10T06:00:00Z","repository_url":"https://api.github.com/repos/o/api","body":"- [x] o/api#1\n- [ ] o/api#7\n- [ ] o/web#2"}]' > "$STUB/runs.json"
 
@@ -140,6 +144,9 @@ has "$p" '>Deploy</a> red for 2 d · no ticket'
 hasnt "$tmp/site/calls.log" 'workflows/23/runs'; hasnt "$tmp/site/calls.log" 'workflows/13/runs'; hasnt "$tmp/site/calls.log" 'workflows/14/runs'
 has "$tmp/site/calls.log" $'workflows/22/runs?status=completed&per_page=1&exclude_pull_requests=true\n'   # a watcher: any branch
 has "$tmp/site/calls.log" 'workflows/21/runs?status=completed&per_page=1&exclude_pull_requests=true&branch=main'
+has "$tmp/site/calls.log" $'workflows/24/runs?status=completed&per_page=1&exclude_pull_requests=true\n'   # tag-triggered: any ref, not the default branch
+hasnt "$tmp/site/calls.log" 'workflows/24/runs?status=completed&per_page=1&exclude_pull_requests=true&branch'
+[ "$(jq -r '[.repos[].pipelines[] | select(.file == "deploy-tag")] | map(.state + " " + .url) | .[]' "$out.json" | tr -d '\r')" = "pass https://github.com/o/web/actions/runs/241" ]; ok $? "the tag-triggered pipeline is shown with its latest tag run, green"
 # 4 Stale: the run idle 6 h, api#7 In progress idle since yesterday.
 has "$p" '1 run idle, 1 ticket In progress idle'
 has "$p" '<code>/optivem:triage --stale</code>'
