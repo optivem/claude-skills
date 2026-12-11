@@ -7,7 +7,7 @@
   "readyTarget": 5,
   "runStaleHours": 2,
   "stuckFlagHours": 4,
-  "dashboard": { "readList": {}, "readyLow": 10, "roundsDays": 7, "siteUrl": "" },
+  "dashboard": { "readList": {}, "readyLow": 10, "roundsDays": 7, "siteUrl": "", "timezone": "UTC" },
   "progressTailMinutes": 15,
   "directBelow": 5,
   "maxCycles": 5,

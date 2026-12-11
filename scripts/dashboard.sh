@@ -52,10 +52,16 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-[ -n "$generated" ] || generated="$(date '+%Y-%m-%d %H:%M')"
 now_given="$now"
 [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 cfg() { bash "$here/config.sh" --get "$1" "${2:-$dir}" 2>/dev/null | tr -d '\r'; }
+if [ -z "$generated" ]; then  # the built-at time, in dashboard.timezone (an IANA name such as Europe/Berlin; default UTC)
+  tz="$(cfg dashboard.timezone)"; tz="${tz:-UTC}"
+  if [ -d /usr/share/zoneinfo ] && [ ! -f "/usr/share/zoneinfo/$tz" ]; then
+    echo "optivem: dashboard: dashboard.timezone \"$tz\" is not a known time zone: use an IANA name such as Europe/Berlin or UTC" >&2; exit 1
+  fi
+  generated="$(TZ="$tz" date '+%Y-%m-%d %H:%M %Z')"
+fi
 num() { if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$1"; else echo "$2"; fi; }
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
@@ -454,8 +460,12 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:60
 .key{display:flex;flex-wrap:wrap;gap:14px;color:var(--mut);font-size:13px;margin:8px 0}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
 footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{cursor:pointer}.calls pre{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:420px;overflow:auto}
 </style></head><body><main>
-<header><h1>Optivem Flow</h1>" + (if $d.track != "" and $d.track != "none" then "<a href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\" target=\"_blank\" rel=\"noopener\">Refresh now</a>" else "" end) + "</header>
-<p class=\"sub\">\($headline | e) · \($d.scope | e) · built \($d.generated | e)</p>
+<header><h1>Optivem Flow</h1>" + (if $d.track != "" and $d.track != "none" then "<a id=\"refresh\" href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\" target=\"_blank\" rel=\"noopener\">Refresh now</a>" else "" end) + "</header>
+<p class=\"sub\">\($headline | e) · \($d.scope | e) · <span id=\"built\" data-gen=\"\($d.generated | e)\">built \($d.generated | e)</span> <b id=\"wait\"></b></p>
+<script>(function(){var k=\"optivem-refresh\",w=document.getElementById(\"wait\"),g=document.getElementById(\"built\").dataset.gen,a=document.getElementById(\"refresh\");
+function poll(){var t=+localStorage.getItem(k);if(!t)return;if(Date.now()-t>600000){localStorage.removeItem(k);w.textContent=\"· No new build yet: check Cloudflare\";return}
+w.textContent=\"· Waiting for the new build…\";fetch(\"data.json\",{cache:\"no-store\"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.generated&&j.generated!==g){localStorage.removeItem(k);location.reload()}else setTimeout(poll,20000)},function(){setTimeout(poll,20000)})}
+if(a)a.addEventListener(\"click\",function(){localStorage.setItem(k,Date.now());setTimeout(poll,20000);w.textContent=\"· Waiting for the new build…\"});poll()})();</script>
 <div class=\"tally\"><span><i class=\"dot red\"></i>\($nr) red</span><span><i class=\"dot yellow\"></i>\($ny) yellow</span><span><i class=\"dot green\"></i>\($checks | map(select(.s == "green")) | length) green</span></div>
 <h2>Checks</h2>"
 + ([$checks | to_entries[] | .key as $i | .value as $c
