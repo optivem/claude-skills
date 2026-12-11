@@ -31,7 +31,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '5,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-dir=. out=dashboard.html ws=false json=false repos=() generated="" now="" previous=""
+dir=. out=dashboard.html ws=false json=false repos=() generated="" now="" previous="" from=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
@@ -42,10 +42,12 @@ while [ $# -gt 0 ]; do
     --generated) [ -n "${2:-}" ] || usage; generated="$2"; shift 2 ;;
     --now) [ -n "${2:-}" ] || usage; now="$2"; shift 2 ;;
     --previous) [ -n "${2:-}" ] || usage; previous="$2"; shift 2 ;;
+    --from) [ -n "${2:-}" ] || usage; from="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
 [ -n "$generated" ] || generated="$(date '+%Y-%m-%d %H:%M')"
+now_given="$now"
 [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 cfg() { bash "$here/config.sh" --get "$1" "${2:-$dir}" 2>/dev/null | tr -d '\r'; }
 num() { if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$1"; else echo "$2"; fi; }
@@ -71,6 +73,15 @@ gql() {
 }
 rate() { gh api rate_limit --jq '.resources.core | "\(.remaining) \(.limit) \(.reset)"' 2>/dev/null | tr -d '\r'; }
 
+# --from (optivem/claude-skills#732): the saved data is the renderer's input; scope resolution and collection are skipped.
+if [ -n "$from" ]; then
+  data="$(jq -c '. + {rerendered: true}' "$from" 2>/dev/null | tr -d '\r')" && [ -n "$data" ] \
+    && jq -e '(.repos | type) == "array"' >/dev/null 2>&1 <<<"$data" \
+    || { echo "optivem: dashboard: $from is not a saved dashboard data file (dashboard.sh --json writes one)" >&2; exit 1; }
+  [ -n "$now_given" ] || now="$(jq -r '.now // empty' <<<"$data" | tr -d '\r')"
+  [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+fi
+if [ -z "$from" ]; then  # collection: up to the assembled data
 # The repos: "<owner/repo> <path>" per line, as status.sh reads them; scope.json repos with no clone are errors.
 sc="$(bash "$here/scope.sh" -C "$dir" $($ws && echo --workspace) "${repos[@]}" 2>"$work/scope.err")" \
   || { echo "optivem: dashboard: could not resolve the scope: $(tr -d '\r' <"$work/scope.err")" >&2; exit 1; }
@@ -253,6 +264,7 @@ data="$(jq -n -c --slurpfile repos "$work/all.json" --argjson runs "$runs_json" 
    callList: ($callList | split("\n") | map(select(length > 0) | split("\t") | {at: .[0], ok: (.[1] == "ok"), path: .[2]})),
    rate: ($r1 | split(" ") | if length == 3 then {left: (.[0] | tonumber), limit: (.[1] | tonumber), reset: (.[2] | tonumber)} else null end)}')" \
   || { echo "optivem: dashboard: could not assemble the data" >&2; exit 1; }
+fi  # end of collection (skipped with --from)
 
 # Renderer: the data -> one self-contained page. Status lines are counts only; tickets are named in the details.
 render='
@@ -441,6 +453,7 @@ footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{curs
 + "</table>
 <footer>This build: \($d.calls) GitHub calls in \($d.seconds) s"
 + (if $d.rate then " · \($d.rate.left) of \($d.rate.limit) left, resets \($d.rate.reset | strftime("%H:%M")) UTC" else "" end)
++ (if $d.rerendered then " · re-rendered from saved data" else "" end)
 + " · <a href=\"calls.log\">calls.log</a>. Made by <code>scripts/dashboard.sh</code> of the optivem plugin: one static page, current state only, no history, no Claude session."
 + "<details class=\"calls\"><summary>The \($d.calls) GitHub calls of this build, by kind ▸</summary><table class=\"g\"><tr><th>Kind</th><th>Calls</th></tr>"
 + ([$d.callList[] | .path | if test("/actions/workflows/[0-9]+/runs") then "last run of a workflow" elif test("/actions/workflows") then "workflow list"
@@ -456,7 +469,7 @@ mkdir -p "$(dirname "$out")" 2>/dev/null
 # The previous build's states are read before checks.json is overwritten (--previous may name that very file).
 prev="" prev_note="" src="$previous"
 if [ -z "$src" ]; then site="$(cfg dashboard.siteUrl)"; [ -z "$site" ] || src="${site%/}/checks.json"; fi
-if [ -n "$src" ]; then
+if [ -n "$src" ] && [ -z "$from" ]; then  # a re-render sends no notification, so it reads no previous states
   if [[ "$src" =~ ^https?:// ]]; then
     code="$(curl -sS --max-time 20 -o "$work/prev.json" -w '%{http_code}' "$src" 2>/dev/null)" || code=000
     case "$code" in 200) prev="$(cat "$work/prev.json")" ;; 404) prev_note="no previous build to compare with ($src: 404)" ;;
@@ -468,13 +481,13 @@ fi
 if ! jq -r --arg now "$now" "$render" <<<"$data" | tr -d '\r' >"$out" || [ ! -s "$out" ]; then
   echo "optivem: dashboard: could not write $out" >&2; exit 1
 fi
-{ cat "$calls"; cat "$calls.note" 2>/dev/null; } >"$(dirname "$out")/calls.log" \
+{ cat "$calls"; cat "$calls.note" 2>/dev/null || true; } >"$(dirname "$out")/calls.log" \
   || { echo "optivem: dashboard: could not write calls.log next to $out" >&2; exit 1; }
 checks_now="$(jq -c --arg now "$now" "$render_checks" <<<"$data" | tr -d '\r')" && [ -n "$checks_now" ] \
   && printf '%s\n' "$checks_now" >"$(dirname "$out")/checks.json" \
   || { echo "optivem: dashboard: could not write checks.json next to $out" >&2; exit 1; }
 notify_bad=0
-if [ -n "${OPTIVEM_NTFY_URL:-}" ]; then
+if [ -n "${OPTIVEM_NTFY_URL:-}" ] && [ -z "$from" ]; then
   if [ -z "$prev" ]; then echo "optivem: dashboard: no notification sent: ${prev_note:-no previous states (set dashboard.siteUrl or --previous)}" >&2
   else
     while IFS=$'\t' read -r nm one; do
@@ -488,7 +501,7 @@ fi
 if $json; then printf '%s\n' "$data" >"$out.json" || { echo "optivem: dashboard: could not write $out.json" >&2; exit 1; }; fi
 jq -r '(.repos[] | select(.errors | length > 0) | "optivem: dashboard: \(.repo): \(.errors | join("; "))"),
        (if .runsError != "" then "optivem: dashboard: runs: \(.runsError)" else empty end)' <<<"$data" >&2
-echo "wrote $out ($(jq -r .calls <<<"$data") GitHub calls)"
+if [ -n "$from" ]; then echo "wrote $out (re-rendered from $from, no GitHub call)"; else echo "wrote $out ($(jq -r .calls <<<"$data") GitHub calls)"; fi
 bad="$(jq '([.repos[] | select(.errors | length > 0)] | length) + (if .runsError != "" then 1 else 0 end)' <<<"$data" | tr -d '\r')"
 [ "$notify_bad" -eq 0 ] || { echo "optivem: dashboard: $notify_bad notifications not sent; the build fails so the next one tries again" >&2; exit 3; }
 [ "${bad:-1}" -eq 0 ] || { echo "optivem: dashboard: $bad read errors (above); the page shows them" >&2; exit 3; }

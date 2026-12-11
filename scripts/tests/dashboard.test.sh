@@ -23,6 +23,7 @@ path="" filter=""
 while [ $# -gt 0 ]; do
   case "$1" in --jq) filter="$2"; shift 2 ;; -H|-X|-f) shift 2 ;; api) shift ;; *) [ -n "$path" ] || path="$1"; shift ;; esac
 done
+echo "$*" >>"$STUB/gh.all"
 [ "$path" != graphql ] || { echo "graphql" >>"$STUB/graphql.log"; [ -f "$STUB/graphql.json" ] || { echo "HTTP 403" >&2; exit 1; }; cat "$STUB/graphql.json"; exit 0; }
 r="$(sed -nE 's#^repos/o/([^/]+)/.*#\1#p' <<<"$path")"
 case "$path" in
@@ -194,6 +195,30 @@ ok $? "a chain build exits 0 (REST blockers)"
 has "$tmp/c/index.html" '2 tickets: 1 stuck, 1 waiting on a Ready ticket, 0 waiting on an unrefined ticket'
 has "$tmp/c/index.html" '2 deferred · 2 decision / human'; hasnt "$tmp/c/index.html" '1 blocked</div>'
 has "$tmp/c/calls.log" 'repos/o/api/issues/5/dependencies/blocked_by?per_page=100'
+
+# --from (optivem/claude-skills#732): the page from saved data, no gh call, calls.log empty; the build's own data gives the
+# same page but the footer. A hand-written fixture first (no build needed), then the main build's data file.
+cat > "$tmp/saved.json" <<'JSON'
+{"scope":"1 repo by --repo","generated":"2026-12-09 08:00","now":"2026-12-09T08:00:00Z","track":"","readyLow":3,"runStaleHours":2,"ipStaleHours":12,
+ "runs":[],"runsClosed":[],"roundsDays":7,"runsError":"","calls":7,"seconds":3,"callList":[{"at":"08:00:00","ok":true,"path":"repos/o/api/labels?per_page=100"}],"rate":null,
+ "repos":[{"repo":"o/api","errors":[],"rounds":[],"pipelines":[],"watchers":[],"setup":{"watcher":"na","unwatched":[],"sonar":"na","missingLabels":[]},
+  "issues":[{"n":3,"title":"Saved one","status":"Todo","updated":"2026-12-09T05:00:00Z","labels":[],"run":false,"deferred":false,"decision":false,"human":false,"stuck":false,"blocked":false,"notBefore":null,"pipelineRed":false}]}]}
+JSON
+rm -f "$STUB/gh.all"
+bash "$scripts/dashboard.sh" --from "$tmp/saved.json" -o "$tmp/f/index.html" >"$tmp/f.out" 2>"$tmp/f.err"
+ok $? "--from: exit 0 ($(cat "$tmp/f.err"))"
+[ ! -s "$STUB/gh.all" ]; ok $? "--from: no gh call"
+[ ! -s "$tmp/f/calls.log" ]; ok $? "--from: calls.log written empty"
+has "$tmp/f/index.html" 'built 2026-12-09 08:00'
+has "$tmp/f/index.html" 'This build: 7 GitHub calls in 3 s · re-rendered from saved data'
+has "$tmp/f/index.html" '1 ticket Ready, nobody working on one'
+has "$tmp/f.out" 're-rendered from'
+bash "$scripts/dashboard.sh" --from "$tmp/none.json" -o "$tmp/f2/index.html" >/dev/null 2>"$tmp/f2.err"; [ $? -eq 1 ]; ok $? "--from: a missing data file fails (exit 1)"
+rm -f "$STUB/gh.all"
+bash "$scripts/dashboard.sh" --from "$out.json" -o "$tmp/g/index.html" >/dev/null 2>"$tmp/g.err"
+ok $? "--from the build's own data: exit 0 ($(cat "$tmp/g.err"))"
+[ ! -s "$STUB/gh.all" ]; ok $? "--from the build's own data: no gh call"
+[ "$(sed 's/ · re-rendered from saved data//' "$tmp/g/index.html")" = "$(cat "$out")" ]; ok $? "--from: the same page as the build, but the footer"
 
 # Phone notification (optivem/claude-skills#679): checks.json is written; red now and not red before notifies once; a stuck-red
 # row, yellow and a first build (no previous) send nothing. curl is a stub: it logs the notification posts and answers the
