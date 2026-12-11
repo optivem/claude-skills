@@ -69,7 +69,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:progress` | Show how far the live implement run is, or where given tickets stand, read-only, from any session; `--repo` |
 | `/optivem:refine` | Get work ready: research what waits on your judgment, check the top backlog tickets (Done when, size, questions, splits), ask every question at once, apply the answers, move tickets to ready; `--repo`, `--label`, `--workspace`, `--top`, `--unattended` |
 | `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--include-deferred`, `--stale`, `--unattended` |
-| `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--repo`, `--workspace` |
+| `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--pipelines`, `--repo`, `--workspace` |
 | `/optivem:walk` | Renamed to /optivem:unblock; `--repo`, `--workspace` |
 | `/optivem:commit` | Commit, pull and push one repo or all dirty ones; `--repo`, `--paths`, `--yes` |
 | `/optivem:sync` | Pull and push without committing; `--all` |

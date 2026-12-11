@@ -1,7 +1,7 @@
 ---
 name: unblock
-description: Clear what the agent loops wait on, in one sitting - first the questions they wrote on tickets (recommended answer first), then the human tickets (actions only you can do), closing each on your yes. --repo/--workspace.
-argument-hint: "[--repo <owner/repo|path> | --workspace]"
+description: Clear what the agent loops wait on, in one sitting - first the questions they wrote on tickets (recommended answer first), then the human tickets (actions only you can do), closing each on your yes. --pipelines first clears the red pipelines. --repo/--workspace.
+argument-hint: "[--pipelines] [--repo <owner/repo|path> | --workspace]"
 disable-model-invocation: true
 ---
 
@@ -20,6 +20,17 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 The user may stop at any point: every answer is written onto its ticket as it is given, so what is answered is kept; the report lists what is left. The run is recorded on a **run ticket** (last section): opened once the tickets are listed, each ticket commented and ticked, closed at the end, or left open when the run was stopped or failed.
 
 **Deferred last** (optivem/claude-skills#592, as refine's **Deferred last**): a ticket labelled `deferred` is left out of steps 1 and 2 by default, so the sitting spends no time on what the user put off. Show only their count in each step's list (*"+ 4 deferred, last"*). After the last non-deferred item of both steps, ask one opt-in question: *"Also go through the N deferred tickets?"*, **No** (Recommended: they were put off on purpose) or **Yes** (then steps 1 and 2 for them, same rules). No answer is No.
+
+## Pipelines first (optivem/claude-skills#765)
+
+`--pipelines` (decided on optivem/claude-skills#764, no new skill) works only the red pipelines, so the user can get every pipeline green before anything else. Its list: the open `Pipeline red:` Bugs in scope (`bash "$S/pipeline-bugs.sh" -C <clone dir>` per repo) and the tickets blocking them (their native blocked-by links). Steps 1 and 2 below then run on that list only, with the same per-item questions, checks and run ticket (opened as `unblock --pipelines`):
+
+- Step 1: each Bug's open questions (its stuck questions) and those of its blockers, oldest P0 first.
+- Step 2: each Bug's `human` steps: the Bug itself when labelled `human`, and every `human` ticket it is blocked by, oldest P0 first.
+- `deferred` is not skipped for a P0 pipeline Bug (its blockers and questions are asked), so **Deferred last** does not apply to them.
+- **Re-run last**: after the last step of a Bug is answered or done, offer to re-run or dispatch its failing workflow (the Bug's `## Diagnosis` names it), as implement's **Re-run or dispatch as the fix** ([pipelines.md](../implement/pipelines.md)) words it: the same evidence rules, the run URL reported, no waiting. The Bug is not closed here: the pipeline-bug caller closes it on the green run.
+
+Plain `/optivem:unblock` (no flag) lists the pipeline-Bug items first, ahead of the other questions and human tickets, in the same order.
 
 ## Steps
 
