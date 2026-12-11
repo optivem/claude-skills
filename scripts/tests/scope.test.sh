@@ -36,6 +36,16 @@ ok "--missing: count is the cloned repos" "$(head -1 <<<"$out" | grep -q '^scope
 ok "--missing: no not-cloned warning on stderr" "$(! grep -q 'not cloned' "$tmp/err"; echo $?)"
 echo '{"repos": ["gamma", "home", "alpha"]}' > "$ws/home/testrepos.json"
 
+# optivem/claude-skills#688: the repos file's repos are named from their .git/config, no git process per repo.
+case=no-per-repo-git; mkdir -p "$tmp/bin"; realgit="$(command -v git)"
+printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexec "%s" "$@"\n' "$tmp/gitcalls" "$realgit" > "$tmp/bin/git"; chmod +x "$tmp/bin/git"
+: > "$tmp/gitcalls"; PATH="$tmp/bin:$PATH" run
+ok "exit 0 and the same list (got $(repos))" "$([ "$rc" -eq 0 ] && [ "$(repos)" = o/gamma,o/home,o/alpha ]; echo $?)"
+ok "no git remote call per repo (got: $(grep -c remote "$tmp/gitcalls"))" "$(! grep -q remote "$tmp/gitcalls"; echo $?)"
+case=insteadof; git -C "$ws/alpha" config url."https://github.com/o/".insteadOf "gh:"; git -C "$ws/alpha" remote set-url origin gh:alpha.git; run
+ok "a URL rewrite (insteadOf) still resolves through git (got $(repos))" "$([ "$rc" -eq 0 ] && [ "$(repos)" = o/gamma,o/home,o/alpha ]; echo $?)"
+git -C "$ws/alpha" config --unset url."https://github.com/o/".insteadOf; git -C "$ws/alpha" remote set-url origin https://github.com/o/alpha.git
+
 case=workspace; run --workspace
 ok "--workspace: the .code-workspace folders, not the repos file" "$(head -1 <<<"$out" | grep -qx 'scope workspace 2' && [ "$(repos)" = o/beta,o/gamma ]; echo $?)"
 

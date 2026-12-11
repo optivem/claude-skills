@@ -89,10 +89,30 @@ check_want() {
     case " ${seen[*]:-} " in *" ${w%/} "*) ;; *) die "no repo '$w' in $root; list the names with workspace.sh" ;; esac
   done
 }
+# Sets origin: the origin URL read from <dir>/.git/config with bash builtins, so listing N repos starts no N git processes
+# (optivem/claude-skills#688). git itself only when the config can't be read that simply: .git is a file (a worktree)
+# or the config rewrites URLs (insteadOf).
+origin_url() {
+  local f="$1/.git/config" line sect="" rewrite=false
+  origin=""
+  if [ -f "$f" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="${line%$'\r'}"
+      if [[ "$line" =~ [iI][nN][sS][tT][eE][aA][dD][oO][fF] ]]; then rewrite=true; break; fi
+      if [[ "$line" =~ ^[[:space:]]*\[([^]]*)\] ]]; then sect="${BASH_REMATCH[1]}"; continue; fi
+      if [ -z "$origin" ] && [[ "$sect" =~ ^remote[[:space:]]+\"origin\"$ ]] && [[ "$line" =~ ^[[:space:]]*url[[:space:]]*=[[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]]; then
+        origin="${BASH_REMATCH[1]}"
+      fi
+    done <"$f"
+    $rewrite || return 0
+  fi
+  origin="$(git -C "$1" remote get-url origin 2>/dev/null || true)"
+}
+gh_re='^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$'
 emit() {
-  local d="$1" url name w hit=false
-  url="$(git -C "$d" remote get-url origin 2>/dev/null || true)"
-  name="$(sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p' <<<"${url%.git}")"
+  local d="$1" url name="" w hit=false
+  origin_url "$d"; url="$origin"
+  if [[ "${url%.git}" =~ $gh_re ]]; then name="${BASH_REMATCH[2]}"; fi
   if [ "${#want[@]}" -gt 0 ]; then
     for w in ${want[@]+"${want[@]}"}; do
       w="${w%/}"
@@ -114,7 +134,7 @@ if $scope; then
     [ -n "$n" ] || continue
     d="$root/${n##*/}"
     if [ -e "$d/.git" ]; then
-      $missing || emit "$(cd "$d" && { pwd -W 2>/dev/null || pwd; })"
+      $missing || emit "$d"
     elif $missing; then echo "$n"
     else echo "optivem: '$n' is listed in $wj but is not cloned in $root; clone it or remove it from the file" >&2
     fi
