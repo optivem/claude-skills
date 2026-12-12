@@ -124,7 +124,7 @@ printf '20\n' > "$repo/.nvmrc"
 needs
 check "--needs: dotnet meeting global.json: installed" 'grep -q "^toolchain dotnet installed .*--version 9.0.100 " <<<"$out"'
 check "--needs: .nvmrc with a major only: the line resolves the latest v20" 'grep -q "^toolchain node missing .*nodejs.org/dist/index.json.*startswith(\"v20.\")" <<<"$out"'
-git -C "$repo" rm -q --cached .nvmrc; rm -f "$repo/.nvmrc"; printf 'nodejs 18.20.4\n# comment\ndotnet 8.0.400\n' > "$repo/.tool-versions"; git -C "$repo" add .tool-versions
+git -C "$repo" rm -qf --cached .nvmrc; rm -f "$repo/.nvmrc"; printf 'nodejs 18.20.4\n# comment\ndotnet 8.0.400\n' > "$repo/.tool-versions"; git -C "$repo" add .tool-versions
 needs
 check "--needs: .tool-versions pins" 'grep -qxF "pin node 18.20.4 .tool-versions a/b" <<<"$out" && grep -qxF "pin dotnet 8.0.400 .tool-versions a/b" <<<"$out"'
 check "--needs: .tool-versions node version installed" 'grep -q "^toolchain node missing .*node-v18.20.4-linux-x64" <<<"$out"'
@@ -148,6 +148,8 @@ printf '3.12.1\n' > "$repo/.python-version"; printf 'module x\n\ngo 1.23.4\n' > 
 needs
 check "--needs: .python-version wins over pyproject, exact pin" 'grep -qx "toolchain python [a-z]* apt-get update && apt-get install -y python3.12 python3.12-venv python3-pip" <<<"$out"'
 check "--needs: a full go.mod version installs that tarball" 'grep -q "^toolchain go [a-z]* curl -fsSL https://go.dev/dl/go1.23.4.linux-amd64.tar.gz" <<<"$out"'
+# nobin mirrors /usr/bin by symlinks on Linux: remove the link first, so the stub never writes through it to the real binary.
+rm -f "$nobin/go" "$nobin/python3"
 printf '#!/usr/bin/env bash\necho "go version go1.22.3 linux/amd64"\n' > "$nobin/go"; chmod +x "$nobin/go"
 printf '#!/usr/bin/env bash\necho "Python 3.12.4"\n' > "$nobin/python3"; chmod +x "$nobin/python3"
 needs
