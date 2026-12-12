@@ -308,6 +308,19 @@
         }
       }
     },
+    "inbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The ranked inbox of /optivem:board (scripts/status.sh inbox lines, optivem/claude-skills#788)",
+      "properties": {
+        "readyBuffer": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 3,
+          "description": "The inbox shows a refinement item when fewer refined (Todo) tickets than this are ready in a repo, so the AI never runs out of refined work (default 3)"
+        }
+      }
+    },
     "implement": {
       "type": "object",
       "additionalProperties": false,

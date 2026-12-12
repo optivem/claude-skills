@@ -32,6 +32,9 @@ done
 echo "$path" >> "$STUB_DIR/calls.log"
 case "$path" in
   graphql) f="$STUB_DIR/graphql.json" ;;
+  user) f="$STUB_DIR/user.json" ;;
+  repos/*/pulls\?*) f="$STUB_DIR/pulls.json" ;;
+  repos/*/pulls/*/reviews*) f="$STUB_DIR/reviews.$(sed -nE 's#.*/pulls/([0-9]+)/reviews.*#\1#p' <<<"$path").json" ;;
   repos/*/issues/events\?*) f="$STUB_DIR/events.json" ;;
   repos/*/issues/1/dependencies/blocked_by) f="$STUB_DIR/blockers.json" ;;
   repos/*/issues/*/comments*) f="$STUB_DIR/comments.$(sed -nE 's#.*/issues/([0-9]+)/comments.*#\1#p' <<<"$path").json" ;;
@@ -216,6 +219,43 @@ STUB_RUNS_FAIL=1 run; has "run${tab}error${tab}optivem: could not list the open 
 run
 lacks "priority"
 waiting
+
+case="inbox (optivem/claude-skills#788)"
+echo '{"login": "me"}' > "$STUB_DIR/user.json"
+# #101 tests, #102 code, #103 code you reviewed at an older commit (back), #104 tests you reviewed at its head (the author's move),
+# #105 a draft code PR, #106 no label, #107 you reviewed it (older commit) with no label (back).
+cat > "$STUB_DIR/pulls.json" <<'JSON'
+[{"number": 101, "head": {"sha": "a1"}, "html_url": "https://github.com/o/r/pull/101", "labels": [{"name": "Tests"}], "title": "Tests PR", "draft": false},
+ {"number": 102, "head": {"sha": "b1"}, "html_url": "https://github.com/o/r/pull/102", "labels": [{"name": "code"}], "title": "Code PR", "draft": false},
+ {"number": 103, "head": {"sha": "c2"}, "html_url": "https://github.com/o/r/pull/103", "labels": [{"name": "code"}], "title": "Fixed PR", "draft": false},
+ {"number": 104, "head": {"sha": "d1"}, "html_url": "https://github.com/o/r/pull/104", "labels": [{"name": "tests"}], "title": "Reviewed PR", "draft": false},
+ {"number": 105, "head": {"sha": "e1"}, "html_url": "https://github.com/o/r/pull/105", "labels": [{"name": "code"}], "title": "Draft PR", "draft": true},
+ {"number": 106, "head": {"sha": "f1"}, "html_url": "https://github.com/o/r/pull/106", "labels": [], "title": "Plain PR", "draft": false},
+ {"number": 107, "head": {"sha": "g2"}, "html_url": "https://github.com/o/r/pull/107", "labels": [], "title": "Back plain", "draft": false}]
+JSON
+echo '[{"user": {"login": "other"}, "state": "APPROVED", "commit_id": "zz"}, {"user": {"login": "me"}, "state": "CHANGES_REQUESTED", "commit_id": "c1"}]' > "$STUB_DIR/reviews.103.json"
+echo '[{"user": {"login": "me"}, "state": "APPROVED", "commit_id": "d1"}]' > "$STUB_DIR/reviews.104.json"
+echo '[{"user": {"login": "me"}, "state": "COMMENTED", "commit_id": "g1"}]' > "$STUB_DIR/reviews.107.json"
+for n in 101 102 106; do echo '[]' > "$STUB_DIR/reviews.$n.json"; done
+run
+has "inbox${tab}1${tab}back${tab}https://github.com/o/r/pull/103${tab}Fixed PR${tab}fixes pushed after your review${tab}re-review it, then approve or request changes"
+has "inbox${tab}1${tab}back${tab}https://github.com/o/r/pull/107${tab}Back plain${tab}fixes pushed after your review${tab}re-review it, then approve or request changes"
+has "inbox${tab}2${tab}human$tab#6${tab}Needs a person${tab}needs a person$tab/optivem:unblock o/r#6"
+has "inbox${tab}3${tab}tests${tab}https://github.com/o/r/pull/101${tab}Tests PR${tab}tests PR waiting for your review${tab}review it, then approve or request changes"
+has "inbox${tab}4${tab}code${tab}https://github.com/o/r/pull/102${tab}Code PR${tab}code PR waiting for your review${tab}review it, then approve or request changes"
+lacks "inbox${tab}3${tab}tests${tab}https://github.com/o/r/pull/104"
+lacks "inbox${tab}4${tab}code${tab}https://github.com/o/r/pull/105"
+lacks "inbox${tab}4${tab}code${tab}https://github.com/o/r/pull/103"
+lacks "inbox${tab}5"
+lacks "inbox${tab}2${tab}human$tab#11"
+ok "[$case] ranked order, one pass" "$([ "$(grep -P "^o/r\tinbox\t[0-9]" <<<"$out" | cut -f3 | tr '\n' ' ')" = "1 1 2 3 4 " ]; echo $?)"
+jq '. + {inbox: {readyBuffer: 5}}' "$repo/.claude/optivem.json" > "$tmp/inbox.json"; cp "$repo/.claude/optivem.json" "$tmp/settings.keep2"; cp "$tmp/inbox.json" "$repo/.claude/optivem.json"
+run; has "inbox${tab}5${tab}refine${tab}o/r${tab}refine more tickets${tab}only 4 of 5 refined (Todo) tickets ready${tab}/optivem:refine o/r"
+cp "$tmp/settings.keep2" "$repo/.claude/optivem.json"
+rm -f "$STUB_DIR/pulls.json"
+run; has "inbox${tab}error${tab}could not list the open pull requests"
+has "inbox${tab}2${tab}human$tab#6${tab}Needs a person${tab}needs a person$tab/optivem:unblock o/r#6"
+rm -f "$STUB_DIR/user.json"
 
 case="homeRepo none"
 printf '{"actionsStatusCommand": "echo ok", "homeRepo": "none"}\n' \
