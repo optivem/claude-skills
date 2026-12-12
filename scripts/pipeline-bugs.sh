@@ -1,14 +1,22 @@
 #!/usr/bin/env bash
 # The open pipeline Bugs of a repo: the issues the pipeline-bug caller (optivem/actions file-pipeline-bug) files
-# for a red pipeline, for /optivem:implement step 1, which scans no pipeline itself (optivem/claude-skills#525).
+# for a red pipeline, for /optivem:implement step 1, which scans no pipeline itself (optivem/claude-skills#525)
+# beyond the one --red runs call per repo (the red trunk gate, optivem/claude-skills#784).
 # One REST call per repo: the open issues labelled P0 (the caller's label), kept when the title starts with the
 # caller's title prefix "Pipeline red: ". Oldest first.
 #
-# Usage: pipeline-bugs.sh [-C <clone dir>]... [--repo <owner/repo>]... [--empty-note]
+# Usage: pipeline-bugs.sh [-C <clone dir>]... [--repo <owner/repo>]... [--empty-note] [--red]
 #   -C <dir>          a clone (its origin's owner/repo); repeatable
 #   --repo <o/r>      a repo by name; repeatable
 #   --empty-note      when no repo has an open pipeline Bug (and every repo was read), print one line
 #                     `nothing to fix: no open pipeline Bug in <repos>` (`/optivem:implement --pipelines`, #695)
+#   --red             also find the red pipelines no open pipeline Bug names (the watcher missed them, the red trunk
+#                     gate, optivem/claude-skills#784): one more REST call per repo, the latest 100 completed
+#                     default-branch runs (no log download); per workflow its latest run, the watchers
+#                     (pipeline-bug.yml, sonar-findings.yml) left out; a failure, timed_out, startup_failure or
+#                     action_required run whose workflow name or file name no open Bug title contains prints
+#                     `red <owner/repo> untracked <workflow name>\t<run url>`. With --empty-note, an untracked red
+#                     pipeline means there is something to fix.
 #   (none)            the current directory's repo
 # Prints one line per Bug: `<owner/repo>#<N> <title>`; a repo without any prints nothing.
 # The monitor itself (optivem/claude-skills#618): a second REST call per repo reads the latest completed default-branch run
@@ -21,7 +29,7 @@
 # stderr or `monitor ... unreadable` line names it and the cause), 2 bad arguments.
 set -uo pipefail
 
-usage() { sed -n '7,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 slug_of() { # <dir>: owner/repo of its github origin
   git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##'
@@ -31,12 +39,13 @@ branch_of() { # <dir>: the clone's default branch (origin/HEAD), else main
   echo main
 }
 
-repos=() branches=() note=false
+repos=() branches=() note=false red=false
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; s="$(slug_of "$2")"; [ -n "$s" ] || { echo "optivem: $2 has no github origin" >&2; exit 1; }; repos+=("$s"); branches+=("$(branch_of "$2")"); shift 2 ;;
     --repo) [ $# -ge 2 ] || usage; repos+=("$2"); branches+=(main); shift 2 ;;
     --empty-note) note=true; shift ;;
+    --red) red=true; shift ;;
     -h|--help) usage ;;
     *) usage ;;
   esac
@@ -64,10 +73,28 @@ for i in "${!repos[@]}"; do
     echo "optivem: could not list the open issues of $r: $(tail -n 1 <<<"$out")" >&2
     rc=1; continue
   fi
+  titles=""
   while IFS=$'\t' read -r n t; do
     t="${t%$'\r'}" # jq on Windows ends lines with CRLF
-    [ -n "$n" ] && { printf '%s#%s %s\n' "$r" "$n" "$t"; found=$((found + 1)); }
+    [ -n "$n" ] && { printf '%s#%s %s\n' "$r" "$n" "$t"; found=$((found + 1)); titles+="$(tr '[:upper:]' '[:lower:]' <<<"$t")"$'\n'; }
   done <<<"$out"
+
+  $red || continue
+  # The red pipelines on the default branch (optivem/claude-skills#784): the latest completed run per workflow.
+  if ! reds="$(gh api "repos/$r/actions/runs?branch=$b&status=completed&exclude_pull_requests=true&per_page=100" \
+      --jq '[.workflow_runs[] | select(.path | test("(^|/)(pipeline-bug|sonar-findings)\\.ya?ml") | not)]
+            | group_by(.workflow_id) | map(max_by(.created_at)) | .[]
+            | select(.conclusion | IN("failure", "timed_out", "startup_failure", "action_required"))
+            | "\(.name)\t\(.path | sub("@.*$"; "") | split("/") | last | sub("\\.ya?ml$"; ""))\t\(.html_url)"' 2>&1)"; then
+    echo "optivem: could not read the default-branch runs of $r: $(tail -n 1 <<<"$reds" | tr -d '\r')" >&2
+    rc=1; continue
+  fi
+  while IFS=$'\t' read -r nm file url; do
+    url="${url%$'\r'}"; [ -n "$nm" ] || continue
+    lnm="$(tr '[:upper:]' '[:lower:]' <<<"$nm")" lfile="$(tr '[:upper:]' '[:lower:]' <<<"$file")"
+    if grep -qF -- "$lnm" <<<"$titles" || { [ -n "$lfile" ] && grep -qF -- "$lfile" <<<"$titles"; }; then continue; fi
+    printf 'red %s untracked %s\t%s\n' "$r" "$nm" "$url"; found=$((found + 1))
+  done <<<"$reds"
 done
 if $note && [ "$found" -eq 0 ] && [ "$rc" -eq 0 ]; then
   echo "nothing to fix: no open pipeline Bug in $(IFS=,; echo "${repos[*]}" | sed 's/,/, /g')"

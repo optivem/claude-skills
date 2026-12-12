@@ -247,7 +247,7 @@ for pr in p0 p2; do
   bash "$scripts/dashboard.sh" --from "$tmp/saved.$pr.json" -o "$tmp/$pr/index.html" >/dev/null 2>&1; ok $? "--from: $pr build exits 0"
 done
 has "$tmp/p0/index.html" '<i class="dot red"></i>Waiting on you'
-has "$tmp/p0/index.html" 'P0 waits on you: api#8, run /optivem:unblock --pipelines'
+has "$tmp/p0/index.html" 'P0 waits on you: api#8, run /optivem:fix-pipelines'
 has "$tmp/p2/index.html" '<i class="dot yellow"></i>Waiting on you'; hasnt "$tmp/p2/index.html" 'P0 waits on you'
 # The Blocked check's fix names the command that moves the blocked group on (optivem/claude-skills#761): refine when a ticket waits on
 # an unrefined one or is stuck, implement when every blocked ticket waits on a Ready one; unblock stays on Waiting on you.

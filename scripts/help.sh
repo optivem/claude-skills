@@ -82,6 +82,7 @@ Which one when:
   Cover a legacy app with tests           /optivem:characterize
   Sort the backlog, set priorities         /optivem:triage
   Decisions and questions, get it ready    /optivem:refine
+  Get red pipelines green, with you        /optivem:fix-pipelines
   Do the work (unattended)                 /optivem:implement
   Where things stand                       /optivem:board
   How far the running implement run is     /optivem:progress

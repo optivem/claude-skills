@@ -8,7 +8,7 @@
 #   -C <dir>     the clone of the current repo; other repos' clones come from workspace.sh (not-before needs one)
 #   --start      implement's start-up (optivem/claude-skills#581), the one mode that writes (it pulls): for every clone at once,
 #                its sync (`sync.sh <clone>`, or the syncCommand setting run inside the clone), its pipeline-Bug list
-#                (`pipeline-bugs.sh -C <clone>`) and its ready queue (`board.sh -C <clone> list ready --json`), all in
+#                (`pipeline-bugs.sh -C <clone> --red`: the open pipeline Bugs and the untracked red pipelines, #784) and its ready queue (`board.sh -C <clone> list ready --json`), all in
 #                parallel; --no-lists: the syncs only (a run with refs or --label). Each finished step appends one line
 #                {"clone","step":"sync"|"pipelines"|"board","rc":N,"out":"<its output>"} to the result file (its first
 #                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is sync.sh's: aborted, never resolved, that clone's
@@ -111,7 +111,7 @@ if [ "${1:-}" = --start ]; then
   for c in "$@"; do
     step "$f" "$c" sync do_sync "$c" & pids+=("$!")
     if $lists; then
-      step "$f" "$c" pipelines bash "$pbugs_sh" -C "$c" &
+      step "$f" "$c" pipelines bash "$pbugs_sh" -C "$c" --red &
       step "$f" "$c" board bash "$board_sh" -C "$c" list ready --json &
     fi
   done

@@ -388,7 +388,7 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
         + (if ($untracked | length) > 0 then "; \(plural($untracked | length; "red pipeline")) with no ticket" else "" end)
         + (if ($wBad | length) > 0 then "; \(plural($wBad | map(.repo) | unique | length; "repo")) not watched" else "" end)),
    fix: (if ($wBad | length) > 0 then "<a href=\"\($wBad[0].url // "https://github.com/\($wBad[0].repo)/actions" | e)\">Open its last run</a>"
-         elif ($untracked | length) > 0 then cmd("/optivem:create \($untracked[0].url)") else null end),
+         elif ($untracked | length) > 0 then cmd("/optivem:fix-pipelines") else null end),
    body: (if ($wBad | length) + ($untracked | length) == 0 then null else
      "<ul class=\"t\">" + ([$wBad[] | "<li>\(.repo | e): <a href=\"\(.url // "https://github.com/\(.repo)/actions" | e)\">\(.file | e).yml</a> "
          + (if .stale then "last ran \(ago(.at)) ago: not watched" elif .enabled then "failed its last run: not watched" else "is disabled, not watched: <code>gh workflow enable \(.file | e).yml -R \(.repo | e)</code>" end) + "</li>"] | join(""))
@@ -396,7 +396,7 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
   {nm: "Trunk", s: (if ($red | length) > 0 then "red" else "green" end),
    one: (if ($red | length) == 0 then "Every pipeline read is green"
          else "\(plural([$red[].repo] | unique | length; "repo")) red, \($red | map(select(.ticket != null)) | length) of \($red | length) red pipelines with a fix ticket" end),
-   fix: (if ($red | length) > 0 then cmd("/optivem:implement") else null end),
+   fix: (if ($red | length) > 0 then cmd("/optivem:fix-pipelines") else null end),
    body: (if ($red | length) == 0 then null else
      "<ul class=\"t\">" + ([$red[] | "<li>\(.repo | e): <a href=\"\(.url | e)\">\(.name | e)</a> red for \(ago(.at))"
        + (if .ticket then " · <a href=\"\(iss(.repo; .ticket.n) | e)\">\(.repo | short | e)#\(.ticket.n)</a>" else " · no ticket" end) + "</li>"] | join("")) + "</ul>" end)},
@@ -416,11 +416,11 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
    body: (if ($blocked | length) == 0 then null else tlist([$blocked | sort_by(.updated)[] | (if .stuck then "stuck" elif .waitsOn == "ready" then "waiting on a Ready ticket" else "waiting on an unrefined ticket" end) as $k
      | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "\($k)\(if $by != "" then " (\($by))" else "" end) · \(.note)"]) end)},
   {nm: "Waiting on you", s: (if ($wP0 | length) > 0 then "red" elif ($wAsk | length) + ($wOver | length) > 0 then "yellow" else "green" end),
-   one: ((if ($wP0 | length) > 0 then "P0 waits on you: \($wP0 | map("\(.repo | short)#\(.n)") | join(", ")), run /optivem:unblock --pipelines; " else "" end)
+   one: ((if ($wP0 | length) > 0 then "P0 waits on you: \($wP0 | map("\(.repo | short)#\(.n)") | join(", ")), run /optivem:fix-pipelines; " else "" end)
         + if ($waiting | length) == 0 then "Nothing waits on you"
          else "\(plural($waiting | length; "ticket")): \($waiting | map(select(.decision)) | length) decision, \($waiting | map(select(.human and (.decision | not))) | length) human, \($waiting | map(select((st == "in review") and (.decision | not) and (.human | not))) | length) review"
            + (if ($wStuck | length) > 0 then "; \($wStuck | length) stuck, \($wOver | length) over \($sh) h" else "" end) end),
-   fix: (if ($wP0 | length) > 0 then cmd("/optivem:unblock --pipelines") elif ($wAsk | length) > 0 then cmd("/optivem:unblock") elif ($wStuck | length) > 0 then cmd("/optivem:refine") else null end),
+   fix: (if ($wP0 | length) > 0 then cmd("/optivem:fix-pipelines") elif ($wAsk | length) > 0 then cmd("/optivem:unblock") elif ($wStuck | length) > 0 then cmd("/optivem:refine") else null end),
    body: (if ($waiting | length) == 0 then null else tlist(
      [$wOver | sort_by(.since)[], ($wStuck | map(select(.over | not)) | sort_by(.since)[]) | . as $x | tick
        | .note = "stuck \(ago($x.since)) · /optivem:refine \($x.repo)#\($x.n)" | .over = $x.over]

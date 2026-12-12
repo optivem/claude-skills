@@ -150,8 +150,8 @@ Only when the user typed `--loops` and asks for the watch to run while no comput
 
 1. `bash "$S/pipeline-watch.sh" --workspace` first: a script, no agent, no model call. Its last line is the verdict.
 2. Verdict `nothing` (exit 1): stop. An idle wake-up costs no tokens.
-3. Verdict `work` (exit 0, open pipeline Bugs no run works on): start `/optivem:implement --pipelines`.
-4. Verdict `failure` (exit 3, a watcher missing, disabled, failing or silent): do not start a fix; the dashboard shows the repo as **not watched** (Watchers check, red) and the fix is `/optivem:setup --repo <repo>` or the `gh workflow enable` line it names. Any unworked Bug lines it printed still go to `/optivem:implement --pipelines`.
+3. Verdict `work` (exit 0, open pipeline Bugs no run works on): start `/optivem:fix-pipelines` (with `OPTIVEM_RUN=script`).
+4. Verdict `failure` (exit 3, a watcher missing, disabled, failing or silent): do not start a fix; the dashboard shows the repo as **not watched** (Watchers check, red) and the fix is `/optivem:setup --repo <repo>` or the `gh workflow enable` line it names. Any unworked Bug lines it printed still go to `/optivem:fix-pipelines`.
 
 A pipeline Bug reaches the user's moves (the dashboard's Waiting on you) only when its fix is stuck (a secret, an approval, a release) or past its normal time (`stuckFlagHours`); a broken or stale watcher (no completed run for 7 days) always does. Registering the task is a step in claude.ai: show the user this text and the repos to attach; setup cannot create it.
 
