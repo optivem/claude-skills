@@ -7,7 +7,8 @@
 #   <clone dir>    the repo's clone: its default branch (origin/HEAD, else main) and its workflow files, whose triggers
 #                  say which workflows run on tag pushes. Without it: main, and every workflow is read on main.
 #   --calls <file> append one line per GitHub call (time, ok|fail, path), as dashboard.sh's calls.log
-# Which workflows: every active workflow (state `active`) except reusable ones (`_*`) is a pipeline; pipeline-bug and
+# Which workflows: every active workflow (state `active`) except reusable ones (`_*`) and, with a clone, called ones (whose
+# file's only triggers are workflow_call, perhaps with workflow_dispatch: the caller's run is read) is a pipeline; pipeline-bug and
 # sonar-findings are watchers, read whatever their state. (The old dashboard.readList setting is retired: every pipeline
 # is read, so no red pipeline is left out.)
 # Which run: the latest completed run, pull requests left out. A watcher, and a workflow its file shows runs on tag pushes
@@ -39,15 +40,23 @@ api() { # <path>: one GitHub call (never --paginate), logged to --calls; the bod
   [ "$rc" -eq 0 ] || { tr -d '\r' <"$ef" | head -n1 >&2; rm -f "$ef"; return 1; }
   rm -f "$ef"; printf '%s' "$body"
 }
-# trigger_of <workflow file>: tag (runs on tag pushes), plain, or unparsed (no top-level `on:`).
+# trigger_of <workflow file>: called (its only triggers are workflow_call, perhaps with workflow_dispatch: its result is
+# part of its caller's run, and its own runs are old manual ones, optivem/claude-skills#792), tag (runs on tag pushes),
+# plain, or unparsed (no top-level `on:`).
 trigger_of() {
   tr -d '\r' <"$1" | awk '
+    function add(t) { gsub(/[^a-z_]/, "", t); if (t == "") return; n++; if (t == "workflow_call") wc = 1; else if (t != "workflow_dispatch") other = 1 }
     { l = $0; sub(/[ \t]+#.*$/, "", l); if (l ~ /^[ \t]*(#|$)/) next; match(l, /^ */); ind = RLENGTH }
-    ind == 0 { inon = (l ~ /^("on"|'"'"'on'"'"'|on):/); if (inon) { seen = 1; if (l ~ /push/ && l ~ /tags/) tag = 1 } push = 0; next }
-    inon { if (l ~ /^ *push:/) { push = 1; pind = ind; if (l ~ /tags/) tag = 1; next }
+    ind == 0 { inon = (l ~ /^("on"|'"'"'on'"'"'|on):/); cind = 0
+               if (inon) { seen = 1; if (l ~ /push/ && l ~ /tags/) tag = 1
+                 v = l; sub(/^[^:]*:[ \t]*/, "", v); k = split(v, a, /[][, \t]+/); for (i = 1; i <= k; i++) add(a[i]) }
+               push = 0; next }
+    inon { if (cind == 0) cind = ind
+           if (ind == cind) { t = l; sub(/:.*/, "", t); add(t) }
+           if (l ~ /^ *push:/) { push = 1; pind = ind; if (l ~ /tags/) tag = 1; next }
            if (push && ind <= pind) push = 0
            if (push && l ~ /^ *tags:/) tag = 1 }
-    END { print (!seen ? "unparsed" : (tag ? "tag" : "plain")) }'
+    END { print (!seen ? "unparsed" : (wc && !other ? "called" : (tag ? "tag" : "plain"))) }'
 }
 
 br=main
@@ -74,6 +83,7 @@ while IFS=$'\t' read -r id f st w; do
     wff=""; for x in yml yaml; do [ -f "$path/.github/workflows/$f.$x" ] && { wff="$path/.github/workflows/$f.$x"; break; }; done
     if [ -n "$wff" ]; then
       case "$(trigger_of "$wff")" in
+        called) continue ;;
         tag) onbr=0 ;;
         plain) ;;
         *) errs+=("could not read the triggers of $f"); continue ;;

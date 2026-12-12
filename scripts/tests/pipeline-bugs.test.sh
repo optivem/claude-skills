@@ -30,7 +30,8 @@ case "$path" in */actions/workflows\?*)
  {"id":4,"name":"Pipeline bug","state":"$pbs","path":".github/workflows/pipeline-bug.yml"},
  {"id":5,"name":"Reusable","state":"active","path":".github/workflows/_reuse.yml"},
  {"id":6,"name":"Off","state":"disabled_manually","path":".github/workflows/off.yml"},
- {"id":7,"name":"meta-release","state":"active","path":".github/workflows/meta-release.yml"}]}
+ {"id":7,"name":"meta-release","state":"active","path":".github/workflows/meta-release.yml"},
+ {"id":8,"name":"dotnet-release","state":"active","path":".github/workflows/dotnet-release.yml"}]}
 JSON
   exit ;;
 esac
@@ -46,6 +47,7 @@ case "$path" in */actions/workflows/*/runs*)
     stale/4) run success https://github.com/o/stale/actions/runs/8 2020-01-01T00:00:00Z ;;
     clean/1|*/1) run failure "u1-$r" ;;
     clean/2|*/2) [ "$r" = clean ] && run success u2 || run failure u2 ;;
+    r/8) run failure u8 ;;
     */7) case "$path" in *branch=*) run success u7main ;; *) run failure u7tag ;; esac ;;
     *) run success "u$id" ;;
   esac | jq -r "$jqf"; exit ;;
@@ -63,12 +65,14 @@ export PATH="$tmp/bin:$PATH" STUB_DIR="$tmp"
 
 repo="$tmp/repo"; mkdir -p "$repo/.github/workflows"; git -C "$repo" init -q; git -C "$repo" remote add origin https://github.com/o/r.git
 printf 'name: commit-stage\non: push\n' > "$repo/.github/workflows/commit-stage.yml"
+printf 'name: dotnet-release\non:\n  workflow_call:\n  workflow_dispatch:\n' > "$repo/.github/workflows/dotnet-release.yml"  # a called workflow (#792)
 printf 'name: meta-release\non:\n  push:\n    tags:\n      - "meta-v*"\n' > "$repo/.github/workflows/meta-release.yml"
 
 out="$(bash "$src/scripts/pipeline-bugs.sh" -C "$repo" 2>&1)"; rc=$?
 check "lists only open pipeline Bugs, PRs left out" '[ $rc -eq 0 ] && [ "$out" = "$(printf "o/r#3 Pipeline red: commit-stage\no/r#7 Pipeline red: release")" ]'
 check "open issues of any label; runs read by pipeline-runs.sh, reusable and disabled workflows never read" 'grep -q "^repos/o/r/issues?state=open&sort=created" "$tmp/calls.log" && grep -q "^repos/o/r/actions/workflows?per_page=100" "$tmp/calls.log" && ! grep -qE "workflows/(5|6)/runs" "$tmp/calls.log"'
 check "a plain pipeline on the default branch, a tag-push pipeline and the watcher on any ref" 'grep -q "workflows/1/runs?.*&branch=main" "$tmp/calls.log" && grep "workflows/7/runs" "$tmp/calls.log" | grep -qv "branch=" && grep "workflows/4/runs" "$tmp/calls.log" | grep -qv "branch="'
+check "a called workflow (only workflow_call / workflow_dispatch) is never read (#792)" '! grep -q "workflows/8/runs" "$tmp/calls.log"'
 check "a passing watcher prints no monitor line" '! grep -q "^monitor" <<<"$out"'
 
 : > "$tmp/calls.log"
