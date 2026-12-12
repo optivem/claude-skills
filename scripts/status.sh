@@ -19,7 +19,7 @@
 #                1 back (a PR you reviewed with new commits since), 2 human (a `human` ticket), 3 tests (a PR labelled `tests`
 #                waiting for review), 4 code (a PR labelled `code`), 5 refine (fewer Todo tickets than the `inbox.readyBuffer`
 #                setting, default 3; the ref is the repo). A PR you reviewed at its current commit is the author's move: no line.
-#                `inbox error <message>`: the PRs couldn't be read
+#                `inbox error <message>`: the PRs, your login or a PR's reviews couldn't be read (never a silent gap)
 #   deferred  #<N>  <title>                          a deferred (or parked) ticket: counted apart, never as waiting on the user
 #   stuck  #<N>  <title>  <hours>h  <over|ok>  /optivem:refine <owner/repo>#<N>   (optivem/claude-skills#717) a `stuck` ticket
 #                (not deferred): hours since its last `Stuck:` / `Not refined:` comment (none: its last update); `over` past
@@ -150,6 +150,7 @@ one() {
   # Todo tickets than the inbox.readyBuffer setting (default 3) are ready. Decisions stay under waiting.
   local me prs buf nready ib=""
   me="$(ghs api user --jq .login 2>/dev/null | tr -d '\r')" || me=""
+  [ -n "$me" ] || say inbox error "could not read your GitHub login: PRs back after your review are not shown, reviewed PRs may show as waiting"
   if prs="$(ghs api --paginate "repos/$repo/pulls?state=open&per_page=100" --jq '.[] | select(.draft | not)
         | [.number, .head.sha, .html_url, ([.labels[].name | ascii_downcase] | map(select(. == "tests" or . == "code")) | first // "-"), .title] | @tsv' 2>/dev/null)"; then
     local pn psha purl plab ptitle rsha back="" tests="" code="" k rank needs next body
@@ -157,8 +158,11 @@ one() {
       [ -n "$pn" ] || continue
       rsha=""
       if [ -n "$me" ]; then
-        rsha="$(ghs api --paginate "repos/$repo/pulls/$pn/reviews?per_page=100" \
-          --jq ".[] | select(.user.login == \"$me\" and .state != \"PENDING\") | .commit_id" 2>/dev/null | tail -n1)" || rsha=""
+        if ! rsha="$(ghs api --paginate "repos/$repo/pulls/$pn/reviews?per_page=100" \
+          --jq ".[] | select(.user.login == \"$me\" and .state != \"PENDING\") | .commit_id" 2>/dev/null)"; then
+          say inbox error "could not read the reviews of $purl"; continue
+        fi
+        rsha="$(printf '%s\n' "$rsha" | tail -n1)"
       fi
       if [ -n "$rsha" ] && [ "$rsha" != "$psha" ]; then back+="$purl"$'\t'"$ptitle"$'\n'
       elif [ -n "$rsha" ]; then :   # reviewed at this commit: the author's move
