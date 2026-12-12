@@ -189,16 +189,21 @@ one() {
   else errs+=("could not list the closed tickets"); fi
   while IFS=$'\t' read -r cn cc ct; do
     [ -n "$cn" ] || continue
-    if ! ev="$(api "repos/$repo/issues/$cn/events?per_page=100")"; then errs+=("could not read the events of #$cn"); continue; fi
-    if ! cm="$(api "repos/$repo/issues/$cn/comments?per_page=100")"; then errs+=("could not read the comments of #$cn"); continue; fi
-    rounds="$(jq -c --arg ref "${name}#$cn" --arg url "https://github.com/$repo/issues/$cn" --arg title "$ct" --arg closed "$cc" --argjson ev "$ev" --argjson cm "$cm" '
+    # The events and comments go to jq as files: a ticket with long comments is over the OS limit for one argument
+    # ("Argument list too long"), which emptied the rounds and failed the whole repo read (optivem/home#139).
+    if ! api "repos/$repo/issues/$cn/events?per_page=100" >"$tag.ev"; then errs+=("could not read the events of #$cn"); continue; fi
+    if ! api "repos/$repo/issues/$cn/comments?per_page=100" >"$tag.cm"; then errs+=("could not read the comments of #$cn"); continue; fi
+    local nr
+    if nr="$(jq -c --arg ref "${name}#$cn" --arg url "https://github.com/$repo/issues/$cn" --arg title "$ct" --arg closed "$cc" --slurpfile evs "$tag.ev" --slurpfile cms "$tag.cm" '
       def nm: (if type == "object" then (.name // "") else (. // "") end) | ascii_downcase;
-      . + [{ref: $ref, url: $url, title: $title, closed: $closed,
+      ($evs[0]) as $ev | ($cms[0]) as $cm
+      | . + [{ref: $ref, url: $url, title: $title, closed: $closed,
         returns: ([$ev[] | select((.event // "") | test("status")) | select(((.to // .to_status // .status) | nm) == "backlog"
                   and (((.from // .from_status // .previous_status) | nm) | IN("todo", "ready", "in progress")))] | length),
         stuck: ([$ev[] | select(.event == "labeled" and ((.label.name // "") | ascii_downcase) == "stuck")] | length),
-        runs: ([$cm[] | (.body // "") | capture("^\\s*In run (?<r>[^\\s/#]+/[^\\s/#]+#[0-9]+)")? | .r] | unique)}]' <<<"$rounds")" \
-      || errs+=("could not count the rounds of #$cn")
+        runs: ([$cm[] | (.body // "") | capture("^\\s*In run (?<r>[^\\s/#]+/[^\\s/#]+#[0-9]+)")? | .r] | unique)}]' <<<"$rounds")" && [ -n "$nr" ]; then
+      rounds="$nr"
+    else errs+=("could not count the rounds of #$cn"); fi  # the rounds so far are kept, never emptied
   done < <(jq -r '.[] | [.n, .closed, .title] | @tsv' <<<"$closed" | tr -d '\r')
 
   # The pipelines' and watchers' last runs: the one shared reader (pipeline-runs.sh, optivem/claude-skills#791), also behind

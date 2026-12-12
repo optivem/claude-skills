@@ -110,6 +110,10 @@ echo '[{"event":"status_changed","from":"Todo","to":"Backlog"},{"event":"status_
  {"event":"status_changed","from":"Backlog","to":"Todo"},{"event":"labeled","label":{"name":"stuck"}},{"event":"labeled","label":{"name":"P1"}}]' > "$STUB/events.20.json"
 echo '[{"event":"status_changed","from":"Backlog","to":"Todo"},{"event":"status_changed","from":"Todo","to":"In progress"}]' > "$STUB/events.21.json"
 echo '[{"body":"In run o/api#51"},{"body":"In run o/api#50"},{"body":"In run o/api#51"},{"body":"just a comment"}]' > "$STUB/comments.20.json"
+# A comment over the OS limit for one command-line argument (optivem/home#139): the rounds still count, the repo read never fails.
+{ printf '[{"body":"In run o/api#51"},{"body":"In run o/api#50"},{"body":"In run o/api#51"},{"body":"just a comment"},{"body":"'
+  head -c 300000 /dev/zero | tr '\0' x; printf '"}]\n'; } > "$STUB/comments.20.json"
+[ "$(wc -c < "$STUB/comments.20.json")" -gt 300000 ]; ok $? "the long-comment fixture is over 300 KB"
 echo '[{"body":"In run o/api#50"}]' > "$STUB/comments.21.json"
 # Stuck since (optivem/claude-skills#717): web#2 was marked not refined at 06:00 (a later plain comment doesn't count): 6 h, over 4.
 echo '[{"body":"Not refined: no Done when","created_at":"2026-12-10T06:00:00Z"},{"body":"ok","created_at":"2026-12-10T11:00:00Z"}]' > "$STUB/comments.2.json"
