@@ -96,6 +96,7 @@ echo '{"workflow_runs":[{"conclusion":"failure","html_url":"https://github.com/o
 # Deploy tag (optivem/claude-skills#767): runs on tag pushes; its latest default-branch run (a dispatch) would be red, its latest tag run is green.
 echo '{"workflow_runs":[{"conclusion":"success","html_url":"https://github.com/o/web/actions/runs/241","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.24.json"
 echo '{"workflow_runs":[{"conclusion":"success","html_url":"https://github.com/o/web/actions/runs/222","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.22.json"
+echo '{"workflow_runs":[{"conclusion":"success","html_url":"https://github.com/o/web/actions/runs/231","updated_at":"2026-12-10T09:00:00Z"}]}' > "$STUB/run.23.json"
 echo '[{"number":50,"title":"Implement run 2026-12-10","updated_at":"2026-12-10T06:00:00Z","repository_url":"https://api.github.com/repos/o/api","body":"- [x] o/api#1\n- [ ] o/api#7\n- [ ] o/web#2"}]' > "$STUB/runs.json"
 
 # Rounds per ticket (optivem/claude-skills#742), window 7 days from 2026-12-10: api#20 went Todo -> Backlog twice, was labeled
@@ -138,11 +139,12 @@ has "$p" 'missing stuck'
 has "$p" '1 of 2 watchers failing; 1 red pipeline with no ticket'
 has "$p" 'gh workflow enable pipeline-bug.yml -R o/web'
 has "$p" 'Open its last run'
-# 3 Trunk: CI red with its ticket api#6, Deploy red with none; read list: web reads only dep* (not Other), api skips _reuse and off.
+# 3 Trunk: CI red with its ticket api#6, Deploy red with none; every active pipeline is read (the retired readList no longer
+# narrows it, optivem/claude-skills#791: web's Other too), api skips _reuse and off.
 has "$p" '2 repos red, 1 of 2 red pipelines with a fix ticket'
 has "$p" '>CI</a> red for 3 h · <a href="https://github.com/o/api/issues/6">api#6</a>'
 has "$p" '>Deploy</a> red for 2 d · no ticket'
-hasnt "$tmp/site/calls.log" 'workflows/23/runs'; hasnt "$tmp/site/calls.log" 'workflows/13/runs'; hasnt "$tmp/site/calls.log" 'workflows/14/runs'
+has "$tmp/site/calls.log" 'workflows/23/runs'; hasnt "$tmp/site/calls.log" 'workflows/13/runs'; hasnt "$tmp/site/calls.log" 'workflows/14/runs'
 has "$tmp/site/calls.log" $'workflows/22/runs?status=completed&per_page=1&exclude_pull_requests=true\n'   # a watcher: any branch
 has "$tmp/site/calls.log" 'workflows/21/runs?status=completed&per_page=1&exclude_pull_requests=true&branch=main'
 has "$tmp/site/calls.log" $'workflows/24/runs?status=completed&per_page=1&exclude_pull_requests=true\n'   # tag-triggered: any ref, not the default branch
@@ -196,7 +198,7 @@ has "$tmp/stdout" "($calls GitHub calls)"
 has "$out.json" '"readyLow":3'
 # The exact call list on the page: grouped by kind, then every call (path) in order.
 has "$p" "The $calls GitHub calls of this build, by kind"
-has "$p" '<tr><td>last run of a workflow</td><td>5</td></tr>'
+has "$p" '<tr><td>last run of a workflow</td><td>6</td></tr>'
 has "$p" '<tr><td>open issues (per 100)</td><td>2</td></tr>'
 has "$p" 'ok    repos/o/web/actions/workflows/21/runs?status=completed&amp;per_page=1&amp;exclude_pull_requests=true&amp;branch=main'
 
@@ -331,10 +333,11 @@ has "$tmp/err2" '1 read errors (above)'
 [ "$(bash "$scripts/config.sh" --get dashboard.readyLow "$tmp/ws/web" | tr -d '\r')" = 10 ]; ok $? "dashboard.readyLow defaults to 10"
 printf '{ "dashboard": { "readList": ["shop"] } }\n' > "$tmp/bad.json"
 ! bash "$scripts/config.sh" --validate "$tmp/bad.json" >/dev/null 2>&1; ok $? "the schema refuses a readList that is not an object"
+# readList is retired (optivem/claude-skills#791): a setting still in a repo's file is ignored, never a failed build.
 mkdir -p "$tmp/ws/web/.claude"; printf '{ "dashboard": { "readList": "x" } }\n' > "$tmp/ws/web/.claude/optivem.json"
 bash "$scripts/dashboard.sh" -C "$tmp/ws/web" --repo "$tmp/ws/web" -o "$tmp/b/index.html" >/dev/null 2>"$tmp/err3"
-[ $? -eq 1 ]; ok $? "a broken readList setting fails fast (exit 1)"
-has "$tmp/err3" 'dashboard.readList setting is not an object'
+[ $? -ne 1 ]; ok $? "a leftover readList setting is ignored (the page is still written)"
+hasnt "$tmp/err3" 'readList'
 
 bash "$scripts/dashboard.sh" --nope >/dev/null 2>&1; [ $? -eq 2 ]; ok $? "exit 2 on a bad argument"
 

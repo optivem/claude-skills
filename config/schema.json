@@ -67,7 +67,7 @@
         "readList": {
           "type": "object",
           "additionalProperties": { "type": "array", "items": { "type": "string" } },
-          "description": "Per repo name, the workflow file names (without .yml; shell globs allowed, e.g. *commit-stage) whose last run on the default branch the page reads. A repo with no entry reads every active workflow except reusable _* ones. The watchers (pipeline-bug, sonar-findings) are always read."
+          "description": "Retired (optivem/claude-skills#791): accepted and ignored. Every active workflow except reusable _* ones is read (scripts/pipeline-runs.sh), by the page and by the red trunk gate alike."
         },
         "readyLow": {
           "type": "integer",

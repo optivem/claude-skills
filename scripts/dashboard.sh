@@ -20,14 +20,14 @@
 #   a 404) or an unreadable one: nothing is sent. A notification that fails to send makes the build exit 3, so the
 #   hosted host keeps the last good page and the previous states, and the next build tries again.
 # Settings, read from -C's clone (the tracking repo's settings on the hosted build):
-#   dashboard.readList  {<repo name>: [<workflow file name or glob>, ...]}: the pipelines whose last run is read; a repo
-#                       with no entry reads every active workflow (skipping reusable `_*` ones) - the main cost lever
+#   (dashboard.readList is retired, optivem/claude-skills#791: every active pipeline is read, see pipeline-runs.sh)
 #   dashboard.readyLow  To refine turns yellow below this many Ready tickets (default 10)
 #   runStaleHours, triage.staleInProgressHours, parkedLabel, sonar.enabled (per repo), homeRepo (the run tickets)
 #   stuckFlagHours      a stuck ticket stuck longer than this turns the Waiting on you row yellow (default 4)
-# The calls, about 80 for 7 repos (plus one batched GraphQL blocker query per repo with a blocked ticket, optivem/claude-skills#743, and one comments read per stuck ticket, optivem/claude-skills#717), and they don't grow with the ticket count the way the old page's did
+# The calls, about 80 for 7 repos plus one per active pipeline (plus one batched GraphQL blocker query per repo with a blocked ticket, optivem/claude-skills#743, and one comments read per stuck ticket, optivem/claude-skills#717), and they don't grow with the ticket count the way the old page's did
 # (optivem/claude-skills#670 measured 1,323): per repo the open issues (1 per 100), the workflow list (1), the last
-# completed run on the default branch of each read-list workflow and of each watcher (1 each), the labels (1); the open
+# completed run of each active pipeline and of each watcher (1 each, pipeline-runs.sh: on the default branch, a tag-push
+# workflow and a watcher on any ref), the labels (1); the open
 # run tickets (1). The watcher trigger list is read from the local clone (pipeline-bug-workflow.sh --check, no call). It
 # never reads older runs, logs or issue events. The rate limit is read before and after (free) and shown in the footer.
 # Exit codes: 0 the page was written with every read whole, 1 the page could not be written or the scope not resolved,
@@ -111,9 +111,6 @@ esac
 list="$(tr -d '\r' <<<"$list" | awk 'NF >= 2')"
 [ -n "$list" ] || [ -n "$missing" ] || { echo "optivem: dashboard: no repo in scope" >&2; exit 1; }
 
-read_list="$(cfg dashboard.readList)"; [ -n "$read_list" ] || read_list='{}'
-jq -e 'type == "object"' >/dev/null 2>&1 <<<"$read_list" \
-  || { echo "optivem: dashboard: the dashboard.readList setting is not an object of repo name to workflow list" >&2; exit 1; }
 ready_low="$(num "$(cfg dashboard.readyLow)" 10)"
 rounds_days="$(num "$(cfg dashboard.roundsDays)" 7)"
 rounds_max=25   # most closed tickets per repo whose events and comments are read (2 calls each)
@@ -126,7 +123,7 @@ track="$(cfg homeRepo)"
 
 # One repo -> one JSON object on stdout; a failed read is an `errors` entry, never a silently smaller page.
 one() {
-  local repo="$1" path="$2" name="${1#*/}" errs=() page=1 body wfs br pats runs='[]' w f id st labels check sonar role q p
+  local repo="$1" path="$2" name="${1#*/}" errs=() page=1 body runs='[]' labels check sonar p
   local tag="$work/${repo//\//_}"
   : >"$tag.pages"
   while :; do
@@ -204,50 +201,13 @@ one() {
       || errs+=("could not count the rounds of #$cn")
   done < <(jq -r '.[] | [.n, .closed, .title] | @tsv' <<<"$closed" | tr -d '\r')
 
-  br="$(git -C "$path" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')"; [ -n "$br" ] || br=main
-  wfs='[]'
-  if body="$(api "repos/$repo/actions/workflows?per_page=100")"; then
-    wfs="$(jq -c '[.workflows[] | {id, name, state, file: (.path | sub("^\\.github/workflows/"; "") | sub("\\.ya?ml$"; ""))}]' <<<"$body")"
-  else errs+=("could not list the workflows"); fi
-  pats="$(jq -r --arg n "$name" '.[$n] // empty | .[]' <<<"$read_list")"
-  while IFS=$'\t' read -r id f st w; do
-    [ -n "$id" ] || continue
-    role=""
-    case "$f" in
-      pipeline-bug|sonar-findings) role=watcher ;;
-      *) if [ -n "$pats" ]; then
-           while IFS= read -r p; do [ -n "$p" ] && [[ "$f" == $p ]] && { role=pipeline; break; }; done <<<"$pats"
-         elif [ "$st" = active ] && [[ "$f" != _* ]]; then role=pipeline; fi ;;
-    esac
-    [ -n "$role" ] || continue
-    q="repos/$repo/actions/workflows/$id/runs?status=completed&per_page=1&exclude_pull_requests=true"
-    # A workflow that runs on tag pushes only has a default-branch run from a manual dispatch, so it is read on any ref.
-    onbr=1; [ "$role" = watcher ] && onbr=0
-    if [ "$onbr" = 1 ]; then
-      wff=""; for x in yml yaml; do [ -f "$path/.github/workflows/$f.$x" ] && { wff="$path/.github/workflows/$f.$x"; break; }; done
-      if [ -n "$wff" ]; then
-        trig="$(tr -d '\r' <"$wff" | awk '
-          { l = $0; sub(/[ \t]+#.*$/, "", l); if (l ~ /^[ \t]*(#|$)/) next; match(l, /^ */); ind = RLENGTH }
-          ind == 0 { inon = (l ~ /^("on"|'"'"'on'"'"'|on):/); if (inon) { seen = 1; if (l ~ /push/ && l ~ /tags/) tag = 1 } push = 0; next }
-          inon { if (l ~ /^ *push:/) { push = 1; pind = ind; if (l ~ /tags/) tag = 1; next }
-                 if (push && ind <= pind) push = 0
-                 if (push && l ~ /^ *tags:/) tag = 1 }
-          END { print (!seen ? "unparsed" : (tag ? "tag" : "plain")) }')"
-        case "$trig" in
-          tag) onbr=0 ;;
-          plain) ;;
-          *) errs+=("could not read the triggers of $f"); continue ;;
-        esac
-      fi
-    fi
-    [ "$onbr" = 0 ] || q+="&branch=$br"
-    if body="$(api "$q")"; then
-      runs="$(jq -c --arg role "$role" --arg f "$f" --arg nm "$w" --arg st "$st" --argjson b "$body" '. + [{role: $role, file: $f, name: $nm, enabled: ($st == "active"),
-        state: (($b.workflow_runs // [])[0] | if . == null then "none"
-                elif (.conclusion | IN("failure", "timed_out", "startup_failure", "action_required")) then "fail" else "pass" end),
-        url: (($b.workflow_runs // [])[0].html_url // null), at: (($b.workflow_runs // [])[0].updated_at // null)}]' <<<"$runs")"
-    else errs+=("could not read the last run of $f"); fi
-  done < <(jq -r '.[] | [.id, .file, .state, .name] | @tsv' <<<"$wfs" | tr -d '\r')
+  # The pipelines' and watchers' last runs: the one shared reader (pipeline-runs.sh, optivem/claude-skills#791), also behind
+  # the red trunk gate (pipeline-bugs.sh --red), so the page and a skill's status never disagree.
+  local pr
+  pr="$(bash "$here/pipeline-runs.sh" "$repo" "$path" --calls "$calls" 2>/dev/null)"
+  if runs="$(jq -c '.runs' <<<"$pr" 2>/dev/null)" && [ -n "$runs" ] && [ "$runs" != null ]; then
+    while IFS= read -r e; do [ -n "$e" ] && errs+=("$e"); done < <(jq -r '.errors[]' <<<"$pr" | tr -d '\r')
+  else runs='[]'; errs+=("could not read the pipeline runs"); fi
 
   if labels="$(api "repos/$repo/labels?per_page=100")"; then labels="$(jq -c '[.[].name | ascii_downcase]' <<<"$labels")"
   else errs+=("could not list the labels"); labels=null; fi

@@ -9,7 +9,7 @@ Log this step in the run log ([tracking.md](tracking.md) → **Run log**): `run-
 The start-up already ran `pipeline-bugs.sh -C <clone> --red` per repo (`prework.sh --start`): read its lines from the start-up file, never call it again. One issue-list call, one monitor-run call and one runs call per repo, no log download. Lines:
 
 - `<owner/repo>#<N> Pipeline red: <workflow>`: an open pipeline Bug (filed by the repo's pipeline-bug caller, `.github/workflows/pipeline-bug.yml`).
-- `red <owner/repo> untracked <workflow name><TAB><run url>`: a red default-branch pipeline no open Bug names.
+- `red <owner/repo> untracked <workflow name><TAB><run url>`: a red pipeline no open Bug names, read as the dashboard reads it (`pipeline-runs.sh`, optivem/claude-skills#791).
 - `monitor <owner/repo> failed|unreadable ...` (optivem/claude-skills#618): the caller itself is broken, so an empty list there proves nothing.
 - Exit 1: a repo could not be read: never counted as green.
 

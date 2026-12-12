@@ -1,6 +1,6 @@
 ---
 name: fix-pipelines
-description: Get the red pipelines green, pairing with you until they are - files a Bug for each red default-branch pipeline that has none, root-causes and fixes each one, says exactly what you need to do and waits, and counts a pipeline fixed only on its green run. /optivem:implement stops and names this skill while trunk is red. --repo/--workspace.
+description: Get the red pipelines green, pairing with you until they are - files a Bug for each red pipeline that has none (the ones the dashboard shows), root-causes and fixes each one, says exactly what you need to do and waits, and counts a pipeline fixed only on its green run. /optivem:implement stops and names this skill while trunk is red. --repo/--workspace.
 argument-hint: "[--repo <name>]... [--workspace]"
 ---
 
@@ -17,7 +17,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 `bash "$S/pipeline-bugs.sh" -C <clone dir>... --red --empty-note` (one issue-list call, one monitor-run call and one runs call per repo; no log download):
 
 - `<owner/repo>#<N> Pipeline red: <workflow>`: an open pipeline Bug, filed by the repo's pipeline-bug caller (`.github/workflows/pipeline-bug.yml`), oldest first. The caller comments on a repeat and closes the Bug on a green run with a commit naming it.
-- `red <owner/repo> untracked <workflow name><TAB><run url>`: a red default-branch pipeline no open Bug names (the caller missed it).
+- `red <owner/repo> untracked <workflow name><TAB><run url>`: a red pipeline no open Bug names (the caller missed it), read as the dashboard reads it (`pipeline-runs.sh`: a tag-push pipeline on its tag run, optivem/claude-skills#791).
 - `monitor <owner/repo> failed|unreadable ...`: the caller itself is broken, so an empty list there proves nothing: under **Needs your attention** with the run link, the repo never counted as green, and `/optivem:setup` as the fix.
 - `nothing to fix: ...`: print that line (with any `monitor` line) as the whole report and stop.
 - Exit 1: a repo could not be read: under **Needs your attention**, never counted as green; go on with the others.
