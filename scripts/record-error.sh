@@ -53,21 +53,32 @@ norm() { printf '%s' "$1" | tr 'A-Z\\' 'a-z/' | sed -E 's#(^|[^a-z0-9_.-])/([a-z
 ncmd="$(norm "$cmd")"
 nroot="$(norm "$root")"
 names="$(cd "$here" && ls -1 *.sh 2>/dev/null | sed 's/\.sh$//' | paste -sd'|' -)"
+# Whether a (normalized) command text runs one of the plugin's scripts.
+is_plugin() {
+  case "$1" in *"$nroot/"*) return 0 ;; esac
+  printf '%s' "$1" | grep -Eq '/plugins/cache/[^/ ]+/optivem/' && return 0
+  [ -n "$names" ] && printf '%s' "$1" | grep -Eq "\\\$\{?s\}?/($names)\.sh" && return 0
+  return 1
+}
 plugin=false
-case "$ncmd" in *"$nroot/"*) plugin=true ;; esac
-if [ "$plugin" = false ]; then
-  if printf '%s' "$ncmd" | grep -Eq '/plugins/cache/[^/ ]+/optivem/'; then plugin=true
-  elif [ -n "$names" ] && printf '%s' "$ncmd" | grep -Eq "\\\$\{?s\}?/($names)\.sh"; then plugin=true; fi
-fi
+is_plugin "$ncmd" && plugin=true
 [ "$plugin" = true ] || exit 0
 
 # The failing part must be a plugin script: its own error line in the output, no usage error, no wrong ref.
 err="$(jq -r '(.error // .tool_response.stderr // .tool_response // "") | if type == "string" then . else tojson end' \
   <<<"$input" 2>/dev/null | tr -d '\r')"
 own="^[[:space:]]*(optivem|${names:-optivem})(\.sh)?: "
+# A gate or test run through quiet-run.sh prints its own `quiet-run: exit <rc>; full log: ...` line whatever the wrapped
+# command did: that line is the wrapped command's result, not a plugin error (optivem/claude-skills#750).
+err="$(printf '%s\n' "$err" | grep -Ev '^[[:space:]]*quiet-run: exit [0-9]+; full log:')"
 printf '%s\n' "$err" | grep -Eq "$own" || exit 0
+# In a compound command the error belongs to the call that printed it: when the last call of the command is not a
+# plugin script and the last output line is not a plugin error line, a later call (gh, git, ...) is what failed.
+last_seg="$(printf '%s' "$ncmd" | sed -E 's/&&|\|\||;/\n/g' | grep -Ev '^[[:space:]]*$' | tail -n 1)"
+last_out="$(printf '%s\n' "$err" | grep -Ev '^[[:space:]]*$' | grep -Eiv 'exit code:? *[0-9]+[[:space:]]*$' | tail -n 1)"
+if ! is_plugin "$last_seg" && ! printf '%s\n' "$last_out" | grep -Eq "$own"; then exit 0; fi
 printf '%s\n' "$err" | grep -Eiq 'exit code:? *2[[:space:]]*$' && exit 0
-printf '%s\n' "$err" | grep -Eq '\((HTTP )?(404|422)\)' && exit 0
+printf '%s\n' "$err" | grep -Eq '\((HTTP )?(404|422)\)|HTTP (404|422)|Not Found|Could not resolve to an? (issue|Issue)' && exit 0
 
 cwd="$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)"
 [ -d "${cwd:-}" ] || cwd=.
@@ -93,7 +104,7 @@ jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg v "$version" --argjson ctx 
   ((.tool_input.command // "") | tostring) as $cmd
   | ((.error // .tool_response.stderr // .tool_response // "") | if type == "string" then . else tojson end) as $err
   | ($err | split("\n") | map(select(test("\\S"))) | .[-20:] | join("\n") | clean) as $tail
-  | ([$err | gsub("\r"; "") | split("\n")[] | select(test($own))] | last) as $own_line
+  | ([$err | gsub("\r"; "") | split("\n")[] | select(test($own) and (test("^\\s*quiet-run: exit [0-9]+; full log:") | not))] | last) as $own_line
   | {
       time: $t,
       version: $v,

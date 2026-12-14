@@ -66,6 +66,20 @@ optivem: search failed: Validation Failed (HTTP 422)'
 feed 'bash "$S/issue.sh" view nope' $'Exit code 2
 optivem: 'nope' is not an issue ref (owner/repo#N)'
 [ "$(lines)" = 2 ] && ok || no "unrelated failures are not logged ($(lines) lines)"
+# A gate or test run through quiet-run.sh, a 404 for an issue read, and a later call's error in a compound command are
+# not plugin errors (optivem/claude-skills#750).
+feed 'bash "$S/quiet-run.sh" --log /tmp/x.log -- bash scripts/tests/prework.test.sh' $'Exit code 1\nquiet-run: exit 1; full log: /tmp/x.log (9 lines)\nFAIL: a test'
+feed 'bash "$S/quiet-run.sh" --log /tmp/x.log -- false; bash "$S/sync.sh" .' $'Exit code 1\nquiet-run: exit 1; full log: /tmp/x.log (0 lines)'
+feed 'bash "$S/issue.sh" view bob/repo#999999' $'Exit code 1\noptivem: could not read bob/repo#999999\nGraphQL: Could not resolve to an issue or pull request with the number of 999999.'
+feed 'bash "$S/version.sh" read bob/repo#999999' $'Exit code 1\nversion.sh: HTTP 404: no such issue'
+feed 'bash "$S/brief.sh" commit-cmd . | head -3; gh issue view 1 --json nope' $'Exit code 1\noptivem: brief: no commit command set\nUnknown JSON field: "nope"'
+[ "$(lines)" = 2 ] && ok || no "gate, 404 and other-call failures are not logged ($(lines) lines)"
+# quiet-run's own failure is still logged, and so is a plugin script that fails last in a compound command.
+feed 'bash "$S/quiet-run.sh" --log /nodir/x.log -- true' $'Exit code 1\nquiet-run.sh: cannot write the log'
+feed 'git status; bash "$S/sync.sh" .' $'Exit code 1\noptivem: sync: pull failed'
+[ "$(lines)" = 4 ] && ok || no "quiet-run's own failure and a last plugin failure are logged ($(lines) lines)"
+# restore the log to its earlier two lines for the counts below
+head -n 2 "$log" > "$log.tmp" && mv "$log.tmp" "$log"
 
 # Same error twice groups into one entry.
 feed 'bash "/c/Users/bob/.claude/plugins/cache/claude-skills/optivem/2.12.1/scripts/board.sh"' \
