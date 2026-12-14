@@ -126,4 +126,23 @@ check "counts: nothing processed says so" '[ "$out" = "Status: nothing processed
 out="$(bash "$scripts/progress.sh" "$tmp/c0" --counts --queue-left 4)"
 check "counts: nothing processed, the queue left named" '[ "$out" = "Status: nothing processed · 4 left in the ready queue" ]'
 
+# A start or end that is not a number (`-`, empty) is unset, never epoch 0 (optivem/claude-skills#758): the time left
+# comes from the size estimates. #1 done with no start stays out of the measured mean; #2 running with no start: its
+# full 10m; #3 queued: 10m; plus the 15m tail = 35m.
+{ row "a" o/r#1 "One" sonnet small done - 1797000000 - abc
+  row "" o/r#2 "Two" sonnet small running - "" - ""
+  row "" o/r#3 "Three" sonnet small queued - - - ""; } >"$tmp/q1"
+out="$(bash "$scripts/progress.sh" "$tmp/q1" --now 1797001000)"
+check "no start (-): sane time left from the size estimates" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 1 of 3 done (33%), ~35m left, on pace"'
+check "no start (-): no elapsed time shown" 'grep -qx "|  | o/r#2 | Two | running |  |  |  |" <<<"$out" && grep -q -- "- o/r#2 Two (lane: a, sonnet), running 0m of ~10m" <<<"$out"'
+
+# A re-run with no fix commit (status rerun) is finished but never counted as closed (optivem/claude-skills#758).
+{ row "a" o/r#1 "One" sonnet small done 1000 1600 - abc
+  row "" o/r#2 "Two" sonnet small rerun 1600 1700 - ""
+  row "" o/r#3 "Three" sonnet small rerun 1700 1800 - ""; } >"$tmp/r1"
+out="$(bash "$scripts/progress.sh" "$tmp/r1" --counts)"
+check "counts: a rerun row is re-run and still open, not implemented and closed" '[ "$out" = "Status: 3 processed · 1 implemented and closed · 2 re-run, still open" ]'
+out="$(bash "$scripts/progress.sh" "$tmp/r1" --now 2000 --summary)"
+check "rerun rows are finished for the Verdict" '[ "$out" = "Progress · Verdict: finished, 3 of 3 done (100%)" ]'
+
 echo "progress.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

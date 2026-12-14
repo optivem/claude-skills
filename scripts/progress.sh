@@ -6,8 +6,10 @@
 #   The state file has one tab-separated row per ticket, in solve order, lanes grouped (lines starting with # are skipped):
 #     lane  ref  title  model  size  status  start  end  tokens  sha  [batch]
 #   lane: empty means the lane of the row above; size: small|medium|big (~10 / ~30 / ~90 min); status: queued|running|
-#   committed|done|blocked|stuck (committed: its local commit passed the gate and waits only for the clone's push;
-#   finished for the time left); start, end: epoch seconds from `date +%s` (empty until set), the ticket's own start;
+#   committed|done|rerun|blocked|stuck (committed: its local commit passed the gate and waits only for the clone's push;
+#   finished for the time left; rerun: finished with no fix commit, e.g. only a workflow re-run, so the ticket stays
+#   open, optivem/claude-skills#758); start, end: epoch seconds from `date +%s` (empty or `-` until set: a value that is
+#   not a number counts as unset, never as epoch 0, optivem/claude-skills#758), the ticket's own start;
 #   tokens: a number or `-`; sha: empty until committed; batch (optional, optivem/claude-skills#651): a number, empty
 #   means the batch of the row above (the first row: 1); lanes of one batch run in parallel, batches one after another.
 # Prints, in the Report format (stage prefix `Progress ·`):
@@ -29,14 +31,15 @@
 # --summary prints only the Verdict line: the session shows that line, the tracking issue the full report
 # (optivem/claude-skills#544). An empty state file prints `Progress · Verdict: no run in progress`.
 # --counts (optivem/claude-skills#728): the hand-back's status line, the run's counts in one line, a count of 0 left out:
-#   Status: <N> processed · <I> implemented and closed · <A> already done · <S> split-closed · <K> skipped · <B> blocked
+#   Status: <N> processed · <I> implemented and closed · <U> re-run, still open · <A> already done · <S> split-closed · <K> skipped · <B> blocked
 #           · <T> stuck · <R> left in the ready queue
 #   (nothing processed: `Status: nothing processed`, then ` · <R> left in the ready queue` when R is not 0). From the state
-#   file: done and committed rows are implemented and closed, blocked and stuck rows as named, a queued or running row is
+#   file: done and committed rows are implemented and closed, a rerun row is re-run and still open (never counted as
+#   closed), blocked and stuck rows as named, a queued or running row is
 #   left in the ready queue. A <list> is the run's own list (the skip list, the already-done and split-closed closes): refs
 #   separated by commas or spaces, or a bare count; a ref also in the state file counts once, under its list. --queue-left:
-#   the ready tickets the run did not take (e.g. past --top). processed = implemented + already done + split-closed +
-#   skipped + blocked + stuck.
+#   the ready tickets the run did not take (e.g. past --top). processed = implemented + re-run + already done +
+#   split-closed + skipped + blocked + stuck.
 # Exit codes: 0 ok, 1 the state file is malformed, 2 bad arguments.
 set -euo pipefail
 usage() { sed -n '4,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -65,20 +68,21 @@ if [ "$counts" -eq 1 ]; then
   refs() { [[ "$1" =~ ^[0-9]+$ ]] && return 0; tr ', ' '\n\n' <<<"$1" | sed '/^$/d' | sort -u; }
   cnt() { if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$1"; else refs "$1" | grep -c . || true; fi; }
   listed="$( { refs "$c_skip"; refs "$c_already"; refs "$c_split"; } | sort -u)"
-  read -r impl blk stk left <<<"$(tr -d '\r' <"$f" | awk -F'\t' -v listed="$listed" '
+  read -r impl blk stk left rer <<<"$(tr -d '\r' <"$f" | awk -F'\t' -v listed="$listed" '
     BEGIN { n = split(listed, l, "\n"); for (i = 1; i <= n; i++) if (l[i] != "") skip[l[i]] = 1 }
     /^#/ || /^[ \t]*$/ { next }
     NF < 10 { printf "optivem: progress.sh: line %d has %d fields, expected 10 or 11\n", NR, NF > "/dev/stderr"; bad = 1; exit 1 }
     ($2 in skip) { next }
     $6 == "done" || $6 == "committed" { im++ } $6 == "blocked" { b++ } $6 == "stuck" { s++ } $6 == "queued" || $6 == "running" { q++ }
-    END { if (!bad) print im + 0, b + 0, s + 0, q + 0 }')" || exit 1
+    $6 == "rerun" { r++ }
+    END { if (!bad) print im + 0, b + 0, s + 0, q + 0, r + 0 }')" || exit 1
   [ -n "${impl:-}" ] || exit 1
   ad="$(cnt "$c_already")" sc="$(cnt "$c_split")" sk="$(cnt "$c_skip")"
-  ql=$((left + c_qleft)); proc=$((impl + ad + sc + sk + blk + stk))
+  ql=$((left + c_qleft)); proc=$((impl + rer + ad + sc + sk + blk + stk))
   line=""
   add() { [ "$1" -eq 0 ] || line+="${line:+ · }$1 $2"; }
   if [ "$proc" -eq 0 ]; then line="nothing processed"; else
-    add "$proc" processed; add "$impl" "implemented and closed"; add "$ad" "already done"; add "$sc" split-closed
+    add "$proc" processed; add "$impl" "implemented and closed"; add "$rer" "re-run, still open"; add "$ad" "already done"; add "$sc" split-closed
     add "$sk" skipped; add "$blk" blocked; add "$stk" stuck
   fi
   add "$ql" "left in the ready queue"
@@ -95,19 +99,25 @@ function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
   bat[n] = ($11 ~ /^[0-9]+$/) ? $11 + 0 : (n == 1 ? 1 : bat[n - 1])
   tok[n] = $9; sz[n] = ($5 == "big" || $5 == "medium") ? $5 : "small"
   est = (sz[n] == "big" ? 90 : sz[n] == "medium" ? 30 : 10) * 60; esec[n] = est
+  # A start or end that is not a number (empty, `-`) is unset, never epoch 0 (optivem/claude-skills#758).
+  t0 = ($7 ~ /^[0-9]+$/) ? $7 : ""; t1 = ($8 ~ /^[0-9]+$/) ? $8 : ""
   # A ticket starts at its own start, or when the ticket before it in its lane ended, whichever is later.
-  s0 = $7
+  s0 = t0
   if (s0 != "" && (lane[n] in laneend) && laneend[lane[n]] > s0 + 0) s0 = laneend[lane[n]]
-  if (s0 != "") { el[n] = ($8 != "" ? $8 : now) - s0; if ($7 + 0 > last) last = $7 + 0 } else el[n] = ""
-  if ($8 != "") { if ($8 + 0 > last) last = $8 + 0; if ($8 + 0 > laneend[lane[n]]) laneend[lane[n]] = $8 + 0 }
-  if (st[n] == "done" || st[n] == "committed") {
+  if (s0 != "") { el[n] = (t1 != "" ? t1 : now) - s0; if (t0 + 0 > last) last = t0 + 0 } else el[n] = ""
+  if (t1 != "") { if (t1 + 0 > last) last = t1 + 0; if (t1 + 0 > laneend[lane[n]]) laneend[lane[n]] = t1 + 0 }
+  if (st[n] == "rerun") { done++ }
+  else if ((st[n] == "done" || st[n] == "committed") && el[n] != "") {
     done++; fin += el[n]; finest += est; szfin[sz[n]] += el[n]; szn[sz[n]]++
     if ($9 ~ /^[0-9]+$/) { dtok += $9; dn++ }
+  } else if (st[n] == "done" || st[n] == "committed") {
+    # Finished with no start: counted, but left out of the measured means and the pace.
+    done++; if ($9 ~ /^[0-9]+$/) { dtok += $9; dn++ }
   }
   if (st[n] == "queued" || st[n] == "running") left++
   if (st[n] == "running") { running++; if (est > maxrun) maxrun = est; if (el[n] != "" && el[n] > est) late = 1 }
   if ($9 ~ /^[0-9]+$/) toks += $9
-  if (st[n] != "done" && st[n] != "committed") notdone[lane[n]] = 1
+  if (st[n] != "done" && st[n] != "committed" && st[n] != "rerun") notdone[lane[n]] = 1
   cnt[lane[n]]++
 }
 END {
