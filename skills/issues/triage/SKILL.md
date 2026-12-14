@@ -1,7 +1,7 @@
 ---
 name: triage
 description: Sort the backlog - propose closing done, obsolete, duplicate issues (you approve each), set P0-P3, label decision/human tickets, review deferred ones. Run now and then or --unattended; /optivem:refine then readies the top ones. Takes --repo (several ok) or --workspace.
-argument-hint: "[--repo <name>... | --workspace] [--include-deferred] [--unattended]"
+argument-hint: "[<ref>... | --repo <name>... | --workspace] [--include-deferred] [--unattended]"
 disable-model-invocation: true
 ---
 
@@ -14,6 +14,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 ## Run
 
 **Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the scope.json repos (several: **Workspace mode** below), else the current repo; `--repo <name>` (repeatable) or `--workspace`, as **Workspace mode** says.
+
+**Named refs** (`#N` or `owner/repo#N`, optivem/claude-skills#802): the pass triages only those issues: run `bash "$S/expand-parent.sh" -C <clone dir> --report <ref>...` once; its ref lines are the triage set (a named parent stands for its open sub-issues, recursively, closed ones left out; a plain ticket unchanged), and step 1's list is cut to them (no triage-set anchor; a named ref is always read). Each `parent <ref>: <refs>` line goes in the report as *<parent> is a parent: triaged its sub-issues <refs>*; the parent itself is never classified, closed or moved (it closes when its last sub-issue closes, optivem/claude-skills#708). Exit 1 or 5: the refs as given, said under FYI.
 
 **Pull first** (every mode, `--unattended` and workspace mode included; [shared-rules.md](../shared-rules.md) → **Pull first**): before step 1 and before any issue or code is read, bring every clone in scope up to date as that rule says (workspace mode: every repo of its list, one sync per clone), so a ticket fixed by another computer's push is seen as done.
 

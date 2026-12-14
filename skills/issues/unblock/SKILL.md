@@ -1,7 +1,7 @@
 ---
 name: unblock
 description: Clear what the agent loops wait on, in one sitting - first the questions they wrote on tickets (recommended answer first), then the human tickets (actions only you can do), closing each on your yes. --pipelines first clears the red pipelines. --repo/--workspace.
-argument-hint: "[--pipelines] [--repo <owner/repo|path> | --workspace]"
+argument-hint: "[<ref>...] [--pipelines] [--repo <owner/repo|path> | --workspace]"
 disable-model-invocation: true
 ---
 
@@ -16,6 +16,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 ## Scope
 
 **Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the scope.json repos, else the current repo; `--repo <owner/repo|path>`, that repo; `--workspace`, every repo.
+
+**Named refs** (`#N` or `owner/repo#N`, optivem/claude-skills#802): the sitting covers only those tickets: run `bash "$S/expand-parent.sh" -C <clone dir> --report <ref>...` once; its ref lines are the tickets (a named parent stands for its open sub-issues, recursively, closed ones left out; a plain ticket unchanged), and steps 1 and 2 keep only the questions and `human` tickets among them. Each `parent <ref>: <refs>` line goes in the report as *<parent> is a parent: worked its sub-issues <refs>*; the parent itself is never answered, closed or moved (it closes when its last sub-issue closes, optivem/claude-skills#708). Exit 1 or 5: the refs as given, said under FYI.
 
 The user may stop at any point: every answer is written onto its ticket as it is given, so what is answered is kept; the report lists what is left. The run is recorded on a **run ticket** (last section): opened once the tickets are listed, each ticket commented and ticked, closed at the end, or left open when the run was stopped or failed.
 
