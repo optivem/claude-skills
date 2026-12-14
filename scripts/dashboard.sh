@@ -366,8 +366,8 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
    one: ((if ($wBad | length) > 0 then "\($wBad | length) of \($wAll) watchers failing" else "All \($wAll) watchers passing" end)
         + (if ($untracked | length) > 0 then "; \(plural($untracked | length; "red pipeline")) with no ticket" else "" end)
         + (if ($wBad | length) > 0 then "; \(plural($wBad | map(.repo) | unique | length; "repo")) not watched" else "" end)),
-   fix: (if ($wBad | length) > 0 then "<a href=\"\($wBad[0].url // "https://github.com/\($wBad[0].repo)/actions" | e)\">Open its last run</a>"
-         elif ($untracked | length) > 0 then cmd("/optivem:fix-pipelines") else null end),
+   fix: ([(if ($wBad | length) > 0 then "<a href=\"\($wBad[0].url // "https://github.com/\($wBad[0].repo)/actions" | e)\">Open its last run</a>" else empty end),
+          ($untracked[] | cmd("/optivem:create --priority P0 \(.url)"))] | if length == 0 then null else join(" · ") end),
    body: (if ($wBad | length) + ($untracked | length) == 0 then null else
      "<ul class=\"t\">" + ([$wBad[] | "<li>\(.repo | e): <a href=\"\(.url // "https://github.com/\(.repo)/actions" | e)\">\(.file | e).yml</a> "
          + (if .stale then "last ran \(ago(.at)) ago: not watched" elif .enabled then "failed its last run: not watched" else "is disabled, not watched: <code>gh workflow enable \(.file | e).yml -R \(.repo | e)</code>" end) + "</li>"] | join(""))

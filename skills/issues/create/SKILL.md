@@ -118,7 +118,7 @@ A failing CI run, a log or a stack trace is filed as a **Bug** straight away, wi
 
 1. **Evidence**: for a run link or id, `bash "$S/repo.sh" run-log <owner/repo> <run-id>` (the failing jobs and steps, then their log) for the first real error, not the noise after it. If it fails (auth, not found), pass its error on and stop. Read a log path; parse pasted text as-is.
 2. **Duplicates**: `bash "$S/issue.sh" search <owner/repo> --open <error keywords>`. If an open issue covers it, add the run link and error tail as a comment there instead.
-3. **File it** with the Bug body (run link, failing job and step, error tail), then set the type and run Phase 4.
+3. **File it** with the Bug body (run link, failing job and step, error tail), then set the type and run Phase 4. A failing pipeline run (a run URL or id) is filed at **P0** (the `P0` label, whatever `--priority` says) and titled `Pipeline red: <workflow name>`, the shape the repo's pipeline-bug watcher files, so the dashboard and `pipeline-bugs.sh` count it and the watcher comments on a repeat.
 4. Report the URL and ask: *"Filed <owner/repo>#<N>. Solve it now? (yes, recommended: the failure is fresh / no)"*. Yes → `/optivem:implement <owner/repo>#<N>`.
 
 ## Phase 4: Boards and dependencies (right after each create)

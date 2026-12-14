@@ -151,6 +151,7 @@ has "$p" 'missing stuck'
 has "$p" '1 of 2 watchers failing; 1 red pipeline with no ticket'
 has "$p" 'gh workflow enable pipeline-bug.yml -R o/web'
 has "$p" 'Open its last run'
+has "$p" '<code>/optivem:create --priority P0 https://github.com/o/web/actions/runs/211</code>'
 # 3 Trunk: CI red with its ticket api#6, Deploy red with none; every active pipeline is read (the retired readList no longer
 # narrows it, optivem/claude-skills#791: web's Other too), api skips _reuse and off.
 has "$p" '2 repos red, 1 of 2 red pipelines with a fix ticket'
