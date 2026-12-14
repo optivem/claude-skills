@@ -64,5 +64,11 @@ ok "unknown --repo fails" "$([ "$rc" -eq 1 ] && grep -q "no repo 'nope'" "$tmp/e
 case=usage; run --bogus
 ok "bad flag: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 
+# optivem/claude-skills#775: the repos file's source and list come from one workspace.sh call.
+case=one-workspace-call; mkdir -p "$tmp/wbin"; cp "$scripts/scope.sh" "$tmp/wbin/scope.sh"
+printf '#!/usr/bin/env bash\necho x >> "%s"\nexec bash "%s/workspace.sh" "$@"\n' "$tmp/wscalls" "$scripts" > "$tmp/wbin/workspace.sh"
+: > "$tmp/wscalls"; out="$(bash "$tmp/wbin/scope.sh" -C "$ws/alpha" 2>&1)"
+ok "scope.json resolve calls workspace.sh once (got $(grep -c x "$tmp/wscalls"))" "$([ "$(grep -c x "$tmp/wscalls")" -eq 1 ] && head -1 <<<"$out" | grep -q '^scope scope.json 3 '; echo $?)"
+
 echo "scope.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

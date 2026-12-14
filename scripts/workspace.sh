@@ -25,11 +25,13 @@ REPOS_FILE="${OPTIVEM_REPOS_FILE:-scope.json}"
 usage() { echo "Usage: workspace.sh [--root] [--code-workspace | --missing | --source | --scope | --generate-code-workspace] [--repo <x>]... [repo-dir]" >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
-root_only=false cw=false missing=false source=false scope=false gen=false want=()
+root_only=false cw=false missing=false source=false scope=false gen=false auto=false withmiss=false want=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --source) source=true; shift ;;
     --scope) scope=true; shift ;;
+    --auto) scope=true; auto=true; shift ;;
+    --with-missing) withmiss=true; shift ;;
     --generate-code-workspace) gen=true; shift ;;
     --root) root_only=true; shift ;;
     --code-workspace) cw=true; shift ;;
@@ -128,6 +130,13 @@ emit() {
 }
 
 if $scope; then
+  # --auto: one call for scope.sh (optivem/claude-skills#775): nothing when there is no repos file, else a first line
+  # `<repos file name> <path>` (as --source), then the --scope lines; with --with-missing the uncloned repos are
+  # `missing <name>` lines on stdout instead of the stderr warning.
+  if $auto; then
+    [ -n "$wj" ] || exit 0
+    echo "$REPOS_FILE $wj"
+  fi
   [ -n "$wj" ] || die "no $REPOS_FILE in $root; add one to the home repo ({\"repos\": [...]}) or do not use --scope"
   names="$(jq -r '.repos[]' "$wj" | tr -d '\r')" || die "cannot read $wj"
   while IFS= read -r n; do
@@ -136,6 +145,7 @@ if $scope; then
     if [ -e "$d/.git" ]; then
       $missing || emit "$d"
     elif $missing; then echo "$n"
+    elif $withmiss; then echo "missing $n"
     else echo "optivem: '$n' is listed in $wj but is not cloned in $root; clone it or remove it from the file" >&2
     fi
   done <<<"$names"

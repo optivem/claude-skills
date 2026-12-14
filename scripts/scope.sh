@@ -35,15 +35,13 @@ if [ "${#repos[@]}" -gt 0 ]; then
 elif $ws; then
   kind=workspace; list="$(bash "$here/workspace.sh" --code-workspace "$dir")"
 else
-  src="$(bash "$here/workspace.sh" --source "$dir")"
+  # One workspace.sh call for the source and the list (optivem/claude-skills#775).
+  auto="$(bash "$here/workspace.sh" --auto $([ "$miss" = true ] && echo --with-missing) "$dir")"
+  src="$(head -1 <<<"$auto")"
   if [ -n "$src" ]; then
-    kind=scope.json; extra=" ${src#* }"; if $miss; then
-      # The missing repos become `missing` lines below, so their stderr warnings are dropped; any other message passes on.
-      list="$(bash "$here/workspace.sh" --scope "$dir" 2> >(grep -v 'but is not cloned in' >&2))"
-      missing="$(bash "$here/workspace.sh" --scope --missing "$dir")"
-    else
-      list="$(bash "$here/workspace.sh" --scope "$dir")"
-    fi
+    kind=scope.json; extra=" ${src#* }"
+    list="$(tail -n +2 <<<"$auto" | grep -v '^missing ' || true)"
+    $miss && missing="$(tail -n +2 <<<"$auto" | sed -n 's/^missing //p')"
   else
     kind=current
     top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: '$dir' is not in a git repo" >&2; exit 1; }
