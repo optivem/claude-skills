@@ -138,7 +138,9 @@ if [ "$mode" = check ]; then
   if [ "$wl" = '[]' ]; then echo "stale unreadable (no workflow_run.workflows names in ${dest#"$top"/})"; exit 0; fi
   gone="$(jq -nc --argjson w "$wl" --argjson c "$list" '$w - $c')"
   new="$(jq -nc --argjson w "$wl" --argjson c "$list" '$c - $w')"
-  if [ "$gone" = '[]' ] && [ "$new" = '[]' ]; then echo ok; else echo "stale missing=$gone unwatched=$new"; fi
+  if [ "$gone" = '[]' ] && [ "$new" = '[]' ] && grep -q 'file-pipeline-bug' "$dest" && ! grep -q "git/ref/tags" "$dest"; then
+    echo "stale outdated (no tag-push condition: a failed tag-push pipeline files no Bug; rewrite it)"   # optivem/claude-skills#768
+  elif [ "$gone" = '[]' ] && [ "$new" = '[]' ]; then echo ok; else echo "stale missing=$gone unwatched=$new"; fi
   exit 0
 fi
 

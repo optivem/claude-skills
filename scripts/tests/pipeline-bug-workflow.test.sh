@@ -28,11 +28,16 @@ check "render: closes on the first green run (on-green: close-flaky)" 'grep -q "
 out="$(bash "$pbw" "$repo" 2>&1)"
 check "render: no project input and no board token (optivem/claude-skills#281)" '! grep -qE "project:|project-status:|project-token|PROJECT_TOKEN" <<<"$out" && ! grep -q "^warn intake:" <<<"$out"'
 
+check "render: a tag-push run files a Bug, a feature-branch push does not (optivem/claude-skills#768)" 'grep -q "workflow_run.event == .push." <<<"$out" && grep -q "git/ref/tags/\$HEAD" <<<"$out" && grep -q "if: steps.scope.outputs.file == .true." <<<"$out" && grep -q "head_branch == github.event.repository.default_branch" <<<"$out"'
 out="$(bash "$pbw" --check "$repo" 2>&1)"
 check "check: missing" '[ "$out" = missing ]'
 bash "$pbw" --write "$repo" 2>/dev/null
 out="$(bash "$pbw" --check "$repo" 2>&1)"
 check "check: ok after --write" '[ "$out" = ok ]'
+grep -v 'git/ref/tags' "$w/pipeline-bug.yml" > "$tmp/old.yml" && cp "$tmp/old.yml" "$w/pipeline-bug.yml"
+out="$(bash "$pbw" --check "$repo" 2>&1)"
+check "check: a caller with no tag-push condition is stale outdated (#768)" 'grep -q "^stale outdated" <<<"$out"'
+bash "$pbw" --write "$repo" 2>/dev/null
 printf 'name: Build and test\non: push\n' > "$w/ci.yml"
 out="$(bash "$pbw" --check "$repo" 2>&1)"
 check "check: a rename is stale" '[ "$out" = "stale missing=[\"Build\"] unwatched=[\"Build and test\"]" ]'
