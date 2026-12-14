@@ -131,7 +131,14 @@ has "$p" '<h1>Optivem Flow</h1>'
 has "$p" '<title>Optivem Flow · 3 checks red</title>'
 has "$p" '2 repos by --repo · <span id="built" data-gen="2026-12-10 12:00">built 2026-12-10 12:00</span>'
 has "$p" 'href="https://github.com/o/api/actions/workflows/dashboard.yml" target="_blank" rel="noopener">Refresh now'
-has "$p" 'Waiting for the new build'
+has "$p" 'Running on GitHub'
+has "$p" 'Queued on GitHub'
+has "$p" 'x.status==="in_progress"'
+has "$p" 'url:x.html_url'
+has "$p" 'function nap(){return typeof st==="object"&&st?20000:5000}'
+# Refresh now sits in the sub line, after the built age, not in the header.
+has "$p" '</span> · <a id="refresh"'
+hasnt "$p" '<header><h1>Optivem Flow</h1><a'
 has "$p" '<progress id="prog" hidden'
 has "$p" 'fetch("data.json"'
 # Narrow screens (optivem/claude-skills#782): each check row stacks in one column, details lose their indent, wide tables scroll inside.
@@ -141,7 +148,7 @@ has "$p" '.chk>summary,.chk>div:not(.det){grid-template-columns:minmax(0,1fr);ga
 # run created after the click; no run, a finished run or an API error shows no bar.
 has "$p" 'data-track="o/api"'
 has "$p" '"https://api.github.com/repos/"+tr+"/actions/workflows/dashboard.yml/runs?per_page=5"'
-has "$p" 'The build has not started yet: click Run workflow on GitHub'
+has "$p" 'Waiting for the run to show up on GitHub (click Run workflow if you haven\u0027t)'
 has "$p" 'Cannot see the build status on GitHub'
 has "$p" 'Date.parse(x.run_started_at||x.created_at)'
 # 1 Setup: api has no watcher, web's watcher misses Deploy and web lacks the stuck label.
