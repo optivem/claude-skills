@@ -22,6 +22,8 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 - `nothing to fix: ...`: print that line (with any `monitor` line) as the whole report and stop.
 - Exit 1: a repo could not be read: under **Needs your attention**, never counted as green; go on with the others.
 
+**Show the list first** (optivem/claude-skills#794): before step 2, show the user every red pipeline as one table, in the order step 3 will fix them (open Bugs oldest first, then the untracked ones as they will be filed): repo, workflow, Bug ref (or *untracked*), run link. Under it, any `monitor` line and any repo that could not be read. Then go on without waiting.
+
 ## 2. File the missing Bugs
 
 Each `red ... untracked` line becomes a pipeline Bug first, without asking: follow [../create/SKILL.md](../create/SKILL.md) → **Failures**, steps 1 to 3, with the run URL from the line, the title `Pipeline red: <workflow name>` (the caller's, so it comments and closes as for its own) and the label `P0`; step 4 is skipped (it is being solved now). A failed create goes under **Needs your attention**; that pipeline stays red.
