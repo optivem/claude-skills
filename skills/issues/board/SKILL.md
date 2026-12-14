@@ -1,7 +1,7 @@
 ---
 name: board
 description: Show where the work stands, read-only - tickets per status, red pipelines, what waits on the user. --run <id|url> reports one pipeline run. --repo/--workspace.
-argument-hint: "[--repo <owner/repo|path>... | --workspace] [--run <run-id|url>]"
+argument-hint: "[--repo <owner/repo|path>... | --workspace] [--run <run-id|url>] [--epics]"
 ---
 
 A short, read-only picture of where the work stands: open tickets per status, red pipelines, and what is waiting on the user. It changes nothing on GitHub (no claims, moves, comments, labels or filed issues; `--audit` is the one exception, see Rules); its only write is the shared **Scope** step's pull of each clone; to fix what it shows, run `/optivem:implement` (red pipelines first). Plugin gaps are proposed as improvement tickets and filed on the user's yes (shared rules, **Plugin gaps**).
@@ -16,6 +16,7 @@ The Optivem Flow page, a static HTML page of ten checks and the ticket counts, w
 
 - **Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the scope.json repos, else the current repo; `--repo <owner/repo|path>` (repeatable); `--workspace`, every repo. What differs: pass the scope on to `status.sh` by kind (`current` → no flag); with `--workspace`, a repo with no open issues and green pipelines gets one line.
 - **`--run <run-id|url>`**: only that pipeline run, in the shared run-report format (optivem/claude-skills#467): `bash "$S/run-report.sh" <owner/repo> <run-id>` (the repo from the URL, else the scope's first repo) prints it ready to show: the run link, the tested commit with the ticket refs it names, the state, start, last activity (or end) and elapsed time, the tokens of the implement run behind the commit when there was one, and the jobs grouped by status in one table (✅ success, ⏳ in progress with their start window or queued, ❌ failed). A red run prints only its failed jobs with the first real error, no table. Show its output as it is and stop; skip the steps below. Any other skill that reports a single pipeline run uses this script, not its own format.
+- **`--epics`** (optivem/claude-skills#804): the roadmap, a read-only list of the open `epic`-labelled issues instead of the status picture: `bash "$S/board.sh" epics <owner/repo>...` over the scope's repos (`--json` for the data), already ordered by priority label, then oldest. Show each line as it is: the ref, priority and title, then progress (`closed / total done`), how many sub-issues are `ready`, `in progress` and `blocked`; an epic with no sub-issues reads `0 / 0, not split yet`. No epics: say so in one line. Show it and stop; skip the steps below.
 - **`--audit`**: moved to `/optivem:audit` (optivem/claude-skills#562): say so in one line, *"The audit is now `/optivem:audit` (features and tokens; `--features` for this one)"*, and stop.
 
 ## 1. Count

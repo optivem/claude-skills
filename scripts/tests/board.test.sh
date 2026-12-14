@@ -120,6 +120,12 @@ b find >/dev/null 2>&1; ok "find is gone (usage)" "$([ $? -eq 2 ]; echo $?)"
 # epics (optivem/claude-skills#803, #804): an epic is never workable; board epics is the roadmap.
 out="$(b list 'in review' --json 2>/dev/null)"
 ok "epic: labelled epic (any case) is workable false" "$(jq -e -s 'length == 2 and all(.workable == false)' <<<"$out" >/dev/null; echo $?)"
+out="$(b epics 2>"$tmp/err")"; rc=$?
+ok "epics: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "epics: by priority; an unsplit epic reads 0 / 0, not split yet" "$([ "$(head -1 <<<"$out")" = 'o/r#31 P0 Epic not split | 0 / 0, not split yet' ]; echo $?)"
+ok "epics: progress, ready, in progress and blocked counts" "$([ "$(sed -n 2p <<<"$out")" = 'o/r#30 P1 Epic with work | 1 / 4 done | 1 ready | 1 in progress | 1 blocked' ] && [ "$(wc -l <<<"$out")" -eq 2 ]; echo $?)"
+out="$(b epics o/r --json 2>&1)"
+ok "epics --json: one object per epic with counts" "$(jq -e -s 'length == 2 and .[1].ref == "o/r#30" and .[1].ready == 1 and .[1].in_progress == 1 and .[1].blocked == 1 and .[1].total == 4 and .[0].total == 0' <<<"$out" >/dev/null; echo $?)"
 
 echo "board: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

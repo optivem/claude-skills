@@ -36,7 +36,7 @@ Work is run by Kanban/TPS flow: keep work in progress low (optivem/claude-skills
 
 ## Epics
 
-An **epic** is an issue labelled `epic` (a label, since issue types are org-only and the marker must work in every repo; optivem/claude-skills#803): a roadmap-level capability with the usual `P0`-`P3` priority label. It is never worked directly: it is never a refine or implement candidate itself (`workable: false` in `board.sh list --json` and `priority.sh open-list`, like `deferred`), and naming it works its open sub-issues. It closes when its last sub-issue closes. A parent that refine split from a big ticket is not an epic unless it is labelled. `/optivem:create --epic` files one (creating the label when the repo lacks it).
+An **epic** is an issue labelled `epic` (a label, since issue types are org-only and the marker must work in every repo; optivem/claude-skills#803): a roadmap-level capability with the usual `P0`-`P3` priority label. It is never worked directly: it is never a refine or implement candidate itself (`workable: false` in `board.sh list --json` and `priority.sh open-list`, like `deferred`), and naming it works its open sub-issues. It closes when its last sub-issue closes. A parent that refine split from a big ticket is not an epic unless it is labelled. `/optivem:create --epic` files one (creating the label when the repo lacks it); `/optivem:board --epics` is the roadmap of the open epics with their progress (`board.sh epics`).
 
 ## Defaults, not questions
 

@@ -21,6 +21,13 @@
 #                             Todo or no status (optivem/claude-skills#708: a parent follows its children), up the chain;
 #                             prints `parent <owner/repo#N> In progress` for it
 #   get <issue>               print the issue's status name (empty line: none set)
+#   epics [<owner/repo>...] [--json]
+#                             the open `epic`-labelled issues (optivem/claude-skills#804) of the repos given (default: the
+#                             current repo), by priority label, then oldest, across all of them: one line each:
+#                             <owner/repo#N> <P> <title> | <closed> / <total> done | <ready> ready | <inProgress> in progress | <blocked> blocked
+#                             (an epic with no sub-issues: `0 / 0, not split yet`); --json: one object per line {ref, number,
+#                             title, priority, created_at, total, closed, ready, in_progress, blocked}; ready = open sub-issues
+#                             in Todo that are not blocked, blocked = open sub-issues with an open blocker
 #   position <issue> [after]  a no-op (statuses have no rank: the order is priority label, then oldest); exit 0
 #
 # <status> is a role key or a native status name (any case): backlog = Backlog, ready = Todo (refined and selected for
@@ -35,7 +42,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 dir=. slug=
@@ -54,13 +61,14 @@ for a in "$@"; do if [ "$a" = --json ]; then json=1; else args+=("$a"); fi; done
 set -- ${args[@]+"${args[@]}"}
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
-[ "$json" -eq 0 ] || [ "$cmd" = list ] || usage
+[ "$json" -eq 0 ] || [ "$cmd" = list ] || [ "$cmd" = epics ] || usage
 case "$cmd:$#" in
-  list:1|move:2|get:1|position:1|position:2) ;;
+  list:1|move:2|get:1|position:1|position:2|epics:*) ;;
   *) usage ;;
 esac
 
-if [ -z "$slug" ]; then
+if [ "$cmd" = epics ]; then epic_repos=("$@"); [ $# -gt 0 ] || epic_repos=(""); fi
+if [ -z "$slug" ] && { [ "$cmd" != epics ] || [ $# -eq 0 ]; }; then
   slug="$(repo_of "$dir")" \
     || die "could not resolve the GitHub repo of '$dir' (run it in a clone, or pass -R owner/repo)"
 fi
@@ -83,6 +91,34 @@ issue_of() {
 }
 
 case "$cmd" in
+  epics)
+    rows=""
+    for r in "${epic_repos[@]}"; do
+      [ -n "$r" ] || r="$slug"
+      epics="$(ghs api "${status_api[@]}" -X GET --paginate "repos/$r/issues" -f state=open -f labels=epic -f per_page=100 \
+        --jq '.[] | select(.pull_request | not) | select([.labels[].name | ascii_downcase] | index(["epic"])) | {number, title, created_at,
+              total: (.sub_issues_summary.total // 0), closed: (.sub_issues_summary.completed // 0),
+              priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
+        || die "could not list the open epics of $r"
+      epics="$(jqr -c . <<<"$epics")"
+      while IFS= read -r e; do
+        [ -n "$e" ] || continue
+        n="$(jqr -r .number <<<"$e")"
+        # The open sub-issues with their status and open-blocker flag: ready, in progress and blocked counts.
+        subs="$(ghs api "${status_api[@]}" -X GET --paginate "repos/$r/issues/$n/sub_issues" -f per_page=100 \
+          --jq '.[] | select(.state == "open") | {status: (.status.name // ""), blocked: ((.issue_dependencies_summary.blocked_by // 0) > 0)}')" \
+          || die "could not read the sub-issues of $r#$n"
+        counts="$(jqr -c -s '{ready: (map(select((.status | ascii_downcase) == "todo" and (.blocked | not))) | length),
+            in_progress: (map(select((.status | ascii_downcase) == "in progress")) | length),
+            blocked: (map(select(.blocked)) | length)}' <<<"${subs:-}")" || die "could not count the sub-issues of $r#$n"
+        rows+="$(jqr -c --arg r "$r" --argjson c "$counts" '. + $c + {ref: "\($r)#\(.number)"}' <<<"$e")"$'\n'
+      done <<<"$epics"
+    done
+    [ -z "$rows" ] || jqr -r -s --argjson j "$json" 'sort_by([.priority, .created_at]) | .[]
+      | if $j == 1 then tojson
+        else "\(.ref) \(.priority) \(.title) | " + (if .total == 0 then "0 / 0, not split yet"
+          else "\(.closed) / \(.total) done | \(.ready) ready | \(.in_progress) in progress | \(.blocked) blocked" end) end' <<<"$rows"
+    ;;
   list)
     intake=0
     if [ "$1" = intake ]; then intake=1; name=Backlog; else name="$(status_of "$1")"; fi
