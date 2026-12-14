@@ -306,16 +306,17 @@ def tick: {ref: "\(.repo | short)#\(.n)", url: iss(.repo; .n), title, note: ago(
 def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">\(.ref | e)</a> \(.title | e)<span class=\"age\(if .over then " over" else "" end)\">\(.note // "" | e)</span></li>"] | join("")) + "</ul>";
 . as $d
 | [$d.repos[] | . as $r | .issues[] | select(.run | not) | . + {repo: $r.repo}] as $tk
-# The derived `blocked` sub-status (optivem/claude-skills#743, the chain rule of #733): a ticket waits on a blocker that is
-# not Ready or In progress, or is a decision, spike or human ticket, or is outside the repos read; a ticket whose blockers
-# all chain is not blocked. waitsOn: `ready` when every blocker is Ready or In progress, else `unrefined`.
+# The derived `blocked` sub-status: the shared blocker-kind rule (scripts/blocker-kind.sh, optivem/claude-skills#811)
+# over the open blockers, with their statuses from the tickets read. blockKind: needs-you, needs-refining (also a blocked
+# ticket whose blockers could not be read), queue-wait (every blocker Ready or In progress: not blocked) or live-check
+# (only live checks: never blocks). chainBlocked: the ticket is held (needs-you or needs-refining).
 | ($tk | map({key: "\(.repo)#\(.n)", value: .}) | from_entries) as $byRef
-| ($tk | map(if .blocked | not then . + {chainBlocked: false, waitsOn: null}
-    elif (.blockers // []) | length == 0 then . + {chainBlocked: true, waitsOn: "unrefined"}
-    else . + ([.blockers[] | . as $b | $byRef[$b.ref] as $x | (if $x then ($x.status // "" | ascii_downcase) else null end) as $s
-        | {rd: ($s != null and ($s | IN("todo", "in progress"))),
-           hold: ($x == null or (($s // "") | IN("todo", "in progress") | not) or any(($b.labels + ($x.labels // []))[]; IN("decision", "spike", "human")))}]
-      | {chainBlocked: any(.[]; .hold), waitsOn: (if all(.[]; .rd) then "ready" else "unrefined" end)}) end)) as $tk
+| ($tk | map(if .blocked | not then . + {blockKind: null}
+    elif (.blockers // []) | length == 0 then . + {blockKind: "needs-refining"}
+    else . + {blockKind: ([.blockers[] | . as $b | $byRef[$b.ref] as $x
+        | {status: (if $x then $x.status else null end), labels: (($b.labels // []) + ($x.labels // [])), stuck: ($x.stuck // false)}]
+      | ticket_block_kind)} end)
+  | map(. + {chainBlocked: ((.blockKind // "none") | blocks_kind), liveCheck: ((.labels // []) | index("live-check") != null)})) as $tk
 # How long a stuck ticket has been stuck (optivem/claude-skills#717): since its last Stuck: / Not refined: comment, else its
 # last update; `over` past the stuckFlagHours setting.
 | ($d.stuckHours // 4) as $sh
@@ -338,15 +339,20 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
 | ($red | map(select(.ticket == null))) as $untracked
 | ($d.runs | map(select(hours(.updated) > $d.runStaleHours))) as $staleRuns
 | ($prog | map(select(hours(.updated) > $d.ipStaleHours))) as $staleIp
-| ($tk | map(select((.deferred | not) and (.decision or .human or (st == "in review") or .stuck)))) as $onYou
+# A live-check ticket (optivem/claude-skills#811) is never on you nor blocked: it has its own grey line.
+| ($tk | map(select((.deferred | not) and (.liveCheck | not) and (.decision or .human or (st == "in review") or .stuck)))) as $onYou
 | ($onYou | map(select(.stuck))) as $wStuck
 | ($wStuck | map(select(.over))) as $wOver
 | ($onYou | map(select(.decision or .human or (st == "in review")))) as $wAsk
-# Blocked lists each ticket once (optivem/claude-skills#799): on you, or on another ticket whose blocker is not done.
-| ($tk | map(select(.blocked and (. as $x | $onYou | any(.repo == $x.repo and .n == $x.n) | not)))) as $onOther
+# Blocked lists each ticket once (optivem/claude-skills#799): on you, or on another ticket that needs you or refining
+# (optivem/claude-skills#811); a queue wait (blocker Ready or In progress) and the live checks are grey lines, not Blocked.
+| ($tk | map(select(.blocked and (.liveCheck | not) and (. as $x | $onYou | any(.repo == $x.repo and .n == $x.n) | not)))) as $behind
+| ($behind | map(select(.chainBlocked))) as $onOther
+| ($behind | map(select(.blockKind == "queue-wait"))) as $queue
+| ($tk | map(select(.liveCheck and (.deferred | not)))) as $live
 # A P0 ticket that waits on the user (optivem/claude-skills#766): human, stuck or decision, or a Pipeline red: Bug blocked by a human ticket.
 | ($tk | map(select((.deferred | not) and (.labels | index("p0") != null)
-    and (.decision or .human or .stuck or (.pipelineRed and any((.blockers // [])[]; (.labels // []) | index("human") != null)))))) as $wP0
+    and (.liveCheck | not) and (.decision or .human or .stuck or (.pipelineRed and .blockKind == "needs-you"))))) as $wP0
 | ($tk | map(select(.deferred and (.notBefore == null or ((.notBefore | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) and .notBefore <= ($now[:10])))))) as $due
 | [
   {nm: "Setup", s: (if ($setupBad | length) + ($readBad | length) > 0 then "red" else "green" end),
@@ -384,17 +390,20 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
         + if ($onYou | length) + ($onOther | length) == 0 then "Nothing blocked"
          else "\(plural($onYou | length + ($onOther | length); "ticket")): on you \($onYou | length) (\($onYou | map(select(.decision)) | length) decision, \($onYou | map(select(.human and (.decision | not))) | length) human, \($onYou | map(select((st == "in review") and (.decision | not) and (.human | not))) | length) review, \($onYou | map(select(.stuck and (.decision | not) and (.human | not) and (st != "in review"))) | length) stuck"
            + (if ($wOver | length) > 0 then ", \($wOver | length) over \($sh) h" else "" end)
-           + "); on another ticket \($onOther | length) (\($onOther | map(select(.waitsOn == "ready")) | length) waiting on a Ready ticket, \($onOther | map(select(.waitsOn != "ready")) | length) waiting on an unrefined ticket)" end),
+           + "); on another ticket \($onOther | length) (\($onOther | map(select(.blockKind == "needs-you")) | length) waiting on a ticket that needs you, \($onOther | map(select(.blockKind != "needs-you")) | length) waiting on an unrefined ticket)" end),
    fix: (if ($wP0 | length) > 0 then cmd("/optivem:fix-pipelines")
-         else ([if ($onYou | length) > 0 then cmd("/optivem:unblock") else empty end,
-                if ($onOther | any(.waitsOn != "ready")) then cmd("/optivem:refine") else empty end,
-                if ($onOther | any(.waitsOn == "ready")) then cmd("/optivem:implement") else empty end] | if length == 0 then null else join(" · ") end) end),
+         else ([if ($onYou | length) > 0 or ($onOther | any(.blockKind == "needs-you")) then cmd("/optivem:unblock") else empty end,
+                if ($onOther | any(.blockKind != "needs-you")) then cmd("/optivem:refine") else empty end] | if length == 0 then null else join(" · ") end) end),
+   info: [(if ($queue | length) > 0 then {one: "\(plural($queue | length; "ticket")) waiting on the queue (a Ready or In progress ticket): nothing to do", fix: cmd("/optivem:implement"),
+             body: tlist([$queue | sort_by(.updated)[] | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "waiting on a Ready ticket\(if $by != "" then " (\($by))" else "" end) · \(.note)"])} else empty end),
+          (if ($live | length) > 0 then {one: "\(plural($live | length; "live check")) to verify", fix: cmd("/optivem:unblock"),
+             body: tlist([$live | sort_by(.updated)[] | tick])} else empty end)],
    body: (if ($onYou | length) + ($onOther | length) == 0 then null else
      (if ($onYou | length) > 0 then "<p><b>On you</b></p>" + tlist(
        [$wOver | sort_by(.since)[], ($wStuck | map(select(.over | not)) | sort_by(.since)[]) | . as $x | tick
          | .note = "stuck \(ago($x.since)) · /optivem:refine \($x.repo)#\($x.n)" | .over = $x.over]
        + [$onYou | map(select(.stuck | not)) | sort_by(.updated)[] | tick]) else "" end)
-     + (if ($onOther | length) > 0 then "<p><b>On another ticket</b></p>" + tlist([$onOther | sort_by(.updated)[] | (if .waitsOn == "ready" then "waiting on a Ready ticket" else "waiting on an unrefined ticket" end) as $k
+     + (if ($onOther | length) > 0 then "<p><b>On another ticket</b></p>" + tlist([$onOther | sort_by(.updated)[] | (if .blockKind == "needs-you" then "waiting on a ticket that needs you" else "waiting on an unrefined ticket" end) as $k
        | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "\($k)\(if $by != "" then " (\($by))" else "" end) · \(.note)"]) else "" end) end)},
   {nm: "Stale", s: (if ($staleRuns | length) + ($staleIp | length) > 0 then "yellow" else "green" end),
    one: ((if ($staleRuns | length) + ($staleIp | length) == 0 then "No run or ticket idle"
@@ -465,6 +474,7 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:60
 .flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.col{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
 .col .v{font-size:26px;font-weight:700}.col .l{font-weight:600}.col .s{color:var(--mut);font-size:12px;margin-top:4px}
 .sb{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line);margin-top:8px}
+.gdot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px;background:var(--mut)}.one.info{color:var(--mut)}
 .plain{background:#5fd39a}.deferred{background:#8fa0bf}.dh{background:#ffc04d}.stuck{background:#ff5c95}.blocked{background:#b18cf2}
 .key{display:flex;flex-wrap:wrap;gap:14px;color:var(--mut);font-size:13px;margin:8px 0}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
 footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{cursor:pointer}.calls pre{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:420px;overflow:auto}
@@ -498,7 +508,9 @@ function go(){localStorage.setItem(k,Date.now());st=null;check();bar();if(!iv)iv
 + ([$checks | to_entries[] | .key as $i | .value as $c
    | "<span class=\"num\">\($i + 1)</span><span class=\"nm\"><i class=\"dot \($c.s)\"></i>\($c.nm | e)</span><span class=\"one\">\($c.one | e)\(if $c.body then " <span class=\"more\">· details ▸</span>" else "" end)</span><span>\($c.fix // "")</span>" as $row
    | if $c.body then "<details class=\"chk\"><summary>\($row)</summary><div class=\"det\">\($c.body)</div></details>"
-     else "<div class=\"chk\"><div>\($row)</div></div>" end] | join(""))
+     else "<div class=\"chk\"><div>\($row)</div></div>" end
+   | . + ([($c.info // [])[] | "<span class=\"num\"></span><span class=\"nm\"></span><span class=\"one info\"><i class=\"gdot\"></i>\(.one | e) <span class=\"more\">· details ▸</span></span><span>\(.fix // "")</span>" as $ir
+       | "<details class=\"chk\"><summary>\($ir)</summary><div class=\"det\">\(.body)</div></details>"] | join(""))] | join(""))
 + "<h2>Ticket counts</h2><div class=\"flow\">"
 + ([$cols[] | .[0] as $nm | bar(.[1]) as $b | .[2] as $why
    | "<div class=\"col\"><div class=\"v\">\($b.n)</div><div class=\"l\">\($nm | e)</div><div class=\"sb\">"
@@ -534,7 +546,11 @@ function go(){localStorage.setItem(k,Date.now());st=null;check();bar();if(!iv)iv
    | group_by(.) | map("<tr><td>\(.[0] | e)</td><td>\(length)</td></tr>") | join(""))
 + "</table><pre>" + ([$d.callList[] | "\(.at)  \(if .ok then "ok  " else "FAIL" end)  \(.path)"] | join("\n") | e) + "</pre></details></footer>
 </main></body></html>"'
+render="$(bash "$here/blocker-kind.sh" jq)$render"  # the shared blocker-kind rule (optivem/claude-skills#811)
 render_checks="${render%%] as \$checks*}] as \$checks | (\$checks | map({(.nm): {s: .s, one: .one}}) | add)"
+# The filters go to jq as files: as arguments they pass the Windows command-line limit (about 32 KB).
+printf '%s' "$render" >"$work/render.jq" && printf '%s' "$render_checks" >"$work/render-checks.jq" \
+  || { echo "optivem: dashboard: could not write the renderer" >&2; exit 1; }
 mkdir -p "$(dirname "$out")" 2>/dev/null
 # The previous build's states are read before checks.json is overwritten (--previous may name that very file).
 prev="" prev_note="" src="$previous"
@@ -548,12 +564,12 @@ if [ -n "$src" ] && [ -z "$from" ]; then  # a re-render sends no notification, s
   else prev_note="no previous states at $src"; fi
   if [ -n "$prev" ] && ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$prev"; then prev=""; prev_note="the previous states are not a checks.json ($src)"; fi
 fi
-if ! jq -r --arg now "$now" "$render" <<<"$data" | tr -d '\r' >"$out" || [ ! -s "$out" ]; then
+if ! jq -r --arg now "$now" -f "$work/render.jq" <<<"$data" | tr -d '\r' >"$out" || [ ! -s "$out" ]; then
   echo "optivem: dashboard: could not write $out" >&2; exit 1
 fi
 { cat "$calls"; cat "$calls.note" 2>/dev/null || true; } >"$(dirname "$out")/calls.log" \
   || { echo "optivem: dashboard: could not write calls.log next to $out" >&2; exit 1; }
-checks_now="$(jq -c --arg now "$now" "$render_checks" <<<"$data" | tr -d '\r')" && [ -n "$checks_now" ] \
+checks_now="$(jq -c --arg now "$now" -f "$work/render-checks.jq" <<<"$data" | tr -d '\r')" && [ -n "$checks_now" ] \
   && printf '%s\n' "$checks_now" >"$(dirname "$out")/checks.json" \
   || { echo "optivem: dashboard: could not write checks.json next to $out" >&2; exit 1; }
 notify_bad=0

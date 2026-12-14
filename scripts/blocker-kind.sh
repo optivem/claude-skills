@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# The one blocker-kind rule (optivem/claude-skills#811, decided on #785): what an open blocked-by link means, for the
+# dashboard and every gate (board, refine's Ready rule, implement's blocked check), so they never disagree.
+# Usage: blocker-kind.sh link [<json>]     one kind per blocker: a JSON object or array, as the argument or on stdin
+#        blocker-kind.sh ticket [<json>]   one kind for a ticket from the JSON array of its blockers
+#        blocker-kind.sh jq                print the jq definitions (blocker_kind, ticket_block_kind) for a caller's filter
+# A blocker is an object: status (the blocker's status name, "Backlog", "Todo"/"Ready", "In progress", ...; null or
+#   missing: no status or outside the repos read), labels (names or {name} objects), optional stuck (bool), outside
+#   (bool: in a repo outside the caller's run scope), state (a closed one is "closed" and never counts) and title (a
+#   "Decide:" title is a decision).
+# The kinds of one link, first match wins:
+#   live-check      a `live-check` blocker: the code shipped, only a person's check is left; it never blocks
+#   needs-you       a `human` or `decision` blocker, or a stuck one: the user acts next (/optivem:unblock)
+#   queue-wait      a blocker that is Ready or In progress (or In review): nobody acts, implement clears it; not blocked
+#   needs-refining  a blocker in Backlog, with no status, outside the repos read or the run's scope, or a `spike` (its
+#                   findings refine the ticket it blocks, whatever its status): /optivem:refine
+# A ticket's kind: needs-you if any link is, else needs-refining, else queue-wait, else live-check; none with no open
+# link. Only needs-you and needs-refining block (hold a ticket out of Ready, count as Blocked).
+# Exit codes: 0 printed, 2 bad arguments or JSON.
+set -uo pipefail
+
+defs='
+def blocker_kind:
+  ((.labels // []) | map(if type == "object" then (.name // "") else . end | ascii_downcase)) as $l
+  | ((.status // "") | if type == "object" then (.name // "") else . end | ascii_downcase) as $s
+  | if ((.state // "open") | ascii_downcase) == "closed" then "closed"
+    elif $l | index("live-check") then "live-check"
+    elif any($l[]; IN("human", "decision", "discussion", "stuck")) or (.stuck // false) or ((.title // "") | test("^Decide:"; "i")) then "needs-you"
+    elif any($l[]; . == "spike") or (.outside // false) then "needs-refining"
+    elif $s | IN("todo", "ready", "in progress", "in review") then "queue-wait"
+    else "needs-refining" end;
+def ticket_block_kind:
+  [.[] | blocker_kind] as $k
+  | if $k | index("needs-you") then "needs-you" elif $k | index("needs-refining") then "needs-refining"
+    elif $k | index("queue-wait") then "queue-wait" elif $k | index("live-check") then "live-check" else "none" end;
+def blocks_kind: IN("needs-you", "needs-refining");
+'
+
+usage() { sed -n '4,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+input() { if [ -n "${1:-}" ]; then printf '%s' "$1"; else cat; fi; }
+
+case "${1:-}" in
+  jq) printf '%s\n' "$defs" ;;
+  link) input "${2:-}" | jq -r "$defs"' if type == "array" then .[] else . end | blocker_kind' 2>/dev/null | tr -d '\r' \
+          || { echo "optivem: blocker-kind: not a blocker object or array" >&2; exit 2; } ;;
+  ticket) input "${2:-}" | jq -r "$defs"' if type == "array" then ticket_block_kind else error("not an array") end' 2>/dev/null | tr -d '\r' \
+          || { echo "optivem: blocker-kind: not an array of blockers" >&2; exit 2; } ;;
+  *) usage ;;
+esac

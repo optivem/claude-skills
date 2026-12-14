@@ -119,7 +119,7 @@ echo '[{"body":"In run o/api#50"}]' > "$STUB/comments.21.json"
 echo '[{"body":"Not refined: no Done when","created_at":"2026-12-10T06:00:00Z"},{"body":"ok","created_at":"2026-12-10T11:00:00Z"}]' > "$STUB/comments.2.json"
 echo '[{"number":51,"title":"Refine run 2026-12-08","repository_url":"https://api.github.com/repos/o/api"},{"number":52,"title":"Implement run 2026-12-07","repository_url":"https://api.github.com/repos/o/api"}]' > "$STUB/closed-runs.json"
 
-# Blockers (optivem/claude-skills#743): api#5 waits on web#1 (Backlog, human): blocked, waiting on an unrefined ticket.
+# Blockers (optivem/claude-skills#743, #811): api#5 waits on web#1 (Backlog, human): blocked, waiting on a ticket that needs you.
 echo '{"data":{"repository":{"i5":{"blockedBy":{"nodes":[{"number":1,"state":"OPEN","repository":{"nameWithOwner":"o/web"},"labels":{"nodes":[{"name":"human"}]}},
   {"number":2,"state":"CLOSED","repository":{"nameWithOwner":"o/web"},"labels":{"nodes":[]}}]}}}}}' > "$STUB/graphql.json"
 out="$tmp/site/index.html"
@@ -180,8 +180,8 @@ has "$p" '<code>/optivem:triage</code>'; hasnt "$p" 'triage --stale'
 has "$p" 'the next <code>/optivem:implement</code> clears them too'
 has "$p" 'Implement run 2026-12-10 (1/3)'
 # 5 Blocked (merged with the old Waiting on you, optivem/claude-skills#799): every ticket once, on you / on another ticket.
-has "$p" 'on another ticket 1 (0 waiting on a Ready ticket, 1 waiting on an unrefined ticket)'
-has "$p" 'waiting on an unrefined ticket (web#1)'
+has "$p" 'on another ticket 1 (1 waiting on a ticket that needs you, 0 waiting on an unrefined ticket)'
+has "$p" 'waiting on a ticket that needs you (web#1)'
 has "$p" '<tr><td>blockers (one query per repo)</td><td>1</td></tr>'
 [ "$(grep -c . "$STUB/graphql.log")" = 1 ]; ok $? "one batched blocker query for the repo with a blocked ticket, none for the other"
 has "$p" 'on you 3 (1 decision, 1 human, 0 review, 1 stuck, 1 over 4 h)'
@@ -230,14 +230,16 @@ has "$p" '<tr><td>last run of a workflow</td><td>6</td></tr>'
 has "$p" '<tr><td>open issues (per 100)</td><td>2</td></tr>'
 has "$p" 'ok    repos/o/web/actions/workflows/21/runs?status=completed&amp;per_page=1&amp;exclude_pull_requests=true&amp;branch=main'
 
-# The chain rule and the Ready split (optivem/claude-skills#743): api#5 waits only on web#2 (Todo, stuck label, not
-# decision/spike/human): a chain, not blocked, waiting on a Ready ticket. GraphQL refused: one REST call per blocked ticket.
+# A queue wait (optivem/claude-skills#743, #811): api#5 waits only on api#1 (Todo, no human/decision/stuck label): not
+# blocked, a grey line waiting on the queue. GraphQL refused: one REST call per blocked ticket.
 rm -f "$STUB/graphql.json"
-echo '[{"number":2,"state":"open","repository_url":"https://api.github.com/repos/o/web","labels":[]}]' > "$STUB/blocked_by.5.json"
+echo '[{"number":1,"state":"open","repository_url":"https://api.github.com/repos/o/api","labels":[]}]' > "$STUB/blocked_by.5.json"
 bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/web" -o "$tmp/c/index.html" --now 2026-12-10T12:00:00Z >/dev/null 2>"$tmp/c.err"
 ok $? "a chain build exits 0 (REST blockers)"
 has "$tmp/c/index.html" ' tickets: on you '
-has "$tmp/c/index.html" 'on another ticket 1 (1 waiting on a Ready ticket, 0 waiting on an unrefined ticket)'
+has "$tmp/c/index.html" 'on another ticket 0 (0 waiting on a ticket that needs you, 0 waiting on an unrefined ticket)'
+has "$tmp/c/index.html" '<i class="gdot"></i>1 ticket waiting on the queue (a Ready or In progress ticket): nothing to do'
+has "$tmp/c/index.html" 'waiting on a Ready ticket (api#1)'
 has "$tmp/c/index.html" '2 deferred · 2 decision / human'; hasnt "$tmp/c/index.html" '1 blocked</div>'
 has "$tmp/c/calls.log" 'repos/o/api/issues/5/dependencies/blocked_by?per_page=100'
 
@@ -289,7 +291,8 @@ has "$tmp/p0/index.html" '<i class="dot red"></i>Blocked'
 has "$tmp/p0/index.html" 'P0 waits on you: api#8, run /optivem:fix-pipelines'
 has "$tmp/p2/index.html" '<i class="dot yellow"></i>Blocked'; hasnt "$tmp/p2/index.html" 'P0 waits on you'
 # The Blocked check's fix names the command that moves the blocked group on (optivem/claude-skills#761): refine when a ticket waits on
-# an unrefined one or is stuck, implement when every blocked ticket waits on a Ready one; unblock joins them for tickets that wait on you.
+# an unrefined one or is stuck; unblock joins them for tickets that wait on you. A ticket that waits only on a Ready one is not Blocked
+# (optivem/claude-skills#811): its grey queue line names implement.
 mkdir -p "$tmp/bk1" "$tmp/bk2" "$tmp/bk3"
 tk='"updated":"2026-12-09T05:00:00Z","labels":[],"run":false,"deferred":false,"decision":false,"human":false,"notBefore":null,"pipelineRed":false'
 jq --arg tk "{$tk}" '.repos[0].issues = [{"n":11,"title":"Waits unrefined","status":"Todo","stuck":false,"blocked":true,"blockers":[]}
@@ -299,11 +302,32 @@ jq --arg tk "{$tk}" '.repos[0].issues = [{"n":12,"title":"Waits Ready","status":
 jq --arg tk "{$tk}" '.repos[0].issues = [{"n":14,"title":"Only stuck","status":"Backlog","stuck":true,"blocked":false} + ($tk | fromjson)]' "$tmp/saved.json" > "$tmp/saved.bk3.json"
 for i in 1 2 3; do bash "$scripts/dashboard.sh" --from "$tmp/saved.bk$i.json" -o "$tmp/bk$i/index.html" >/dev/null 2>&1; ok $? "--from: blocked case $i exits 0"; done
 has "$tmp/bk1/index.html" '<code>/optivem:refine</code>'; hasnt "$tmp/bk1/index.html" '1 waiting on a Ready'
-has "$tmp/bk2/index.html" 'on another ticket 1 (1 waiting on a Ready ticket, 0 waiting on an unrefined ticket)'
+has "$tmp/bk2/index.html" '<i class="dot green"></i>Blocked</span><span class="one">Nothing blocked'
+has "$tmp/bk2/index.html" '1 ticket waiting on the queue (a Ready or In progress ticket): nothing to do <span class="more">· details ▸</span></span><span><code>/optivem:implement</code>'
 has "$tmp/bk3/index.html" 'on you 1 (0 decision, 0 human, 0 review, 1 stuck)'
 for i in 1 2 3; do sed -n 's#.*Blocked</span>\(.\{0,300\}\).*#\1#p' "$tmp/bk$i/index.html" | grep -o '<code>[^<]*</code>' > "$tmp/bk$i.fix"; done
-has "$tmp/bk1.fix" '/optivem:refine'; has "$tmp/bk2.fix" '/optivem:implement'; has "$tmp/bk3.fix" '/optivem:unblock'
+has "$tmp/bk1.fix" '/optivem:refine'; has "$tmp/bk3.fix" '/optivem:unblock'
 hasnt "$tmp/bk1.fix" 'unblock'; hasnt "$tmp/bk2.fix" 'unblock'; hasnt "$tmp/bk3.fix" 'implement'
+# Live checks never block (optivem/claude-skills#811): api#16 is a live check (human, live-check): not on you, a grey
+# "N live checks to verify" line; api#17 waits only on it: not blocked, not a queue wait. api#18 waits on a Backlog
+# ticket (needs refining) and api#19 on a decision ticket (needs you): both Blocked, the queue wait api#21 is not.
+mkdir -p "$tmp/lc"
+jq --arg tk "{$tk}" '.repos[0].issues = [
+  ({"n":16,"title":"Check it live","status":"Backlog","stuck":false,"blocked":false} + ($tk | fromjson) | .human = true | .labels = ["human","live-check"]),
+  {"n":17,"title":"After the check","status":"Todo","stuck":false,"blocked":true,"blockers":[{"ref":"o/api#16","labels":["human","live-check"]}]} + ($tk | fromjson),
+  {"n":18,"title":"Behind backlog","status":"Backlog","stuck":false,"blocked":true,"blockers":[{"ref":"o/api#20","labels":[]}]} + ($tk | fromjson),
+  {"n":19,"title":"Behind decision","status":"Backlog","stuck":false,"blocked":true,"blockers":[{"ref":"o/api#22","labels":["decision"]}]} + ($tk | fromjson),
+  {"n":20,"title":"Unrefined","status":"Backlog","stuck":false,"blocked":false} + ($tk | fromjson),
+  {"n":21,"title":"Behind ready","status":"Backlog","stuck":false,"blocked":true,"blockers":[{"ref":"o/api#23","labels":[]}]} + ($tk | fromjson),
+  {"n":23,"title":"Ready one","status":"Todo","stuck":false,"blocked":false} + ($tk | fromjson)]' "$tmp/saved.json" > "$tmp/saved.lc.json"
+bash "$scripts/dashboard.sh" --from "$tmp/saved.lc.json" -o "$tmp/lc/index.html" >/dev/null 2>&1; ok $? "--from: live checks exit 0"
+has "$tmp/lc/index.html" '2 tickets: on you 0 (0 decision, 0 human, 0 review, 0 stuck); on another ticket 2 (1 waiting on a ticket that needs you, 1 waiting on an unrefined ticket)'
+has "$tmp/lc/index.html" '<i class="gdot"></i>1 live check to verify <span class="more">· details ▸</span></span><span><code>/optivem:unblock</code>'
+has "$tmp/lc/index.html" '<i class="gdot"></i>1 ticket waiting on the queue (a Ready or In progress ticket): nothing to do'
+has "$tmp/lc/index.html" 'waiting on a ticket that needs you (api#22)'; has "$tmp/lc/index.html" 'waiting on an unrefined ticket (api#20)'
+hasnt "$tmp/lc/index.html" '/issues/17"'
+[ "$(grep -o '<li><a href="[^"]*/issues/16"' "$tmp/lc/index.html" | grep -c .)" = 1 ]; ok $? "the live check is listed once, on its grey line"
+has "$tmp/lc/index.html" '<code>/optivem:unblock</code> · <code>/optivem:refine</code>'
 # Flow order (optivem/claude-skills#799): Setup, Watchers, Trunk, Blocked, Stale, Not triaged, Deferred, To refine, Ready to build.
 order="$(grep -o '<i class="dot [a-z]*"></i>[A-Za-z ]*' "$tmp/f/index.html" | sed 's/.*<\/i>//' | tr '\n' ',' | tr -d '\r')"
 case "$order" in *Setup,Watchers,Trunk,Blocked,Stale,"Not triaged",Deferred,"To refine","Ready to build",*) ok 0 "checks are in flow order";; *) ok 1 "checks are in flow order (got: $order)";; esac
