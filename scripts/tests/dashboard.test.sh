@@ -134,6 +134,13 @@ has "$p" 'href="https://github.com/o/api/actions/workflows/dashboard.yml" target
 has "$p" 'Waiting for the new build'
 has "$p" '<progress id="prog" hidden'
 has "$p" 'fetch("data.json"'
+# The waiting state follows a real GitHub run (optivem/claude-skills#797): the page asks the public Actions API for a
+# run created after the click; no run, a finished run or an API error shows no bar.
+has "$p" 'data-track="o/api"'
+has "$p" '"https://api.github.com/repos/"+tr+"/actions/workflows/dashboard.yml/runs?per_page=5"'
+has "$p" 'The build has not started yet: click Run workflow on GitHub'
+has "$p" 'Cannot see the build status on GitHub'
+has "$p" 'Date.parse(x.run_started_at||x.created_at)'
 # 1 Setup: api has no watcher, web's watcher misses Deploy and web lacks the stuck label.
 has "$p" '2 of 2 repos need setup'
 has "$p" '<code>/optivem:setup</code>'
@@ -239,7 +246,7 @@ has "$tmp/f/index.html" 'built 2026-12-09 08:00'
 has "$tmp/f/index.html" '<div id="stale" class="stale" hidden data-now="2026-12-09T08:00:00Z" data-hours="2">This dashboard is outdated'
 hasnt "$tmp/f/index.html" 'id="staleRefresh"'
 # Old saved data has no estimate: the bar carries none, so it stays indeterminate.
-has "$tmp/f/index.html" '<progress id="prog" hidden data-secs="" data-why=""></progress>'
+has "$tmp/f/index.html" '<progress id="prog" hidden data-secs="" data-why="" data-track=""></progress>'
 has "$tmp/f/index.html" 'This build: 7 GitHub calls in 3 s · re-rendered from saved data'
 has "$tmp/f/index.html" '1 ticket Ready, nobody working on one'
 # A stuck ticket under the stuckFlagHours default (since its stuck comment, 1 h): listed, the row stays green (optivem/claude-skills#717).
