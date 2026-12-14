@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Pull then push without committing, following each repo's `branchingStrategy` setting.
 #
-# Usage: sync.sh [--all] [--autostash] [--hold "<who>" | --release [--who "<who>"]] [repo-dir]
+# Usage: sync.sh [--all] [--autostash] [--hold "<who>" | --stuck "<ref>" --who "<who>"
+#                | --release [--who "<who>"] [--accepted "<ref>..."] [--no-push]] [repo-dir]
 #   (default)    the repo at repo-dir (default: the current directory)
 #   --all        every git repo in the workspace (workspace.sh)
 #   --autostash  integrate even with uncommitted changes, stashing them around the pull (commit.sh uses it);
@@ -16,6 +17,15 @@
 #                (exit 3), so one run's release never pushes another run's held commits. --hold refuses (exit 3) a clone
 #                another holder already holds, rather than overwrite its hold (optivem/claude-skills#689). The hold file
 #                is in the clone's common git dir (like optivem.lock and optivem-owner), so a linked worktree sees it too.
+#   --stuck "<ref>" --who "<who>"  record <ref> (owner/repo#N) in <who>'s hold as a ticket the run marked stuck
+#                (optivem/claude-skills#772); exit 1 when there is no hold, 3 when it is another holder's.
+#   --accepted "<ref>..."  with --release: the refs the run accepted (gate and review passed); an unpushed commit
+#                that names none of them is refused like a stuck ticket's.
+#   --no-push    with --release: lift the hold only, never pull or push; the unpushed commits stay local (counted on
+#                the line). stuck.md uses it, so a stuck ticket's commit is saved and dropped before anything pushes.
+#   A --release that would push refuses (exit 4, the hold kept, nothing pulled or pushed) while a commit not on origin
+#   names a ref recorded with --stuck, or, with --accepted, names none of the accepted refs; its line names each such
+#   commit (`<sha> <subject>`). Save it with stuck-branch.sh and drop it, then release again.
 #
 # Per strategy (the remote is origin, <main> is its default branch):
 #   trunk-based         pull --rebase; push, never force. A branch without an upstream is pushed with `push -u origin <branch>`.
@@ -31,15 +41,15 @@
 #
 # One line per repo on stdout: <repo>: <what happened>.
 # Exit codes: 0 ok (skipped repos included), 1 a repo failed, 2 bad arguments, 3 another holder's hold (--hold,
-# --release --who), 6 a conflict (rebase or merge aborted), 7 a push was refused (local commits on <main> with a
+# --release --who, --stuck), 4 a release refused for a stuck or not-accepted ticket's commit, 6 a conflict (rebase or merge aborted), 7 a push was refused (local commits on <main> with a
 # PR strategy, or a branch that isn't yours).
 # With several repos: 6 if any conflicted, else 7 if any was refused, else 1 if any failed.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '4,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,46p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-all=false autostash=false hold="" release=false relwho=""
+all=false autostash=false hold="" release=false relwho="" stuck="" accepted="" accepted_set=false nopush=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --all) all=true; shift ;;
@@ -47,6 +57,9 @@ while [ $# -gt 0 ]; do
     --hold) [ -n "${2:-}" ] || usage; hold="$2"; shift 2 ;;
     --release) release=true; shift ;;
     --who) [ -n "${2:-}" ] || usage; relwho="$2"; shift 2 ;;
+    --stuck) [ -n "${2:-}" ] || usage; stuck="$2"; shift 2 ;;
+    --accepted) [ $# -ge 2 ] || usage; accepted="$2"; accepted_set=true; shift 2 ;;
+    --no-push) nopush=true; shift ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) break ;;
@@ -55,7 +68,9 @@ done
 [ $# -le 1 ] || usage
 dir="${1:-.}"
 { [ -n "$hold" ] && { $release || $all; }; } && usage
-{ [ -n "$relwho" ] && ! $release; } && usage
+{ [ -n "$stuck" ] && { $release || $all || [ -n "$hold" ] || [ -z "$relwho" ]; }; } && usage
+{ [ -n "$relwho" ] && ! $release && [ -z "$stuck" ]; } && usage
+{ { $accepted_set || $nopush; } && ! $release; } && usage
 
 # git in a repo, quiet on success; its output goes to stderr.
 g() { git -C "$d" "$@" >&2; }
@@ -233,10 +248,37 @@ if [ -n "$hold" ]; then
     echo "${d##*/}: refused: already held by $(holder "$f") ($f); a second hold would let one run's release push the other's commits. Work elsewhere, or, if that run is gone (preflight's push-hold warning), lift it with sync.sh --release"
     exit 3
   fi
-  printf '%s\n' "$hold" >"$f" || { echo "${d##*/}: failed: can't write $f"; exit 1; }
+  # The same holder holding again keeps the file, so its --stuck lines stay.
+  [ -f "$f" ] && [ "$(holder "$f")" = "$hold" ] || printf '%s\n' "$hold" >"$f" || { echo "${d##*/}: failed: can't write $f"; exit 1; }
   echo "${d##*/}: pushes and pulls held by $hold ($f); lift with sync.sh --release"; exit 0
 fi
-conflict=false refused=false failed=false other=false
+if [ -n "$stuck" ]; then
+  d="${dirs[0]}"; f="$(hold_path)" || exit 1
+  [ -f "$f" ] || { echo "${d##*/}: failed: no push hold to record $stuck in ($f); hold the clone first"; exit 1; }
+  [ "$(holder "$f")" = "$relwho" ] || { echo "${d##*/}: refused: held by $(holder "$f"), not $relwho ($f)"; exit 3; }
+  grep -qxF "stuck $stuck" "$f" || printf 'stuck %s\n' "$stuck" >>"$f" || { echo "${d##*/}: failed: can't write $f"; exit 1; }
+  echo "${d##*/}: $stuck marked stuck in the hold of $relwho; a --release that would push refuses its commits"; exit 0
+fi
+
+# names_ref <message> <ref>: the message names owner/repo#N, not owner/repo#N0.
+names_ref() { local re; re="$(printf '%s' "$2" | sed 's/[][\.^$*+?(){}|]/\\&/g')"; grep -qE -- "${re}([^0-9]|\$)" <<<"$1"; }
+# The commits not on origin that a release must not push (optivem/claude-skills#772): one naming a stuck ref recorded
+# in the hold file $1, or, with --accepted, one naming none of the accepted refs. Prints `<sha> <subject>` per commit.
+unaccepted() {
+  local f="$1" sha msg ref bad stucks
+  stucks="$( { [ -f "$f" ] && sed -n 's/^stuck //p' "$f" | tr -d '\r'; } || true)"
+  { [ -n "$stucks" ] || $accepted_set; } || return 0
+  for sha in $(git -C "$d" rev-list --reverse HEAD --not --remotes=origin 2>/dev/null); do
+    msg="$(git -C "$d" log -1 --format=%B "$sha")"; bad=false
+    for ref in $stucks; do names_ref "$msg" "$ref" && bad=true; done
+    if ! $bad && $accepted_set; then
+      bad=true; for ref in $accepted; do names_ref "$msg" "$ref" && bad=false; done
+    fi
+    $bad && git -C "$d" log -1 --format='%h %s' "$sha"
+  done
+}
+
+conflict=false refused=false failed=false other=false held_back=false
 for d in "${dirs[@]}"; do
   [ -n "$d" ] || continue
   if $release; then
@@ -244,11 +286,21 @@ for d in "${dirs[@]}"; do
     if [ -n "$relwho" ] && [ -f "$f" ] && [ "$(holder "$f")" != "$relwho" ]; then
       echo "${d##*/}: refused: held by $(holder "$f"), not $relwho ($f); not pulled or pushed, that run releases it"; other=true; continue
     fi
+    if $nopush; then
+      [ -z "$f" ] || rm -f "$f"
+      n="$(git -C "$d" rev-list --count HEAD --not --remotes=origin 2>/dev/null || echo 0)"
+      echo "${d##*/}: hold lifted, not pulled or pushed (--no-push); $n unpushed commit(s) stay local"; continue
+    fi
+    bad="$(unaccepted "$f")"
+    if [ -n "$bad" ]; then
+      echo "${d##*/}: refused: not pulled or pushed, the hold kept: unpushed commit(s) of a stuck or not-accepted ticket: $(paste -sd ';' - <<<"$bad" | sed 's/;/; /g'). Save each with stuck-branch.sh save and drop it, then release again (or lift with --release --no-push)"
+      held_back=true; continue
+    fi
     [ -z "$f" ] || rm -f "$f"
   fi
   lock; sync_one; rc=$?; unlock
   echo "${d##*/}: ${why:-done}"
   case "$rc" in 0) ;; 6) conflict=true ;; 7) refused=true ;; *) failed=true ;; esac
 done
-if $conflict; then exit 6; elif $refused; then exit 7; elif $failed; then exit 1; elif $other; then exit 3; fi
+if $conflict; then exit 6; elif $refused; then exit 7; elif $failed; then exit 1; elif $held_back; then exit 4; elif $other; then exit 3; fi
 exit 0

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/sync.sh: a branch without an upstream is pushed with upstream set (trunk-based).
+# Tests for scripts/sync.sh: a branch without an upstream is pushed with upstream set (trunk-based); a release never
+# pushes a stuck or not-accepted ticket's commit, and --release --no-push lifts the hold alone (optivem/claude-skills#772).
 # Local bare repo as origin, no network. Run: bash scripts/tests/sync.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -53,6 +54,33 @@ echo 2 > "$tmp/pullfails"
 out="$(PATH="$tmp/gbin:$PATH" OPTIVEM_SYNC_RETRY_WAIT=0 bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
 check "failing twice: the pull fails (exit 1)" '[ "$rc" -eq 1 ] && [[ "$out" == *"git pull --rebase failed"* ]]'
 rm -f "$tmp/pullfails"
+
+# A stuck or not-accepted ticket's commit is never pushed by a release (optivem/claude-skills#772).
+git switch -q main; git pull -q --rebase 2>/dev/null; git push -q 2>/dev/null
+bash "$scripts/sync.sh" --hold "implement run R" "$tmp/w" >/dev/null 2>&1
+git commit -q --allow-empty -m "Good work (o/r#1)"
+git commit -q --allow-empty -m "Stuck work (o/r#2)"
+out="$(bash "$scripts/sync.sh" --stuck "o/r#2" --who "implement run X" "$tmp/w" 2>&1)"; rc=$?
+check "--stuck: another holder is refused (exit 3)" '[ "$rc" -eq 3 ] || { echo "$out"; false; }'
+out="$(bash "$scripts/sync.sh" --stuck "o/r#2" --who "implement run R" "$tmp/w" 2>&1)"; rc=$?
+check "--stuck: recorded in the hold" '[ "$rc" -eq 0 ] && grep -qx "stuck o/r#2" .git/optivem-push-hold || { echo "$out"; false; }'
+bash "$scripts/sync.sh" --hold "implement run R" "$tmp/w" >/dev/null 2>&1
+check "--hold again by the same run keeps the stuck line" 'grep -qx "stuck o/r#2" .git/optivem-push-hold'
+out="$(bash "$scripts/sync.sh" --release --who "implement run R" "$tmp/w" 2>&1)"; rc=$?
+check "release: a stuck ticket's commit refuses (exit 4), names it, nothing pushed, hold kept" '[ "$rc" -eq 4 ] && [[ "$out" == *"Stuck work (o/r#2)"* ]] && [[ "$out" != *"Good work"* ]] && [ "$(git rev-list --count @{u}..HEAD)" -eq 2 ] && [ -e .git/optivem-push-hold ] || { echo "$out"; false; }'
+git reset -q --hard HEAD~1
+git commit -q --allow-empty -m "Unreviewed work (o/r#3)"
+git commit -q --allow-empty -m "More (o/r#10)"
+out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1 o/r#1" "$tmp/w" 2>&1)"; rc=$?
+check "release --accepted: a commit naming no accepted ref refuses (exit 4), #10 is not #1" '[ "$rc" -eq 4 ] && [[ "$out" == *"Unreviewed work (o/r#3)"* ]] && [[ "$out" == *"More (o/r#10)"* ]] && [ "$(git rev-list --count @{u}..HEAD)" -eq 3 ] || { echo "$out"; false; }'
+out="$(bash "$scripts/sync.sh" --release --who "implement run R" --no-push "$tmp/w" 2>&1)"; rc=$?
+check "release --no-push: hold lifted, nothing pushed" '[ "$rc" -eq 0 ] && [ ! -e .git/optivem-push-hold ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 3 ] && [[ "$out" == *"3 unpushed commit(s) stay local"* ]] || { echo "$out"; false; }'
+git reset -q --hard HEAD~2
+bash "$scripts/sync.sh" --hold "implement run R" "$tmp/w" >/dev/null 2>&1
+out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1" "$tmp/w" 2>&1)"; rc=$?
+check "release --accepted: only accepted commits push" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] && [ ! -e .git/optivem-push-hold ] || { echo "$out"; false; }'
+out="$(bash "$scripts/sync.sh" --no-push "$tmp/w" 2>&1)"; rc=$?
+check "--no-push without --release is a usage error" '[ "$rc" -eq 2 ]'
 
 echo "sync: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

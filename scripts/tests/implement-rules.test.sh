@@ -205,6 +205,11 @@ has "run log: posted to the run ticket" "run-log.tsv post <run ref>" "$impl/trac
 has "run log: each ticket's part as a comment" 'post-ticket <owner/repo#N>' "$impl/tracking.md"
 has "pipelines step is logged" "start pipelines" "$impl/pipelines.md"
 
+# optivem/claude-skills#772: a stuck or not-accepted ticket's commit is never pushed by a hold release.
+has "stuck.md: record a stuck ticket in the hold" 'sync.sh" --stuck <owner/repo>#<N>' "$impl/stuck.md"
+has "stuck.md: a lift without a push" 'sync.sh" --release --no-push' "$impl/stuck.md"
+has "end-of-run: release names the accepted tickets" '--accepted "<refs>"' "$impl/end-of-run.md"
+
 # optivem/claude-skills#620: CI files the SonarCloud findings; implement reads no SonarCloud itself.
 has "implement never reads SonarCloud itself" "implement never reads SonarCloud itself" "$impl/SKILL.md"
 hasnt "no in-session sonar step" "sonar.md" "$impl/SKILL.md"
