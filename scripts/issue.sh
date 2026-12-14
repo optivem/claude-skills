@@ -39,7 +39,9 @@
 #        issue.sh labels <owner/repo>        the repo's label names
 #        issue.sh create <owner/repo> <title> <body-file> [<label>...]   prints `<N> <url>`
 #        issue.sh open <owner/repo> [--title-prefix <p>] [--full]   its open issues (not PRs, every page): numbers, one
-#                                            per line (--full: JSON lines {number,title,body,outside}, body null when outside); --title-prefix: only titles starting so
+#                                            per line (--full: JSON lines {number,title,body,outside}, body null when outside; an issue the repo's own workflow bot,
+#                                            github-actions[bot], opened is trusted, e.g. the CI-kept `SonarCloud:` tickets,
+#                                            optivem/claude-skills#773); --title-prefix: only titles starting so
 # <ref> is owner/repo#N.
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 4 claim: taken by another run (skip the ticket), 5 a repo isn't
 # attached to this session (cloud session).
@@ -180,7 +182,8 @@ case "$cmd" in
   open) repo="$1"; shift; pre=""; full=0
     while [ $# -gt 0 ]; do case "$1" in
       --title-prefix) [ -n "${2:-}" ] || usage; pre="$2"; shift 2 ;; --full) full=1; shift ;; *) usage ;; esac; done
-    if [ "$full" = 1 ]; then out='(.author_association | outside) as $o | {number,title,body: (if $o then null else .body end),outside: $o}'; else out='.number'; fi
+    # The repo's own workflow bot (github-actions[bot]: only a workflow of this repo can act as it here) is trusted.
+    if [ "$full" = 1 ]; then out='((.author_association | outside) and ((.user.login // "") != "github-actions[bot]")) as $o | {number,title,body: (if $o then null else .body end),outside: $o}'; else out='.number'; fi
     ghs api --paginate "repos/$repo/issues?state=open&per_page=100"       --jq "$outside_jq.[] | select(.pull_request | not) | select(.title | startswith(\"${pre//\"/\\\"}\")) | $out" ;;
   *) usage ;;
 esac
