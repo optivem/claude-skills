@@ -22,6 +22,7 @@
 # Settings, read from -C's clone (the tracking repo's settings on the hosted build):
 #   (dashboard.readList is retired, optivem/claude-skills#791: every active pipeline is read, see pipeline-runs.sh)
 #   dashboard.readyLow  To refine turns yellow below this many Ready tickets (default 10)
+#   dashboard.staleHours  the page shows an outdated warning when its build is older than this in the viewer's clock (default 2)
 #   runStaleHours, triage.staleInProgressHours, parkedLabel, sonar.enabled (per repo), homeRepo (the run tickets)
 #   stuckFlagHours      a stuck ticket stuck longer than this turns the Waiting on you row yellow (default 4)
 # The calls, about 80 for 7 repos plus one per active pipeline (plus one batched GraphQL blocker query per repo with a blocked ticket, optivem/claude-skills#743, and one comments read per stuck ticket, optivem/claude-skills#717), and they don't grow with the ticket count the way the old page's did
@@ -112,6 +113,7 @@ list="$(tr -d '\r' <<<"$list" | awk 'NF >= 2')"
 [ -n "$list" ] || [ -n "$missing" ] || { echo "optivem: dashboard: no repo in scope" >&2; exit 1; }
 
 ready_low="$(num "$(cfg dashboard.readyLow)" 10)"
+stale_hours="$(num "$(cfg dashboard.staleHours)" 2)"
 rounds_days="$(num "$(cfg dashboard.roundsDays)" 7)"
 rounds_max=25   # most closed tickets per repo whose events and comments are read (2 calls each)
 since="$(jq -rn --arg n "$now" --argjson d "$rounds_days" '(($n | fromdateiso8601) - $d * 86400) | todate')"
@@ -268,10 +270,10 @@ done <<<"$missing"
 
 printf '%s' "$all" >"$work/all.json"
 data="$(jq -n -c --slurpfile repos "$work/all.json" --argjson runs "$runs_json" --argjson runsClosed "$runs_closed" --argjson roundsDays "$rounds_days" --arg runsErr "$runs_err" --arg scope "$scope_text" \
-  --arg gen "$generated" --arg now "$now" --arg track "$track" --argjson readyLow "$ready_low" --argjson runStale "$run_stale" \
+  --arg gen "$generated" --arg now "$now" --arg track "$track" --argjson readyLow "$ready_low" --argjson staleHours "$stale_hours" --argjson runStale "$run_stale" \
   --argjson ipStale "$ip_stale" --argjson stuckHours "$stuck_hours" --arg r1 "$r1" --argjson secs "$((t1 - t0))" --argjson calls "$(grep -c . "$calls")" \
   --rawfile callList "$calls" '
-  {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, runStaleHours: $runStale, ipStaleHours: $ipStale, stuckHours: $stuckHours,
+  {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, staleHours: $staleHours, runStaleHours: $runStale, ipStaleHours: $ipStale, stuckHours: $stuckHours,
    repos: $repos[0], runs: $runs, runsClosed: $runsClosed, roundsDays: $roundsDays, runsError: $runsErr, calls: $calls, seconds: $secs,
    callList: ($callList | split("\n") | map(select(length > 0) | split("\t") | {at: .[0], ok: (.[1] == "ok"), path: .[2]})),
    rate: ($r1 | split(" ") | if length == 3 then {left: (.[0] | tonumber), limit: (.[1] | tonumber), reset: (.[2] | tonumber)} else null end)}')" \
@@ -436,6 +438,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-app
 main{max-width:1000px;margin:0 auto;padding:28px 20px 48px}a{color:inherit;text-decoration-color:var(--mut)}
 header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
 h1{font-size:28px;margin:0}h2{font-size:15px;margin:30px 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.stale{margin:12px 0 0;padding:10px 14px;border:1px solid var(--warn);border-radius:8px;background:color-mix(in srgb,var(--warn) 14%,transparent);font-weight:600}.stale a{margin-left:8px}
 .sub,.age,footer{color:var(--mut)}.sub{margin:4px 0 0}.age{margin-left:8px;font-size:13px}.age.over{color:var(--warn);font-weight:600}
 .tally{display:flex;gap:14px;margin:14px 0 0;font-weight:600}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
@@ -455,10 +458,13 @@ footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{curs
 </style></head><body><main>
 <header><h1>Optivem Flow</h1>" + (if $d.track != "" and $d.track != "none" then "<a id=\"refresh\" href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\" target=\"_blank\" rel=\"noopener\">Refresh now</a>" else "" end) + "</header>
 <p class=\"sub\">\($headline | e) · \($d.scope | e) · <span id=\"built\" data-gen=\"\($d.generated | e)\">built \($d.generated | e)</span> <b id=\"wait\"></b></p>
-<script>(function(){var k=\"optivem-refresh\",w=document.getElementById(\"wait\"),g=document.getElementById(\"built\").dataset.gen,a=document.getElementById(\"refresh\");
+<div id=\"stale\" class=\"stale\" hidden data-now=\"\($d.now | e)\" data-hours=\"\($d.staleHours // 2)\">This dashboard is outdated: built <span id=\"staleAge\"></span> ago, more than \($d.staleHours // 2) h." + (if $d.track != "" and $d.track != "none" then " <a id=\"staleRefresh\" href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\" target=\"_blank\" rel=\"noopener\">Refresh now</a>" else "" end) + "</div>
+<script>(function(){var k=\"optivem-refresh\",w=document.getElementById(\"wait\"),g=document.getElementById(\"built\").dataset.gen,a=document.getElementById(\"refresh\"),s=document.getElementById(\"stale\");
+if(s){var b=Date.parse(s.dataset.now),h=+s.dataset.hours,m=(Date.now()-b)/60000;if(b&&h>0&&m>h*60){document.getElementById(\"staleAge\").textContent=m<2880?Math.floor(m/60)+\" h\":Math.floor(m/1440)+\" d\";s.hidden=false}}
 function poll(){var t=+localStorage.getItem(k);if(!t)return;if(Date.now()-t>600000){localStorage.removeItem(k);w.textContent=\"· No new build yet: check Cloudflare\";return}
 w.textContent=\"· Waiting for the new build…\";fetch(\"data.json\",{cache:\"no-store\"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.generated&&j.generated!==g){localStorage.removeItem(k);location.reload()}else setTimeout(poll,20000)},function(){setTimeout(poll,20000)})}
-if(a)a.addEventListener(\"click\",function(){localStorage.setItem(k,Date.now());setTimeout(poll,20000);w.textContent=\"· Waiting for the new build…\"});poll()})();</script>
+function go(){localStorage.setItem(k,Date.now());setTimeout(poll,20000);w.textContent=\"· Waiting for the new build…\"}
+[a,document.getElementById(\"staleRefresh\")].forEach(function(x){if(x)x.addEventListener(\"click\",go)});poll()})();</script>
 <div class=\"tally\"><span><i class=\"dot red\"></i>\($nr) red</span><span><i class=\"dot yellow\"></i>\($ny) yellow</span><span><i class=\"dot green\"></i>\($checks | map(select(.s == "green")) | length) green</span></div>
 <h2>Checks</h2>"
 + ([$checks | to_entries[] | .key as $i | .value as $c

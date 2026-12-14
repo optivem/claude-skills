@@ -200,6 +200,8 @@ has "$p" '4900 of 5000 left, resets'
 has "$tmp/site/calls.log" 'rate limit before: 4900 5000 1796940000; after: 4900 5000 1796940000'
 has "$tmp/stdout" "($calls GitHub calls)"
 has "$out.json" '"readyLow":3'
+has "$out.json" '"staleHours":2'
+has "$out" 'id="staleRefresh" href="https://github.com/o/api/actions/workflows/dashboard.yml"'
 # The exact call list on the page: grouped by kind, then every call (path) in order.
 has "$p" "The $calls GitHub calls of this build, by kind"
 has "$p" '<tr><td>last run of a workflow</td><td>6</td></tr>'
@@ -231,6 +233,9 @@ ok $? "--from: exit 0 ($(cat "$tmp/f.err"))"
 [ ! -s "$STUB/gh.all" ]; ok $? "--from: no gh call"
 [ ! -s "$tmp/f/calls.log" ]; ok $? "--from: calls.log written empty"
 has "$tmp/f/index.html" 'built 2026-12-09 08:00'
+# The outdated warning: hidden in the HTML, shown by the browser past staleHours; old data without the field gets the default 2.
+has "$tmp/f/index.html" '<div id="stale" class="stale" hidden data-now="2026-12-09T08:00:00Z" data-hours="2">This dashboard is outdated'
+hasnt "$tmp/f/index.html" 'id="staleRefresh"'
 has "$tmp/f/index.html" 'This build: 7 GitHub calls in 3 s · re-rendered from saved data'
 has "$tmp/f/index.html" '1 ticket Ready, nobody working on one'
 # A stuck ticket under the stuckFlagHours default (since its stuck comment, 1 h): listed, the row stays green (optivem/claude-skills#717).

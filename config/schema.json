@@ -75,6 +75,12 @@
           "default": 10,
           "description": "The To refine check turns yellow when fewer tickets than this are Ready."
         },
+        "staleHours": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2,
+          "description": "The page shows an outdated warning at the top, with a Refresh now link, when its build is older than this many hours by the viewer's clock (checked in the browser). 0: never."
+        },
         "siteUrl": {
           "type": "string",
           "default": "",
