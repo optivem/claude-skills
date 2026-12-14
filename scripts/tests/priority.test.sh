@@ -43,6 +43,7 @@ cat <<'JSON' | jq -r "$filter"
  {"number":9,"title":"stale label","author_association":"MEMBER","body":"Why\r\n\r\n## Decisions\r\n\r\n- No longer a decision: worked as a normal ticket (2026-12-07)\r\n","labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-06-01T00:00:00Z","updated_at":"2026-11-09T00:00:00Z"},
  {"number":10,"title":"still a decision","author_association":"MEMBER","body":"Why\n\nIt is no longer a decision in my mind.\n\n## Decisions\n\n- Use X\n","labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-07-01T00:00:00Z","updated_at":"2026-11-10T00:00:00Z"},
  {"number":11,"title":"stale label but deferred","author_association":"MEMBER","body":"## Decisions\n- No longer a decision\n","labels":[{"name":"decision"},{"name":"deferred"}],"assignees":[],"created_at":"2026-08-01T00:00:00Z","updated_at":"2026-11-11T00:00:00Z"},
+ {"number":13,"title":"roadmap epic","author_association":"MEMBER","labels":[{"name":"Epic"},{"name":"P3"}],"assignees":[],"created_at":"2026-01-02T00:00:00Z","updated_at":"2026-11-13T00:00:00Z"},
  {"number":12,"title":"Refine run 2026-12-09","author_association":"MEMBER","body":"- [ ] o/r#1","labels":[{"name":"Run"}],"assignees":[],"created_at":"2026-12-09T00:00:00Z","updated_at":"2026-12-09T00:00:00Z"}
 ]
 JSON
@@ -55,35 +56,38 @@ ok() {  # $1 description, $2 condition result
 
 out="$(bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$tmp/err")"; rc=$?
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "every line is a JSON object" "$(jq -e -s 'length == 10 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
-ok "order: P0, P1, P2 oldest first, P3; the PR dropped" "$([ "$(jq -r .number <<<"$out" | tr -d '\r' | tr '\n' ' ')" = '2 4 1 6 7 8 9 10 11 5 ' ]; echo $?)"
+ok "every line is a JSON object" "$(jq -e -s 'length == 11 and all(type == "object")' <<<"$out" >/dev/null; echo $?)"
+ok "order: P0, P1, P2 oldest first, P3; the PR dropped" "$([ "$(jq -r .number <<<"$out" | tr -d '\r' | tr '\n' ' ')" = '2 4 1 6 7 8 9 10 11 5 13 ' ]; echo $?)"
 ok "priority none = P2, case-insensitive label" "$(jq -e -s '.[2].priority == "P2" and .[9].priority == "P3"' <<<"$out" >/dev/null; echo $?)"
 ok "labels, assignees and updated_at carried" "$(jq -e -s '.[0].labels == ["P0","human"] and .[1].assignees == ["someone"] and .[0].updated_at == "2026-11-02T00:00:00Z"' <<<"$out" >/dev/null; echo $?)"
 ok "workable: false when assigned or deferred" "$(jq -e -s 'map(select(.number == 4 or .number == 5)) | all(.workable == false)' <<<"$out" >/dev/null; echo $?)"
+ok "workable: false for an epic-labelled issue (#13, optivem/claude-skills#803)" "$(jq -e -s 'map(select(.number == 13)) | all(.workable == false) and length == 1' <<<"$out" >/dev/null; echo $?)"
 ok "workable: false for human and decision issues (#2, #6, #10: the line is outside ## Decisions, #11: also deferred); #1 and #9 (No longer a decision under ## Decisions) are workable" "$([ "$(jq -r 'select(.workable) | .number' <<<"$out" | tr -d '\r' | tr '\n' ' ')" = '1 9 ' ]; echo $?)"
 
 ok "not_before: the version of the body's 'Not before:' line (CRLF, bold, backtick, v prefix), null without one or mid-line" \
-  "$(jq -e -s 'map([.number, .not_before]) == [[2, "2.6.0"], [4, null], [1, "3.0.0"], [6, null], [7, null], [8, null], [9, null], [10, null], [11, null], [5, null]]' <<<"$out" >/dev/null; echo $?)"
+  "$(jq -e -s 'map([.number, .not_before]) == [[2, "2.6.0"], [4, null], [1, "3.0.0"], [6, null], [7, null], [8, null], [9, null], [10, null], [11, null], [5, null], [13, null]]' <<<"$out" >/dev/null; echo $?)"
 ok "outside accounts (NONE, and CONTRIBUTOR with a from-users label) are outside, not workable, not_before null; members are not outside"   "$(jq -e -s 'map(select(.number == 7 or .number == 8)) as $o | ($o | length == 2 and all(.outside and (.workable | not))) and (map(select(.number < 7)) | all(.outside | not)) and ($o[0].author_association == "NONE")' <<<"$out" >/dev/null; echo $?)"
 ok "comments: the comment count is carried (3 on #1, 0 where the list has none)" "$(jq -e -s '(map(select(.number == 1))[0].comments == 3) and (map(select(.number == 2))[0].comments == 0)' <<<"$out" >/dev/null; echo $?)"
 ok "the body itself is not carried" "$(jq -e -s 'all(has("body") | not)' <<<"$out" >/dev/null; echo $?)"
 
 # open-list --body --out <file> (optivem/claude-skills#454): bodies kept, an outside account's dropped, one summary line
 sum="$(bash "$scripts/priority.sh" -C "$tmp/clone" open-list --body --out "$tmp/list.jsonl" 2>"$tmp/err")"; rc=$?
-ok "--out: exit 0 and a one-line summary (got $rc: $sum)" "$([ "$rc" -eq 0 ] && [ "$sum" = "10 open issues -> $tmp/list.jsonl" ]; echo $?)"
+ok "--out: exit 0 and a one-line summary (got $rc: $sum)" "$([ "$rc" -eq 0 ] && [ "$sum" = "11 open issues -> $tmp/list.jsonl" ]; echo $?)"
 ok "--body: members' bodies kept, outside accounts' bodies absent" "$(jq -e -s 'all(.[]; if .outside then has("body") | not else true end) and (map(select(.number == 1))[0].body | startswith("Why")) and (map(select(.number == 7))[0] | has("body") | not)' "$tmp/list.jsonl" >/dev/null; echo $?)"
 bash "$scripts/priority.sh" -C "$tmp/clone" open-list --bogus >/dev/null 2>&1
 ok "open-list: unknown option exits 2" "$([ $? -eq 2 ]; echo $?)"
 
 # spike label (optivem/claude-skills#280): missing and create --dry-run name it, next to decision
 miss="$(bash "$scripts/priority.sh" -C "$tmp/clone" missing 2>&1)"
-ok "missing: the spike, live-check, setup, stuck and run labels are the missing labels" "$([ "$miss" = "$(printf 'spike
+ok "missing: the spike, live-check, setup, stuck, run and epic labels are the missing labels" "$([ "$miss" = "$(printf 'spike
 live-check
 setup
 stuck
-run')" ]; echo $?)"
+run
+epic')" ]; echo $?)"
 dry="$(bash "$scripts/priority.sh" -C "$tmp/clone" create --dry-run 2>&1)"
 ok "create --dry-run: would create the spike label" "$(grep -q "would create o/r label spike" <<<"$dry"; echo $?)"
+ok "create --dry-run: would create the epic label (optivem/claude-skills#803)" "$(grep -q "would create o/r label epic" <<<"$dry"; echo $?)"
 ok "create --dry-run: would create the run label (optivem/claude-skills#597)" "$(grep -q "would create o/r label run" <<<"$dry"; echo $?)"
 ok "open-list leaves out run tickets (#12 is labelled Run, case-insensitive)" "$([ -z "$(jq -r 'select(.number == 12) | .number' <<<"$out")" ]; echo $?)"
 

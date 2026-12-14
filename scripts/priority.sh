@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Priority labels P0 (drop everything) to P3 (someday), Jira-style. An issue without one counts as P2.
-# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, decision, spike, human, deferred, live-check, setup, stuck, run)
+# Usage: priority.sh [-C <dir>] missing                  print the labels the repo lacks (P0-P3, decision, spike, human, deferred, live-check, setup, stuck, run, epic)
 #        priority.sh [-C <dir>] create [--dry-run]       create the missing ones (a default in every skill; --dry-run: only print)
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list [--body] [--out <file>]  every open issue (no PRs, no `run` tickets) by priority, then oldest, as
 #                                                        one JSON object per line (JSON Lines): {number, title,
 #                                                        priority, labels, assignees, created_at, updated_at, comments (the count), status (the native status name, or null), workable,
 #                                                        not_before, author_association, outside, pipeline_bug} (workable: unassigned,
-#                                                        not labelled deferred, stuck, human or decision (a decision whose ## Decisions say No longer a decision is workable), and not opened by an
+#                                                        not labelled deferred, stuck, human, epic or decision (a decision whose ## Decisions say No longer a decision is workable), and not opened by an
 #                                                        outside account: a ticket a worker may take; not_before:
 #                                                        the version of the body's `Not before:` line, or null; outside:
 #                                                        the author is not OWNER, MEMBER or COLLABORATOR: untrusted, show
@@ -28,7 +28,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
-color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; decision) echo d4c5f9 ;; spike) echo 1d76db ;; human) echo 0e8a16 ;; deferred) echo ededed ;; live-check) echo 5319e7 ;; setup) echo c2e0c6 ;; stuck) echo e99695 ;; run) echo bfd4f2 ;; *) echo bfdadc ;; esac; }
+color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; decision) echo d4c5f9 ;; spike) echo 1d76db ;; human) echo 0e8a16 ;; deferred) echo ededed ;; live-check) echo 5319e7 ;; setup) echo c2e0c6 ;; stuck) echo e99695 ;; run) echo bfd4f2 ;; epic) echo 3e4b9e ;; *) echo bfdadc ;; esac; }
 desc() {
   case "$1" in
     P0) echo "Priority: drop everything" ;; P1) echo "Priority: high" ;;
@@ -40,6 +40,7 @@ desc() {
     live-check) echo "Code shipped, only a real run by a person is left: a human ticket, usually deferred" ;;
     setup) echo "An account, token or one-off admin step only a person can do: a human ticket" ;;
     stuck) echo "Implement tried and could not: skipped until /optivem:refine resolves it and removes the label" ;;
+    epic) echo "A roadmap-level capability: never worked itself, it follows its sub-issues and closes with the last one" ;;
     run) echo "A skill run's ticket: lists the tickets the run works; left out of triage, refine and the counts" ;;
   esac
 }
@@ -52,11 +53,11 @@ case "$cmd" in -h|--help) usage ;; esac
 
 repo_here() { repo_of "$dir" || die "could not resolve the repo of '$dir' from its origin remote"; }
 
-# The labels to have: priorities, decision, spike, and (unless $1 is "priority") human, deferred, live-check, setup, stuck and run.
+# The labels to have: priorities, decision, spike, and (unless $1 is "priority") human, deferred, live-check, setup, stuck, run and epic.
 names() {
   printf '%s\n' P0 P1 P2 P3 decision spike
   [ "${1:-}" != priority ] || return 0
-  printf '%s\n' human deferred live-check setup stuck run
+  printf '%s\n' human deferred live-check setup stuck run epic
 }
 # The labels <repo> lacks (label names are case-insensitive on GitHub); $2 as for names.
 missing() {
@@ -76,7 +77,7 @@ case "$cmd" in
     [ $# -eq 0 ] || usage
     repo="$(repo_here)"
     todo="$(missing "$repo")"
-    [ -n "$todo" ] || { echo "$repo has all priority, decision, spike, human, deferred, live-check, setup, stuck and run labels"; exit 0; }
+    [ -n "$todo" ] || { echo "$repo has all priority, decision, spike, human, deferred, live-check, setup, stuck, run and epic labels"; exit 0; }
     while IFS= read -r n; do
       # A repo still on an old label name gets it renamed, never recreated, so its tickets keep it (parked -> deferred: optivem/claude-skills#563; discussion -> decision: #534).
       old=""; case "$n" in deferred) old=parked ;; decision) old=discussion ;; esac

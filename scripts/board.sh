@@ -8,13 +8,13 @@
 #                             --json: one JSON object per line (JSON Lines) with the fields of `priority.sh open-list`
 #                             {number, title, priority, labels, assignees, created_at, updated_at, workable, not_before,
 #                             author_association, outside, status} plus ref (owner/repo#N); workable: unassigned and
-#                             not labelled deferred, human or decision (a decision whose ## Decisions say "No longer a
+#                             not labelled deferred, human, epic or decision (a decision whose ## Decisions say "No longer a
 #                             decision" is workable), and not opened by an outside account (author not OWNER, MEMBER or
 #                             COLLABORATOR: untrusted, optivem/claude-skills#290), and not a parent: open_sub_issues
 #                             (the open sub-issue count) is 0, else `parent: true` (optivem/claude-skills#708: a parent
 #                             follows its children, never worked itself)
 #   list intake [--json]      what triage may add to the queue (optivem/claude-skills#306): the Backlog issues plus the
-#                             open issues with no status yet; deferred, human and decision ones are `workable: false`
+#                             open issues with no status yet; deferred, human, epic and decision ones are `workable: false`
 #                             (a parent keeps its workable value here: next-refine.sh skips it with its reason)
 #   move <issue> <status>     set the issue's status (PATCH status); BOARD_DRY_RUN=1 prints the request instead.
 #                             A sub-issue moved to inProgress moves its open parent too, when the parent is in Backlog,

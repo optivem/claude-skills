@@ -25,6 +25,8 @@ case "$path" in
   repos/o/r/issues/22/parent) echo '{"number":4,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "${filter:-.}"; exit 0 ;;
   repos/o/r/issues/24/parent) echo '{"number":9,"state":"closed","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "${filter:-.}"; exit 0 ;;
   repos/o/r/issues/23/parent) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
+  repos/o/r/issues/30/sub_issues) echo '[{"state":"open","status":{"name":"Todo"}},{"state":"open","status":{"name":"Todo"},"issue_dependencies_summary":{"blocked_by":1}},{"state":"open","status":{"name":"In progress"}},{"state":"closed","status":{"name":"Done"}}]' | jq -r "${filter:-.}"; exit 0 ;;
+  repos/o/r/issues/*/sub_issues) echo '[]' | jq -r "${filter:-.}"; exit 0 ;;
   repos/o/r/issues/*/parent) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   repos/o/r/issues/21) echo '{"status":{"name":"Backlog"}}' | jq -r "${filter:-.}"; exit 0 ;;
   repos/o/r/issues/2[0234]) echo '{}' | jq -r "${filter:-.}"; exit 0 ;;
@@ -46,6 +48,8 @@ cat <<'JSON' | jq -r "$filter"
  {"number":10,"title":"no status","author_association":"NONE","status":null,"labels":[],"assignees":[],"created_at":"2026-06-04T00:00:00Z","updated_at":"2026-11-10T00:00:00Z"},
  {"number":12,"title":"Pipeline red: supply-chain","author_association":"NONE","user":{"login":"github-actions[bot]"},"body":"<!-- pipeline-bug state=open -->\nrun","status":{"name":"Todo"},"labels":[],"assignees":[],"created_at":"2026-07-01T00:00:00Z","updated_at":"2026-11-12T00:00:00Z"},
  {"number":13,"title":"split parent","author_association":"MEMBER","status":{"name":"Todo"},"labels":[{"name":"P3"}],"assignees":[],"sub_issues_summary":{"total":3,"completed":1},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-13T00:00:00Z"},
+ {"number":30,"title":"Epic with work","author_association":"MEMBER","status":{"name":"In review"},"labels":[{"name":"epic"},{"name":"P1"}],"assignees":[],"sub_issues_summary":{"total":4,"completed":1},"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-30T00:00:00Z"},
+ {"number":31,"title":"Epic not split","author_association":"MEMBER","status":{"name":"In review"},"labels":[{"name":"Epic"},{"name":"P0"}],"assignees":[],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-30T00:00:00Z"},
  {"number":11,"title":"working","author_association":"MEMBER","status":{"name":"In progress"},"labels":[],"assignees":[],"created_at":"2026-06-05T00:00:00Z","updated_at":"2026-11-11T00:00:00Z"}
 ]
 JSON
@@ -112,6 +116,10 @@ ok "get: none set is an empty line" "$([ -z "$out" ]; echo $?)"
 b position 1 >/dev/null 2>&1; ok "position: a no-op, exit 0" "$?"
 b move x ready --json >/dev/null 2>&1; ok "--json only for list" "$([ $? -eq 2 ]; echo $?)"
 b find >/dev/null 2>&1; ok "find is gone (usage)" "$([ $? -eq 2 ]; echo $?)"
+
+# epics (optivem/claude-skills#803, #804): an epic is never workable; board epics is the roadmap.
+out="$(b list 'in review' --json 2>/dev/null)"
+ok "epic: labelled epic (any case) is workable false" "$(jq -e -s 'length == 2 and all(.workable == false)' <<<"$out" >/dev/null; echo $?)"
 
 echo "board: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
