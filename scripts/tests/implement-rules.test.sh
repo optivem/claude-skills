@@ -204,7 +204,10 @@ has "tracking: the run log" "## Run log" "$impl/tracking.md"
 has "run log: posted to the run ticket" "run-log.tsv post <run ref>" "$impl/tracking.md"
 has "run log: each ticket's part as a comment" 'post-ticket <owner/repo#N>' "$impl/tracking.md"
 has "pipelines step is logged" "start pipelines" "$impl/pipelines.md"
-has "sonar step is logged" "start sonar" "$impl/sonar.md"
+
+# optivem/claude-skills#620: CI files the SonarCloud findings; implement reads no SonarCloud itself.
+has "implement never reads SonarCloud itself" "implement never reads SonarCloud itself" "$impl/SKILL.md"
+hasnt "no in-session sonar step" "sonar.md" "$impl/SKILL.md"
 has "hand-back posts the log one last time" "post the run log one last time" "$impl/end-of-run.md"
 
 # optivem/claude-skills#704, #705: pre-work has a split-close verdict, and skip and stuck verdicts are spot-checked.

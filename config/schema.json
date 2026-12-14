@@ -401,12 +401,12 @@
     "sonar": {
       "type": "object",
       "additionalProperties": false,
-      "description": "SonarCloud findings as a source of work for /optivem:implement step 1, like red pipelines.",
+      "description": "SonarCloud findings as a source of work, filed from CI by the sonar-findings workflow.",
       "properties": {
         "enabled": {
           "type": "boolean",
           "default": false,
-          "description": "true = /optivem:implement step 1 also checks the repo's SonarCloud project(s) and files the untracked findings at or above minSeverity as one P3 ticket, ranked by triage. false = no SonarCloud calls."
+          "description": "true = /optivem:setup offers the sonar-findings caller workflow, which keeps one open 'SonarCloud: <project>' ticket per project key with the findings at or above minSeverity, at P3, ranked by triage; preflight checks the caller. /optivem:implement never reads SonarCloud itself. false = no caller."
         },
         "minSeverity": {
           "enum": [

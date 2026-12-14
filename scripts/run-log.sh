@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The run log of an implement run (optivem/claude-skills#631): one timestamped line per step and sub-step (pull,
-# preflight, pipelines, sonar, pre-work, each ticket's claim / worker / gate / review / commit / push / close), with
+# preflight, pipelines, pre-work, each ticket's claim / worker / gate / review / commit / push / close), with
 # its duration, its result in one phrase and, where known, its token count. Steps only, never every tool call. The log
 # is a file in the run's scratchpad; GitHub keeps it (no copy is kept after the run): the full log as the `## Run log`
 # section of the run ticket's body, each ticket's own part as a comment on that ticket.
