@@ -164,15 +164,16 @@ hasnt "$tmp/site/calls.log" 'workflows/24/runs?status=completed&per_page=1&exclu
 [ "$(jq -r '[.repos[].pipelines[] | select(.file == "deploy-tag")] | map(.state + " " + .url) | .[]' "$out.json" | tr -d '\r')" = "pass https://github.com/o/web/actions/runs/241" ]; ok $? "the tag-triggered pipeline is shown with its latest tag run, green"
 # 4 Stale: the run idle 6 h, api#7 In progress idle since yesterday.
 has "$p" '1 run idle, 1 ticket In progress idle'
-has "$p" '<code>/optivem:triage --stale</code>'
+has "$p" '<code>/optivem:triage</code>'; hasnt "$p" 'triage --stale'
 has "$p" 'the next <code>/optivem:implement</code> clears them too'
 has "$p" 'Implement run 2026-12-10 (1/3)'
-# 5 Blocked, 6 Waiting on you: counts only on the status line.
-has "$p" '2 tickets: 1 stuck, 0 waiting on a Ready ticket, 1 waiting on an unrefined ticket'
+# 5 Blocked (merged with the old Waiting on you, optivem/claude-skills#799): every ticket once, on you / on another ticket.
+has "$p" 'on another ticket 1 (0 waiting on a Ready ticket, 1 waiting on an unrefined ticket)'
 has "$p" 'waiting on an unrefined ticket (web#1)'
 has "$p" '<tr><td>blockers (one query per repo)</td><td>1</td></tr>'
 [ "$(grep -c . "$STUB/graphql.log")" = 1 ]; ok $? "one batched blocker query for the repo with a blocked ticket, none for the other"
-has "$p" '3 tickets: 1 decision, 1 human, 0 review; 1 stuck, 1 over 4 h'
+has "$p" 'on you 3 (1 decision, 1 human, 0 review, 1 stuck, 1 over 4 h)'
+hasnt "$p" 'Waiting on you'
 has "$p" '<span class="age over">stuck 6 h · /optivem:refine o/web#2</span>'
 has "$tmp/site/calls.log" 'repos/o/web/issues/2/comments?per_page=100'
 # 7 Ready to build (someone is In progress: green), 8 Not triaged, 9 To refine (3 Ready, low 3: green), 10 Deferred.
@@ -223,7 +224,8 @@ rm -f "$STUB/graphql.json"
 echo '[{"number":2,"state":"open","repository_url":"https://api.github.com/repos/o/web","labels":[]}]' > "$STUB/blocked_by.5.json"
 bash "$scripts/dashboard.sh" -C "$tmp/ws/api" --repo "$tmp/ws/api" --repo "$tmp/ws/web" -o "$tmp/c/index.html" --now 2026-12-10T12:00:00Z >/dev/null 2>"$tmp/c.err"
 ok $? "a chain build exits 0 (REST blockers)"
-has "$tmp/c/index.html" '2 tickets: 1 stuck, 1 waiting on a Ready ticket, 0 waiting on an unrefined ticket'
+has "$tmp/c/index.html" ' tickets: on you '
+has "$tmp/c/index.html" 'on another ticket 1 (1 waiting on a Ready ticket, 0 waiting on an unrefined ticket)'
 has "$tmp/c/index.html" '2 deferred · 2 decision / human'; hasnt "$tmp/c/index.html" '1 blocked</div>'
 has "$tmp/c/calls.log" 'repos/o/api/issues/5/dependencies/blocked_by?per_page=100'
 
@@ -251,8 +253,8 @@ has "$tmp/f/index.html" 'This build: 7 GitHub calls in 3 s · re-rendered from s
 has "$tmp/f/index.html" '1 ticket Ready, nobody working on one'
 # A stuck ticket under the stuckFlagHours default (since its stuck comment, 1 h): listed, the row stays green (optivem/claude-skills#717).
 has "$tmp/f/index.html" '<span class="age">stuck 1 h · /optivem:refine o/api#4</span>'
-has "$tmp/f/index.html" '<i class="dot green"></i>Waiting on you'
-has "$tmp/f/index.html" '1 ticket: 0 decision, 0 human, 0 review; 1 stuck, 0 over 4 h'
+has "$tmp/f/index.html" '<i class="dot yellow"></i>Blocked'
+has "$tmp/f/index.html" 'on you 1 (0 decision, 0 human, 0 review, 1 stuck)'
 has "$tmp/f.out" 're-rendered from'
 # A watcher whose last completed run is older than 7 days is stale: the repo reads "not watched" and the row is red (optivem/claude-skills#696).
 jq '.repos[0].watchers = [{"role":"watcher","file":"pipeline-bug","name":"pipeline-bug","enabled":true,"state":"pass","url":"https://github.com/o/api/actions/runs/9","at":"2026-11-20T08:00:00Z"}]' "$tmp/saved.json" > "$tmp/saved.stale.json"
@@ -262,17 +264,17 @@ has "$tmp/ws1/index.html" 'last ran 19 d ago: not watched'
 jq '.repos[0].watchers[0].at = "2026-12-08T08:00:00Z"' "$tmp/saved.stale.json" > "$tmp/saved.fresh.json"
 bash "$scripts/dashboard.sh" --from "$tmp/saved.fresh.json" -o "$tmp/ws2/index.html" >/dev/null 2>&1; ok $? "--from: a recent watcher exits 0"
 has "$tmp/ws2/index.html" 'All 1 watchers passing'; hasnt "$tmp/ws2/index.html" 'not watched'
-# A P0 that waits on the user turns Waiting on you red (optivem/claude-skills#766); a P2 one stays yellow.
+# A P0 that waits on the user turns Blocked red (optivem/claude-skills#766); a P2 one stays yellow.
 mkdir -p "$tmp/p0" "$tmp/p2"
 for pr in p0 p2; do
   jq --arg pr "$pr" '.repos[0].issues = [{"n":8,"title":"Rotate","status":"Backlog","updated":"2026-12-09T05:00:00Z","labels":[$pr,"human"],"run":false,"deferred":false,"decision":false,"human":true,"stuck":false,"blocked":false,"notBefore":null,"pipelineRed":false}]' "$tmp/saved.json" > "$tmp/saved.$pr.json"
   bash "$scripts/dashboard.sh" --from "$tmp/saved.$pr.json" -o "$tmp/$pr/index.html" >/dev/null 2>&1; ok $? "--from: $pr build exits 0"
 done
-has "$tmp/p0/index.html" '<i class="dot red"></i>Waiting on you'
+has "$tmp/p0/index.html" '<i class="dot red"></i>Blocked'
 has "$tmp/p0/index.html" 'P0 waits on you: api#8, run /optivem:fix-pipelines'
-has "$tmp/p2/index.html" '<i class="dot yellow"></i>Waiting on you'; hasnt "$tmp/p2/index.html" 'P0 waits on you'
+has "$tmp/p2/index.html" '<i class="dot yellow"></i>Blocked'; hasnt "$tmp/p2/index.html" 'P0 waits on you'
 # The Blocked check's fix names the command that moves the blocked group on (optivem/claude-skills#761): refine when a ticket waits on
-# an unrefined one or is stuck, implement when every blocked ticket waits on a Ready one; unblock stays on Waiting on you.
+# an unrefined one or is stuck, implement when every blocked ticket waits on a Ready one; unblock joins them for tickets that wait on you.
 mkdir -p "$tmp/bk1" "$tmp/bk2" "$tmp/bk3"
 tk='"updated":"2026-12-09T05:00:00Z","labels":[],"run":false,"deferred":false,"decision":false,"human":false,"notBefore":null,"pipelineRed":false'
 jq --arg tk "{$tk}" '.repos[0].issues = [{"n":11,"title":"Waits unrefined","status":"Todo","stuck":false,"blocked":true,"blockers":[]}
@@ -281,12 +283,23 @@ jq --arg tk "{$tk}" '.repos[0].issues = [{"n":12,"title":"Waits Ready","status":
   {"n":13,"title":"The Ready blocker","status":"Todo","stuck":false,"blocked":false} + ($tk | fromjson)]' "$tmp/saved.json" > "$tmp/saved.bk2.json"
 jq --arg tk "{$tk}" '.repos[0].issues = [{"n":14,"title":"Only stuck","status":"Backlog","stuck":true,"blocked":false} + ($tk | fromjson)]' "$tmp/saved.json" > "$tmp/saved.bk3.json"
 for i in 1 2 3; do bash "$scripts/dashboard.sh" --from "$tmp/saved.bk$i.json" -o "$tmp/bk$i/index.html" >/dev/null 2>&1; ok $? "--from: blocked case $i exits 0"; done
-has "$tmp/bk1/index.html" '<code>/optivem:refine</code>'; hasnt "$tmp/bk1/index.html" '1 ticket: 0 stuck, 1 waiting on a Ready'
-has "$tmp/bk2/index.html" '1 ticket: 0 stuck, 1 waiting on a Ready ticket, 0 waiting on an unrefined ticket'
-has "$tmp/bk3/index.html" '1 ticket: 1 stuck, 0 waiting on a Ready ticket, 0 waiting on an unrefined ticket'
+has "$tmp/bk1/index.html" '<code>/optivem:refine</code>'; hasnt "$tmp/bk1/index.html" '1 waiting on a Ready'
+has "$tmp/bk2/index.html" 'on another ticket 1 (1 waiting on a Ready ticket, 0 waiting on an unrefined ticket)'
+has "$tmp/bk3/index.html" 'on you 1 (0 decision, 0 human, 0 review, 1 stuck)'
 for i in 1 2 3; do sed -n 's#.*Blocked</span>\(.\{0,300\}\).*#\1#p' "$tmp/bk$i/index.html" | grep -o '<code>[^<]*</code>' > "$tmp/bk$i.fix"; done
-has "$tmp/bk1.fix" '/optivem:refine'; has "$tmp/bk2.fix" '/optivem:implement'; has "$tmp/bk3.fix" '/optivem:refine'
-hasnt "$tmp/bk1.fix" 'unblock'; hasnt "$tmp/bk2.fix" 'unblock'; hasnt "$tmp/bk3.fix" 'unblock'
+has "$tmp/bk1.fix" '/optivem:refine'; has "$tmp/bk2.fix" '/optivem:implement'; has "$tmp/bk3.fix" '/optivem:unblock'
+hasnt "$tmp/bk1.fix" 'unblock'; hasnt "$tmp/bk2.fix" 'unblock'; hasnt "$tmp/bk3.fix" 'implement'
+# Flow order (optivem/claude-skills#799): Setup, Watchers, Trunk, Blocked, Stale, Not triaged, Deferred, To refine, Ready to build.
+order="$(grep -o '<i class="dot [a-z]*"></i>[A-Za-z ]*' "$tmp/f/index.html" | sed 's/.*<\/i>//' | tr '\n' ',' | tr -d '\r')"
+case "$order" in *Setup,Watchers,Trunk,Blocked,Stale,"Not triaged",Deferred,"To refine","Ready to build",*) ok 0 "checks are in flow order";; *) ok 1 "checks are in flow order (got: $order)";; esac
+# A stuck ticket that is also a decision is counted once, on you, and never under On another ticket.
+mkdir -p "$tmp/once"
+jq --arg tk "{$tk}" '.repos[0].issues = [{"n":15,"title":"Stuck decision","status":"Backlog","stuck":true,"decision":true,"blocked":true,"blockers":[]} + ($tk | fromjson)
+  | .decision = true]' "$tmp/saved.json" > "$tmp/saved.once.json"
+bash "$scripts/dashboard.sh" --from "$tmp/saved.once.json" -o "$tmp/once/index.html" >/dev/null 2>&1; ok $? "--from: stuck decision exits 0"
+has "$tmp/once/index.html" '1 ticket: on you 1 (1 decision, 0 human, 0 review, 0 stuck)'
+has "$tmp/once/index.html" 'on another ticket 0 ('
+[ "$(grep -o '<li><a href="[^"]*/issues/15"' "$tmp/once/index.html" | grep -c .)" = 1 ]; ok $? "the stuck decision is listed once"
 # Expanded details use the full row width (optivem/claude-skills#730): the .det panel is never laid out as the 4-column grid.
 has "$tmp/f/index.html" '.chk>summary,.chk>div:not(.det){display:grid;'; hasnt "$tmp/f/index.html" '.chk>div{'
 has "$tmp/f/index.html" '.det{display:block;'

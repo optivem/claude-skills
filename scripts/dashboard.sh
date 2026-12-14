@@ -24,7 +24,7 @@
 #   dashboard.readyLow  To refine turns yellow below this many Ready tickets (default 10)
 #   dashboard.staleHours  the page shows an outdated warning when its build is older than this in the viewer's clock (default 2)
 #   runStaleHours, triage.staleInProgressHours, parkedLabel, sonar.enabled (per repo), homeRepo (the run tickets)
-#   stuckFlagHours      a stuck ticket stuck longer than this turns the Waiting on you row yellow (default 4)
+#   stuckFlagHours      a stuck ticket stuck longer than this turns the Blocked row yellow (default 4)
 # The calls, about 80 for 7 repos plus one per active pipeline (plus one batched GraphQL blocker query per repo with a blocked ticket, optivem/claude-skills#743, and one comments read per stuck ticket, optivem/claude-skills#717), and they don't grow with the ticket count the way the old page's did
 # (optivem/claude-skills#670 measured 1,323): per repo the open issues (1 per 100), the workflow list (1), the last
 # completed run of each active pipeline and of each watcher (1 each, pipeline-runs.sh: on the default branch, a tag-push
@@ -338,12 +338,12 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
 | ($red | map(select(.ticket == null))) as $untracked
 | ($d.runs | map(select(hours(.updated) > $d.runStaleHours))) as $staleRuns
 | ($prog | map(select(hours(.updated) > $d.ipStaleHours))) as $staleIp
-| ($tk | map(select(.stuck or .blocked))) as $blocked
-| ($blocked | map(select(.stuck | not))) as $waitOn
-| ($tk | map(select((.deferred | not) and (.decision or .human or (st == "in review") or .stuck)))) as $waiting
-| ($waiting | map(select(.stuck))) as $wStuck
+| ($tk | map(select((.deferred | not) and (.decision or .human or (st == "in review") or .stuck)))) as $onYou
+| ($onYou | map(select(.stuck))) as $wStuck
 | ($wStuck | map(select(.over))) as $wOver
-| ($waiting | map(select(.decision or .human or (st == "in review")))) as $wAsk
+| ($onYou | map(select(.decision or .human or (st == "in review")))) as $wAsk
+# Blocked lists each ticket once (optivem/claude-skills#799): on you, or on another ticket whose blocker is not done.
+| ($tk | map(select(.blocked and (. as $x | $onYou | any(.repo == $x.repo and .n == $x.n) | not)))) as $onOther
 # A P0 ticket that waits on the user (optivem/claude-skills#766): human, stuck or decision, or a Pipeline red: Bug blocked by a human ticket.
 | ($tk | map(select((.deferred | not) and (.labels | index("p0") != null)
     and (.decision or .human or .stuck or (.pipelineRed and any((.blockers // [])[]; (.labels // []) | index("human") != null)))))) as $wP0
@@ -379,31 +379,42 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
    body: (if ($red | length) == 0 then null else
      "<ul class=\"t\">" + ([$red[] | "<li>\(.repo | e): <a href=\"\(.url | e)\">\(.name | e)</a> red for \(ago(.at))"
        + (if .ticket then " · <a href=\"\(iss(.repo; .ticket.n) | e)\">\(.repo | short | e)#\(.ticket.n)</a>" else " · no ticket" end) + "</li>"] | join("")) + "</ul>" end)},
+  {nm: "Blocked", s: (if ($wP0 | length) > 0 then "red" elif ($onYou | length) + ($onOther | length) > 0 then "yellow" else "green" end),
+   one: ((if ($wP0 | length) > 0 then "P0 waits on you: \($wP0 | map("\(.repo | short)#\(.n)") | join(", ")), run /optivem:fix-pipelines; " else "" end)
+        + if ($onYou | length) + ($onOther | length) == 0 then "Nothing blocked"
+         else "\(plural($onYou | length + ($onOther | length); "ticket")): on you \($onYou | length) (\($onYou | map(select(.decision)) | length) decision, \($onYou | map(select(.human and (.decision | not))) | length) human, \($onYou | map(select((st == "in review") and (.decision | not) and (.human | not))) | length) review, \($onYou | map(select(.stuck and (.decision | not) and (.human | not) and (st != "in review"))) | length) stuck"
+           + (if ($wOver | length) > 0 then ", \($wOver | length) over \($sh) h" else "" end)
+           + "); on another ticket \($onOther | length) (\($onOther | map(select(.waitsOn == "ready")) | length) waiting on a Ready ticket, \($onOther | map(select(.waitsOn != "ready")) | length) waiting on an unrefined ticket)" end),
+   fix: (if ($wP0 | length) > 0 then cmd("/optivem:fix-pipelines")
+         else ([if ($onYou | length) > 0 then cmd("/optivem:unblock") else empty end,
+                if ($onOther | any(.waitsOn != "ready")) then cmd("/optivem:refine") else empty end,
+                if ($onOther | any(.waitsOn == "ready")) then cmd("/optivem:implement") else empty end] | if length == 0 then null else join(" · ") end) end),
+   body: (if ($onYou | length) + ($onOther | length) == 0 then null else
+     (if ($onYou | length) > 0 then "<p><b>On you</b></p>" + tlist(
+       [$wOver | sort_by(.since)[], ($wStuck | map(select(.over | not)) | sort_by(.since)[]) | . as $x | tick
+         | .note = "stuck \(ago($x.since)) · /optivem:refine \($x.repo)#\($x.n)" | .over = $x.over]
+       + [$onYou | map(select(.stuck | not)) | sort_by(.updated)[] | tick]) else "" end)
+     + (if ($onOther | length) > 0 then "<p><b>On another ticket</b></p>" + tlist([$onOther | sort_by(.updated)[] | (if .waitsOn == "ready" then "waiting on a Ready ticket" else "waiting on an unrefined ticket" end) as $k
+       | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "\($k)\(if $by != "" then " (\($by))" else "" end) · \(.note)"]) else "" end) end)},
   {nm: "Stale", s: (if ($staleRuns | length) + ($staleIp | length) > 0 then "yellow" else "green" end),
    one: ((if ($staleRuns | length) + ($staleIp | length) == 0 then "No run or ticket idle"
          else ([if ($staleRuns | length) > 0 then "\(plural($staleRuns | length; "run")) idle" else empty end,
                 if ($staleIp | length) > 0 then "\(plural($staleIp | length; "ticket")) In progress idle" else empty end] | join(", ")) end)
         + (if $d.runsError != "" then "; runs not read" else "" end)),
-   fix: (if ($staleRuns | length) + ($staleIp | length) > 0 then cmd("/optivem:triage --stale") + " (the next " + cmd("/optivem:implement") + " clears them too)" else null end),
+   fix: (if ($staleRuns | length) + ($staleIp | length) > 0 then cmd("/optivem:triage") + " (the next " + cmd("/optivem:implement") + " clears them too)" else null end),
    body: (if ($staleRuns | length) + ($staleIp | length) == 0 then null else
      tlist([$staleRuns[] | {ref: (.ref | short), url: iss(.ref | sub("#.*"; ""); .ref | sub(".*#"; "")), title: "\(.title) (\(.done)/\(.total))", note: "idle \(ago(.updated))"}]
            + [$staleIp[] | tick | .note = "idle \(.note)"]) end)},
-  {nm: "Blocked", s: (if ($blocked | length) > 0 then "yellow" else "green" end),
-   one: (if ($blocked | length) == 0 then "Nothing blocked"
-         else "\(plural($blocked | length; "ticket")): \($blocked | map(select(.stuck)) | length) stuck, \($waitOn | map(select(.waitsOn == "ready")) | length) waiting on a Ready ticket, \($waitOn | map(select(.waitsOn != "ready")) | length) waiting on an unrefined ticket" end),
-   fix: (if ($blocked | any(.stuck or .waitsOn != "ready")) then cmd("/optivem:refine") elif ($blocked | length) > 0 then cmd("/optivem:implement") else null end),
-   body: (if ($blocked | length) == 0 then null else tlist([$blocked | sort_by(.updated)[] | (if .stuck then "stuck" elif .waitsOn == "ready" then "waiting on a Ready ticket" else "waiting on an unrefined ticket" end) as $k
-     | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "\($k)\(if $by != "" then " (\($by))" else "" end) · \(.note)"]) end)},
-  {nm: "Waiting on you", s: (if ($wP0 | length) > 0 then "red" elif ($wAsk | length) + ($wOver | length) > 0 then "yellow" else "green" end),
-   one: ((if ($wP0 | length) > 0 then "P0 waits on you: \($wP0 | map("\(.repo | short)#\(.n)") | join(", ")), run /optivem:fix-pipelines; " else "" end)
-        + if ($waiting | length) == 0 then "Nothing waits on you"
-         else "\(plural($waiting | length; "ticket")): \($waiting | map(select(.decision)) | length) decision, \($waiting | map(select(.human and (.decision | not))) | length) human, \($waiting | map(select((st == "in review") and (.decision | not) and (.human | not))) | length) review"
-           + (if ($wStuck | length) > 0 then "; \($wStuck | length) stuck, \($wOver | length) over \($sh) h" else "" end) end),
-   fix: (if ($wP0 | length) > 0 then cmd("/optivem:fix-pipelines") elif ($wAsk | length) > 0 then cmd("/optivem:unblock") elif ($wStuck | length) > 0 then cmd("/optivem:refine") else null end),
-   body: (if ($waiting | length) == 0 then null else tlist(
-     [$wOver | sort_by(.since)[], ($wStuck | map(select(.over | not)) | sort_by(.since)[]) | . as $x | tick
-       | .note = "stuck \(ago($x.since)) · /optivem:refine \($x.repo)#\($x.n)" | .over = $x.over]
-     + [$waiting | map(select(.stuck | not)) | sort_by(.updated)[] | tick]) end)},
+  {nm: "Not triaged", s: (if ($intake | length) > 0 then "yellow" else "green" end),
+   one: (if ($intake | length) > 0 then "\(plural($intake | length; "ticket")) with no status" else "Every ticket has a status" end),
+   fix: (if ($intake | length) > 0 then cmd("/optivem:triage") else null end), body: null},
+  {nm: "Deferred", s: (if ($due | length) > 0 then "yellow" else "green" end),
+   one: (if ($due | length) > 0 then "\(plural($due | length; "deferred ticket")) due or with no Not before line" else "None due" end),
+   fix: (if ($due | length) > 0 then cmd("/optivem:triage") else null end),
+   body: (if ($due | length) == 0 then null else tlist([$due[] | (if .notBefore then "due \(.notBefore)" else "no Not before" end) as $k | tick | .note = $k]) end)},
+  {nm: "To refine", s: (if ($ready | length) < $d.readyLow then "yellow" else "green" end),
+   one: (if ($ready | length) < $d.readyLow then "\($ready | length) Ready, below \($d.readyLow)" else "\($ready | length) Ready is enough for now" end),
+   fix: (if ($ready | length) < $d.readyLow then cmd("/optivem:refine") else null end), body: null},
   {nm: "Ready to build", s: (if ($ready | length) > 0 and ($prog | length) == 0 then "yellow" else "green" end),
    one: (if ($prog | length) > 0 then "\($prog | length) In progress, \($ready | length) Ready"
          elif ($ready | length) > 0 then "\(plural($ready | length; "ticket")) Ready, nobody working on one" else "Nothing Ready" end),
@@ -411,17 +422,7 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
    body: (if ($ready | length) + ($prog | length) == 0 then null else
      "<table class=\"g\"><tr><th>Repo</th><th>Ready</th><th>In progress</th></tr>" + ([$d.repos[] | .repo as $r
        | [$ready[] | select(.repo == $r)] as $a | [$prog[] | select(.repo == $r)] as $b | select(($a | length) + ($b | length) > 0)
-       | "<tr><td>\($r | e)</td><td>\($a | length)</td><td>\($b | length)</td></tr>"] | join("")) + "</table>" end)},
-  {nm: "Not triaged", s: (if ($intake | length) > 0 then "yellow" else "green" end),
-   one: (if ($intake | length) > 0 then "\(plural($intake | length; "ticket")) with no status" else "Every ticket has a status" end),
-   fix: (if ($intake | length) > 0 then cmd("/optivem:triage") else null end), body: null},
-  {nm: "To refine", s: (if ($ready | length) < $d.readyLow then "yellow" else "green" end),
-   one: (if ($ready | length) < $d.readyLow then "\($ready | length) Ready, below \($d.readyLow)" else "\($ready | length) Ready is enough for now" end),
-   fix: (if ($ready | length) < $d.readyLow then cmd("/optivem:refine") else null end), body: null},
-  {nm: "Deferred", s: (if ($due | length) > 0 then "yellow" else "green" end),
-   one: (if ($due | length) > 0 then "\(plural($due | length; "deferred ticket")) due or with no Not before line" else "None due" end),
-   fix: (if ($due | length) > 0 then cmd("/optivem:triage") else null end),
-   body: (if ($due | length) == 0 then null else tlist([$due[] | (if .notBefore then "due \(.notBefore)" else "no Not before" end) as $k | tick | .note = $k]) end)}
+       | "<tr><td>\($r | e)</td><td>\($a | length)</td><td>\($b | length)</td></tr>"] | join("")) + "</table>" end)}
   ] as $checks
 | ($checks | map(select(.s == "red")) | length) as $nr | ($checks | map(select(.s == "yellow")) | length) as $ny
 | (if $nr > 0 then "\(plural($nr; "check")) red" elif $ny > 0 then "\(plural($ny; "check")) waiting on you" else "All clear" end) as $headline
