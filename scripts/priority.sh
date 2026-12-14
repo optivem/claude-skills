@@ -37,7 +37,7 @@ desc() {
     spike) echo "Find out, try, check or measure: worked by /optivem:implement, findings posted, then closed" ;;
     human) echo "An action only a person can do: closed when they confirm it (/optivem:unblock)" ;;
     deferred) echo "Not for now, the user's choice (only the user sets it): skipped by /optivem:implement" ;;
-    live-check) echo "Code shipped, only a real run by a person is left: a human ticket, usually deferred" ;;
+    live-check) echo "Code shipped, only a real run by a person is left: a human ticket, usually deferred; never blocks" ;;
     setup) echo "An account, token or one-off admin step only a person can do: a human ticket" ;;
     stuck) echo "Implement tried and could not: skipped until /optivem:refine resolves it and removes the label" ;;
     epic) echo "A roadmap-level capability: never worked itself, it follows its sub-issues and closes with the last one" ;;

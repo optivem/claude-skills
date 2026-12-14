@@ -28,10 +28,11 @@
 #                an open issue with open blocked-by links (what blocks what, optivem/claude-skills#281):
 #                the blockers as owner/repo#N, comma-separated; `error` when they can't be read. Derived from the native
 #                links in one batched query per repo on every read, never stored: no line once the last blocker closes (#697)
-#                Field 5 (optivem/claude-skills#743, the chain rule of #733): `blocked` (the derived sub-status under
-#                Backlog, next to deferred and human) when a blocker is not Ready or In progress, or is a `decision`,
-#                `spike` or `human` ticket, or is in a repo outside the ones read; `chain` when every blocker is a Ready or
-#                In progress ticket of a repo read (implement takes it after them). Field 6: `ready` when every blocker is
+#                Field 5 (optivem/claude-skills#743, #812): the shared blocker-kind rule (blocker-kind.sh): `blocked` (the
+#                derived sub-status under Backlog, next to deferred and human) when a blocker needs you or needs refining
+#                (a `decision`, `human` or stuck one; in Backlog, no status, a `spike`, or a repo outside the ones read);
+#                `chain` when every blocker is a queue wait (Ready or In progress, in a repo read: implement takes it after
+#                them) or a live check (never blocks). Field 6: `ready` when every blocker is
 #                Ready or In progress (waiting on a Ready ticket), `unrefined` when one is in Backlog, has no status or
 #                can't be told (outside the repos read; waiting on an unrefined ticket)
 #   stuck-chain  #<N>  <title>  <root blocker ref>  <why>   (optivem/claude-skills#745) a ticket whose chain of blockers is
@@ -52,6 +53,7 @@
 # Exit codes: 0 ok (errors per repo are output lines), 1 no repo, 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
 
 usage() { sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
@@ -245,13 +247,13 @@ one() {
     if [ "${u:--}" = - ] && [ "$br" = "$repo" ]; then u="$(jqr -s -r --argjson n "$bn" '[.[] | select(.number == $n) | .updated_at // "-"] | first // "-"' <<<"$issues")"; fi
     resolved+="$n"$'\t'"$b"$'\t'"$k"$'\t'"${st:-}"$'\t'"${u:--}"$'\n'
   done <<<"$links"
-  jqr -R -s -r --arg r "$repo" --arg sc "$scope_repos" --argjson is "$(jqr -s -c '[.[] | select(.blocked_by > 0) | {n: .number, title}]' <<<"$issues")" '
+  jqr -R -s -r --arg r "$repo" --arg sc "$scope_repos" --argjson is "$(jqr -s -c '[.[] | select(.blocked_by > 0) | {n: .number, title}]' <<<"$issues")" "$bk_defs"'
     ($sc | split(",") | map(select(. != ""))) as $scope
     | split("\n") | map(select(. != "") | split("\t") | {n: (.[0] | tonumber), ref: .[1], lb: ((.[2] // "") | ascii_downcase | split(",")),
         st: ((.[3] // "") | ascii_downcase), inscope: ((.[1] | sub("#.*"; "")) as $br | ($br == $r) or ($scope | index($br) != null))}) as $all
     | $is[] | .n as $n | .title as $t | [$all[] | select(.n == $n)] as $bs | select($bs | length > 0)
     | ($bs | map(.st | IN("todo", "ready", "in progress"))) as $rd
-    | (if all($bs[]; .inscope and (.st | IN("todo", "ready", "in progress")) and (.lb | any(IN("decision", "spike", "human")) | not)) then "chain" else "blocked" end) as $k
+    | (if all($bs[]; {status: .st, labels: (.lb - ["-"]), outside: (.inscope | not)} | blocker_kind | blocks_kind | not) then "chain" else "blocked" end) as $k
     | (if all($rd[]; .) then "ready" else "unrefined" end) as $w
     | (if any($bs[]; .ref == "error") then "error" else ($bs | map(.ref) | join(",")) end) as $refs
     | "\($r)\tblocked\t#\($n)\t\($t)\t\($refs)\t\($k)\t\($w)"' <<<"$resolved"

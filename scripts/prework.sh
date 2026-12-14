@@ -25,6 +25,9 @@
 #    "pipeline_bug":bool (filed by the pipeline-bug caller: github-actions[bot] and the `<!-- pipeline-bug state=` marker;
 #    trusted, so outside false, and refined true, optivem/claude-skills#596),
 #    "blockers":["owner/repo#M",...] (open blocked-by links),
+#    "blocker_kinds":[{"ref","kind"}] and "blocked_kind" (optivem/claude-skills#812): each open link's kind and the ticket's,
+#    from the shared rule (blocker-kind.sh: needs-you, needs-refining, queue-wait, live-check; the ticket's also none);
+#    only needs-you and needs-refining block, a live check never does,
 #    "not_before":{"version":null|"x.y.z","repo":null|"owner/repo" (a `Not before: <owner/repo> <version>` line: that repo's
 #    release, optivem/claude-skills#595),"verdict":"none"|"released"|"waiting"|"unknown"},
 #    "done_when":bool (a `## Done when` heading or a bold `**Done when**` line whose section has a non-blank line, or text
@@ -69,6 +72,7 @@
 # Exit codes: 0 ok, 1 a ticket could not be read, 2 bad arguments, 5 a repo isn't attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
 
 usage() { sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
@@ -194,9 +198,10 @@ one() {
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the issue: " + $e)}'
     return 1
   fi
-  blockers="$(ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --paginate \
-    --jq '[.[] | select(.state == "open") | ((.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring))]' 2>/dev/null | jq -sc 'add // []')" || blockers='[]'
-  [ -n "$blockers" ] || blockers='[]'
+  bobjs="$(ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --paginate \
+    --jq '[.[] | select(.state == "open") | {ref: ((.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)), status: (.status.name // null), labels: [.labels[]?.name]}]' 2>/dev/null | jq -sc 'add // []')" || bobjs='[]'
+  [ -n "$bobjs" ] || bobjs='[]'
+  blockers="$(jq -c 'map(.ref)' <<<"$bobjs")" || blockers='[]'
 
   # restuck (optivem/claude-skills#384, #624): the latest comment by the repo's own people is a "Stuck"/"Not refined" comment
   # (or an older run's "Deferred"/"Parked" one) newer than the last body edit, so the ticket came back to ready unchanged. One
@@ -250,7 +255,7 @@ one() {
               | any($mig[]; .who == $a and ((.t - $t) | fabs) <= 600)) | not)
           | .label) | sort' <<<"$events")"
 
-  line="$(jq -c --arg ref "$ref" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson removed "$removed" --argjson blockers "$blockers" "$nb_jq$pipeline_bug_jq"'
+  line="$(jq -c --arg ref "$ref" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson removed "$removed" --argjson blockers "$blockers" --argjson bobjs "$bobjs" "$bk_defs$nb_jq$pipeline_bug_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     # The lines under heading t, up to the next heading.
@@ -306,7 +311,7 @@ one() {
        kind_from: (if (.type.name // "") != "" then "type"
                    elif ([.labels[].name | ascii_downcase] | (index("bug") or index("enhancement"))) then "label" else "none" end),
        outside: (($pb | not) and ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not)),
-       blockers: $blockers, nb: (.body | not_before), nbr: (.body | not_before_repo),
+       blockers: $blockers, blocker_kinds: [$bobjs[] | {ref, kind: blocker_kind}], blocked_kind: ($bobjs | ticket_block_kind), nb: (.body | not_before), nbr: (.body | not_before_repo),
        done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($pb or ($dw and $nq == 0)), restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
        touches: $touches,

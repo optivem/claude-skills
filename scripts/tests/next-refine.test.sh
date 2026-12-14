@@ -147,6 +147,14 @@ OPTIVEM_REFINE_SCOPE="o/x" run; want "a Ready blocker in another repo chains whe
 o/r#6${tab}P1${tab}six
 o/r#1${tab}P2${tab}one
 o/r#5${tab}P2${tab}five"
+# A live check never blocks (optivem/claude-skills#812): a Backlog live-check (human) blocker, even in a repo outside the run.
+printf 'o/x#50\tBacklog\thuman,live-check\n' > "$STUB_DIR/blockers-5"; run; want "a live-check blocker never blocks: #5 is workable" "o/r#4${tab}P0${tab}four
+o/r#6${tab}P1${tab}six
+o/r#1${tab}P2${tab}one
+o/r#5${tab}P2${tab}five"
+printf 'o/r#50\tBacklog\tlive-check\no/r#51\tBacklog\t\n' > "$STUB_DIR/blockers-5"; run; want "a live check next to a Backlog blocker still blocks" "o/r#4${tab}P0${tab}four
+o/r#6${tab}P1${tab}six
+o/r#1${tab}P2${tab}one"
 echo "o/r#4" > "$STUB_DIR/blockers-5"; rm -f "$STUB_DIR/blockers-6"; echo "o/x#99" > "$STUB_DIR/blockers-6"
 # Deferred tickets (optivem/claude-skills#610): never candidates, never read; --with-skipped lists them as
 # "skipped: deferred" (the old `parked` too), after the first pass's skips; an outside account's is left out.
