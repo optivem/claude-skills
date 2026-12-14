@@ -59,6 +59,12 @@
       "default": 4,
       "description": "Hours a stuck ticket (label stuck) may stay stuck, counted from its last Stuck: or Not refined: comment, before /optivem:board puts it at the top of Needs your attention and the dashboard shows it yellow (optivem/claude-skills#717)."
     },
+    "storyWaitDays": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 7,
+      "description": "Days a story may stay in Tests In Review or Tests Approved (counted from its last update) before /optivem:board flags it as waiting, naming the ticket and the days (optivem/claude-skills#815)."
+    },
     "dashboard": {
       "type": "object",
       "additionalProperties": false,

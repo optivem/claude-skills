@@ -241,14 +241,34 @@ run
 has "inbox${tab}1${tab}back${tab}https://github.com/o/r/pull/103${tab}Fixed PR${tab}fixes pushed after your review${tab}re-review it, then approve or request changes"
 has "inbox${tab}1${tab}back${tab}https://github.com/o/r/pull/107${tab}Back plain${tab}fixes pushed after your review${tab}re-review it, then approve or request changes"
 has "inbox${tab}2${tab}human$tab#6${tab}Needs a person${tab}needs a person$tab/optivem:unblock o/r#6"
-has "inbox${tab}3${tab}tests${tab}https://github.com/o/r/pull/101${tab}Tests PR${tab}tests PR waiting for your review${tab}review it, then approve or request changes"
-has "inbox${tab}4${tab}code${tab}https://github.com/o/r/pull/102${tab}Code PR${tab}code PR waiting for your review${tab}review it, then approve or request changes"
-lacks "inbox${tab}3${tab}tests${tab}https://github.com/o/r/pull/104"
-lacks "inbox${tab}4${tab}code${tab}https://github.com/o/r/pull/105"
-lacks "inbox${tab}4${tab}code${tab}https://github.com/o/r/pull/103"
+lacks "inbox${tab}3${tab}tests${tab}https://github.com/o/r/pull"
+lacks "inbox${tab}4"
+lacks "inbox${tab}1${tab}back${tab}https://github.com/o/r/pull/102"
+# Stories (optivem/claude-skills#815): two in Tests In Review (the older first), one in Tests Approved, one in Code In Progress.
+export STATUS_NOW=1796000000   # 2026-11-30T23:33:20Z
+jq '. + [{"number": 61, "title": "Newer review", "body": "", "labels": [{"name": "status:tests-in-review"}], "updated_at": "2026-11-29T00:00:00Z", "assignees": []},
+         {"number": 62, "title": "Older review", "body": "", "labels": [{"name": "Status:Tests-In-Review"}], "updated_at": "2026-11-20T00:00:00Z", "assignees": []},
+         {"number": 63, "title": "Approved long", "body": "", "labels": [{"name": "status:tests-approved"}], "updated_at": "2026-11-10T00:00:00Z", "assignees": []},
+         {"number": 64, "title": "Coding", "body": "", "labels": [{"name": "status:code-in-progress"}], "updated_at": "2026-11-01T00:00:00Z", "assignees": []}]' "$STUB_DIR/issues.json" > "$tmp/issues.story"
+cp "$STUB_DIR/issues.json" "$tmp/issues.keep3"; cp "$tmp/issues.story" "$STUB_DIR/issues.json"
+run
+has "inbox${tab}3${tab}tests${tab}o/r#62${tab}Older review${tab}story tests waiting for your review on trunk${tab}review its tests, then approve them (Tests Approved)"
+has "inbox${tab}3${tab}tests${tab}o/r#61${tab}Newer review${tab}story tests waiting for your review on trunk${tab}review its tests, then approve them (Tests Approved)"
+ok "[$case] stories oldest first" "$([ "$(grep -P "^o/r\tinbox\t3" <<<"$out" | cut -f5 | tr '\n' ' ')" = "o/r#62 o/r#61 " ]; echo $?)"
+has "story${tab}Tests In Review${tab}2"
+has "story${tab}Tests Approved${tab}1"
+has "story${tab}Code In Progress${tab}1"
+has "story${tab}Done${tab}0"
+has "story-waiting$tab#62${tab}Older review${tab}Tests In Review${tab}10d"
+has "story-waiting$tab#63${tab}Approved long${tab}Tests Approved${tab}20d"
+lacks "story-waiting$tab#61"
+lacks "story-waiting$tab#64"
+cp "$repo/.claude/optivem.json" "$tmp/settings.keep3"; jq '. + {storyWaitDays: 15}' "$tmp/settings.keep3" > "$repo/.claude/optivem.json"
+run; lacks "story-waiting$tab#62"; has "story-waiting$tab#63${tab}Approved long${tab}Tests Approved${tab}20d"
+cp "$tmp/settings.keep3" "$repo/.claude/optivem.json"; cp "$tmp/issues.keep3" "$STUB_DIR/issues.json"; unset STATUS_NOW; run
 lacks "inbox${tab}5"
 lacks "inbox${tab}2${tab}human$tab#11"
-ok "[$case] ranked order, one pass" "$([ "$(grep -P "^o/r\tinbox\t[0-9]" <<<"$out" | cut -f3 | tr '\n' ' ')" = "1 1 2 3 4 " ]; echo $?)"
+ok "[$case] ranked order, one pass" "$([ "$(grep -P "^o/r\tinbox\t[0-9]" <<<"$out" | cut -f3 | tr '\n' ' ')" = "1 1 2 " ]; echo $?)"
 jq '. + {inbox: {readyBuffer: 5}}' "$repo/.claude/optivem.json" > "$tmp/inbox.json"; cp "$repo/.claude/optivem.json" "$tmp/settings.keep2"; cp "$tmp/inbox.json" "$repo/.claude/optivem.json"
 run; has "inbox${tab}5${tab}refine${tab}o/r${tab}refine more tickets${tab}only 4 of 5 refined (Todo) tickets ready${tab}/optivem:refine o/r"
 cp "$tmp/settings.keep2" "$repo/.claude/optivem.json"

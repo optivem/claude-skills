@@ -9,6 +9,8 @@
 # Output, tab-separated, one fact per line, each starting with <owner/repo>:
 #   source  native                                   statuses are native issue statuses (optivem/claude-skills#259)
 #   status  <status name>  <role>  <count>           per native status (Backlog, Todo, In progress, In review), in flow order
+#   story  <story status>  <count>                   (optivem/claude-skills#815) per story status, from the `status:` label (Backlog: no label; Done counts open issues, so 0), in flow order
+#   story-waiting  #<N>  <title>  <status>  <days>d  a story in Tests In Review or Tests Approved for more than the storyWaitDays setting (default 7), by its last update
 #   status  (intake)  -  <count>                     open issues with no status yet
 #   ready   #<N>  <title>                            the top 3 of Todo (priority label, then oldest)
 #   pipeline  <actions.sh fields: pass | none | error <msg> | fail <workflow> <sha7> <run-id> <url> tracked <#N,..> <run|title|body-weak|error> | untracked [stale <N>d] | waiting <workflow> <sha7> <run-id> <url> <env> <N>h overdue|ok>
@@ -16,8 +18,8 @@
 #   waiting  <decision|human|review>  #<N>  <title>   what needs the user, one line per ticket at most (optivem/claude-skills#669):
 #                review (In review) before decision (the decision label, or a title starting with "Decide:") before human
 #   inbox  <rank>  <kind>  <ref|url>  <title>  <needs>  <next step>   (optivem/claude-skills#788) what waits on a person, one line each, by rank:
-#                1 back (a PR you reviewed with new commits since), 2 human (a `human` ticket), 3 tests (a PR labelled `tests`
-#                waiting for review), 4 code (a PR labelled `code`), 5 refine (fewer Todo tickets than the `inbox.readyBuffer`
+#                1 back (a PR you reviewed with new commits since), 2 human (a `human` ticket), 3 tests (a story in Tests In Review,
+#                label `status:tests-in-review`, oldest first; ref o/r#N; optivem/claude-skills#815), 5 refine (fewer Todo tickets than the `inbox.readyBuffer`
 #                setting, default 3; the ref is the repo). A PR you reviewed at its current commit is the author's move: no line.
 #                `inbox error <message>`: the PRs, your login or a PR's reviews couldn't be read (never a silent gap)
 #   deferred  #<N>  <title>                          a deferred (or parked) ticket: counted apart, never as waiting on the user
@@ -105,6 +107,16 @@ one() {
         (if $role == "ready" then $in | sort_by([.p, .created_at]) | .[:3][] | "\($r)\tready\t#\(.number)\t\(.title)" else empty end),
         (if $role == "inReview" then $in[] | "\($r)\twaiting\treview\t#\(.number)\t\(.title)" else empty end)' <<<"$issues"
   done
+  # The ten story statuses (optivem/claude-skills#815), read from the `status:` label; no label is Backlog. Open issues only,
+  # so Done (closed) counts 0.
+  jqr -s -r --arg r "$repo" '
+    [["Backlog", ""], ["In Refinement", "status:in-refinement"], ["Ready", "status:ready"], ["Tests In Progress", "status:tests-in-progress"],
+     ["Tests In Review", "status:tests-in-review"], ["Tests Approved", "status:tests-approved"], ["Code In Progress", "status:code-in-progress"],
+     ["Development Done", "status:development-done"], ["In Acceptance", "status:in-acceptance"], ["Done", "-"]] as $all
+    | [$all[] | .[1] | select(length > 1)] as $known
+    | . as $i | $all[] | . as [$n, $lb]
+    | "\($r)\tstory\t\($n)\t\([$i[] | ([.labels[] | ascii_downcase]) as $l
+        | select(if $lb == "" then (any($l[]; IN($known[])) | not) elif $lb == "-" then false else ($l | index([$lb])) end)] | length)"' <<<"$issues"
   say status "(intake)" - "$(jqr -s '[.[] | select(.status == null)] | length' <<<"$issues")"
 
   # Pipelines.
@@ -148,15 +160,15 @@ one() {
 
   # The inbox (optivem/claude-skills#788): everything whose next step is a person's, most AI work unblocked per human minute
   # first, one REST pass (the PR list, then one reviews read per open PR). Ranks: 1 a PR you reviewed, back with new commits;
-  # 2 a `human` ticket; 3 a PR labelled `tests` waiting for review; 4 one labelled `code`; 5 a refinement item when fewer
+  # 2 a `human` ticket; 3 a story in Tests In Review; 5 a refinement item when fewer
   # Todo tickets than the inbox.readyBuffer setting (default 3) are ready. Decisions stay under waiting.
   local me prs buf nready ib=""
   me="$(ghs api user --jq .login 2>/dev/null | tr -d '\r')" || me=""
   [ -n "$me" ] || say inbox error "could not read your GitHub login: PRs back after your review are not shown, reviewed PRs may show as waiting"
   if prs="$(ghs api --paginate "repos/$repo/pulls?state=open&per_page=100" --jq '.[] | select(.draft | not)
-        | [.number, .head.sha, .html_url, ([.labels[].name | ascii_downcase] | map(select(. == "tests" or . == "code")) | first // "-"), .title] | @tsv' 2>/dev/null)"; then
-    local pn psha purl plab ptitle rsha back="" tests="" code="" k rank needs next body
-    while IFS=$'\t' read -r pn psha purl plab ptitle; do
+        | [.number, .head.sha, .html_url, .title] | @tsv' 2>/dev/null)"; then
+    local pn psha purl ptitle rsha back="" k rank needs next body
+    while IFS=$'\t' read -r pn psha purl ptitle; do
       [ -n "$pn" ] || continue
       rsha=""
       if [ -n "$me" ]; then
@@ -168,16 +180,12 @@ one() {
       fi
       if [ -n "$rsha" ] && [ "$rsha" != "$psha" ]; then back+="$purl"$'\t'"$ptitle"$'\n'
       elif [ -n "$rsha" ]; then :   # reviewed at this commit: the author's move
-      elif [ "$plab" = tests ]; then tests+="$purl"$'\t'"$ptitle"$'\n'
-      elif [ "$plab" = code ]; then code+="$purl"$'\t'"$ptitle"$'\n'
       fi
     done <<<"$prs"
-    for k in back tests code; do
+    for k in back; do
       next="review it, then approve or request changes"
       case "$k" in
         back) rank=1 needs="fixes pushed after your review" body="$back"; next="re-review it, then approve or request changes" ;;
-        tests) rank=3 needs="tests PR waiting for your review" body="$tests" ;;
-        code) rank=4 needs="code PR waiting for your review" body="$code" ;;
       esac
       while IFS=$'\t' read -r purl ptitle; do
         [ -n "$purl" ] || continue
@@ -185,14 +193,30 @@ one() {
       done <<<"$body"
     done
   else say inbox error "could not list the open pull requests"; fi
+  # Stories in Tests In Review (optivem/claude-skills#815): their tests are reviewed on trunk, not in a PR; oldest first
+  # (by last update), rank 3. Code has no human review, so there is no `code` rank.
+  ib+="$(jqr -s -r --arg r "$repo" '[.[] | select([.labels[] | ascii_downcase] | index(["status:tests-in-review"]))] | sort_by(.updated_at // "")[]
+    | "\($r)\tinbox\t3\ttests\t\($r)#\(.number)\t\(.title)\tstory tests waiting for your review on trunk\treview its tests, then approve them (Tests Approved)"' <<<"$issues")"$'\n'
   ib+="$(awk -F'\t' -v r="$repo" '$2 == "waiting" && $3 == "human" { print r "\tinbox\t2\thuman\t" $4 "\t" $5 "\tneeds a person\t/optivem:unblock " r $4 }' <<<"$wl")"$'\n'
   buf="$(cfg_get inbox.readyBuffer "$path")"; [[ "$buf" =~ ^[0-9]+$ ]] || buf=3
   nready="$(jqr -s --arg n "$(native_status ready)" '[.[] | select(((.status // "") | ascii_downcase) == ($n | ascii_downcase))] | length' <<<"$issues")"
   if [ "$nready" -lt "$buf" ]; then
     ib+="$(say inbox 5 refine "$repo" "refine more tickets" "only $nready of $buf refined (Todo) tickets ready" "/optivem:refine $repo")"$'\n'
   fi
-  # By rank (a stable sort keeps the PR order within a rank).
+  # By rank (a stable sort keeps the order within a rank).
   printf '%s' "$ib" | grep -v '^$' | sort -s -t$'\t' -k3,3n
+
+  # A story left waiting (optivem/claude-skills#815): in Tests In Review or Tests Approved for more than the storyWaitDays
+  # setting (default 7), counted from its last update (the label change): `story-waiting #N title status days`.
+  local wd
+  wd="$(cfg_get storyWaitDays "$path")"; [[ "$wd" =~ ^[0-9]+$ ]] || wd=7
+  jqr -s -r --arg r "$repo" --argjson d "$wd" --argjson now "${STATUS_NOW:-0}" '
+    ($now | if . == 0 then (now | floor) else . end) as $t0
+    | .[] | ([.labels[] | ascii_downcase]) as $l
+    | (if ($l | index(["status:tests-in-review"])) then "Tests In Review" elif ($l | index(["status:tests-approved"])) then "Tests Approved" else empty end) as $st
+    | (($t0 - ((.updated_at // "1970-01-01T00:00:00Z") | sub("\\.[0-9]+"; "") | fromdateiso8601)) / 86400 | floor) as $days
+    | select($days > $d)
+    | "\($r)\tstory-waiting\t#\(.number)\t\(.title)\t\($st)\t\($days)d"' <<<"$issues"
 
   # Stuck tickets (optivem/claude-skills#717): how long each (not deferred) has been stuck, since its last `Stuck:` or
   # `Not refined:` comment (one comments read per stuck ticket; none found or unreadable: its last update), `over` past the
