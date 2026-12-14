@@ -450,7 +450,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-app
 main{max-width:1000px;margin:0 auto;padding:28px 20px 48px}a{color:inherit;text-decoration-color:var(--mut)}
 header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
 h1{font-size:28px;margin:0}h2{font-size:15px;margin:30px 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
-.stale{margin:12px 0 0;padding:10px 14px;border:1px solid var(--warn);border-radius:8px;background:color-mix(in srgb,var(--warn) 14%,transparent);font-weight:600}.stale a{margin-left:8px}#prog{width:160px;height:8px;vertical-align:middle;accent-color:var(--warn)}
+.stale{margin:12px 0 0;padding:10px 14px;border:1px solid var(--warn);border-radius:8px;background:color-mix(in srgb,var(--warn) 14%,transparent);font-weight:600}.stale a{margin-left:8px}.rstrip{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 0;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-variant-numeric:tabular-nums}.rstrip[hidden]{display:none}#prog{flex:0 0 160px;width:160px;height:8px;accent-color:var(--warn)}
 .sub,.age,footer{color:var(--mut)}.sub{margin:4px 0 0}.age{margin-left:8px;font-size:13px}.age.over{color:var(--warn);font-weight:600}
 .tally{display:flex;gap:14px;margin:14px 0 0;font-weight:600}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
@@ -469,21 +469,23 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:60
 footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{cursor:pointer}.calls pre{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:420px;overflow:auto}
 </style></head><body><main>
 <header><h1>Optivem Flow</h1>" + (if $d.track != "" and $d.track != "none" then "<a id=\"refresh\" href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\" target=\"_blank\" rel=\"noopener\">Refresh now</a>" else "" end) + "</header>
-<p class=\"sub\">\($headline | e) · \($d.scope | e) · <span id=\"built\" data-gen=\"\($d.generated | e)\">built \($d.generated | e)</span> <b id=\"wait\"></b> <progress id=\"prog\" hidden data-secs=\"\($d.refreshSecs // "")\" data-why=\"\($d.refreshError // "" | e)\" data-track=\"\(if $d.track != "" and $d.track != "none" then $d.track else "" end | e)\"></progress></p>
+<p class=\"sub\">\($headline | e) · \($d.scope | e) · <span id=\"built\" data-gen=\"\($d.generated | e)\">built \($d.generated | e)</span></p>
+<div id=\"rstrip\" class=\"rstrip\" hidden><b id=\"wait\"></b><progress id=\"prog\" hidden data-secs=\"\($d.refreshSecs // "")\" data-why=\"\($d.refreshError // "" | e)\" data-track=\"\(if $d.track != "" and $d.track != "none" then $d.track else "" end | e)\"></progress></div>
 <div id=\"stale\" class=\"stale\" hidden data-now=\"\($d.now | e)\" data-hours=\"\($d.staleHours // 2)\">This dashboard is outdated: built <span id=\"staleAge\"></span> ago, more than \($d.staleHours // 2) h." + (if $d.track != "" and $d.track != "none" then " <a id=\"staleRefresh\" href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\" target=\"_blank\" rel=\"noopener\">Refresh now</a>" else "" end) + "</div>
 <script>(function(){var k=\"optivem-refresh\",w=document.getElementById(\"wait\"),g=document.getElementById(\"built\").dataset.gen,a=document.getElementById(\"refresh\"),s=document.getElementById(\"stale\");
 if(s){var b=Date.parse(s.dataset.now),h=+s.dataset.hours,m=(Date.now()-b)/60000;if(b&&h>0&&m>h*60){document.getElementById(\"staleAge\").textContent=m<2880?Math.floor(m/60)+\" h\":Math.floor(m/1440)+\" d\";s.hidden=false}}
-var p=document.getElementById(\"prog\"),est=p.dataset.secs?(+p.dataset.secs+30)*1000:0,iv=0,tr=p.dataset.track,st=null;
+var r=document.getElementById(\"rstrip\"),p=document.getElementById(\"prog\"),est=p.dataset.secs?(+p.dataset.secs+30)*1000:0,iv=0,tr=p.dataset.track,st=null;
 function check(){var t=+localStorage.getItem(k);if(!t)return;if(!tr){st=\"err\";bar();return}fetch(\"https://api.github.com/repos/\"+tr+\"/actions/workflows/dashboard.yml/runs?per_page=5\",{cache:\"no-store\"}).then(function(r){if(!r.ok)throw r.status;return r.json()}).then(function(j){var x=(j.workflow_runs||[]).filter(function(u){return Date.parse(u.created_at)>=t-60000})[0];st=!x?\"none\":x.status===\"completed\"?{done:x.conclusion||\"completed\"}:{t0:Date.parse(x.run_started_at||x.created_at)};bar()},function(){st=\"err\";bar()})}
+function say(x){w.textContent=x;r.hidden=!x}
 function left(ms){var x=Math.ceil(ms/1000);return x<90?\"about \"+x+\" s left\":\"about \"+Math.ceil(x/60)+\" min left\"}
 function bar(){var t=+localStorage.getItem(k);if(!t){p.hidden=true;clearInterval(iv);iv=0;return}
-if(st===\"err\"){p.hidden=true;w.textContent=\"· Cannot see the build status on GitHub\";return}
-if(!st){p.hidden=true;w.textContent=\"· Checking GitHub for the build…\";return}
-if(st===\"none\"){p.hidden=true;w.textContent=\"· The build has not started yet: click Run workflow on GitHub\";return}
-if(st.done){p.hidden=true;w.textContent=\"· The build finished (\"+st.done+\"): waiting for the new page\";return}
+if(st===\"err\"){p.hidden=true;say(\"Cannot see the build status on GitHub\");return}
+if(!st){p.hidden=true;say(\"Checking GitHub for the build…\");return}
+if(st===\"none\"){p.hidden=true;say(\"The build has not started yet: click Run workflow on GitHub\");return}
+if(st.done){p.hidden=true;say(\"The build finished (\"+st.done+\"): waiting for the new page\");return}
 var el=Date.now()-st.t0;p.hidden=false;
-if(est&&el<est){p.max=est;p.value=el;w.textContent=\"· Waiting for the new build… \"+left(est-el)}else{p.removeAttribute(\"value\");w.textContent=\"· Waiting for the new build…\"+(est?\" taking longer than usual\":p.dataset.why?\" (no time estimate: \"+p.dataset.why+\")\":\"\")}}
-function poll(){var t=+localStorage.getItem(k);if(!t)return;if(Date.now()-t>600000){var n=st===\"none\";localStorage.removeItem(k);st=null;bar();w.textContent=n?\"· No build started on GitHub: click Refresh now, then Run workflow\":\"· No new build yet: check Cloudflare\";return}
+if(est&&el<est){p.max=est;p.value=el;say(\"Waiting for the new build… \"+left(est-el))}else{p.removeAttribute(\"value\");say(\"Waiting for the new build…\"+(est?\" taking longer than usual\":p.dataset.why?\" (no time estimate: \"+p.dataset.why+\")\":\"\"))}}
+function poll(){var t=+localStorage.getItem(k);if(!t)return;if(Date.now()-t>600000){var n=st===\"none\";localStorage.removeItem(k);st=null;bar();say(n?\"No build started on GitHub: click Refresh now, then Run workflow\":\"No new page after 10 min: open the dashboard workflow runs on GitHub\");return}
 check();bar();if(!iv)iv=setInterval(bar,1000);fetch(\"data.json\",{cache:\"no-store\"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.generated&&j.generated!==g){localStorage.removeItem(k);location.reload()}else setTimeout(poll,20000)},function(){setTimeout(poll,20000)})}
 function go(){localStorage.setItem(k,Date.now());st=null;check();bar();if(!iv)iv=setInterval(bar,1000);setTimeout(poll,20000)}
 [a,document.getElementById(\"staleRefresh\")].forEach(function(x){if(x)x.addEventListener(\"click\",go)});poll()})();</script>
