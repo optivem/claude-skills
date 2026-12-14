@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/brief.sh commit-cmd (optivem/claude-skills#452) and groups (#579): the resolved commit command, --no-push, --files-only,
-# --repo <clone top> always (optivem/claude-skills#242), the fallback to commit.sh when a custom command lacks a needed flag, the review line and the localStackGate line. No network.
+# --repo <clone top> always (optivem/claude-skills#242), the fallback to commit.sh when a custom command lacks a needed flag, the review line, the localStackGate line and the gateTests line. No network.
 # Run: bash scripts/tests/brief.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -58,6 +58,11 @@ printf '#!/usr/bin/env bash\necho "usage: bare [--repo r] [--yes]"\n' >"$tmp/bar
 cfg "{\"commitCommand\":\"bash $tmp/full.sh\",\"localStackGate\":\"run\"}"; b 1
 check "custom command gets --no-push, --repo <clone> with one lane too" '[ "$(grep ^commit: <<<"$out")" = "commit: bash $tmp/full.sh --no-push --repo $ctop" ] && ! grep -q "^note:" <<<"$out"'
 check "localStackGate run" 'grep -q "^gate: run the full gate" <<<"$out"'
+# gateTests (optivem/claude-skills#793): lane (the default) batches the unit suite once per lane; ticket restores the full gate per ticket.
+check "gateTests lane by default: per-ticket compile + lint + own tests, unit suite once per lane" 'grep -q "^tests: per ticket, gate on compile + lint + the ticket.s own new or changed tests only" <<<"$out" && grep -q "run once per lane, at its end" <<<"$out"'
+cfg '{"gateTests":"ticket"}'; b 1
+check "gateTests ticket: the full gate before each ticket's commit" 'grep -q "^tests: run the full gate, unit suite included, before each ticket.s commit$" <<<"$out" && [ "$(grep -c "^tests:" <<<"$out")" -eq 1 ]'
+cfg "{\"commitCommand\":\"bash $tmp/full.sh\",\"localStackGate\":\"run\"}"  # back to the custom command for the checks below
 b 3
 check "custom command, 2+ lanes: --no-push --files-only --repo <clone>" '[ "$(grep ^commit: <<<"$out")" = "commit: bash $tmp/full.sh --no-push --files-only --repo $ctop" ]'
 cfg "{\"commitCommand\":\"bash $tmp/bare.sh\"}"; b 1

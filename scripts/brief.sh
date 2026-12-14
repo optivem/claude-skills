@@ -19,6 +19,8 @@
 #                          (optivem/claude-skills#607; true, the default: no line, workflow runs are a default)
 #     gate-units: yes      only when the gateUnits setting is non-empty: the brief's `Gate units: yes` line
 #                          (optivem/claude-skills#580, #656; `[]`, the default: no line)
+#     tests: <sentence>    the gateTests line (optivem/claude-skills#793): `lane` (default) a ticket gates on compile +
+#                          lint + its own tests, the unit suite runs once per lane at its end; `ticket` the full gate per ticket
 # Usage: brief.sh groups --workers <N>   (optivem/claude-skills#579)
 #   Splits one clone's tickets into parallel worker groups. Stdin: one ticket per line in solve order,
 #   `<ref><TAB><size><TAB><file> <file>...` (size small|medium|big, ~10/30/90 min, or minutes; the files it will edit,
@@ -96,7 +98,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$clone" ] && [[ "$lanes" =~ ^[1-9][0-9]*$ ]] || usage
 cfg() { bash "$here/config.sh" --get "$1" "$clone"; }
-custom="$(cfg commitCommand)" review="$(cfg reviewGate)" stack="$(cfg localStackGate)" wf="$(cfg triggerWorkflows)"
+custom="$(cfg commitCommand)" review="$(cfg reviewGate)" stack="$(cfg localStackGate)" wf="$(cfg triggerWorkflows)" tests="$(cfg gateTests | tr -d '\r')"
 units="$(cfg gateUnits | tr -d '\r[:space:]')"
 nopush=no; [ "$review" = none ] || nopush=yes
 [ "$lanes" -lt 2 ] || nopush=yes
@@ -131,7 +133,11 @@ if [ "$nopush" = yes ]; then echo "local: the commit stays local (--no-push); th
 [ "$lanes" -lt 2 ] || echo "lanes: list files, never a directory, in --paths"
 case "$stack" in
   run) echo "gate: run the full gate, including local system-test stacks" ;;
-  *) echo "gate: skip every local system-test stack run (Docker, --sample): run the compile, unit and lint parts only; CI acceptance is the check" ;;
+  *) echo "gate: skip every local system-test stack run (Docker, --sample): run the compile, lint and test parts only (the tests: line says which tests, when); CI acceptance is the check" ;;
 esac
 [ "$wf" != false ] || echo "triggerWorkflows: false"
 case "$units" in ''|'[]'|null) ;; *) echo "gate-units: yes" ;; esac
+case "$tests" in
+  ticket) echo "tests: run the full gate, unit suite included, before each ticket's commit" ;;
+  *) echo "tests: per ticket, gate on compile + lint + the ticket's own new or changed tests only (when they are cheap); the unit suite and any other local test suite run once per lane, at its end (the orchestrator's lane sweep, alongside the review): name it in the result as \`unit suite: lane sweep\`, never as passed" ;;
+esac
