@@ -129,6 +129,7 @@ ok $? "exit 0 when every read is whole"
 p="$out"
 has "$p" '<h1>Optivem Flow</h1>'
 has "$p" '<title>Optivem Flow · 3 checks red</title>'
+has "$p" '<div class="tally"><span><i class="dot red"></i>3 red</span>'
 has "$p" '2 repos by --repo · <span id="built" data-gen="2026-12-10 12:00">built 2026-12-10 12:00</span>'
 has "$p" 'href="https://github.com/o/api/actions/workflows/dashboard.yml" target="_blank" rel="noopener">Refresh now'
 has "$p" 'Running on GitHub'
@@ -265,6 +266,9 @@ has "$tmp/f/index.html" '1 ticket Ready, nobody working on one'
 # A stuck ticket under the stuckFlagHours default (since its stuck comment, 1 h): listed, the row stays green (optivem/claude-skills#717).
 has "$tmp/f/index.html" '<span class="age">stuck 1 h · /optivem:refine o/api#4</span>'
 has "$tmp/f/index.html" '<i class="dot yellow"></i>Blocked'
+# No check red: the tally leaves out the zero count, so no red dot on the page.
+has "$tmp/f/index.html" '<div class="tally"><span><i class="dot yellow"></i>'
+hasnt "$tmp/f/index.html" 'dot red'; hasnt "$tmp/f/index.html" '</i>0 red</span>'
 has "$tmp/f/index.html" 'on you 1 (0 decision, 0 human, 0 review, 1 stuck)'
 has "$tmp/f.out" 're-rendered from'
 # A watcher whose last completed run is older than 7 days is stale: the repo reads "not watched" and the row is red (optivem/claude-skills#696).

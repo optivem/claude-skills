@@ -493,7 +493,7 @@ function poll(){var t=+localStorage.getItem(k);if(!t)return;if(Date.now()-t>6000
 check();bar();if(!iv)iv=setInterval(bar,1000);fetch(\"data.json\",{cache:\"no-store\"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.generated&&j.generated!==g){localStorage.removeItem(k);location.reload()}else setTimeout(poll,nap())},function(){setTimeout(poll,nap())})}
 function go(){localStorage.setItem(k,Date.now());st=null;check();bar();if(!iv)iv=setInterval(bar,1000);setTimeout(poll,5000)}
 [a,document.getElementById(\"staleRefresh\")].forEach(function(x){if(x)x.addEventListener(\"click\",go)});poll()})();</script>
-<div class=\"tally\"><span><i class=\"dot red\"></i>\($nr) red</span><span><i class=\"dot yellow\"></i>\($ny) yellow</span><span><i class=\"dot green\"></i>\($checks | map(select(.s == "green")) | length) green</span></div>
+<div class=\"tally\">" + ([["red", $nr], ["yellow", $ny], ["green", ($checks | map(select(.s == "green")) | length)]] | map(select(.[1] > 0) | "<span><i class=\"dot \(.[0])\"></i>\(.[1]) \(.[0])</span>") | join("")) + "</div>
 <h2>Checks</h2>"
 + ([$checks | to_entries[] | .key as $i | .value as $c
    | "<span class=\"num\">\($i + 1)</span><span class=\"nm\"><i class=\"dot \($c.s)\"></i>\($c.nm | e)</span><span class=\"one\">\($c.one | e)\(if $c.body then " <span class=\"more\">· details ▸</span>" else "" end)</span><span>\($c.fix // "")</span>" as $row
