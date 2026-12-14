@@ -70,6 +70,11 @@ ok "blockers: one graphql call for three refs" "$([ $rc -eq 0 ] && [ "$(grep -c 
 ok "blockers: one line per link, with state and reason" "$([ "$out" = "o/r#5${t1}o/b#7${t1}closed${t1}not_planned
 o/r#5${t1}o/r#8${t1}open${t1}-
 o/c#9${t1}o/c#2${t1}closed${t1}completed" ]; echo $?)"
+# 200 refs: batched (80 per call), no single oversized argument (optivem/claude-skills#777).
+echo '{"data":{}}' > "$tmp/empty.json"; : > "$LOG"
+big=(); for n in $(seq 1 200); do big+=("o/r#$n"); done
+STUB_GQL="$tmp/empty.json" run blockers "${big[@]}"
+ok "blockers: 200 refs succeed in 3 graphql calls" "$([ $rc -eq 0 ] && [ "$(grep -c graphql "$LOG")" -eq 3 ]; echo $?)"
 STUB_FAIL=1 run blockers o/r#5 o/r#6
 ok "blockers: a failing call exits 1 with the reason" "$([ $rc -eq 1 ] && [[ "$out" == *"could not read the blockers"* ]]; echo $?)"
 run blockers

@@ -57,18 +57,25 @@ case "$1" in
   blockers)
     [ $# -ge 2 ] || usage
     shift
-    q=""; i=0
+    # At most 80 refs per GraphQL call: one query with 160+ refs overflowed the OS argument limit (optivem/claude-skills#777).
+    batch=80; q=""; i=0
+    flush() {
+      [ "$i" -gt 0 ] || return 0
+      blocked_msg="the session blocks the GraphQL call that reads the blockers"
+      res="$(ghs api graphql -f query="query { $q }")" || die "could not read the blockers (one GraphQL call for $i issues failed)"
+      jqr '[.data | to_entries | sort_by(.key | ltrimstr("i") | tonumber)[] | .value.issue // empty][]
+        | . as $is | $is.blockedBy.nodes[]
+        | ["\($is.repository.nameWithOwner)#\($is.number)", "\(.repository.nameWithOwner)#\(.number)", (.state | ascii_downcase), ((.stateReason // "-") | ascii_downcase)] | @tsv' <<<"$res"       || die "could not read the blockers (unexpected GraphQL response)"
+      q=""; i=0
+    }
     for a in "$@"; do
       ref="$(parse "$a")"; read -r repo num <<<"$ref"
       [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "'$a' has an unusable repo name '$repo'"
       q+="i$i: repository(owner: \"${repo%%/*}\", name: \"${repo#*/}\") { issue(number: $num) { number repository { nameWithOwner } blockedBy(first: 50) { nodes { number state stateReason repository { nameWithOwner } } } } } "
       i=$((i + 1))
+      [ "$i" -lt "$batch" ] || flush
     done
-    blocked_msg="the session blocks the GraphQL call that reads the blockers"
-    res="$(ghs api graphql -f query="query { $q }")" || die "could not read the blockers (one GraphQL call for $i issues failed)"
-    jqr '[.data | to_entries | sort_by(.key | ltrimstr("i") | tonumber)[] | .value.issue // empty][]
-      | . as $is | $is.blockedBy.nodes[]
-      | ["\($is.repository.nameWithOwner)#\($is.number)", "\(.repository.nameWithOwner)#\(.number)", (.state | ascii_downcase), ((.stateReason // "-") | ascii_downcase)] | @tsv' <<<"$res"       || die "could not read the blockers (unexpected GraphQL response)"
+    flush
     ;;
   blocked-by)
     ref="$(parse "$2")"; read -r repo num <<<"$ref"
