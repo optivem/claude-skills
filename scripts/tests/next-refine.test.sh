@@ -84,6 +84,13 @@ echo '{"refineLimit": 3}' > "$repo/.claude/optivem.json"
 run; rc_is 0 "refineLimit"; want "refineLimit 3 cuts" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two\no/r#6${tab}P1${tab}six"
 run --top 1; want "--top overrides refineLimit" "o/r#4${tab}P0${tab}four"
 rm "$repo/.claude/optivem.json"
+# board.sh's order (optivem/claude-skills#805): #5 (P2, in the in-flight epic) took the epic place of #2 (P0, another
+# epic); the tickets outside any epic (#4, #6, #1) keep their priority places.
+cp "$STUB_DIR/board.jsonl" "$tmp/board.keep"
+jq -c --argjson o '{"4":1,"5":2,"6":3,"1":4,"2":5,"3":6,"10":7}' '. + {order: $o["\(.number)"]}' "$tmp/board.keep" | tr -d '\r' > "$STUB_DIR/board.jsonl"
+run; rc_is 0 "board order"
+want "board order: the in-flight epic's sub-issue before another epic's, the others by priority" "o/r#4${tab}P0${tab}four\no/r#5${tab}P2${tab}five\no/r#6${tab}P1${tab}six\no/r#1${tab}P2${tab}one\no/r#2${tab}P0${tab}two"
+cp "$tmp/board.keep" "$STUB_DIR/board.jsonl"
 for rcb in 5; do
   STUB_BOARD_RC=$rcb run; rc_is 0 "board exit $rcb falls back"
   want "board exit $rcb: open-list, ref from the origin" "o/r#8${tab}P0${tab}eight\no/r#7${tab}P1${tab}seven"

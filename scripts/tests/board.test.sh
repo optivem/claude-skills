@@ -55,6 +55,15 @@ cat <<'JSON' | jq -r "$filter"
 JSON
 SH
 chmod +x "$tmp/bin/gh"
+# expand-parent.sh stub (optivem/claude-skills#805): prints $tmp/expand.txt (the `parent <epic>: <refs>` lines);
+# $tmp/expand-fail makes it fail.
+cat > "$tmp/bin/expand-parent.sh" <<SH
+#!/usr/bin/env bash
+[ ! -f "$tmp/expand-fail" ] || exit 1
+cat "$tmp/expand.txt" 2>/dev/null
+exit 0
+SH
+export OPTIVEM_EXPAND_PARENT_SH="$tmp/bin/expand-parent.sh"
 
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi; }
 b() { bash "$scripts/board.sh" -C "$tmp/clone" "$@"; }
@@ -123,9 +132,26 @@ ok "epic: labelled epic (any case) is workable false" "$(jq -e -s 'length == 2 a
 out="$(b epics 2>"$tmp/err")"; rc=$?
 ok "epics: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "epics: by priority; an unsplit epic reads 0 / 0, not split yet" "$([ "$(head -1 <<<"$out")" = 'o/r#31 P0 Epic not split | 0 / 0, not split yet' ]; echo $?)"
-ok "epics: progress, ready, in progress and blocked counts" "$([ "$(sed -n 2p <<<"$out")" = 'o/r#30 P1 Epic with work | 1 / 4 done | 1 ready | 1 in progress | 1 blocked' ] && [ "$(wc -l <<<"$out")" -eq 2 ]; echo $?)"
+ok "epics: progress, ready, in progress and blocked counts; the in-flight epic marked" "$([ "$(sed -n 2p <<<"$out")" = 'o/r#30 P1 Epic with work | 1 / 4 done | 1 ready | 1 in progress | 1 blocked | in flight' ] && [ "$(wc -l <<<"$out")" -eq 2 ]; echo $?)"
 out="$(b epics o/r --json 2>&1)"
 ok "epics --json: one object per epic with counts" "$(jq -e -s 'length == 2 and .[1].ref == "o/r#30" and .[1].ready == 1 and .[1].in_progress == 1 and .[1].blocked == 1 and .[1].total == 4 and .[0].total == 0' <<<"$out" >/dev/null; echo $?)"
+ok "epics --json: in_flight only on the epic with a sub-issue in progress" "$(jq -e -s '.[1].in_flight == true and .[0].in_flight == false' <<<"$out" >/dev/null; echo $?)"
+
+# The in-flight epic first (optivem/claude-skills#805). Ready by priority, then oldest: #2 P0, #1, #4, #5, #6, #7, #12, #13 P3.
+# Epic #31 (P0) holds #4; epic #30 (P1) holds #12 and #11, which is In progress: #30 is in flight, so #12 takes the
+# epic place of #4 and #4 takes #12's; the tickets outside any epic keep their priority places.
+printf 'parent o/r#31: o/r#4\nparent o/r#30: o/r#12, o/r#11\n' > "$tmp/expand.txt"
+out="$(b list ready 2>&1 | cut -d' ' -f2 | tr '\n' ' ')"
+ok "in-flight epic: its sub-issue before another epic's, the others by priority (got: $out)" "$([ "$out" = '#2 #1 #12 #5 #6 #7 #4 #13 ' ]; echo $?)"
+out="$(b list ready --json 2>&1)"
+ok "in-flight epic --json: epic, in_flight and order" "$(jq -e -s 'map(select(.number == 12))[0] | .epic == "o/r#30" and .in_flight == true and .order == 3' <<<"$out" >/dev/null && jq -e -s 'map(select(.number == 4))[0] | .epic == "o/r#31" and .in_flight == false and .order == 7' <<<"$out" >/dev/null && jq -e -s 'map(select(.number == 2))[0] | .epic == null and .order == 1' <<<"$out" >/dev/null; echo $?)"
+printf 'parent o/r#31: o/r#12\nparent o/r#30: o/r#4\n' > "$tmp/expand.txt"
+out="$(b list ready 2>&1 | cut -d' ' -f2 | tr '\n' ' ')"
+ok "no epic in flight: priority, then oldest (got: $out)" "$([ "$out" = '#2 #1 #4 #5 #6 #7 #12 #13 ' ]; echo $?)"
+printf 'parent o/r#31: o/r#4\nparent o/r#30: o/r#12, o/r#11\n' > "$tmp/expand.txt"; touch "$tmp/expand-fail"
+out="$(b list ready 2>&1 | cut -d' ' -f2 | tr '\n' ' ')"
+ok "sub-issues unreadable: priority, then oldest (got: $out)" "$([ "$out" = '#2 #1 #4 #5 #6 #7 #12 #13 ' ]; echo $?)"
+rm -f "$tmp/expand-fail" "$tmp/expand.txt"
 
 echo "board: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

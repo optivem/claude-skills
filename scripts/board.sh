@@ -4,7 +4,12 @@
 #
 # Usage: board.sh [-C <clone-dir>] [-R <owner/repo>] <command> [args]
 #   list <status> [--json]    print the open issues (never `run` tickets, optivem/claude-skills#597) in that status, by
-#                             priority label (P0..P3, none = P2), then oldest: <owner/repo#N> #N <title>.
+#                             priority label (P0..P3, none = P2), then oldest: <owner/repo#N> #N <title>; the in-flight
+#                             epic first (optivem/claude-skills#805): the places the epics' sub-issues take in that order
+#                             go to the in-flight epic's sub-issues first, then the other epics'; a ticket outside any
+#                             epic keeps its place. The in-flight epic: the open `epic` issue with an open sub-issue (of
+#                             this repo) In progress or In review, the highest priority, then oldest, when several; its
+#                             sub-issues are read with expand-parent.sh (recursively; unreadable: no epic order).
 #                             --json: one JSON object per line (JSON Lines) with the fields of `priority.sh open-list`
 #                             {number, title, priority, labels, assignees, created_at, updated_at, workable, not_before,
 #                             author_association, outside, status} plus ref (owner/repo#N); workable: unassigned and
@@ -12,7 +17,8 @@
 #                             decision" is workable), and not opened by an outside account (author not OWNER, MEMBER or
 #                             COLLABORATOR: untrusted, optivem/claude-skills#290), and not a parent: open_sub_issues
 #                             (the open sub-issue count) is 0, else `parent: true` (optivem/claude-skills#708: a parent
-#                             follows its children, never worked itself)
+#                             follows its children, never worked itself), epic (the epic it is a sub-issue of, or
+#                             null), in_flight (a sub-issue of the in-flight epic) and order (its 1-based place)
 #   list intake [--json]      what triage may add to the queue (optivem/claude-skills#306): the Backlog issues plus the
 #                             open issues with no status yet; deferred, human, epic and decision ones are `workable: false`
 #                             (a parent keeps its workable value here: next-refine.sh skips it with its reason)
@@ -26,9 +32,11 @@
 #                             current repo), by priority label, then oldest, across all of them: one line each:
 #                             <owner/repo#N> <P> <title> | <closed> / <total> done | <ready> ready | <inProgress> in progress | <blocked> blocked
 #                             (an epic with no sub-issues: `0 / 0, not split yet`); --json: one object per line {ref, number,
-#                             title, priority, created_at, total, closed, ready, in_progress, blocked}; ready = open sub-issues
-#                             in Todo that are not blocked, blocked = open sub-issues with an open blocker
-#   position <issue> [after]  a no-op (statuses have no rank: the order is priority label, then oldest); exit 0
+#                             title, priority, created_at, total, closed, ready, in_progress, in_review, blocked, in_flight};
+#                             ready = open sub-issues in Todo that are not blocked, blocked = open sub-issues with an open
+#                             blocker; the in-flight epic (an open sub-issue In progress or In review; several: the first
+#                             in this order, optivem/claude-skills#805) ends its line with ` | in flight`
+#   position <issue> [after]  a no-op (statuses have no rank: the order is priority label, then oldest, the in-flight epic first); exit 0
 #
 # <status> is a role key or a native status name (any case): backlog = Backlog, ready = Todo (refined and selected for
 # development), inProgress = In progress, inReview = In review, done = Done.
@@ -42,8 +50,9 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,43p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+expand_sh="${OPTIVEM_EXPAND_PARENT_SH:-$here/expand-parent.sh}"   # stubbed in scripts/tests/board.test.sh
 
 dir=. slug=
 while [ $# -gt 0 ]; do
@@ -110,14 +119,17 @@ case "$cmd" in
           || die "could not read the sub-issues of $r#$n"
         counts="$(jqr -c -s '{ready: (map(select((.status | ascii_downcase) == "todo" and (.blocked | not))) | length),
             in_progress: (map(select((.status | ascii_downcase) == "in progress")) | length),
+            in_review: (map(select((.status | ascii_downcase) == "in review")) | length),
             blocked: (map(select(.blocked)) | length)}' <<<"${subs:-}")" || die "could not count the sub-issues of $r#$n"
         rows+="$(jqr -c --arg r "$r" --argjson c "$counts" '. + $c + {ref: "\($r)#\(.number)"}' <<<"$e")"$'\n'
       done <<<"$epics"
     done
-    [ -z "$rows" ] || jqr -r -s --argjson j "$json" 'sort_by([.priority, .created_at]) | .[]
+    [ -z "$rows" ] || jqr -r -s --argjson j "$json" 'sort_by([.priority, .created_at])
+      | ([.[] | select(.in_progress + .in_review > 0) | .ref] | .[0]) as $fly | .[] | . + {in_flight: (.ref == $fly)}
       | if $j == 1 then tojson
         else "\(.ref) \(.priority) \(.title) | " + (if .total == 0 then "0 / 0, not split yet"
-          else "\(.closed) / \(.total) done | \(.ready) ready | \(.in_progress) in progress | \(.blocked) blocked" end) end' <<<"$rows"
+          else "\(.closed) / \(.total) done | \(.ready) ready | \(.in_progress) in progress | \(.blocked) blocked" end)
+          + (if .in_flight then " | in flight" else "" end) end' <<<"$rows"
     ;;
   list)
     intake=0
@@ -128,13 +140,31 @@ case "$cmd" in
               subs: ((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)),
               p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
       || die "could not list the open issues of $slug"
-    [ -z "$items" ] || jqr -s --arg r "$slug" --arg s "$name" --argjson i "$intake" --argjson j "$json" "$nb_jq$outside_jq$nld_jq$pipeline_bug_jq"'
-      map(select(([.labels[] | ascii_downcase] | index(["run"]) | not)
+    # The open epics' open sub-issues (optivem/claude-skills#805), one expand-parent.sh call: {<epic ref>: [<refs>]}.
+    members='{}'
+    erefs="$( [ -z "$items" ] || jqr -s -r --arg r "$slug" '.[] | select(any(.labels[]; ascii_downcase == "epic")) | "\($r)#\(.number)"' <<<"$items")"
+    if [ -n "$erefs" ]; then
+      # shellcheck disable=SC2086 # one ref per word
+      members="$(bash "$expand_sh" --report $erefs 2>/dev/null | tr -d '\r' | { grep '^parent ' || true; } \
+        | jqr -R -s 'split("\n") | map(select(length > 0) | capture("^parent (?<e>[^:]+): (?<m>.*)$") | {key: .e, value: (.m | split(", "))}) | from_entries')" \
+        || members='{}'
+      [ -n "$members" ] || members='{}'
+    fi
+    [ -z "$items" ] || jqr -s --arg r "$slug" --arg s "$name" --argjson i "$intake" --argjson j "$json" --argjson m "$members" "$nb_jq$outside_jq$nld_jq$pipeline_bug_jq"'
+      (map(select(any(.labels[]; ascii_downcase == "epic"))) | sort_by([.p, .created_at]) | map("\($r)#\(.number)")) as $epics
+      | (map({key: "\($r)#\(.number)", value: (.status // "" | ascii_downcase)}) | from_entries) as $st
+      | ([$epics[] | select(($m[.] // []) | any(($st[.] // "") | IN("in progress", "in review")))] | .[0]) as $fly
+      | ([$epics[] as $e | ($m[$e] // [])[] | {key: ., value: $e}] | reverse | from_entries) as $of
+      | map(select(([.labels[] | ascii_downcase] | index(["run"]) | not)
         and (((.status // "") | ascii_downcase) == ($s | ascii_downcase) or ($i == 1 and .status == null))))
-      | sort_by([.p, .created_at]) | .[]
+      | sort_by([.p, .created_at]) | map(. + {epic: $of["\($r)#\(.number)"]})
+      | ([to_entries[] | select(.value.epic != null) | .key]) as $slots
+      | ([.[] | select(.epic != null)] | map(select(.epic == $fly)) + map(select(.epic != $fly))) as $refill
+      | reduce range(0; $slots | length) as $k (.; .[$slots[$k]] = $refill[$k])
+      | to_entries | map(.value + {order: (.key + 1)}) | .[]
       | if $j == 1 then ((pipeline_bug | not) and (.author_association | outside)) as $o | {number, title, priority: .p, labels, assignees, created_at, updated_at, ref: "\($r)#\(.number)",
           status, workable: (($o | not) and (.assignees | length) == 0 and (held(.labels; .body) | not) and ($i == 1 or .subs == 0)),
-          open_sub_issues: .subs, parent: (.subs > 0),
+          open_sub_issues: .subs, parent: (.subs > 0), epic, in_flight: (.epic != null and .epic == $fly), order,
           not_before: (if $o then null else .body | not_before end), author_association: (.author_association // null), outside: $o} | tojson
         else "\($r)#\(.number) #\(.number) \(.title)" end' <<<"$items"
     ;;

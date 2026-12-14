@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The tickets /optivem:refine takes next (optivem/claude-skills#367): one rule for refine and triage, so the two can't
-# drift apart. The backlog's (and no-status board items') workable tickets, by priority label (P0 first, none counts as P2), then oldest, cut to
+# drift apart. The backlog's (and no-status board items') workable tickets, by priority label (P0 first, none counts as P2), then oldest
+# (in board.sh's order when it gives one: the in-flight epic's sub-issues before another epic's, optivem/claude-skills#805), cut to
 # --top or the `refineLimit` setting (null: all). A cheap first pass (optivem/claude-skills#437) drops, before any full
 # read, the split parents (open sub-issues) and the tickets blocked by an open issue that is not a candidate of this run,
 # directly or through a candidate that is itself dropped: one REST read per candidate (its dependency and sub-issue
@@ -88,7 +89,7 @@ cands="$(jq -c -s --arg r "$repo" 'def stuck_only: ((.labels // []) | map(ascii_
     | ($l | index(["stuck"])) != null and ($l | any(IN("deferred", "parked", "human", "run", "decision", "discussion")) | not)
       and .outside != true and ((.assignees // []) | length) == 0;
   def run_log: (.title // "") | test("^(implement|refine|unblock) run [0-9]{4}-[0-9]{2}-[0-9]{2}"; "i");
-  map(select((.workable == true or stuck_only) and ((.labels // []) | map(ascii_downcase) | index(["run"]) | not) and (run_log | not))) | sort_by([.priority, .created_at]) | .[]
+  map(select((.workable == true or stuck_only) and ((.labels // []) | map(ascii_downcase) | index(["run"]) | not) and (run_log | not))) | sort_by([(.order // 0), .priority, .created_at]) | .[]
   | {ref: (.ref // "\($r)#\(.number)"), priority, title}' <<<"$out" | tr -d '\r')" \
   || die "could not read the ticket list (jq failed)"
 # The deferred tickets: never candidates (not workable), listed with --with-skipped so refine can name them.
