@@ -158,6 +158,7 @@ hasnt "$tmp/site/calls.log" 'workflows/24/runs?status=completed&per_page=1&exclu
 # 4 Stale: the run idle 6 h, api#7 In progress idle since yesterday.
 has "$p" '1 run idle, 1 ticket In progress idle'
 has "$p" '<code>/optivem:triage --stale</code>'
+has "$p" 'the next <code>/optivem:implement</code> clears them too'
 has "$p" 'Implement run 2026-12-10 (1/3)'
 # 5 Blocked, 6 Waiting on you: counts only on the status line.
 has "$p" '2 tickets: 1 stuck, 0 waiting on a Ready ticket, 1 waiting on an unrefined ticket'

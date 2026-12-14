@@ -384,7 +384,7 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
          else ([if ($staleRuns | length) > 0 then "\(plural($staleRuns | length; "run")) idle" else empty end,
                 if ($staleIp | length) > 0 then "\(plural($staleIp | length; "ticket")) In progress idle" else empty end] | join(", ")) end)
         + (if $d.runsError != "" then "; runs not read" else "" end)),
-   fix: (if ($staleRuns | length) + ($staleIp | length) > 0 then cmd("/optivem:triage --stale") else null end),
+   fix: (if ($staleRuns | length) + ($staleIp | length) > 0 then cmd("/optivem:triage --stale") + " (the next " + cmd("/optivem:implement") + " clears them too)" else null end),
    body: (if ($staleRuns | length) + ($staleIp | length) == 0 then null else
      tlist([$staleRuns[] | {ref: (.ref | short), url: iss(.ref | sub("#.*"; ""); .ref | sub(".*#"; "")), title: "\(.title) (\(.done)/\(.total))", note: "idle \(ago(.updated))"}]
            + [$staleIp[] | tick | .note = "idle \(.note)"]) end)},
