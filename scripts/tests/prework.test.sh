@@ -106,6 +106,8 @@ Not before: 2.1.0
   repos/o/r/issues/40/dependencies/blocked_by) echo '[14,15,16,17]' | jq -c '[.[] | {state:"open",number:.,repository_url:"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
   repos/o/r/issues/41) issue 41 $'## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/r/issues/41/dependencies/blocked_by) echo '[{"state":"open","number":60,"repository_url":"https://api.github.com/repos/o/r","status":{"name":"Backlog"},"labels":[{"name":"human"},{"name":"live-check"}]}]' | jq -c "$filter" ;;
+  repos/o/r/issues/43) issue 43 $'## Done when\n- ok\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/43/dependencies/blocked_by) echo "gh: Server Error (HTTP 502)" >&2; exit 1 ;;
   repos/o/r/issues/42) issue 42 $'## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/r/issues/42/dependencies/blocked_by) echo '[{"state":"open","number":60,"repository_url":"https://api.github.com/repos/o/r","status":{"name":"Backlog"},"labels":[{"name":"live-check"}]},{"state":"open","number":61,"repository_url":"https://api.github.com/repos/o/r","status":{"name":"Todo"},"labels":[]},{"state":"open","number":62,"repository_url":"https://api.github.com/repos/o/r","status":{"name":"Todo"},"labels":[{"name":"decision"}]}]' | jq -c "$filter" ;;
   repos/o/r/issues/18/dependencies/blocked_by) echo '[{"state":"open","number":254,"repository_url":"https://api.github.com/repos/o/r"},{"state":"open","number":7,"repository_url":"https://api.github.com/repos/o/other"},{"state":"open","number":300,"repository_url":"https://api.github.com/repos/o/r"},{"state":"open","number":301,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
@@ -199,6 +201,11 @@ ok "#40 a 'blocks this' / 'waits on' / 'still blocked by' line confirms the wait
 # workable (blocked_kind live-check, which never blocks); #42 waits on a live check, a Ready ticket and a decision: needs you.
 run 41 42
 ok "#41 only a live-check blocker: workable (got $(field 1 -c '[.blocked_kind, .blocker_kinds]'))" "$([ "$(field 1 '[.blocked_kind, (.blocker_kinds|map("\(.ref)=\(.kind)")|join(","))]|join("|")')" = 'live-check|o/r#60=live-check' ]; echo $?)"
+# A blocker read that fails is an error line and exit 1, never "no blockers" (optivem/claude-skills#812).
+run 43
+ok "#43 failed blocker read: exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "#43 failed blocker read: an error line, no blockers field (got $out)" "$([ "$(jq -r '[.ref, (.error | startswith("could not read its blockers: ") and contains("HTTP 502")), (has("blockers"))] | map(tostring) | join("|")' <<<"$out")" = 'o/r#43|true|false' ]; echo $?)"
+run 41 42
 ok "#42 a decision blocker needs you, next to a queue wait and a live check (got $(field 2 -c '[.blocked_kind, .blocker_kinds]'))" "$([ "$(field 2 '[.blocked_kind, (.blocker_kinds|map(.kind)|join(","))]|join("|")')" = 'needs-you|live-check,queue-wait,needs-you' ]; echo $?)"
 
 # An empty Done when section (optivem/claude-skills#633): the heading alone is no Done when.

@@ -16,13 +16,15 @@
 #
 # --ready-dependents (optivem/claude-skills#737; /optivem:implement passes it): each open ticket the closed one blocked
 # (native blocked-by links) that is in Backlog (or has no status), refined (a `Done when` section, no unticked `- [ ]`
-# under `Open questions`) and whose open blockers are none, or only Ready or In progress ones that are not `decision`,
-# `spike` or `human` tickets and are in a repo of the run (the closed ticket's repo, the dependent's repo and --scope;
-# the chain rule of optivem/claude-skills#733), moves to Ready: `ready <ref>`. Every other one prints `left <ref> - <why>`.
+# under `Open questions`), not itself labelled `stuck`, `deferred` (or `parked`), `human` or `decision` (`left <ref> -
+# labelled <label>`), and whose open blockers none block by the shared blocker-kind rule (blocker-kind.sh,
+# optivem/claude-skills#733, #812: a queue wait in a repo of the run, the closed ticket's repo, the dependent's repo and
+# --scope, or a live check), moves to Ready: `ready <ref>`. Every other one prints `left <ref> - <why>`.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 5 the repo isn't attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
 
 usage() { sed -n '5,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
@@ -101,7 +103,10 @@ for d in $deps; do
     ''|backlog) ;;
     *) echo "left $d - status $st"; continue ;;
   esac
-  body="$(ghs api "repos/$dr/issues/$dn" --jq '.body // ""')" || { echo "left $d - could not read it"; continue; }
+  dj="$(ghs api "repos/$dr/issues/$dn")" || { echo "left $d - could not read it"; continue; }
+  held="$(jq -r '[.labels[]?.name | ascii_downcase | select(IN("stuck", "deferred", "parked", "human", "decision", "discussion"))] | first // ""' <<<"$dj" | tr -d '\r')"
+  if [ -n "$held" ]; then echo "left $d - labelled $held"; continue; fi
+  body="$(jq -r '.body // ""' <<<"$dj")"
   refined="$(tr -d '\r' <<<"$body" | awk '
     /^[[:space:]]*(#+[[:space:]]*|\*\*)Done when/ { dw = 1 }
     /^[[:space:]]*(#+[[:space:]]*|\*\*)Open questions/ { oq = 1; next }
@@ -112,12 +117,11 @@ for d in $deps; do
   bl="$(ghs api --paginate "${status_api[@]}" "repos/$dr/issues/$dn/dependencies/blocked_by" \
     --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\(.status.name // "")\t\([.labels[]?.name] | join(","))"')" \
     || { echo "left $d - could not read its blockers"; continue; }
-  hold="$(tr -d '\r' <<<"$bl" | jq -Rrs --arg sc "$scope,$repo,$dr" '
+  hold="$(tr -d '\r' <<<"$bl" | jq -Rrs --arg sc "$scope,$repo,$dr" "$bk_defs"'
     ($sc | split(",") | map(select(. != ""))) as $scope
-    | split("\n") | map(select(. != "") | split("\t") | {ref: .[0], st: ((.[1] // "") | ascii_downcase), lb: ((.[2] // "") | ascii_downcase | split(","))})
-    | map(select(((.st == "todo" or .st == "ready" or .st == "in progress")
-        and (.lb | any(IN("decision", "spike", "human")) | not)
-        and ((.ref | sub("#.*"; "")) as $br | $scope | index($br) != null)) | not) | .ref) | join(", ")')" \
+    | split("\n") | map(select(. != "") | split("\t") | {ref: .[0], status: (.[1] // ""), labels: ((.[2] // "") | split(",") | map(select(. != ""))),
+        outside: ((.[0] | sub("#.*"; "")) as $br | $scope | index($br) == null)})
+    | map(select(blocker_kind | blocks_kind) | .ref) | join(", ")')" \
     || { echo "left $d - could not read its blockers"; continue; }
   if [ -n "$hold" ]; then echo "left $d - blocked by $hold"; continue; fi
   if bash "$here/board.sh" -R "$dr" move "$d" ready >/dev/null; then echo "ready $d"

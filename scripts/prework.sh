@@ -198,8 +198,15 @@ one() {
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the issue: " + $e)}'
     return 1
   fi
-  bobjs="$(ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --paginate \
-    --jq '[.[] | select(.state == "open") | {ref: ((.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)), status: (.status.name // null), labels: [.labels[]?.name]}]' 2>/dev/null | jq -sc 'add // []')" || bobjs='[]'
+  # A blocker read that fails is an error, never "no blockers" (an unread blocker must not look workable).
+  local errb; errb="$(mktemp)"  # ghs writes $errf itself
+  if ! bobjs="$(ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --paginate \
+    --jq '[.[] | select(.state == "open") | {ref: ((.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)), status: (.status.name // null), labels: [.labels[]?.name]}]' 2>"$errb")" \
+    || ! bobjs="$(jq -sc 'add // []' <<<"$bobjs" 2>>"$errb")"; then
+    jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errb" | tr '\n' ' ')" '{ref: $ref, error: ("could not read its blockers: " + $e)}'
+    rm -f "$errb"; return 1
+  fi
+  rm -f "$errb"
   [ -n "$bobjs" ] || bobjs='[]'
   blockers="$(jq -c 'map(.ref)' <<<"$bobjs")" || blockers='[]'
 
