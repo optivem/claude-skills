@@ -60,9 +60,9 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 
 | Command | What it does |
 |---|---|
-| `/optivem:board` | Show where the work stands, read-only; `--repo`, `--workspace`, `--run` |
+| `/optivem:board` | Show where the work stands, read-only; `--repo`, `--workspace`, `--run`, `--epics` |
 | `/optivem:characterize` | Cover a legacy app with acceptance tests; `--reference` |
-| `/optivem:create` | Turn an idea, bug or failure into tickets; `--repo`, `--type`, `--priority`, `--defer-questions` |
+| `/optivem:create` | Turn an idea, bug or failure into tickets; `--repo`, `--type`, `--priority`, `--epic`, `--defer-questions` |
 | `/optivem:fix-pipelines` | Get the red pipelines green, pairing with you until they are; `--repo`, `--workspace` |
 | `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--loop`, `--top`, `--pipelines`, `--finish` |
 | `/optivem:kickoff` | Start a greenfield product from an idea; `--mockups` |
