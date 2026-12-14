@@ -289,9 +289,12 @@ one() {
         | "(\\b" + ($br | esc) + "#" + $bn + "|github\\.com/" + ($br | esc) + "/issues/" + $bn
           + (if $br == $own then "|(?<![A-Za-z0-9_./-])#" + $bn else "" end) + ")(?![0-9])";
       def dropped: "(no longer (waits?|waiting|blocked|depends?|depending)|not blocked|(doesn.t|does not|don.t|do not) wait|not waiting)[[:space:]]+(on|for|by)\\b((?!;|\\. | but | still ).){0,80}?";
+    # A line that says the blocker holds this ticket up confirms the wait (optivem/claude-skills#780): not unclear.
+    def confirms: test("\\b(blocks? this|still blocked by|waits? (on|for)|waiting (on|for)|still waits?)\\b"; "i")
+      and (test("(\\bnot\\b|n.t\\b|no longer)[[:space:]]+(block|wait|still)"; "i") | not);
     ([$blockers[] as $b | refre($b) as $re
         | ([$dl[] | select(test(dropped + $re; "i"))] | .[0]) as $s
-        | ([$dl[] | select(test($re; "i"))] | .[0]) as $m
+        | ([$dl[] | select(test($re; "i")) | select(confirms | not)] | .[0]) as $m
         | if $s != null then {k: "stale", blocker: $b, line: ($s | .[0:300])}
           elif $m != null then {k: "unclear", blocker: $b, line: ($m | .[0:300])} else empty end]) as $bl
     | pipeline_bug as $pb
