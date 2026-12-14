@@ -158,7 +158,7 @@ Three scheduled loops can run the board for you on your own computer, each a loc
 | all skills | `git`, [`jq`](https://jqlang.org/) 1.7 or later (jq 1.6 can't parse dates on Windows; to upgrade there: `choco upgrade jq -y` in an elevated shell, or remove the Chocolatey copy and `winget install jqlang.jq`), and the [`gh` CLI](https://cli.github.com/) authenticated (`gh auth login`) with the `repo` scope |
 | `create`, `implement` (optional) | Native issue types (Bug, Feature, Task) need a repo owned by an organization with issue types enabled (organization settings → Planning → Issue types). Without them, issues get no type, and no labels are used in their place |
 | `commit` (whole workspace), `sync --all`, `board`, `--workspace` runs | Your repos are cloned side by side under one **workspace** folder |
-| `implement` with `sonar.enabled` | A SonarCloud project bound to the repo; a `SONAR_TOKEN` for private projects |
+| the sonar-findings workflow (`sonar.enabled`) | A SonarCloud project bound to the repo; a `SONAR_TOKEN` Actions secret for private projects |
 
 ## Settings
 
