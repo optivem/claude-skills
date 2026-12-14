@@ -1,6 +1,6 @@
 # Reviewer brief
 
-The prompt of implement's read-only review agent (**Review gate** and **Large-change review** in [SKILL.md](SKILL.md)). A review helps when it is a **fresh** agent that has not seen the author's reasoning, checks the change against the spec, and skips style: a reviewer asked for opinions invents work (optivem/claude-skills#499, #495).
+The prompt of implement's read-only review agent (**Review gate** and **Large-change review** in [work.md](work.md)). A review helps when it is a **fresh** agent that has not seen the author's reasoning, checks the change against the spec, and skips style: a reviewer asked for opinions invents work (optivem/claude-skills#499, #495).
 
 Start an `Agent` with `subagent_type: "general-purpose"` and `model: "sonnet"`, never the worker that wrote the change, never worktree isolation. Its prompt is this file's absolute path plus:
 
