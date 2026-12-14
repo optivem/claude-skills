@@ -6,3 +6,5 @@ optivem working rules (loaded by the optivem plugin in every session; a repo's o
 - Cheaper tool first: a small, local change is a direct edit, not an agent. Long commands (test suites, builds) write to a log; read only the summary and the failures.
 - Work is tracked in GitHub issues (/optivem:create), not plan files. A plan file only for one big issue being worked now, linked to it: tick off each item as it is done, delete the file when empty, and an empty plans/ folder.
 - gh for remote work (clone, push, pull, repos); be sparing with gh API calls (batch queries, at least 2 minutes between CI status checks) to stay under the rate limit.
+
+- Finish before starting (Kanban/TPS): keep work in progress low. Started-but-not-done work (In progress, In review, waiting on the user, stuck, blocked) is finished before new work is started, triaged or refined; one epic before the next.

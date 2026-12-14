@@ -30,6 +30,10 @@ So the user always knows which stage asked or reported, `/optivem:triage`, `/opt
 - **Stage prefix**: every question dialog and every report starts with the stage name and a middle dot: `Triage ·`, `Refine ·`, `Implement ·`, `Unblock ·`, `Run ·` (a question: `Refine · Question 3 of 7 (40%), ~5 min left: owner/repo#12 ...`; a report: `Refine · Verdict: ...`).
 - **Next line**: every report ends with a **Next:** line naming the next stage and its command (triage: `/optivem:refine`; refine: `/optivem:implement <refs>`; implement: `/optivem:refine` or the ticket refs to run again; unblock: `/clear`, then `/optivem:implement`; or *the board is clear*), so a report never ends without saying what comes next.
 
+## Finish before starting
+
+Work is run by Kanban/TPS flow: keep work in progress low (optivem/claude-skills#801). Every skill follows one ordering for what it handles first and what it recommends in **Next**: work that **finishes or unblocks started work** (In review, waiting on the user, stuck, In progress, blocked) comes before **new work** (triage, refine, new tickets); within each group, priority label (P0 first), then oldest. A skill never recommends starting something new while started work waits. The same holds for epics: one epic is finished before the next one is started (optivem/claude-skills#800).
+
 ## Defaults, not questions
 
 Reversible actions are done without asking and listed in the final summary (CONTRIBUTING.md's Approvals table): creating issues (sub-issues, follow-ups, a tracker for a blocker, new work found, Bugs for untracked pipeline failures, the tracking issue), creating missing plugin labels (`P0`–`P3`, `decision`, `spike`, `deferred`, `stuck`: `bash "$S/priority.sh" -C <clone dir> create`), priority labels (`/optivem:triage`; its closes are asked, never defaults), sub-issue splits and refined bodies (`/optivem:refine`), blocked-by and sub-issue links, and **closing finished tickets** (see **Auto-close** in [implement/SKILL.md](implement/SKILL.md)).
