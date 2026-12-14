@@ -252,6 +252,18 @@ if [ -n "$track" ] && [ "$track" != none ]; then
     runs_closed="$(jq -c '[.[] | {ref: "\(.repository_url | sub(".*/repos/"; ""))#\(.number)", title}]' <<<"$body")"
   else [ -n "$runs_err" ] || runs_err="could not list the closed run tickets of $track"; fi
 fi
+# The refresh estimate: the median duration (GitHub build plus the Cloudflare upload step) of the last 10 successful
+# runs of the tracking repo's dashboard workflow, 1 call. Fewer than 3 runs or a failed read: no estimate, and the page
+# says why next to an indeterminate bar.
+refresh_secs=null refresh_err=""
+if [ -n "$track" ] && [ "$track" != none ]; then
+  if body="$(api "repos/$track/actions/workflows/dashboard.yml/runs?status=success&per_page=10")"; then
+    refresh_secs="$(jq '[.workflow_runs[] | select(.run_started_at and .updated_at)
+      | ((.updated_at | fromdateiso8601) - (.run_started_at | fromdateiso8601))] | sort
+      | if length < 3 then null else .[length / 2 | floor] end' <<<"$body")" || refresh_secs=null
+    [ "$refresh_secs" != null ] || refresh_err="fewer than 3 past dashboard runs"
+  else refresh_err="could not read the past dashboard runs of $track"; fi
+fi
 wait
 r1="$(rate)"; t1="$(date +%s)"
 echo "rate limit before: ${r0:-unknown}; after: ${r1:-unknown}" >>"$calls.note"
@@ -270,10 +282,10 @@ done <<<"$missing"
 
 printf '%s' "$all" >"$work/all.json"
 data="$(jq -n -c --slurpfile repos "$work/all.json" --argjson runs "$runs_json" --argjson runsClosed "$runs_closed" --argjson roundsDays "$rounds_days" --arg runsErr "$runs_err" --arg scope "$scope_text" \
-  --arg gen "$generated" --arg now "$now" --arg track "$track" --argjson readyLow "$ready_low" --argjson staleHours "$stale_hours" --argjson runStale "$run_stale" \
+  --arg gen "$generated" --arg now "$now" --arg track "$track" --argjson readyLow "$ready_low" --argjson staleHours "$stale_hours" --argjson refreshSecs "$refresh_secs" --arg refreshErr "$refresh_err" --argjson runStale "$run_stale" \
   --argjson ipStale "$ip_stale" --argjson stuckHours "$stuck_hours" --arg r1 "$r1" --argjson secs "$((t1 - t0))" --argjson calls "$(grep -c . "$calls")" \
   --rawfile callList "$calls" '
-  {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, staleHours: $staleHours, runStaleHours: $runStale, ipStaleHours: $ipStale, stuckHours: $stuckHours,
+  {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, staleHours: $staleHours, refreshSecs: $refreshSecs, refreshError: $refreshErr, runStaleHours: $runStale, ipStaleHours: $ipStale, stuckHours: $stuckHours,
    repos: $repos[0], runs: $runs, runsClosed: $runsClosed, roundsDays: $roundsDays, runsError: $runsErr, calls: $calls, seconds: $secs,
    callList: ($callList | split("\n") | map(select(length > 0) | split("\t") | {at: .[0], ok: (.[1] == "ok"), path: .[2]})),
    rate: ($r1 | split(" ") | if length == 3 then {left: (.[0] | tonumber), limit: (.[1] | tonumber), reset: (.[2] | tonumber)} else null end)}')" \
@@ -438,7 +450,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-app
 main{max-width:1000px;margin:0 auto;padding:28px 20px 48px}a{color:inherit;text-decoration-color:var(--mut)}
 header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
 h1{font-size:28px;margin:0}h2{font-size:15px;margin:30px 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
-.stale{margin:12px 0 0;padding:10px 14px;border:1px solid var(--warn);border-radius:8px;background:color-mix(in srgb,var(--warn) 14%,transparent);font-weight:600}.stale a{margin-left:8px}
+.stale{margin:12px 0 0;padding:10px 14px;border:1px solid var(--warn);border-radius:8px;background:color-mix(in srgb,var(--warn) 14%,transparent);font-weight:600}.stale a{margin-left:8px}#prog{width:160px;height:8px;vertical-align:middle;accent-color:var(--warn)}
 .sub,.age,footer{color:var(--mut)}.sub{margin:4px 0 0}.age{margin-left:8px;font-size:13px}.age.over{color:var(--warn);font-weight:600}
 .tally{display:flex;gap:14px;margin:14px 0 0;font-weight:600}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
@@ -457,13 +469,17 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:60
 footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{cursor:pointer}.calls pre{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:420px;overflow:auto}
 </style></head><body><main>
 <header><h1>Optivem Flow</h1>" + (if $d.track != "" and $d.track != "none" then "<a id=\"refresh\" href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\" target=\"_blank\" rel=\"noopener\">Refresh now</a>" else "" end) + "</header>
-<p class=\"sub\">\($headline | e) · \($d.scope | e) · <span id=\"built\" data-gen=\"\($d.generated | e)\">built \($d.generated | e)</span> <b id=\"wait\"></b></p>
+<p class=\"sub\">\($headline | e) · \($d.scope | e) · <span id=\"built\" data-gen=\"\($d.generated | e)\">built \($d.generated | e)</span> <b id=\"wait\"></b> <progress id=\"prog\" hidden data-secs=\"\($d.refreshSecs // "")\" data-why=\"\($d.refreshError // "" | e)\"></progress></p>
 <div id=\"stale\" class=\"stale\" hidden data-now=\"\($d.now | e)\" data-hours=\"\($d.staleHours // 2)\">This dashboard is outdated: built <span id=\"staleAge\"></span> ago, more than \($d.staleHours // 2) h." + (if $d.track != "" and $d.track != "none" then " <a id=\"staleRefresh\" href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\" target=\"_blank\" rel=\"noopener\">Refresh now</a>" else "" end) + "</div>
 <script>(function(){var k=\"optivem-refresh\",w=document.getElementById(\"wait\"),g=document.getElementById(\"built\").dataset.gen,a=document.getElementById(\"refresh\"),s=document.getElementById(\"stale\");
 if(s){var b=Date.parse(s.dataset.now),h=+s.dataset.hours,m=(Date.now()-b)/60000;if(b&&h>0&&m>h*60){document.getElementById(\"staleAge\").textContent=m<2880?Math.floor(m/60)+\" h\":Math.floor(m/1440)+\" d\";s.hidden=false}}
-function poll(){var t=+localStorage.getItem(k);if(!t)return;if(Date.now()-t>600000){localStorage.removeItem(k);w.textContent=\"· No new build yet: check Cloudflare\";return}
-w.textContent=\"· Waiting for the new build…\";fetch(\"data.json\",{cache:\"no-store\"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.generated&&j.generated!==g){localStorage.removeItem(k);location.reload()}else setTimeout(poll,20000)},function(){setTimeout(poll,20000)})}
-function go(){localStorage.setItem(k,Date.now());setTimeout(poll,20000);w.textContent=\"· Waiting for the new build…\"}
+var p=document.getElementById(\"prog\"),est=p.dataset.secs?(+p.dataset.secs+30)*1000:0,iv=0;
+function left(ms){var x=Math.ceil(ms/1000);return x<90?\"about \"+x+\" s left\":\"about \"+Math.ceil(x/60)+\" min left\"}
+function bar(){var t=+localStorage.getItem(k);if(!t){p.hidden=true;clearInterval(iv);iv=0;return}var el=Date.now()-t;p.hidden=false;
+if(est&&el<est){p.max=est;p.value=el;w.textContent=\"· Waiting for the new build… \"+left(est-el)}else{p.removeAttribute(\"value\");w.textContent=\"· Waiting for the new build…\"+(est?\" taking longer than usual\":p.dataset.why?\" (no time estimate: \"+p.dataset.why+\")\":\"\")}}
+function poll(){var t=+localStorage.getItem(k);if(!t)return;if(Date.now()-t>600000){localStorage.removeItem(k);bar();w.textContent=\"· No new build yet: check Cloudflare\";return}
+bar();if(!iv)iv=setInterval(bar,1000);fetch(\"data.json\",{cache:\"no-store\"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(j&&j.generated&&j.generated!==g){localStorage.removeItem(k);location.reload()}else setTimeout(poll,20000)},function(){setTimeout(poll,20000)})}
+function go(){localStorage.setItem(k,Date.now());bar();if(!iv)iv=setInterval(bar,1000);setTimeout(poll,20000)}
 [a,document.getElementById(\"staleRefresh\")].forEach(function(x){if(x)x.addEventListener(\"click\",go)});poll()})();</script>
 <div class=\"tally\"><span><i class=\"dot red\"></i>\($nr) red</span><span><i class=\"dot yellow\"></i>\($ny) yellow</span><span><i class=\"dot green\"></i>\($checks | map(select(.s == "green")) | length) green</span></div>
 <h2>Checks</h2>"

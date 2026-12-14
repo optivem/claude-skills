@@ -132,6 +132,7 @@ has "$p" '<title>Optivem Flow · 3 checks red</title>'
 has "$p" '2 repos by --repo · <span id="built" data-gen="2026-12-10 12:00">built 2026-12-10 12:00</span>'
 has "$p" 'href="https://github.com/o/api/actions/workflows/dashboard.yml" target="_blank" rel="noopener">Refresh now'
 has "$p" 'Waiting for the new build'
+has "$p" '<progress id="prog" hidden'
 has "$p" 'fetch("data.json"'
 # 1 Setup: api has no watcher, web's watcher misses Deploy and web lacks the stuck label.
 has "$p" '2 of 2 repos need setup'
@@ -236,6 +237,8 @@ has "$tmp/f/index.html" 'built 2026-12-09 08:00'
 # The outdated warning: hidden in the HTML, shown by the browser past staleHours; old data without the field gets the default 2.
 has "$tmp/f/index.html" '<div id="stale" class="stale" hidden data-now="2026-12-09T08:00:00Z" data-hours="2">This dashboard is outdated'
 hasnt "$tmp/f/index.html" 'id="staleRefresh"'
+# Old saved data has no estimate: the bar carries none, so it stays indeterminate.
+has "$tmp/f/index.html" '<progress id="prog" hidden data-secs="" data-why=""></progress>'
 has "$tmp/f/index.html" 'This build: 7 GitHub calls in 3 s · re-rendered from saved data'
 has "$tmp/f/index.html" '1 ticket Ready, nobody working on one'
 # A stuck ticket under the stuckFlagHours default (since its stuck comment, 1 h): listed, the row stays green (optivem/claude-skills#717).
