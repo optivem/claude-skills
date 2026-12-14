@@ -106,17 +106,9 @@ optivem-loop refine -C ~/code/api
 
 Each started run logs to `~/.claude/optivem-runs/<loop>-<time>.log`. Every wake-up, skipped or run, also adds one line to `~/.claude/optivem-runs/loops.log` (time, clone, loop, outcome, exit code, duration, reason).
 
-## Unattended runs on GitHub Actions
+## Implement runs are local
 
-Without your computer on, `templates/workflows/implement.yml` runs `/optivem:implement` on GitHub Actions (with `OPTIVEM_RUN=script`), through [`anthropics/claude-code-action`](https://github.com/anthropics/claude-code-action), which installs this plugin from its marketplace: every weekday at 05:00 UTC, on a manual dispatch, and when one of your pipelines fails on the default branch (`workflow_run`), so the Bug the pipeline-bug caller filed for the failure is worked first. `/optivem:setup` offers to add it to `.github/workflows/` with your pipelines' workflow names filled into `workflow_run.workflows`, linted with [actionlint](https://github.com/rhysd/actionlint) when it is installed (`scripts/implement-workflow.sh`; add a pipeline later: add its name there).
-
-- **Secret**: `ANTHROPIC_API_KEY` under the repo's Actions secrets. Runs are billed to that key.
-- **Limits**: one cycle per run, capped at `--max-turns 200` and `--max-budget-usd 10` (change them in `claude_args`; the budget is an estimate that includes subagents and can overshoot), 120 minutes, one run at a time. Tools are pre-allowed (`--permission-mode dontAsk`), so nothing waits on a prompt.
-- **Statuses**: native issue statuses over REST work with the default `GITHUB_TOKEN`; no project token is needed.
-- **Settings**: the run has no `~/.claude/optivem.json`; it reads only the repo's `.claude/optivem.json`.
-- **Plugin version**: the last step logs `optivem plugin: installed <v>, latest <v> on main`, with a warning annotation when the run used an older version than `main`.
-
-Check it once with **Run workflow** on the Actions tab and read the tracking issue it posts.
+Implement and fix runs happen only locally in Claude Code, on your Claude subscription: `/optivem:implement` by hand, the morning run or a loop on your computer (above). None runs on GitHub Actions billed per use to `ANTHROPIC_API_KEY` (optivem/claude-skills#781): there is no CI implement workflow, and `/optivem:setup` offers none. A red pipeline on the default branch only files a `P0` Bug (the pipeline-bug caller), which waits on the board for a local `/optivem:fix-pipelines` (or `/optivem:implement --pipelines`). A leftover `.github/workflows/implement.yml` (or the older `implement-issues.yml`) gets a preflight warning, and `/optivem:setup workflows` deletes it.
 
 ## The status workflow
 

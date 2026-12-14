@@ -29,7 +29,7 @@
 # <repo>/.claude/settings*.json; missing: `info`, never asked, since /optivem:setup writes them once per computer,
 # optivem/claude-skills#200, #234), the `deferred` label per repo, the branch ruleset of a public trunk-based repo (`ruleset.sh --check`:
 # `warn ruleset` when missing, `info` for a private repo, optivem/claude-skills#357),
-# a leftover .github/workflows/implement-issues.yml (renamed implement.yml in 2.0.0, optivem/claude-skills#181),
+# a leftover .github/workflows/implement.yml or implement-issues.yml (no CI implement workflow, optivem/claude-skills#781),
 # the pipeline-Bug caller (`pipeline-bug-workflow.sh --check`: `warn pipeline-bug` when missing or stale, optivem/claude-skills#527),
 # for a repo with `sonar.enabled`, the sonar-findings caller (`sonar-findings-workflow.sh --check`: `warn sonar-caller` when missing or stale, optivem/claude-skills#619),
 # in a cloud session (CLAUDE_CODE_REMOTE=true) the toolchains the repos' files ask for (dotnet, java, node, docker; a missing
@@ -632,9 +632,9 @@ for d in "${dirs[@]}"; do
   # Toolchains the gate needs, inferred from the repo's tracked files; checked only in a cloud session (a fresh image).
   $cloud && detect "$top" "$name"
 
-  # A workflow left from before 2.0.0 (renamed implement.yml, optivem/claude-skills#181): with both, two runs can start.
-  for old in implement-issues.yml implement-issues.yaml; do
-    [ -f "$top/.github/workflows/$old" ] && warn "workflow $name: .github/workflows/$old is left from before 2.0.0 (now implement.yml), so both can run; fix: /optivem:setup workflows replaces it with implement.yml (or delete it)"
+  # A leftover CI implement workflow (optivem/claude-skills#181, #781): implement runs only locally, on the subscription.
+  for old in implement.yml implement.yaml implement-issues.yml implement-issues.yaml; do
+    [ -f "$top/.github/workflows/$old" ] && warn "workflow $name: .github/workflows/$old runs /optivem:implement on GitHub Actions, billed to ANTHROPIC_API_KEY; implement runs only locally on the subscription; fix: /optivem:setup workflows deletes it"
   done
 
   # The pipeline-Bug caller (optivem/claude-skills#527): implement reads the Bugs it files and scans no pipeline,

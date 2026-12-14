@@ -47,4 +47,4 @@ Once a fresh `pipeline-bugs.sh --red` prints no Bug, no `red` line and no `monit
 
 ## A script-started run
 
-With `OPTIVEM_RUN=script` (the scheduled pipeline watch, `templates/workflows/implement.yml`) there is nobody to ask: do steps 1, 2 and the fixes of step 3 that need no one (a code fix with no decision, a re-run or dispatch), never wait for a green run, and for a Bug that needs the user leave a `Stuck:` comment with the exact question or action and label it `stuck`. The report's last line is `optivem-cycle: no-progress` when nothing was fixed, else `done`.
+With `OPTIVEM_RUN=script` (the scheduled pipeline watch) there is nobody to ask: do steps 1, 2 and the fixes of step 3 that need no one (a code fix with no decision, a re-run or dispatch), never wait for a green run, and for a Bug that needs the user leave a `Stuck:` comment with the exact question or action and label it `stuck`. The report's last line is `optivem-cycle: no-progress` when nothing was fixed, else `done`.

@@ -210,6 +210,10 @@ has "stuck.md: record a stuck ticket in the hold" 'sync.sh" --stuck <owner/repo>
 has "stuck.md: a lift without a push" 'sync.sh" --release --no-push' "$impl/stuck.md"
 has "end-of-run: release names the accepted tickets" '--accepted "<refs>"' "$impl/end-of-run.md"
 
+# optivem/claude-skills#781: no CI implement workflow; implement runs only locally, on the subscription.
+has "setup: no CI implement workflow" "**No CI implement workflow**" "$src/skills/maintenance/setup/SKILL.md"
+hasnt "setup: no implement-issues workflow offer" "Implement-issues workflow" "$src/skills/maintenance/setup/workflows.md"
+
 # optivem/claude-skills#620: CI files the SonarCloud findings; implement reads no SonarCloud itself.
 has "implement never reads SonarCloud itself" "implement never reads SonarCloud itself" "$impl/SKILL.md"
 hasnt "no in-session sonar step" "sonar.md" "$impl/SKILL.md"
