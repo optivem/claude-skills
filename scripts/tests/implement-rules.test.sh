@@ -168,6 +168,7 @@ has "session bound: below largeContextTokens the run keeps going" "an interactiv
 has "session bound: stops only on a large context or an unknown size" "it stops only when the context is large, or when the bound is passed and the context size can't be told" "$impl/work.md"
 has "session bound: an interactive stop continues as a background script run" 'nohup bash "$S/morning.sh" -C <clone dir> --tracking <run ref>' "$impl/work.md"
 has "session bound: the hand-back names the log and tracking issue" "continued as a background run, log \`<log path>\`, tracking \`<run ref>\`" "$impl/work.md"
+has "end of run: Next names the background-run hand-off line at the session bound" "the background-run hand-off line instead (*\"continued as a background run, log" "$impl/end-of-run.md"
 has "settings doc: maxTickets counts worked tickets only" "closing an already-shipped ticket and a skipped one don't count" "$src/docs/settings.md"
 has "session bound: a script-started run ends its cycle with continue" "\`optivem-cycle: continue\`" "$impl/work.md"
 has "settings doc names implement.maxTickets" '"maxTickets": 30' "$src/docs/settings.md"
