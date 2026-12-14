@@ -468,6 +468,7 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:60
 .plain{background:#5fd39a}.deferred{background:#8fa0bf}.dh{background:#ffc04d}.stuck{background:#ff5c95}.blocked{background:#b18cf2}
 .key{display:flex;flex-wrap:wrap;gap:14px;color:var(--mut);font-size:13px;margin:8px 0}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
 footer{margin-top:32px;font-size:13px}.calls{margin-top:10px}.calls summary{cursor:pointer}.calls pre{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:420px;overflow:auto}
+@media(max-width:640px){main{padding:20px 14px 40px}h1{font-size:24px}.tally{flex-wrap:wrap}.chk>summary,.chk>div:not(.det){grid-template-columns:minmax(0,1fr);gap:4px}.num{display:none}.det{padding-left:0}table{display:block;overflow-x:auto}.flow{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}.rstrip #prog{flex-basis:100%;width:100%}}
 </style></head><body><main>
 <header><h1>Optivem Flow</h1>" + (if $d.track != "" and $d.track != "none" then "<a id=\"refresh\" href=\"https://github.com/\($d.track | e)/actions/workflows/dashboard.yml\" target=\"_blank\" rel=\"noopener\">Refresh now</a>" else "" end) + "</header>
 <p class=\"sub\">\($headline | e) · \($d.scope | e) · <span id=\"built\" data-gen=\"\($d.generated | e)\">built \($d.generated | e)</span></p>

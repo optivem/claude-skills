@@ -134,6 +134,9 @@ has "$p" 'href="https://github.com/o/api/actions/workflows/dashboard.yml" target
 has "$p" 'Waiting for the new build'
 has "$p" '<progress id="prog" hidden'
 has "$p" 'fetch("data.json"'
+# Narrow screens (optivem/claude-skills#782): each check row stacks in one column, details lose their indent, wide tables scroll inside.
+has "$p" '@media(max-width:640px){'
+has "$p" '.chk>summary,.chk>div:not(.det){grid-template-columns:minmax(0,1fr);gap:4px}.num{display:none}.det{padding-left:0}table{display:block;overflow-x:auto}'
 # The waiting state follows a real GitHub run (optivem/claude-skills#797): the page asks the public Actions API for a
 # run created after the click; no run, a finished run or an API error shows no bar.
 has "$p" 'data-track="o/api"'
