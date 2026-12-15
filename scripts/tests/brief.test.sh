@@ -51,6 +51,7 @@ cfg '{"reviewGate":"none"}'; b 1
 check "reviewGate none, one lane: plain commit.sh, pushed" 'grep -q "^commit: bash \".*commit.sh\" --repo $ctop$" <<<"$out" && grep -q "^review: no" <<<"$out" && grep -q "^local: the commit is pushed" <<<"$out"'
 b 2
 check "two lanes: --no-push --files-only even with reviewGate none" 'grep -q "commit.sh\" --no-push --files-only --repo $ctop$" <<<"$out" && grep -q "^lanes:" <<<"$out"'
+check "two lanes: the lanes line tells the worker to check git diff -- <file> before each commit (optivem/claude-skills#817)" 'grep -q "^lanes: .*git diff -- <file>.*another lane" <<<"$out"'
 # Fake custom commit commands: one whose --help lists --no-push and --files-only, one that lists neither
 # (gh-optivem v1.7.1 rejected --no-push, optivem/claude-skills#573).
 printf '#!/usr/bin/env bash\necho "usage: full [--repo r] [--no-push] [--files-only] [--yes]"\n' >"$tmp/full.sh"

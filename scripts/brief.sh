@@ -13,7 +13,8 @@
 #     note: <sentence>     only when a custom command's --help lacks a needed flag: commit.sh is used instead, and why
 #     review: yes|no       `Review gate: yes` in the brief (reviewGate isn't `none`)
 #     local: <sentence>    the line to copy into the brief: the commit stays local (--no-push) or not
-#     lanes: <sentence>    only with 2+ lanes: tell the worker to list files, never a directory, in --paths
+#     lanes: <sentence>    only with 2+ lanes: tell the worker to list files, never a directory, in --paths, and to check
+#                          git diff -- <file> before each commit for hunks it did not write (optivem/claude-skills#817)
 #     gate: <sentence>     the localStackGate line: `ci` (default) skip local system-test stacks, `run` run the full gate
 #     triggerWorkflows: false   only when that setting is false: a prod stage or release workflow run defers like a release
 #                          (optivem/claude-skills#607; true, the default: no line, workflow runs are a default)
@@ -31,7 +32,7 @@
 # Exit codes: 0 ok, 1 a setting couldn't be read, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,4p;22,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,4p;23,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 groups() { # brief.sh groups --workers <N>: stdin `<ref><TAB><size><TAB><file> <file>...`, one ticket per line, solve order
   local workers="" line
   while [ $# -gt 0 ]; do
@@ -130,7 +131,7 @@ echo "commit: $cmd"
 [ -z "$note" ] || echo "note: $note"
 if [ "$review" = none ]; then echo "review: no"; else echo "review: yes"; fi
 if [ "$nopush" = yes ]; then echo "local: the commit stays local (--no-push); the orchestrator pushes"; else echo "local: the commit is pushed by the commit command"; fi
-[ "$lanes" -lt 2 ] || echo "lanes: list files, never a directory, in --paths"
+[ "$lanes" -lt 2 ] || echo "lanes: list files, never a directory, in --paths; before each commit run git diff -- <file> for every file you list: a hunk you did not write is another lane's, so stop and report it, never commit it (optivem/claude-skills#817)"
 case "$stack" in
   run) echo "gate: run the full gate, including local system-test stacks" ;;
   *) echo "gate: skip every local system-test stack run (Docker, --sample): run the compile, lint and test parts only (the tests: line says which tests, when); CI acceptance is the check" ;;
