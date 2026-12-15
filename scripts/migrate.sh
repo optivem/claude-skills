@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-time migrations between plugin versions (optivem/claude-skills#258): /optivem:setup runs it (optivem/claude-skills#673).
 # Usage: migrate.sh [list | show [<name>] | apply [<name>] | --hook] [-C <dir>] [--workspace] [--repo <x>]...
-#   Scope: the current repo (-C <dir>, default .); --workspace or --repo <x>: as scope.sh resolves them.
+#   Scope: the current repo (-C <dir>, default .); --scope, --workspace or --repo <x>: as scope.sh resolves them.
 #   list   (skips the check of a migration the repo already did: its name is in `.git/optivem-migrate-done`, written when a
 #          check finds it done, optivem/claude-skills#734; `show` and `apply` always check the live state)
 #          one line per repo and migration: `pending <owner/repo> <name>: <what is left>`, `done <owner/repo> <name>` or

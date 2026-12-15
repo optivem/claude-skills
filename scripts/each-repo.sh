@@ -5,7 +5,7 @@
 #
 # Usage: each-repo.sh [-C <clone dir>] [<scope flags>...] [--dir <clone dir>]... [--jobs N] [--no-prefix] -- <command> [<arg>...]
 #   The repos: every --dir given (named by the folder), else the repos `scope.sh -C <clone dir> <scope flags>` lists
-#   (`--workspace`, `--repo <name>`...; nothing: scope.json or the current repo), in that order.
+#   (`--workspace`, `--scope`, `--repo <name>`...; nothing: the current repo), in that order.
 #   In the command and its args, {dir} is replaced by the repo's clone dir and {repo} by its owner/repo (the folder
 #   name with --dir), e.g. each-repo.sh --workspace -- bash scripts/board.sh -C {dir} list ready
 #   --jobs N     at most N repos at once (default and cap 7: one batch of 7 stays inside the gh rate limit)

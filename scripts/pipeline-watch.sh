@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The cheap first step of the scheduled pipeline watch (optivem/claude-skills#694, part of #668): a script, no agent and
-# no model call, decides whether there is anything to fix. Per repo in scope (scope.sh: the scope.json repos by default):
+# no model call, decides whether there is anything to fix. Per repo in scope (scope.sh: the scope.json repos by default, via --scope):
 #   - its watchers: `.github/workflows/pipeline-bug.yml` and, where `sonar.enabled` is on, `sonar-findings.yml`, must
 #     exist, be enabled, and their last completed run must have passed (success or skipped) and be recent;
 #   - its open pipeline Bugs (P0, title "Pipeline red: ", as pipeline-bugs.sh) that no run works on (native status
@@ -8,7 +8,8 @@
 # A broken, missing or unreadable watcher is a failure naming the repo and the fix, never "nothing to do": with a dead
 # watcher no Bug is filed, so an empty list would read as green.
 # Usage: pipeline-watch.sh [-C <dir>] [--workspace] [--repo <x>]... [--max-age-days <N>]
-#   scope              as scope.sh (default: the scope.json repos, else the current repo)
+#   scope              as scope.sh; this watch is multi-repo by nature, so with no scope flag it passes --scope (the scope.json repos,
+#                      else the current repo); --workspace or --repo replaces that
 #   --max-age-days <N> a watcher's last completed run older than this is stale (default 7)
 # Output, tab-separated:
 #   ok    <owner/repo>  <workflow>                       the watcher is there, enabled, passed and recent
@@ -26,6 +27,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --workspace) scope_args+=(--workspace); shift ;;
+    --scope) scope_args+=(--scope); shift ;;
     --repo) [ -n "${2:-}" ] || usage; scope_args+=(--repo "$2"); shift 2 ;;
     --max-age-days) [[ "${2:-}" =~ ^[0-9]+$ ]] || usage; max_days="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -33,6 +35,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+[ ${#scope_args[@]} -gt 0 ] || scope_args=(--scope)
 fails=0 bugs=0
 fail() { printf 'fail\t%s\t%s\t%s\n' "$1" "$2" "$3"; fails=$((fails + 1)); }
 

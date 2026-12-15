@@ -4,7 +4,7 @@
 # No Claude session, no tokens, no JavaScript, no external requests; current state only, no history.
 # Usage: dashboard.sh [-C <dir>] [--workspace] [--repo <x>]... [-o <file>] [--json] [--generated <text>] [--now <iso>]
 #        dashboard.sh --from <data.json> [-o <file>]   re-render a page from saved data: no GitHub call, no clone
-#   scope        --repo (repeatable, as workspace.sh --repo), --workspace, else the scope.json repos, else the current repo
+#   scope        --repo (repeatable, as workspace.sh --repo), --workspace, else (--scope, the default here: the page is multi-repo) the scope.json repos, else the current repo
 #   -o <file>    the page (default: dashboard.html); calls.log is written next to it: one line per GitHub call
 #   --json       also write the collected data next to the page (<file>.json), the renderer's input: --from's input
 #   --from <f>   (optivem/claude-skills#732) render from a --json data file instead of collecting: no scope, no GitHub call,
@@ -44,6 +44,7 @@ while [ $# -gt 0 ]; do
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     -o) [ -n "${2:-}" ] || usage; out="$2"; shift 2 ;;
     --workspace) ws=true; shift ;;
+    --scope) shift ;;
     --repo) [ -n "${2:-}" ] || usage; repos+=(--repo "$2"); shift 2 ;;
     --json) json=true; shift ;;
     --generated) [ -n "${2:-}" ] || usage; generated="$2"; shift 2 ;;
@@ -97,7 +98,7 @@ if [ -n "$from" ]; then
 fi
 if [ -z "$from" ]; then  # collection: up to the assembled data
 # The repos: "<owner/repo> <path>" per line, as status.sh reads them; scope.json repos with no clone are errors.
-sc="$(bash "$here/scope.sh" -C "$dir" $($ws && echo --workspace) "${repos[@]}" 2>"$work/scope.err")" \
+sc="$(bash "$here/scope.sh" -C "$dir" $($ws && echo --workspace || { [ ${#repos[@]} -gt 0 ] || echo --scope; }) "${repos[@]}" 2>"$work/scope.err")" \
   || { echo "optivem: dashboard: could not resolve the scope: $(tr -d '\r' <"$work/scope.err")" >&2; exit 1; }
 sc="$(tr -d '\r' <<<"$sc")"
 read -r _ kind count _ <<<"$(head -n1 <<<"$sc")"

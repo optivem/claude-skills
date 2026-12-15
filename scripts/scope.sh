@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Resolve a skill's repo scope from its flags, so the Scope flags order (shared-rules.md) is applied by code, not by reading.
-# Usage: scope.sh [-C <dir>] [--workspace] [--repo <x>]... [--missing]
+# Usage: scope.sh [-C <dir>] [--workspace] [--scope] [--repo <x>]... [--missing]
 #   First match wins: --repo (repeatable, or a comma list `--repo a,b`): those repos; with --workspace too, --repo wins and one
 #   FYI line on stderr says so (optivem/claude-skills#470); --workspace: the .code-workspace folders (workspace.sh --code-workspace);
-#   nothing: the repos of the repos file (scope.json) when the workspace has one, in its order; else the current repo.
+#   --scope: the repos of the repos file (scope.json), in its order (else the current repo when the workspace has none); when the
+#   current repo is not listed in it, one FYI line on stderr names it as not in scope (optivem/claude-skills#810);
+#   nothing: the current repo only. A wider scope is always asked for with a flag, so it is visible in the command.
 #   (Issue refs come before all of these; the skill handles them and does not call this script.)
 # Prints a first line `scope <repo|workspace|scope.json|current> <count>[ <repos file path>]`, then one `<owner/repo> <path>` line per repo.
 #   --missing (scope.json only): then one `missing <owner/repo> <expected path>` line per listed repo with no clone, instead of
@@ -15,14 +17,15 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-dir=. ws=false miss=false repos=()
+dir=. ws=false sc=false miss=false repos=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    -C) [ -n "${2:-}" ] || { echo "Usage: scope.sh [-C <dir>] [--workspace] [--repo <x>]... [--missing]" >&2; exit 2; }; dir="$2"; shift 2 ;;
+    -C) [ -n "${2:-}" ] || { echo "Usage: scope.sh [-C <dir>] [--workspace] [--scope] [--repo <x>]... [--missing]" >&2; exit 2; }; dir="$2"; shift 2 ;;
     --workspace) ws=true; shift ;;
+    --scope) sc=true; shift ;;
     --missing) miss=true; shift ;;
-    --repo) [ -n "${2:-}" ] || { echo "Usage: scope.sh [-C <dir>] [--workspace] [--repo <x>]... [--missing]" >&2; exit 2; }; repos+=(--repo "$2"); shift 2 ;;
-    *) echo "Usage: scope.sh [-C <dir>] [--workspace] [--repo <x>]... [--missing]" >&2; exit 2 ;;
+    --repo) [ -n "${2:-}" ] || { echo "Usage: scope.sh [-C <dir>] [--workspace] [--scope] [--repo <x>]... [--missing]" >&2; exit 2; }; repos+=(--repo "$2"); shift 2 ;;
+    *) echo "Usage: scope.sh [-C <dir>] [--workspace] [--scope] [--repo <x>]... [--missing]" >&2; exit 2 ;;
   esac
 done
 
@@ -34,7 +37,7 @@ if [ "${#repos[@]}" -gt 0 ]; then
   kind=repo; list="$(bash "$here/workspace.sh" "${repos[@]}" "$dir")"
 elif $ws; then
   kind=workspace; list="$(bash "$here/workspace.sh" --code-workspace "$dir")"
-else
+elif $sc; then
   # One workspace.sh call for the source and the list (optivem/claude-skills#775).
   auto="$(bash "$here/workspace.sh" --auto $([ "$miss" = true ] && echo --with-missing) "$dir")"
   src="$(head -1 <<<"$auto")"
@@ -47,6 +50,16 @@ else
     top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: '$dir' is not in a git repo" >&2; exit 1; }
     list="$(bash "$here/workspace.sh" --repo "$top" "$dir")"
   fi
+  if [ "$kind" = scope.json ]; then
+    cur="$(git -C "$dir" remote get-url origin 2>/dev/null | tr -d '\r' | sed -E 's#^.*github\.com[:/]+##; s#\.git$##' || true)"
+    if [ -n "$cur" ] && ! awk '{print $1}' <<<"$(tr -d '\r' <<<"$list")" | grep -qxF "$cur"; then
+      echo "optivem: FYI: the current repo $cur is not in scope.json; --scope does not cover it" >&2
+    fi
+  fi
+else
+  kind=current
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: '$dir' is not in a git repo" >&2; exit 1; }
+  list="$(bash "$here/workspace.sh" --repo "$top" "$dir")"
 fi
 n="$(grep -c . <<<"$list" || true)"
 echo "scope $kind $n$extra"
