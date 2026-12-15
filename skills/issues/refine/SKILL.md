@@ -1,7 +1,7 @@
 ---
 name: refine
-description: Get work ready: research what waits on your judgment, check the top backlog tickets (Done when, size, questions, splits), ask every question at once, apply the answers, move tickets to ready. Takes refs, --top, --repo, --workspace, --unattended.
-argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--top <N>] [--unattended]"
+description: Get work ready: research what waits on your judgment, check the top backlog tickets (Done when, size, questions, splits), ask every question at once, apply the answers, move tickets to ready. Takes refs, --top, --started, --repo, --workspace, --unattended.
+argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--top <N>] [--started] [--unattended]"
 disable-model-invocation: true
 ---
 
@@ -32,6 +32,7 @@ Each decision is its own standalone `AskUserQuestion` (a dialog hides the chat b
 - **`--workspace`**: every repo, ordered by `repoPriority`; what says `--workspace` also holds for several `--repo`.
 - **Issue refs**: `#12`, `api#12`, `my-org/api#12`, or an issue URL; several allowed: only those tickets. A ticket already in the ready queue is checked again and stays there. A ref to a topic (a decision ticket, a deferred decision) asks just that topic (step 3).
 - **`--top <N>`**: refine at most N backlog tickets this run (overrides the `refineLimit` setting; `null`, the default: no limit).
+- **`--started`** (finish before starting, optivem/claude-skills#808): only the started work, the tickets `/optivem:progress` lists as started that refine moves (the open sub-issues of the started epics to refine, in-flight epic first); pass it on to `next-refine.sh` (`--started`), which asks `started.sh` (the one rule progress, unblock and implement share). Nothing started to refine: say so in one line and stop.
 - **`--unattended`**: nobody is there; refine just in time, only up to the `readyTarget` setting (see **Unattended** below).
 
 ## Steps

@@ -256,6 +256,25 @@ run; rc_is 0 "open questions"
 want "tickets with unanswered open questions are dropped" "o/r#42${tab}P1${tab}answered\no/r#43${tab}P1${tab}ticked\no/r#44${tab}P2${tab}no body"
 mv "$STUB_DIR/open-list.keep" "$STUB_DIR/open-list.jsonl"
 
+# --started (optivem/claude-skills#808): only the candidates started.sh lists as `refine`; a failing started.sh is an error.
+cat > "$tmp/bin/started.sh" <<'SH'
+#!/usr/bin/env bash
+[ ! -f "$STUB_DIR/started-fail" ] || exit 1
+echo "$*" > "$STUB_DIR/started.args"
+cat "$STUB_DIR/started.refs"
+SH
+chmod +x "$tmp/bin/started.sh"; export OPTIVEM_STARTED_SH="$tmp/bin/started.sh"
+cat > "$STUB_DIR/board.jsonl" <<'J'
+{"number":51,"title":"in the epic","priority":"P2","created_at":"2026-01-02T00:00:00Z","ref":"o/r#51","workable":true}
+{"number":52,"title":"new standalone","priority":"P0","created_at":"2026-01-01T00:00:00Z","ref":"o/r#52","workable":true}
+J
+printf 'o/r#51\n' > "$STUB_DIR/started.refs"
+run --started; rc_is 0 "--started"
+want "--started keeps only the started tickets, however the priority" "o/r#51${tab}P2${tab}in the epic"
+if grep -q -- "--refs --kind refine" "$STUB_DIR/started.args"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: --started asks started.sh for the refine kind"; fi
+touch "$STUB_DIR/started-fail"; run --started; rc_is 1 "started.sh failing is an error"; rm -f "$STUB_DIR/started-fail"
+unset OPTIVEM_STARTED_SH
+
 : > "$STUB_DIR/board.jsonl"; run; rc_is 0 "empty backlog"; want "empty backlog prints nothing" ""
 
 printf '%s passed, %s failed\n' "$pass" "$fail"

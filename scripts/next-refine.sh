@@ -9,7 +9,7 @@
 # blocks is the shared blocker-kind rule (blocker-kind.sh, optivem/claude-skills#812): a queue wait (Ready or In progress,
 # a chain, optivem/claude-skills#736) and a live check never block; a repo outside the run (this clone's repo plus the
 # comma-separated env OPTIVEM_REFINE_SCOPE) is the rule's `outside`.
-# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped] [--to-target] [--skip-unchanged]
+# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped] [--to-target] [--skip-unchanged] [--started]
 #   -C <dir>    the clone (default: the current directory)
 #   --top <N>   at most N tickets (overrides refineLimit)
 #   --with-skipped  also print the dropped tickets, after the others, with a 4th column: "skipped: <reason>"
@@ -17,6 +17,8 @@
 #               the cut is readyTarget minus the ready count (`board.sh list ready`; a smaller --top or refineLimit
 #               wins). A full queue prints nothing and reads no ticket (stderr: "ready queue full (N of T)"). When
 #               the repo isn't attached (board.sh exit 5) the ready queue can't be counted: the cut is readyTarget.
+#   --started   (optivem/claude-skills#808) only the started work: the candidates that `started.sh --refs --kind refine`
+#               lists (the started epics' open sub-issues to refine, in-flight epic first); the rest are dropped before any read
 #   --skip-unchanged  (optivem/claude-skills#547) set aside the candidates whose title, body and comment count are the
 #               same as when refine last stored them (`fingerprints.sh unchanged --skill refine`; labels, assignees and
 #               status don't count; one `priority.sh open-list --body` read, no call per ticket). They skip the
@@ -38,13 +40,14 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
-usage() { sed -n '8,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '12,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"          # stubs in scripts/tests/next-refine.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 fingerprints_sh="${OPTIVEM_FINGERPRINTS_SH:-$here/fingerprints.sh}"
+started_sh="${OPTIVEM_STARTED_SH:-$here/started.sh}"
 
-dir=. top="" skipped=false totarget=false skipunch=false
+dir=. top="" skipped=false totarget=false skipunch=false started=false
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage ;;
@@ -53,6 +56,7 @@ while [ $# -gt 0 ]; do
     --with-skipped) skipped=true; shift ;;
     --to-target) totarget=true; shift ;;
     --skip-unchanged) skipunch=true; shift ;;
+    --started) started=true; shift ;;
     *) usage ;;
   esac
 done
@@ -94,6 +98,12 @@ cands="$(jq -c -s --arg r "$repo" 'def stuck_only: ((.labels // []) | map(ascii_
   map(select((.workable == true or stuck_only) and ((.labels // []) | map(ascii_downcase) | index(["run"]) | not) and (run_log | not))) | sort_by([(.order // 0), .priority, .created_at]) | .[]
   | {ref: (.ref // "\($r)#\(.number)"), priority, title}' <<<"$out" | tr -d '\r')" \
   || die "could not read the ticket list (jq failed)"
+# --started: only the started work (optivem/claude-skills#808), the one shared rule of started.sh.
+if $started; then
+  keep="$(bash "$started_sh" -C "$dir" --refs --kind refine | tr -d '\r')" || die "could not read the started work (started.sh failed)"
+  cands="$(jq -c -s --arg k "$keep" '($k | split("\n") | map(select(. != ""))) as $keep | .[] | select(.ref as $r | $keep | index($r))' <<<"$cands" | tr -d '\r')" \
+    || die "could not read the ticket list (jq failed)"
+fi
 # The deferred tickets: never candidates (not workable), listed with --with-skipped so refine can name them.
 deferred=""
 if $skipped; then
