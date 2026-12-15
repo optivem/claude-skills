@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One pipeline run's status in the shared run-report format (optivem/claude-skills#467), for /optivem:board --run:
+# One pipeline run's status in the shared run-report format (optivem/claude-skills#467), for /optivem:fix-pipelines --run:
 # the run link, the tested commit (short SHA) with the ticket refs its message names, the overall state, start, last
 # activity (or end) and elapsed time, and the jobs grouped by status in one table (✅ success, ⏳ in progress / queued
 # with their start window, ❌ failed). A failed run prints only its failed jobs, one line each with the first real error

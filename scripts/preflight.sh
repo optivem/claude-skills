@@ -747,7 +747,7 @@ for p in "${pins[@]+"${pins[@]}"}"; do
 done
 
 # The custom actionsStatusCommand must take --repo (optivem/claude-skills#378): actions-status.sh runs it as `<command> --repo <repo>`
-# in single-repo mode, so one that rejects the flag fails every /optivem:board pipeline view, which then falls back on actions.sh
+# in single-repo mode, so one that rejects the flag fails every dashboard pipeline view, which then falls back on actions.sh
 # (implement scans no pipeline since optivem/claude-skills#525). A cheap `--help` probe (10 s).
 cfg asc actionsStatusCommand "${dirs[0]}"
 if [ -n "$asc" ]; then
@@ -766,7 +766,7 @@ if [ -n "$asc" ]; then
           fixes="run \`gh extension upgrade optivem\` (installed $ginst, latest release $glatest, which may already have the flag); otherwise $fixes"
         fi ;;
     esac
-    warn "actionsStatusCommand: \`$asc --help\` does not list --repo (or failed), but /optivem:board calls it as \`$asc --repo <repo>\` for one repo, so its pipeline view falls back on actions.sh; fix: $fixes"
+    warn "actionsStatusCommand: \`$asc --help\` does not list --repo (or failed), but the dashboard calls it as \`$asc --repo <repo>\` for one repo, so its pipeline view falls back on actions.sh; fix: $fixes"
   fi
 fi
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The counting behind /optivem:board (read-only, REST): per repo the open tickets
+# The counting behind the dashboard (read-only, REST): per repo the open tickets
 # per status, the pipelines and what waits on the user. The skill only formats and explains the output.
 # Usage: status.sh [-C <dir>] [--workspace | --scope | --repo <x>...]
 #   (default)    the repo of the clone (-C, default: the current directory)

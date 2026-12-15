@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The implement rules that live only in skill text (implement/SKILL.md, reviewer.md, improvements.md, the implementer
 # agent; refine, triage and the shared rules where they feed implement) are still stated, so an edit can't drop one silently. No network. Run: bash scripts/tests/implement-rules.test.sh
-# Covers: skills/issues/implement/ skills/maintenance/setup/SKILL.md agents/implementer.md skills/issues/refine/ skills/issues/triage/ skills/issues/shared-rules.md skills/issues/create/SKILL.md docs/settings.md skills/issues/board/SKILL.md skills/issues/unblock/SKILL.md skills/git/
+# Covers: skills/issues/implement/ skills/maintenance/setup/SKILL.md agents/implementer.md skills/issues/refine/ skills/issues/triage/ skills/issues/shared-rules.md skills/issues/create/SKILL.md docs/settings.md skills/issues/unblock/SKILL.md skills/git/
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 impl="$src/skills/issues/implement"
@@ -85,7 +85,7 @@ has "shared rules hold the Scope step" "## Scope" "$shared"
 has "Scope resolves with --missing" 'bash "$S/scope.sh" -C <clone dir> --missing' "$shared"
 has "Scope reports N of M repos" "*N of M repos*" "$shared"
 has "board and unblock pull first" "\`board\`, \`unblock\`, \`triage\`, \`refine\`" "$shared"
-for f in issues/board issues/unblock issues/implement issues/refine issues/triage; do
+for f in issues/unblock issues/implement issues/refine issues/triage; do
   has "$f points to the shared Scope step" "[shared-rules.md](../shared-rules.md) → **Scope**" "$src/skills/$f/SKILL.md"
 done
 for f in maintenance/setup git/commit git/wrap-up git/sync; do
@@ -272,10 +272,7 @@ has "status line from progress.sh --counts" 'bash "$S/progress.sh" <state file> 
 has "status line: zero counts left out" "a count of 0 is left out; nothing processed: *Status: nothing processed*" "$impl/end-of-run.md"
 has "status line: also on the tracking issue" "The same line goes into the comment posted on the tracking issue at hand-back" "$impl/end-of-run.md"
 
-# optivem/claude-skills#745: triage closes shipped blockers; the board flags stuck chains and cycles.
 has "triage closes a shipped blocker with evidence" "**Shipped blocker**" "$src/skills/issues/triage/SKILL.md"
-has "the board flags stuck chains" "each **stuck chain** (\`stuck-chain\` line" "$src/skills/issues/board/SKILL.md"
-has "the board reports a cycle as an error" "each **cycle** as an error" "$src/skills/issues/board/SKILL.md"
 has "settings doc names triage.stuckChainDays" '"stuckChainDays": 14' "$src/docs/settings.md"
 
 echo "implement-rules: $pass passed, $fail failed"

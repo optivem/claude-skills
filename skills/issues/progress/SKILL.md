@@ -1,10 +1,10 @@
 ---
 name: progress
-description: Show how far the live implement run is, or where given tickets stand, read-only, from any session - what is the progress, where is this ticket. One line per ticket, what runs now, pace, what needs you; with refs, one block per ticket.
+description: Show where the work stands, read-only, from any session - the live implement run, then the started epics and tickets (finish before starting), and where given tickets stand. With refs, one block per ticket.
 argument-hint: "[<ref>...] [--repo <owner/repo|path>]"
 ---
 
-The progress of the implement run that is going now, from any session (the run's own, a planning one, or a fresh one on another computer), with no memory of who started it (optivem/claude-skills#428). It is read-only: no claims, moves, comments, labels or edits. `/optivem:board` stays the whole-backlog view; this skill is only the run and the tickets given to it. Plugin gaps are proposed as improvement tickets and filed on the user's yes (shared rules, **Plugin gaps**).
+The progress of the implement run that is going now, from any session (the run's own, a planning one, or a fresh one on another computer), with no memory of who started it (optivem/claude-skills#428). It is read-only: no claims, moves, comments, labels or edits. The hourly dashboard is the whole-backlog snapshot (counts, blocked, red pipelines); this skill is the started work and the tickets given to it (finish before starting, optivem/claude-skills#807). Plugin gaps are proposed as improvement tickets and filed on the user's yes (shared rules, **Plugin gaps**).
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. The clone: `--repo` (a path, or `<owner/repo>` resolved by `bash "$S/workspace.sh" --repo <x>`), else the current directory.
 
@@ -14,7 +14,14 @@ With refs (`#N` for the current repo, or `owner/repo#N`; optivem/claude-skills#6
 
 The report: `Progress · Verdict: <N> tickets: <a count per flow stage>`, then **Needs your attention** (each ticket whose Next line is a command for the user: `/optivem:refine`, `/optivem:unblock`, a blocker to finish), then the blocks verbatim in the message text, then *"Next: ..."* with the first ticket's Next line. A `<ref> cannot be read: <why>` line (not found, no access) is reported as it is under **Needs your attention**, never skipped; the exit is then 1 and the other blocks are still shown.
 
-**No refs**: the run report below (sections 1 and 2), then, per repo in scope, `bash "$S/ticket-progress.sh" -C <clone dir>` (the tickets in progress there) for the blocks of the tickets in progress, which says *"No ticket in progress"* when there is none.
+**No refs**: the report below, in this order (optivem/claude-skills#807):
+
+1. **The live implement run**, one line: its Verdict line (sections 1 and 2 give the source and the full report; here only the `Progress � Verdict:` line), or nothing when no run is live.
+2. **Started epics**: an open `epic` with any sub-issue closed, In progress or In review. Per repo in scope, `bash "$S/board.sh" epics <owner/repo>... --json` (its `closed`, `in_progress` and `in_review` counts: an epic is started when `closed + in_progress + in_review > 0`; the in-flight one first, then the order of the command). One block per epic: `<ref> <title>: <closed> / <total> done`, and under it the exact commands with the open sub-issue numbers that need each, a command with no tickets left out: `/optivem:unblock <refs>` (sub-issues that wait on you: labelled `human`, `decision`, `stuck` or `deferred`, or with a needs-you blocker), `/optivem:refine <refs>` (open sub-issues in Backlog or with no status, not labelled as above) and `/optivem:implement <refs>` (open sub-issues in Todo with no open blocker). The sub-issues come from `bash "$S/expand-parent.sh" -C <clone dir> <epic ref>`, their status and labels from `bash "$S/board.sh" list <status> --json` (the `blocked` flag and blockers as `blocker-kind.sh ticket` classifies them); a started epic with nothing to run says *waiting on <blocker refs>*.
+3. **Started tickets outside any epic**: `bash "$S/ticket-progress.sh" -C <clone dir>` (the tickets In progress or In review there, one block each; *"No ticket in progress"* when none), leaving out the sub-issues of an epic already shown.
+4. **Not-started epics**: one line each, `<ref> <title>: not started (<total> sub-issues)`, no detail.
+
+`/optivem:progress #E` (a ref) drills into one epic or ticket as above.
 
 ## 1. Find the source
 
@@ -39,5 +46,5 @@ The [Report format](../shared-rules.md), stage prefix `Progress ·`, copied verb
 
 ## Rules
 
-- Read-only, always. To act on what it shows, run `/optivem:implement`.
+- Read-only, always. To act on what it shows, run the command it prints under each epic (`/optivem:unblock`, `/optivem:refine`, `/optivem:implement`).
 - **Cheap**: with refs, `ticket-progress.sh` only (a few `gh` calls per ticket); without, one `run-ticket.sh runs` query and one body read from another session, none in the run's own session; never read logs, CI runs or comments beyond the one summary comment of the no-run case. A few thousand tokens at most.

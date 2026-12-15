@@ -60,14 +60,13 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 
 | Command | What it does |
 |---|---|
-| `/optivem:board` | Show where the work stands, read-only; `--repo`, `--workspace`, `--run`, `--epics` |
 | `/optivem:characterize` | Cover a legacy app with acceptance tests; `--reference` |
 | `/optivem:create` | Turn an idea, bug or failure into tickets; `--repo`, `--type`, `--priority`, `--epic`, `--defer-questions` |
-| `/optivem:fix-pipelines` | Get the red pipelines green, pairing with you until they are; `--repo`, `--workspace` |
+| `/optivem:fix-pipelines` | Get the red pipelines green, pairing with you until they are; `--repo`, `--workspace`, `--run` |
 | `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--loop`, `--top`, `--pipelines`, `--finish` |
 | `/optivem:kickoff` | Start a greenfield product from an idea; `--mockups` |
 | `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket |
-| `/optivem:progress` | Show how far the live implement run is, or where given tickets stand, read-only, from any session; `--repo` |
+| `/optivem:progress` | Show where the work stands, read-only, from any session; `--repo` |
 | `/optivem:refine` | Get work ready: research what waits on your judgment, check the top backlog tickets (Done when, size, questions, splits), ask every question at once, apply the answers, move tickets to ready; `--repo`, `--label`, `--workspace`, `--top`, `--unattended` |
 | `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--include-deferred`, `--unattended` |
 | `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--pipelines`, `--repo`, `--workspace` |
@@ -157,7 +156,7 @@ Three scheduled loops can run the board for you on your own computer, each a loc
 |---|---|
 | all skills | `git`, [`jq`](https://jqlang.org/) 1.7 or later (jq 1.6 can't parse dates on Windows; to upgrade there: `choco upgrade jq -y` in an elevated shell, or remove the Chocolatey copy and `winget install jqlang.jq`), and the [`gh` CLI](https://cli.github.com/) authenticated (`gh auth login`) with the `repo` scope |
 | `create`, `implement` (optional) | Native issue types (Bug, Feature, Task) need a repo owned by an organization with issue types enabled (organization settings → Planning → Issue types). Without them, issues get no type, and no labels are used in their place |
-| `commit` (whole workspace), `sync --all`, `board`, `--workspace` runs | Your repos are cloned side by side under one **workspace** folder |
+| `commit` (whole workspace), `sync --all`, `--workspace` runs | Your repos are cloned side by side under one **workspace** folder |
 | the sonar-findings workflow (`sonar.enabled`) | A SonarCloud project bound to the repo; a `SONAR_TOKEN` Actions secret for private projects |
 
 ## Settings

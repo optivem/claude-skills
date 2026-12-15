@@ -84,9 +84,9 @@ Which one when:
   Decisions and questions, get it ready    /optivem:refine
   Get red pipelines green, with you        /optivem:fix-pipelines
   Do the work (unattended)                 /optivem:implement
-  Where things stand                       /optivem:board
-  How far the running implement run is     /optivem:progress
+  Where things stand (started work)        /optivem:progress
   Where given tickets stand                /optivem:progress <ref>...
+  One pipeline run, in detail              /optivem:fix-pipelines --run <id|url>
   Questions and things only you can do     /optivem:unblock
   Save work / end the session              /optivem:commit, /optivem:wrap-up
   Pull and push without committing         /optivem:sync [--all]
