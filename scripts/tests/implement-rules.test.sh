@@ -84,7 +84,7 @@ has "triage points to the shared Pull first" "[shared-rules.md](../shared-rules.
 has "shared rules hold the Scope step" "## Scope" "$shared"
 has "Scope resolves with --missing" 'bash "$S/scope.sh" -C <clone dir> --missing' "$shared"
 has "Scope reports N of M repos" "*N of M repos*" "$shared"
-has "board and unblock pull first" "\`board\`, \`unblock\`, \`triage\`, \`refine\`" "$shared"
+has "unblock pull first" "\`unblock\`, \`triage\`, \`refine\`" "$shared"
 for f in issues/unblock issues/implement issues/refine issues/triage; do
   has "$f points to the shared Scope step" "[shared-rules.md](../shared-rules.md) → **Scope**" "$src/skills/$f/SKILL.md"
 done

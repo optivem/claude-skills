@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Get work off the board - stops while a pipeline is red (fix those with /optivem:fix-pipelines), then implement, verify and commit each ready ticket (lanes in parallel), asking nothing, and close what is done. /optivem:refine readies tickets. Takes refs, a filter, --workspace or nothing.
-argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--loop] [--top <N>] [--pipelines [--repo <name>]...] [--finish <run ref>]"
+argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--loop] [--top <N>] [--started] [--pipelines [--repo <name>]...] [--finish <run ref>]"
 disable-model-invocation: true
 ---
 
@@ -25,8 +25,9 @@ This skill asks nothing. A red pipeline is not worked here: it stops the run, wh
 
 `$ARGUMENTS` (empty: none):
 
-- **Nothing**: the repos in `scope.json` when it exists, in its file order, else the current repo. **Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones) for every mode but refs. Several repos from scope.json run as `--workspace` does over exactly those repos, with `--scope` wherever a step says `--workspace`. Every step below, working each repo's **queue** (see Repo board) in board order.
+- **Nothing**: the current repo only (optivem/claude-skills#810); `--scope` takes the repos in `scope.json`, in its file order. **Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones) for every mode but refs. Several repos from `--scope` run as `--workspace` does over exactly those repos, with `--scope` wherever a step says `--workspace`. Every step below, working each repo's **queue** (see Repo board) in board order.
 - **`--repo <name>`** (repeatable, or a comma list `--repo a,b`): another repo in the workspace (see [Scope flags](../shared-rules.md)). With `--label <label>`, only its open issues with that label (no pipelines); each must be refined. Several `--repo` work as `--workspace` does (the **Solve order** across them, a lane and worker per repo, in parallel).
+- **`--started`** (optivem/claude-skills#808): only started work: limit the ready queue (step 2 Queue order) to the refs of `bash "$S/started.sh" -C <clone dir> --refs --kind implement` (the started epics' open sub-issues in Todo or In progress, in-flight epic first, plus outside tickets In progress), in the usual board order; none: say so in one line and stop.
 - **`--pipelines [--repo <name>]...`** (optivem/claude-skills#695, #784): kept for existing callers; runs `/optivem:fix-pipelines` with the same scope and nothing else ([pipelines.md](pipelines.md) → **`--pipelines`**).
 - **`--finish <run ref> [--lineage]`** (optivem/claude-skills#719): only the end-of-run of an orphaned run (its leading session was cleared or lost; the session-start hook names it): [rare-paths.md](rare-paths.md) → **Finish an orphaned run**. Nothing else runs.
 - **`--workspace`**: every repo, ordered by **Solve order**; what says `--workspace` also holds for several `--repo`.
@@ -68,7 +69,7 @@ Map each ticket's repo to its local clone with `bash "$S/workspace.sh"`. If ther
 
 **Run log** (optivem/claude-skills#631): log every step and sub-step with `run-log.sh` as [tracking.md](tracking.md) → **Run log** says, from Pull first to the hand-back; the hand-back's **FYI** ends with its `run-log.sh --file <scratchpad>/run-log.tsv summary` timing line ([shared-rules.md](../shared-rules.md) → **Step timings**).
 
-0. **Environment** (not with refs): `bash "$S/preflight.sh" <clone dir>` (`--workspace`: `bash "$S/preflight.sh" --workspace`; a scope.json scope: `bash "$S/preflight.sh" --scope`). It checks the settings files, gh login and scopes, repo access, board reachability, the commit/sync/close allow rules, the `deferred` and `stuck` labels, the tracking issue's repo, missing clones and an outdated installed plugin, one line each. Nothing is asked (`/optivem:refine` asks these lines while the user is present). By line:
+0. **Environment** (not with refs): `bash "$S/preflight.sh" <clone dir>` (`--workspace`: `bash "$S/preflight.sh" --workspace`; a `--scope` run: `bash "$S/preflight.sh" --scope`). It checks the settings files, gh login and scopes, repo access, board reachability, the commit/sync/close allow rules, the `deferred` and `stuck` labels, the tracking issue's repo, missing clones and an outdated installed plugin, one line each. Nothing is asked (`/optivem:refine` asks these lines while the user is present). By line:
    - `warn` and `fail`: under **Needs your attention** with the fix; a `fail` skips that repo.
    - `info`: handled by the run or not fixable from this session (e.g. a board unreachable from a cloud session); never asked, under FYI once.
    - `info toolchain:` saying the run installs a missing toolchain itself (its download hosts are reachable): run its install line in the session before the first gate, once per run, and list it under FYI; only an unreachable host keeps it a `warn`.
@@ -116,7 +117,7 @@ Never reorder by your own judgment; apply these keys in this order. In single-re
 2. **Queue order**: within each repo, its ready queue by priority label, then oldest, with the **in-flight epic** first ([shared-rules.md](../shared-rules.md) → **Epics**: its sub-issues before another epic's, a ticket outside any epic in its priority place; optivem/claude-skills#805), as `bash "$BOARD" -C <clone dir> list ready` prints it. Refs keep the order given (naming another epic by ref works it). Across repos, `repoPriority` (then blocked-by links, key 1); no GitHub project is read (optivem/claude-skills#281).
 3. **`repoPriority`** setting (bare repo names, unlisted repos after listed ones, alphabetically) breaks the remaining ties between repos.
 
-Repo list (`--workspace`): `bash "$S/workspace.sh" --code-workspace`; a default scope from scope.json: `bash "$S/workspace.sh" --scope` (the file order replaces key 3); settings per repo: `bash "$S/config.sh" --get <key> <clone dir>`.
+Repo list (`--workspace`): `bash "$S/workspace.sh" --code-workspace`; a `--scope` run: `bash "$S/workspace.sh" --scope` (the file order replaces key 3); settings per repo: `bash "$S/config.sh" --get <key> <clone dir>`.
 
 ## Unattended
 
@@ -139,6 +140,7 @@ At step 3, read [tracking.md](tracking.md) and follow it (the tracking issue; th
   - **Other repos run in parallel**, always, once their blockers are done.
   - **Start dependents as soon as their blocker is committed**, not when it is pushed or reviewed.
   - **Reviews run in the background** while the next worker starts.
+  - **Heartbeat** (optivem/claude-skills#816): while workers run, at each worker check call `bash "$S/run-ticket.sh" heartbeat <run>` at least once per `runStaleHours`/2, so the run ticket is never taken for dead.
   - **File-disjoint tickets in one build unit** may run in a second checkout of the repo (a `git worktree` the orchestrator creates, a local branch, never pushed from there). Their commits are brought into the main clone, which runs one combined test pass before its push. A ticket that shares a file with a running lane still waits for it.
   - **Batch tests**: per ticket, run only compile, vet/lint and the ticket's own new or changed tests. Run the unit suite (and any other local test suite) once at the end of each lane, in the background alongside its review and before the push. A failure there gets a fix commit naming the ticket that broke it.
   - **Say what runs in parallel and what waits, and why** (a shared file, a blocker, a Decision) in the pick table, so the user sees the schedule without asking.
