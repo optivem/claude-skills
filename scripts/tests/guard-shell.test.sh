@@ -240,6 +240,14 @@ msg="$(jq -n '{tool_name:"Bash",tool_input:{command:"git commit -m x"}}' | bash 
 if [[ "$msg" == *"explicitly asks in words to commit"* ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: block message lacks the commit exception: $msg"; fi
 
 # A block is appended to the session log as a refused line (optivem/claude-skills#653); an allow adds none.
+# A blocked raw git command never runs a command its message names (optivem/claude-skills#818): unescaped backticks in
+# the message once ran `gh optivem commit`, which committed and pushed the current repo past its push hold.
+mkdir -p "$logdir/bin"; printf '#!/usr/bin/env bash\necho "$*" >> "%s/gh.log"\n' "$logdir" > "$logdir/bin/gh"; chmod +x "$logdir/bin/gh"
+for c in 'git push' 'git commit -m x' 'git pull'; do
+  jq -n --arg c "$c" '{tool_name:"Bash",tool_input:{command:$c}}' | PATH="$logdir/bin:$PATH" bash "$hook" >/dev/null 2>&1
+done
+if [ ! -e "$logdir/gh.log" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: a blocked raw git command ran: gh $(head -n1 "$logdir/gh.log")"; fi
+
 rm -f "$logdir/optivem-session.log"
 jq -n '{hook_event_name:"PreToolUse",session_id:"s653",tool_name:"Bash",tool_input:{command:"git push"}}' | bash "$hook" >/dev/null 2>&1
 if jq -e 'select(.kind == "refused" and .session == "s653" and .tool == "Bash")' "$logdir/optivem-session.log" >/dev/null 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: guard-shell block not logged as refused"; fi

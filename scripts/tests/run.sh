@@ -70,6 +70,14 @@ if $list; then echo "$selected"; exit 0; fi
 # Largest files first: they are the slowest, so starting them first shortens the wall time.
 selected="$(while read -r f; do echo "$(wc -c <"$repo/$f") $f"; done <<<"$selected" | sort -rn | cut -d' ' -f2-)"
 
+# No test pushes to this clone's origin (optivem/claude-skills#818): a push to its URL, by a test or by any tool a test
+# starts, is rewritten to a path that doesn't exist and fails, so held local commits never reach origin while the suite
+# runs. Throwaway repos push to their own local remotes, which are not affected.
+if push_url="$(git -C "$repo" remote get-url --push origin 2>/dev/null)" && [ -n "$push_url" ]; then
+  n="${GIT_CONFIG_COUNT:-0}"
+  export GIT_CONFIG_COUNT=$((n + 1)) "GIT_CONFIG_KEY_$n=url.$repo/.git/no-push-from-tests/.pushInsteadOf" "GIT_CONFIG_VALUE_$n=$push_url"
+fi
+
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 ms() { date +%s%3N; }
 run_one() {  # $1 test file, $2 index

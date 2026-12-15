@@ -304,5 +304,14 @@ bash "$scripts/prework.sh" --wait "$res2" "$tmp/st/fast" >/dev/null 2>&1; rc=$?
 ok "--wait on a stale start: exit 1 at once" "$([ "$rc" -eq 1 ]; echo $?)"
 rm -f "$tmp/st/stale"
 
+# A held clone syncs with sync.sh, never with a custom syncCommand, which doesn't know the hold (optivem/claude-skills#818).
+mkdir -p "$tmp/st/held/.claude"; git -C "$tmp/st/held" init -q; printf '{"syncCommand": "touch %s/st/custom-ran"}\n' "$tmp" > "$tmp/st/held/.claude/optivem.json"
+res3="$tmp/st/held.jsonl"
+OPTIVEM_SYNC_SH="$tmp/bin/stub-sync2.sh" bash "$scripts/prework.sh" --start "$res3" --no-lists "$tmp/st/held" >/dev/null 2>&1
+ok "--start, no hold: the custom syncCommand runs" "$([ -f "$tmp/st/custom-ran" ] && [ ! -f "$tmp/st/synced" ]; echo $?)"
+rm -f "$tmp/st/custom-ran"; echo "implement run o/r#1" > "$tmp/st/held/.git/optivem-push-hold"
+OPTIVEM_SYNC_SH="$tmp/bin/stub-sync2.sh" bash "$scripts/prework.sh" --start "$res3" --no-lists "$tmp/st/held" >/dev/null 2>&1
+ok "--start, a push hold: sync.sh, not the custom syncCommand" "$([ ! -f "$tmp/st/custom-ran" ] && [ -f "$tmp/st/synced" ]; echo $?)"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

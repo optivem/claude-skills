@@ -93,7 +93,11 @@ step() {  # step <result file> <clone> <name> <command...>
   return "$rc"
 }
 do_sync() {
-  local c="$1" cmd; cmd="$(bash "$here/config.sh" --get syncCommand "$c" 2>/dev/null | tr -d '\r')" || cmd=""
+  local c="$1" cmd gd; cmd="$(bash "$here/config.sh" --get syncCommand "$c" 2>/dev/null | tr -d '\r')" || cmd=""
+  # A held clone (sync.sh --hold) syncs with sync.sh, which reports the hold and neither pulls nor pushes: a custom
+  # syncCommand does not know the hold and would push its held commits (optivem/claude-skills#818).
+  gd="$(cd "$c" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd)" || gd=""
+  [ -z "$gd" ] || [ ! -f "$gd/optivem-push-hold" ] || cmd=""
   if [ -n "$cmd" ]; then (cd "$c" && bash -c "$cmd"); else bash "$sync_sh" "$c"; fi
 }
 if [ "${1:-}" = --start ]; then

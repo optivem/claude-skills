@@ -62,5 +62,20 @@ check "a hung test: stopped after RUN_TEST_TIMEOUT, named" '[ "$rc" -eq 1 ] && g
 out="$(RUN_TEST_TIMEOUT=x bash "$run" --list 2>&1)"; rc=$?
 check "a bad RUN_TEST_TIMEOUT refused" '[ "$rc" -eq 2 ]'
 
+# The suite leaves this clone's origin unchanged (optivem/claude-skills#818): a test that pushes to the origin of the
+# clone run.sh runs in fails, and origin keeps its refs; a throwaway repo still pushes to its own remote.
+rm -f "$r/scripts/tests/stdin.test.sh" "$r/scripts/tests/hang.test.sh"
+git init -q --bare -b main "$tmp/origin.git" && git -C "$r" remote add origin "$tmp/origin.git" && git -C "$r" push -q origin main 2>/dev/null
+before="$(git --git-dir="$tmp/origin.git" for-each-ref)"
+cat >"$r/scripts/tests/leak.test.sh" <<SH
+#!/usr/bin/env bash
+git -C "$r" push -q origin main:refs/heads/leak 2>/dev/null && echo "pushed to the clone's origin"
+git init -q --bare "$tmp/own.git" && git -C "$r" push -q "$tmp/own.git" main 2>/dev/null || echo "could not push to its own remote"
+exit 0
+SH
+out="$(bash "$run" --for scripts/tests/leak.test.sh)"; rc=$?
+check "a test's push to the clone's origin fails, origin unchanged" '[ "$rc" -eq 0 ] && [ "$(git --git-dir="$tmp/origin.git" for-each-ref)" = "$before" ] && ! grep -q "pushed to the clone" <<<"$out"'
+check "a test still pushes to its own remote" '! grep -q "could not push to its own remote" <<<"$out" && git --git-dir="$tmp/own.git" rev-parse -q --verify refs/heads/main >/dev/null'
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
