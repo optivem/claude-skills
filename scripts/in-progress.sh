@@ -138,7 +138,7 @@ last_write() {
 now="$(date +%s)" quiet=""
 if [ -n "$held" ]; then
   run_hours="$(bash "$here/config.sh" --get runStaleHours "$top" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
-  [[ "$run_hours" =~ ^[0-9]+$ ]] || die "the runStaleHours setting '$run_hours' is not a whole number of hours"
+  [[ "$run_hours" =~ ^[1-9][0-9]*$ ]] || die "the runStaleHours setting '$run_hours' is not a whole number of hours, 1 or more (0 would take every run for dead)"
   for r in $(awk '{ print $1 }' <<<"$held" | sort -u); do
     [ "$r" != "$ending" ] || continue
     rr="${r%%#*}"

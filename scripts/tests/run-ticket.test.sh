@@ -283,6 +283,27 @@ echo '[{"created_at":"2026-12-09T11:40:00Z","updated_at":"2026-12-09T11:40:00Z"}
 run alive o/r#95
 ok "the newest write on page 2 keeps the run live (got $out)" "$([ "$out" = 'live o/r#95 2026-12-09T11:40:00Z' ]; echo $?)"
 ok "REST only: no GraphQL call (optivem/claude-skills#753)" "$(nogql)"
+case="a young run with an unknown session is kept (optivem/claude-skills#816)"
+# o/hq#96 started 8 minutes ago, Session: not known, no comment yet: never dead, `dead --apply` returns nothing of it.
+jq -n '[{number:96,title:"Implement run 2026-12-09",updated_at:"2026-12-09T11:52:00Z",body:"Run kind: implement\nSession: not known\nComputer: pc\n\n## Tickets\n- [ ] o/r#11 A"}]' > "$STUB_DIR/runs.json"
+writes 96 2026-12-09T11:52:00Z; printf '{"state":"open"}' > "$STUB_DIR/issue-96.json"
+run dead --repo o/hq --apply
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "not reported dead, nothing returned (got: $out)" "$([ -z "$out" ]; echo $?)"
+ok "no ticket touched" "$([ ! -f "$STUB_DIR/moves" ] && ! grep -q 'issues/11' "$STUB_DIR/calls"; echo $?)"
+run alive o/hq#96
+ok "alive says live (got $out)" "$([ "$out" = 'live o/hq#96 2026-12-09T11:52:00Z' ]; echo $?)"
+printf '{"runStaleHours":0}' > "$HOME/.claude/optivem.json"
+run dead --repo o/hq --apply
+ok "runStaleHours 0 is refused, nothing declared dead (got rc $rc: $(cat "$tmp/err"))" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && grep -q 'runStaleHours setting' "$tmp/err"; echo $?)"
+rm -f "$HOME/.claude/optivem.json"
+
+case="heartbeat (optivem/claude-skills#816)"
+run heartbeat o/hq#96
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "a Heartbeat comment on the run ticket" "$(called 'api repos/o/hq/issues/96/comments -f body=Heartbeat ')"
+run heartbeat
+ok "needs the run (exit 2)" "$([ "$rc" -eq 2 ]; echo $?)"
 unset RUN_TICKET_NOW
 
 echo "run-ticket: $pass passed, $fail failed"

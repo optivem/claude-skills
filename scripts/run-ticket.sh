@@ -6,6 +6,9 @@
 #        run-ticket.sh [-C <dir>] add <run> "<owner/repo#N> <title>"
 #        run-ticket.sh [-C <dir>] comment <run> <ticket>        post `In run <run>` on the ticket and `Started <ticket>` on
 #                                                               the run ticket (the heartbeat at each ticket start)
+#        run-ticket.sh [-C <dir>] heartbeat <run>               write `Heartbeat <time>` on the run ticket: a run whose workers run
+#                                                               longer than runStaleHours between two ticket starts calls it
+#                                                               (optivem/claude-skills#816), so it is never taken for dead
 #        run-ticket.sh [-C <dir>] tick <run> <ticket> <outcome> tick the ticket's item, ending it with ` - <outcome>`
 #        run-ticket.sh [-C <dir>] close <run> --summary <text>  comment the summary, then close the run ticket
 #        run-ticket.sh [-C <dir>] close <run> --failed <what>   comment what failed or cut the run off, leave it open
@@ -30,6 +33,9 @@
 # total, items: [{ref, title, done, outcome}]}; the text form (the board's "In a run" section, optivem/claude-skills#600):
 #   run<TAB><run ref><TAB><ticked>/<total><TAB>stale|ok<TAB><kind><TAB><age>h<TAB><title>
 #   item<TAB><run ref><TAB>done|open<TAB><ticket ref><TAB><title and outcome>
+# A run counts as dead only on positive evidence (optivem/claude-skills#816): no write of its own for longer than the
+# runStaleHours setting (at least 1 hour: 0 is refused), or a closed run ticket. An unknown session (`Session: not known`)
+# or a young run is never evidence: a run that started minutes ago is kept.
 # dead (optivem/claude-skills#602): an open run ticket with no write of its own (its creation or a comment, read over
 # REST; never updated_at, which a transfer, label or cross-reference bumps) for longer than
 # --stale-hours (default: runStaleHours) is a run that died without closing. Every run kind runs it at its start.
@@ -65,7 +71,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/run-ticket.test.sh
 
@@ -172,6 +178,12 @@ case "$cmd" in
     ghs api "repos/${1%%#*}/issues/${1#*#}/comments" -f "body=Started $2" >/dev/null || die "could not comment on the run ticket $1"
     echo "commented on $2"
     ;;
+  heartbeat)
+    [ $# -eq 1 ] || usage
+    check_ref "$1"
+    ghs api "repos/${1%%#*}/issues/${1#*#}/comments" -f "body=Heartbeat $(date -u +%Y-%m-%dT%H:%M:%SZ)" >/dev/null || die "could not comment on the run ticket $1"
+    echo "heartbeat on $1"
+    ;;
   tick)
     [ $# -eq 3 ] || usage
     check_ref "$1"; check_ref "$2"
@@ -234,7 +246,7 @@ case "$cmd" in
     [ -n "$repo" ] || repo="$(run_repo)"
     if [ -z "$hours" ]; then
       hours="$(bash "$here/config.sh" --get runStaleHours "$dir" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
-      [[ "$hours" =~ ^[0-9]+$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours"
+      [[ "$hours" =~ ^[1-9][0-9]*$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours, 1 or more (0 would take every run for dead)"
     fi
     raw="$(ghs api --paginate "repos/$repo/issues?state=open&labels=run&per_page=100" \
       --jq '.[] | select(.pull_request | not) | {number, title, updated_at, body: (.body // "")}')" \
@@ -285,7 +297,7 @@ case "$cmd" in
     done
     if [ -z "$hours" ]; then
       hours="$(bash "$here/config.sh" --get runStaleHours "$dir" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
-      [[ "$hours" =~ ^[0-9]+$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours"
+      [[ "$hours" =~ ^[1-9][0-9]*$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours, 1 or more (0 would take every run for dead)"
     fi
     repo="${run%%#*}" num="${run#*#}"
     st="$(ghs api "repos/$repo/issues/$num" --jq .state | tr -d '\r')" || die "could not read the run ticket $run"
@@ -356,7 +368,7 @@ case "$cmd" in
     [ -n "$repo" ] || repo="$(run_repo)"
     [ -n "$computer" ] || computer="${COMPUTERNAME:-$(hostname)}"
     hours="$(bash "$here/config.sh" --get runStaleHours "$dir" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
-    [[ "$hours" =~ ^[0-9]+$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours"
+    [[ "$hours" =~ ^[1-9][0-9]*$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours, 1 or more (0 would take every run for dead)"
     now="${RUN_TICKET_NOW:-0}"; [ "$now" != 0 ] || now="$(date +%s)"
     raw="$(ghs api --paginate "repos/$repo/issues?state=open&labels=run&per_page=100" \
       --jq '.[] | select(.pull_request | not) | {number, body: (.body // "")}')" \
@@ -399,7 +411,7 @@ case "$cmd" in
     [ -n "$repo" ] || repo="$(run_repo)"
     if [ -z "$hours" ]; then
       hours="$(bash "$here/config.sh" --get runStaleHours "$dir" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
-      [[ "$hours" =~ ^[0-9]+$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours"
+      [[ "$hours" =~ ^[1-9][0-9]*$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours, 1 or more (0 would take every run for dead)"
     fi
     raw="$(ghs api --paginate "repos/$repo/issues?state=open&labels=run&per_page=100" \
       --jq '.[] | select(.pull_request | not) | {number, body: (.body // "")}')" \
