@@ -10,7 +10,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Scope
 
-**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**): no flag, the scope.json repos, else the current repo; `--repo <name>` (repeatable), those repos; `--workspace`, every repo. **Pull first** as that file says, each clone with `sync.sh <clone>`.
+**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**): no flag, the current repo only (optivem/claude-skills#810); `--scope`, the scope.json repos; `--repo <name>` (repeatable), those repos; `--workspace`, every repo. **Pull first** as that file says, each clone with `sync.sh <clone>`.
 
 - **`--run <run-id|url>`** (moved here from `/optivem:board`, optivem/claude-skills#807): only that pipeline run, read-only, in the shared run-report format (optivem/claude-skills#467): `bash "$S/run-report.sh" <owner/repo> <run-id>` (the repo from the URL, else the scope's first repo) prints it ready to show: the run link, the tested commit with the ticket refs it names, the state, start, last activity (or end) and elapsed time, the tokens of the implement run behind the commit when there was one, and the jobs grouped by status in one table (✅ success, ⏳ in progress with their start window or queued, ❌ failed). A red run prints only its failed jobs with the first real error, no table. Show its output as it is and stop; skip the steps below, and file and fix nothing. Any other skill that reports a single pipeline run uses this script, not its own format.
 

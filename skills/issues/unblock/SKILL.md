@@ -15,7 +15,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Scope
 
-**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the scope.json repos, else the current repo; `--repo <owner/repo|path>`, that repo; `--workspace`, every repo.
+**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the current repo only (optivem/claude-skills#810); `--scope`, the scope.json repos; `--repo <owner/repo|path>`, that repo; `--workspace`, every repo.
 
 **In-flight epic first** (optivem/claude-skills#808, shared-rules.md → **Epics**): steps 1 and 2 list the tickets of the in-flight epic before the others (`bash "$S/started.sh" -C <clone dir>`: its first `epic` line marked `in-flight`, and its `ticket` lines), each group in its usual order; a ticket outside any epic keeps its place. **`--started`**: only the started work, the `unblock` tickets among the `bash "$S/started.sh" -C <clone dir> --refs --kind unblock` refs (the started epics' open sub-issues that wait on you, in-flight epic first); steps 1 and 2 keep only those, and none left says so in one line.
 

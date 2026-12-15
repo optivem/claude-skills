@@ -13,7 +13,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Run
 
-**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the scope.json repos (several: **Workspace mode** below), else the current repo; `--repo <name>` (repeatable) or `--workspace`, as **Workspace mode** says.
+**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the current repo only (optivem/claude-skills#810); `--scope`, the scope.json repos (several: **Workspace mode** below); `--repo <name>` (repeatable) or `--workspace`, as **Workspace mode** says.
 
 **Named refs** (`#N` or `owner/repo#N`, optivem/claude-skills#802): the pass triages only those issues: run `bash "$S/expand-parent.sh" -C <clone dir> --report <ref>...` once; its ref lines are the triage set (a named parent stands for its open sub-issues, recursively, closed ones left out; a plain ticket unchanged), and step 1's list is cut to them (no triage-set anchor; a named ref is always read). Each `parent <ref>: <refs>` line goes in the report as *<parent> is a parent: triaged its sub-issues <refs>*; the parent itself is never classified, closed or moved (it closes when its last sub-issue closes, optivem/claude-skills#708). Exit 1 or 5: the refs as given, said under FYI.
 
@@ -38,7 +38,7 @@ Every pass, full or incremental, `--unattended` too, closes dead runs first, bef
 
 Triage every repo in the workspace in one report. **`--repo <name>`** (repeatable, `--repo a --repo b`) is this same mode for just those repos: one report, one set of questions, the repos in `repoPriority` order (a scope.json scope: its file order); a single `--repo` triages that one repo.
 
-1. The repos are the **Scope** step's list (`scope.sh`; an unknown `--repo` name fails it: stop and say so). A scope.json scope keeps its file order; else order them by the `repoPriority` setting of the current repo (bare repo names; listed first in that order, then the rest alphabetically). This workspace mode is also the default scope when scope.json lists several repos.
+1. The repos are the **Scope** step's list (`scope.sh`; an unknown `--repo` name fails it: stop and say so). A scope.json scope keeps its file order; else order them by the `repoPriority` setting of the current repo (bare repo names; listed first in that order, then the rest alphabetically). This workspace mode is also the scope of `--scope` when scope.json lists several repos.
 2. For each repo, read its ready queue as below; exit 5 only drops that repo's status reads, with one line in the report. A repo with no open issues gets no section.
 3. Run the Process below per repo, then print one report grouped by repo (`### <owner/repo>`, same sections per repo). Its questions are asked once for all repos; apply per repo in the same order.
 
