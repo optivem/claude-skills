@@ -102,7 +102,7 @@ By default the run ends after the ready queue; only with `--loop` (not with refs
 
 ## Hand back
 
-At step 6, read [end-of-run.md](end-of-run.md) → **Hand back** and follow it.
+At step 6, read [end-of-run.md](end-of-run.md) → **Hand back** and follow it. It ends with the **Code review check** (item 11): when the run shipped a commit, `gh optivem code-review check` runs in each repo it shipped in, on this PC (optivem/claude-skills#820).
 
 ## Auto-close
 
