@@ -32,7 +32,7 @@ bash "$S/sync.sh" --all           # --all / --workspace
 
 Per repo it skips uncommitted work (report it and suggest `/optivem:commit` first; never stash by hand), a detached HEAD, or a trunk-based branch with no upstream, then pulls and pushes per the repo's `branchingStrategy` setting (docs/settings.md): `pull --rebase` and push on `trunk-based`; rebase on `origin/main` and push with lease (own branch only) on `scaled-trunk-based`; merge `origin/main` in and push on `feature-branching`. It never resolves a conflict and never force-pushes `main`.
 
-Explain its non-zero exits: **6** a conflict (aborted, nothing changed; the user resolves it), **7** refused (local commits on `main` under a PR strategy, or a force-push to a branch with others' commits), **1** a failure (pass its message on).
+Explain its non-zero exits: **6** a conflict (aborted, nothing changed, the line names the files; the user resolves it; a `pull --rebase` conflict where both sides only added lines at the same place is resolved by the script, both kept with the remote's lines first, pushed, and named on the line as `<file>: resolved: both sides added lines, kept both`; a branch only ahead of origin is pushed without a rebase, so a merge commit made by hand is kept, optivem/claude-skills#813), **7** refused (local commits on `main` under a PR strategy, or a force-push to a branch with others' commits), **1** a failure (pass its message on).
 
 ## Report
 

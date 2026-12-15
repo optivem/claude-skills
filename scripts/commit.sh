@@ -25,7 +25,9 @@
 # (issue-<N>-<slug> or feature/<N>-<slug>) first.
 #
 # One line per repo on stdout. Exit codes as sync.sh: 0 ok, 1 failed, 2 bad arguments, 6 a conflict (aborted,
-# the commit stays local), 7 refused (commit on <main> with a PR strategy, or a push sync.sh refuses).
+# the commit stays local), 7 refused (commit on <main> with a PR strategy, or a push sync.sh refuses). A pull conflict
+# where both sides only added lines is resolved by sync.sh (both kept, the remote's lines first) and pushed
+# (optivem/claude-skills#813).
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

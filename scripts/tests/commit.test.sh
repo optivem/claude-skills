@@ -176,5 +176,40 @@ out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo "$tmp/w" --no-push --inclu
 check "productCodePaths setting: its globs are product code" '[ "$rc" -eq 7 ] && [[ "$out" == *"lib/x.txt"* ]]'
 rm -rf .claude lib
 
+# A pull --rebase conflict where both sides only added lines at the same place (optivem/claude-skills#813): both kept,
+# the remote's lines first, then the local ones, the commit pushed and the file named; anywhere in the file, not only at
+# its end. Any other conflict still aborts (exit 6, the file named, the commit kept local).
+git init -q --bare -b main "$tmp/o2.git"; git clone -q "$tmp/o2.git" "$tmp/a2" 2>/dev/null
+( cd "$tmp/a2" && printf '# Notes\n\none\n\n## Two\n\ntwo\n' >notes.md && echo x >other.md && git add -A && git commit -q -m base && git push -q -u origin main )
+git clone -q "$tmp/o2.git" "$tmp/b2" 2>/dev/null
+remote() { ( cd "$tmp/b2" && git pull -q --rebase && eval "$1" && git commit -q -am remote && git push -q origin main ); }
+c2() { bash "$scripts/commit.sh" --repo "$tmp/a2" --paths "notes.md" "$1" 2>&1; }
+remote 'echo "remote end" >>notes.md'
+echo "local end" >>"$tmp/a2/notes.md"
+out="$(c2 "Local end (o/r#1)")"; rc=$?
+check "additions at the end on both sides: resolved and pushed" '[ "$rc" -eq 0 ] && [ "$(git -C "$tmp/a2" rev-list --count @{u}..HEAD)" -eq 0 ] && [ "$(git --git-dir="$tmp/o2.git" log -1 --format=%s main)" = "Local end (o/r#1)" ] || { echo "$out"; false; }'
+check "the remote's lines first, then the local ones" '[ "$(tail -n2 "$tmp/a2/notes.md" | paste -sd"|" -)" = "remote end|local end" ] && ! grep -q "^<<<<<<<" "$tmp/a2/notes.md"'
+check "the line names the resolved file" '[[ "$out" == *"notes.md: resolved: both sides added lines, kept both"* ]]'
+remote 'awk "{print} /^one\$/{print \"remote mid\"}" notes.md >n && mv n notes.md'
+awk '{print} /^one$/{print "local mid"}' "$tmp/a2/notes.md" >"$tmp/n" && mv "$tmp/n" "$tmp/a2/notes.md"
+out="$(c2 "Local mid (o/r#2)")"; rc=$?
+check "additions in the middle on both sides: resolved, remote first, pushed" '[ "$rc" -eq 0 ] && [ "$(sed -n "3,5p" "$tmp/a2/notes.md" | paste -sd"|" -)" = "one|remote mid|local mid" ] && [ "$(git -C "$tmp/a2" rev-list --count @{u}..HEAD)" -eq 0 ] || { echo "$out"; cat "$tmp/a2/notes.md"; false; }'
+remote 'awk "{print (\$0 == \"two\" ? \"two (remote)\" : \$0)}" notes.md >n && mv n notes.md'
+awk '{print ($0 == "two" ? "two (local)" : $0)}' "$tmp/a2/notes.md" >"$tmp/n" && mv "$tmp/n" "$tmp/a2/notes.md"
+out="$(c2 "Local edit (o/r#3)")"; rc=$?
+check "an edit on both sides: aborted, exit 6, the file named, the commit kept local" '[ "$rc" -eq 6 ] && [[ "$out" == *"conflict pulling main (pull --rebase) in notes.md; aborted"* ]] && [ "$(git -C "$tmp/a2" log -1 --format=%s)" = "Local edit (o/r#3)" ] && grep -qx "two (local)" "$tmp/a2/notes.md" && [ ! -d "$tmp/a2/.git/rebase-merge" ] || { echo "$out"; false; }'
+git -C "$tmp/a2" reset -q --hard origin/main
+remote 'echo "remote tail" >>notes.md'
+awk '{print ($0 == "one" ? "one (local)" : $0)}' "$tmp/a2/notes.md" >"$tmp/n" && mv "$tmp/n" "$tmp/a2/notes.md"
+echo "local tail" >>"$tmp/a2/notes.md"
+out="$(c2 "Edit and add (o/r#4)")"; rc=$?
+check "a local edit git merges cleanly, plus additions on both sides: resolved and pushed" '[ "$rc" -eq 0 ] && grep -qx "one (local)" "$tmp/a2/notes.md" && [ "$(tail -n2 "$tmp/a2/notes.md" | paste -sd"|" -)" = "remote tail|local tail" ] && [ "$(git -C "$tmp/a2" rev-list --count @{u}..HEAD)" -eq 0 ] || { echo "$out"; false; }'
+
+# Only ahead of origin (nothing to pull): pushed without a rebase, so a merge commit made by hand is kept (optivem/claude-skills#813).
+( cd "$tmp/a2" && git switch -q -c side && echo s >side.md && git add side.md && git commit -q -m side && git switch -q main \
+  && echo m >main.md && git add main.md && git commit -q -m main-work && git merge -q --no-ff --no-edit side && git branch -q -D side )
+out="$(bash "$scripts/sync.sh" "$tmp/a2" 2>&1)"; rc=$?
+check "only ahead: the hand-made merge commit is pushed as it is" '[ "$rc" -eq 0 ] && [ "$(git --git-dir="$tmp/o2.git" rev-list --merges --count main)" -eq 1 ] && [ "$(git -C "$tmp/a2" rev-list --count @{u}..HEAD)" -eq 0 ] || { echo "$out"; false; }'
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

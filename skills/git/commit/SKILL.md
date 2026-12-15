@@ -49,7 +49,7 @@ Pass `--all` for a whole-workspace sweep (after the one question below, if any).
 
 Never sweep up changes made by others: list every repo with changes you did not make in this session, with those files, in **one** question: *"Also commit these? (no, recommended: they may be another session's work / yes, all / only <repos>)"*; on no, commit only your own files there with `--paths`. Repos with only your changes need no question, and `--paths` limiting the commit to your files needs none.
 
-Explain its non-zero exits: **6** a conflict (the rebase or merge was aborted, the commit stays local; the user resolves it), **7** refused (a PR strategy and the repo is on `main`: suggest a work branch `issue-<N>-<slug>` or `feature/<N>-<slug>`; or a force-push to a branch with others' commits), **1** a failure (pass its message on).
+Explain its non-zero exits: **6** a conflict (the rebase or merge was aborted, the commit stays local, the line names the files; the user resolves it; a pull conflict where both sides only added lines at the same place is resolved by the script, both kept with the remote's lines first, pushed, and named on the line as `<file>: resolved: both sides added lines, kept both`, optivem/claude-skills#813), **7** refused (a PR strategy and the repo is on `main`: suggest a work branch `issue-<N>-<slug>` or `feature/<N>-<slug>`; or a force-push to a branch with others' commits), **1** a failure (pass its message on).
 
 ## Report
 

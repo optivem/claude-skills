@@ -34,7 +34,11 @@
 #                       whose remote commits are all yours.
 #   feature-branching   on a branch: merge origin/<branch> and origin/<main> in; push, never force.
 #   With either PR strategy, <main> itself is only pulled: local commits on it are refused (they go in by PR).
-# A conflict is never resolved: the rebase or merge is aborted and the repo left as it was.
+# A conflict is never resolved, with one exception: a pull --rebase conflict where every conflicted hunk is both sides
+# only adding lines at the same place keeps both, the remote's lines first, and the line names each such file
+# (`<file>: resolved: both sides added lines, kept both`, optivem/claude-skills#813). Any other conflict aborts the rebase
+# or merge, leaves the repo as it was and names the files. With nothing new on the upstream, trunk-based pushes without a
+# rebase, so a merge commit made by hand is kept.
 # Runs under a per-clone lock shared with commit.sh (optivem/claude-skills#187). A rebase state left holding
 # only an autostash already in HEAD fails the repo with the exact fix to run; it is never cleaned up here.
 # Never force-pushes <main>, master or main.
@@ -47,7 +51,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '4,46p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,50p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 all=false autostash=false hold="" release=false relwho="" stuck="" accepted="" accepted_set=false nopush=false
 while [ $# -gt 0 ]; do
@@ -144,10 +148,65 @@ pull_git() {
 ' "$e" >&2
   return 1
 }
+# A rebase stopped on a conflict where every conflicted hunk of every file is both sides only adding lines at the same
+# place (optivem/claude-skills#813): keeps both, the remote's lines first, then the local ones, stages the files and
+# adds their names to $resolved. Returns 1, changing nothing, on any other conflict: a changed or deleted line on either
+# side, a binary file, a file added, deleted or renamed on one side, or a mode change.
+resolve_additions() {
+  local f files st t rc i=0 ok=true
+  files="$(git -C "$d" diff --name-only --diff-filter=U | tr -d '\r')"
+  [ -n "$files" ] || return 1
+  # Only both-modified entries (UU): an add/add, delete or rename conflict is never resolved here.
+  ! git -C "$d" status --porcelain | grep -qE '^(DD|AU|UD|UA|DU|AA) ' || return 1
+  t="$(mktemp -d)" || return 1
+  while IFS= read -r f; do
+    # Stages 1 (base), 2 (the remote side, during a rebase) and 3 (the local commit), one mode for all three.
+    st="$(git -C "$d" ls-files -u -- "$f" | awk '{print $1, $3}' | sort -k2 | tr '\n' ' ')"
+    [[ "$st" =~ ^([0-7]+)\ 1\ ([0-7]+)\ 2\ ([0-7]+)\ 3\ $ ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] \
+      && [ "${BASH_REMATCH[2]}" = "${BASH_REMATCH[3]}" ] || { ok=false; break; }
+    git -C "$d" cat-file blob ":1:$f" >"$t/base" && git -C "$d" cat-file blob ":2:$f" >"$t/remote" \
+      && git -C "$d" cat-file blob ":3:$f" >"$t/local" || { ok=false; break; }
+    # A binary file (a NUL byte on any side) is never merged line by line.
+    if [ "$(tr -d '\000' <"$t/base" | wc -c)" -ne "$(wc -c <"$t/base")" ] || [ "$(tr -d '\000' <"$t/remote" | wc -c)" -ne "$(wc -c <"$t/remote")" ] \
+      || [ "$(tr -d '\000' <"$t/local" | wc -c)" -ne "$(wc -c <"$t/local")" ]; then ok=false; break; fi
+    # diff3 markers (31 characters wide, so no markdown line is taken for one): a conflict whose base part holds a line
+    # means a side changed or removed that line.
+    git -C "$d" merge-file -p --diff3 --marker-size=31 "$t/remote" "$t/base" "$t/local" >"$t/diff3" 2>/dev/null; rc=$?
+    [ "$rc" -gt 0 ] && [ "$rc" -lt 128 ] || { ok=false; break; }
+    awk -v m="$(printf '%31s' '' | tr ' ' '|')" -v e="$(printf '%31s' '' | tr ' ' '=')" '
+      index($0, m) == 1 { inbase = 1; next }
+      inbase && $0 == e { inbase = 0; next }
+      inbase { bad = 1 }
+      END { exit bad }' "$t/diff3" || { ok=false; break; }
+    git -C "$d" merge-file -p --union "$t/remote" "$t/base" "$t/local" >"$t/merged" 2>/dev/null
+    [ $? -lt 128 ] || { ok=false; break; }
+    i=$((i + 1)); mv "$t/merged" "$t/merged.$i"
+  done <<<"$files"
+  if $ok; then
+    i=0
+    while IFS= read -r f; do
+      i=$((i + 1)); cp "$t/merged.$i" "$d/$f" && g add -- "$f" || { ok=false; break; }
+      resolved+="${resolved:+ }$f"
+    done <<<"$files"
+  fi
+  rm -rf "$t"
+  $ok
+}
 pull_rebase() {
-  local stash=(); $autostash && stash=(--autostash)
+  local stash=() files; $autostash && stash=(--autostash)
   pull_git -q --rebase "${stash[@]}" && return 0
-  if in_rebase; then g rebase --abort; why="conflict pulling $branch (pull --rebase); aborted, nothing changed. Resolve it yourself"; return 6; fi
+  if in_rebase; then
+    # Each replayed commit may stop on its own conflict: resolve while every one is additions only on both sides.
+    while resolve_additions; do
+      GIT_EDITOR=true g rebase --continue && ! in_rebase && return 0
+      in_rebase || break
+    done
+    if in_rebase; then
+      files="$(git -C "$d" diff --name-only --diff-filter=U | tr -d '\r' | paste -sd, - | sed 's/,/, /g')"
+      g rebase --abort; resolved=""
+      why="conflict pulling $branch (pull --rebase)${files:+ in $files}; aborted, nothing changed. Resolve it yourself"; return 6
+    fi
+  fi
   why="git pull --rebase failed"; return 1
 }
 pull_merge() {
@@ -183,7 +242,10 @@ sync_one() {
       g push -q -u origin "$branch" || { why="git push -u origin $branch failed"; return 1; }
       why="pushed $branch to origin/$branch, upstream set ($strategy)"; return 0
     fi
-    if [ "$strategy" = feature-branching ]; then pull_merge || return; else pull_rebase || return; fi
+    if [ "$strategy" = feature-branching ]; then pull_merge || return
+    # Nothing new on the upstream: no rebase, so a merge commit made by hand is pushed as it is (optivem/claude-skills#813).
+    elif g fetch --quiet && git -C "$d" merge-base --is-ancestor "$up" HEAD; then :
+    else pull_rebase || return; fi
     n="$(ahead "$up")"
     [ "$n" -gt 0 ] || { why="up to date ($strategy, $branch)"; return 0; }
     if [ "$strategy" != trunk-based ]; then
@@ -298,8 +360,10 @@ for d in "${dirs[@]}"; do
     fi
     [ -z "$f" ] || rm -f "$f"
   fi
+  resolved=""
   lock; sync_one; rc=$?; unlock
-  echo "${d##*/}: ${why:-done}"
+  note=""; for f in $resolved; do note+="; $f: resolved: both sides added lines, kept both"; done
+  echo "${d##*/}: ${why:-done}$note"
   case "$rc" in 0) ;; 6) conflict=true ;; 7) refused=true ;; *) failed=true ;; esac
 done
 if $conflict; then exit 6; elif $refused; then exit 7; elif $failed; then exit 1; elif $held_back; then exit 4; elif $other; then exit 3; fi

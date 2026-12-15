@@ -44,12 +44,14 @@ done
 exec "$realgit" "\$@"
 SH
 chmod +x "$tmp/gbin/git"
-git commit -q --allow-empty -m retry-1
+# The pull runs only when origin has something new (optivem/claude-skills#813), so origin moves first.
+upstream() { ( cd "$tmp/other" && git pull -q --rebase && git commit -q --allow-empty -m "$1" && git push -q origin main ); }
+upstream up-1; git commit -q --allow-empty -m retry-1
 echo 1 > "$tmp/pullfails"
 out="$(PATH="$tmp/gbin:$PATH" OPTIVEM_SYNC_RETRY_WAIT=0 bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
 check "transient multiple-branches failure: retried, exit 0" '[ "$rc" -eq 0 ] && [[ "$out" == "w: pushed 1 commit(s)"* ]]'
 check "transient failure: the retry used the failure" '[ "$(cat "$tmp/pullfails")" -eq 0 ]'
-git commit -q --allow-empty -m retry-2
+upstream up-2; git commit -q --allow-empty -m retry-2
 echo 2 > "$tmp/pullfails"
 out="$(PATH="$tmp/gbin:$PATH" OPTIVEM_SYNC_RETRY_WAIT=0 bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
 check "failing twice: the pull fails (exit 1)" '[ "$rc" -eq 1 ] && [[ "$out" == *"git pull --rebase failed"* ]]'
