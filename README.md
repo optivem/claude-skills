@@ -63,13 +63,13 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:characterize` | Cover a legacy app with acceptance tests; `--reference` |
 | `/optivem:create` | Turn an idea, bug or failure into tickets; `--repo`, `--type`, `--priority`, `--epic`, `--defer-questions` |
 | `/optivem:fix-pipelines` | Get the red pipelines green, pairing with you until they are; `--repo`, `--workspace`, `--run` |
-| `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--loop`, `--top`, `--pipelines`, `--finish` |
+| `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--loop`, `--top`, `--started`, `--pipelines`, `--finish` |
 | `/optivem:kickoff` | Start a greenfield product from an idea; `--mockups` |
 | `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket |
 | `/optivem:progress` | Show where the work stands, read-only, from any session; `--repo` |
-| `/optivem:refine` | Get work ready: research what waits on your judgment, check the top backlog tickets (Done when, size, questions, splits), ask every question at once, apply the answers, move tickets to ready; `--repo`, `--label`, `--workspace`, `--top`, `--unattended` |
+| `/optivem:refine` | Get work ready: research what waits on your judgment, check the top backlog tickets (Done when, size, questions, splits), ask every question at once, apply the answers, move tickets to ready; `--repo`, `--label`, `--workspace`, `--top`, `--started`, `--unattended` |
 | `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--include-deferred`, `--unattended` |
-| `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--pipelines`, `--repo`, `--workspace` |
+| `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--pipelines`, `--started`, `--repo`, `--workspace` |
 | `/optivem:walk` | Renamed to /optivem:unblock; `--repo`, `--workspace` |
 | `/optivem:commit` | Commit, pull and push one repo or all dirty ones; `--repo`, `--paths`, `--yes` |
 | `/optivem:sync` | Pull and push without committing; `--all` |
@@ -175,7 +175,7 @@ Day-to-day habits that keep a session cheap (from Anthropic's guidance):
 
 ## Plugin errors and improvement tickets
 
-When a plugin script fails (a Bash or PowerShell call that runs one of the plugin's scripts; your own commands are ignored), a hook appends one line to `~/.claude/optivem-errors.log` on that computer: the time, plugin version, skill, script, command, exit code and the last 20 lines of the error, with your home path replaced by `<user>` and the path after it by `<path>`. `/optivem:implement`, `/optivem:board` and `/optivem:plugin-feedback` offer the logged errors in one line and file them in optivem/claude-skills only on your yes, then empty the log; gaps a skill notices itself are proposed the same way. The first offer asks once whether to file without asking from now on. Change it with `improvementFiling` in `~/.claude/optivem.json`: `"ask"` (default), `"auto"`, or `"off"` (nothing is logged, proposed or filed). See [Settings](docs/settings.md).
+When a plugin script fails (a Bash or PowerShell call that runs one of the plugin's scripts; your own commands are ignored), a hook appends one line to `~/.claude/optivem-errors.log` on that computer: the time, plugin version, skill, script, command, exit code and the last 20 lines of the error, with your home path replaced by `<user>` and the path after it by `<path>`. `/optivem:implement` and `/optivem:plugin-feedback` offer the logged errors in one line and file them in optivem/claude-skills only on your yes, then empty the log; gaps a skill notices itself are proposed the same way. The first offer asks once whether to file without asking from now on. Change it with `improvementFiling` in `~/.claude/optivem.json`: `"ask"` (default), `"auto"`, or `"off"` (nothing is logged, proposed or filed). See [Settings](docs/settings.md).
 
 `scripts/session-summary.sh` groups `~/.claude/optivem-session.log` since the last summary into proposed plugin tickets (weekly, offered at a hand-back; `improvementFiling` ask/auto/off). The log stays on your computer; a proposal holds only counts, kinds and plugin script names.
 
