@@ -12,7 +12,7 @@ Audit how the workflow uses Claude Code, in two reviews (optivem/claude-skills#5
 `$ARGUMENTS` (empty: none):
 
 - **Nothing**: both reviews, the feature audit first, then the token audit.
-- **`--features`**: only the feature audit: read [features.md](features.md) and follow it (its repos: the [Scope flags](../../issues/shared-rules.md), so the scope.json repos by default, as features.md step 0 resolves them).
+- **`--features`**: only the feature audit: read [features.md](features.md) and follow it (its repos: the [Scope flags](../../issues/shared-rules.md), so the current repo by default (`--scope` for the scope.json repos), as features.md step 0 resolves them).
 - **`--tokens`**: only the token audit: read [tokens.md](tokens.md) and follow it. Its own arguments (paths or globs, `--apply`, `--dry-run`, a load-frequency weight) go to it, and they imply `--tokens` when given without a flag.
 
 ## Steps

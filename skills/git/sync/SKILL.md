@@ -1,6 +1,6 @@
 ---
 name: sync
-description: Pull and push without committing - the repos in scope (scope.json, else the current repo), or every repo in the workspace with --all. Skips a repo with uncommitted work; aborts and reports a conflict.
+description: Pull and push without committing - the current repo, the repos in scope.json with --scope, or every repo in the workspace with --all. Skips a repo with uncommitted work; aborts and reports a conflict.
 argument-hint: "[--all]"
 ---
 
@@ -8,7 +8,7 @@ Pull then push without committing anything, like an IDE's "Sync" button (optivem
 
 `$ARGUMENTS` supports:
 
-- (none): the repos in scope, like the other multi-repo skills (optivem/claude-skills#711): **Scope first** ([shared-rules.md](../../issues/shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), report the source, *N of M repos* and missing clones): the scope.json repos when that file exists, else the current repo. What differs: syncing them is this skill's own work, below.
+- (none): the repos in scope, which is the current repo only (optivem/claude-skills#810); `--scope` widens it to the repos in scope.json, like the other multi-repo skills (optivem/claude-skills#711): **Scope first** ([shared-rules.md](../../issues/shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), report the source, *N of M repos* and missing clones; `scope.sh` is called with `--scope`): the scope.json repos when that file exists, else the current repo. What differs: syncing them is this skill's own work, below.
 - `--all` (or `--workspace`): every repo in the workspace, as before.
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key>` (empty for null).
