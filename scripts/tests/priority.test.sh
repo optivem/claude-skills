@@ -20,7 +20,7 @@ case "$path" in
   "repos/o/r/labels?per_page=100") printf 'P0\nP1\nP2\nP3\n%s\nhuman\n%s\n' "$([ -n "${STUB_LEGACY_DEC:-}" ] && echo discussion || echo decision)" "$([ -n "${STUB_LEGACY:-}" ] && echo parked || echo deferred)"; exit 0 ;;
   repos/o/r/labels/parked) echo "PATCH parked" >>"$STUB_LOG"; exit 0 ;;
   repos/o/r/labels/discussion) echo "PATCH discussion" >>"$STUB_LOG"; exit 0 ;;
-  repos/o/r/labels) exit 0 ;;
+  repos/o/r/labels) [ -z "${STUB_422:-}" ] || { echo "gh: Validation Failed (HTTP 422)" >&2; exit 1; }; exit 0 ;;
   *) echo "gh stub: unexpected path: $path" >&2; exit 1 ;;
 esac
 # STUB_PB=1: a pipeline Bug filed by github-actions[bot] (marker), and an outside account copying the marker.
@@ -109,6 +109,12 @@ ok "create on an old repo: renames discussion (got: $out)" "$(grep -q "renamed o
 out="$(STUB_PB=1 bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$tmp/err")"
 ok "open-list: a pipeline Bug is not outside and workable (got $out)" "$(jq -e -s 'map(select(.number == 21))[0] | (.outside | not) and .workable' <<<"$out" >/dev/null; echo $?)"
 ok "open-list: the marker from another account stays outside" "$(jq -e -s 'map(select(.number == 22))[0] | .outside and (.workable | not)' <<<"$out" >/dev/null; echo $?)"
+
+# Label descriptions (optivem/claude-skills#821): GitHub caps them at 100 characters; a failed create prints GitHub's error.
+long="$(sed -n '/^desc()/,/^}/p' "$scripts/priority.sh" | grep -o 'echo "[^"]*"' | awk '{ l = length($0) - 7; if (l > 100) print }')"
+ok "every label description is at most 100 characters (too long: ${long:-none})" "$([ -z "$long" ]; echo $?)"
+out="$(STUB_422=1 bash "$scripts/priority.sh" -C "$tmp/clone" create 2>&1)"
+ok "create on a 422 prints GitHub's error, not the write-access guess (got: $out)" "$(grep -q "Validation Failed (HTTP 422)" <<<"$out" && ! grep -q "no write access" <<<"$out"; echo $?)"
 
 echo "priority: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

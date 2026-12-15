@@ -40,7 +40,7 @@ desc() {
     live-check) echo "Code shipped, only a real run by a person is left: a human ticket, usually deferred; never blocks" ;;
     setup) echo "An account, token or one-off admin step only a person can do: a human ticket" ;;
     stuck) echo "Implement tried and could not: skipped until /optivem:refine resolves it and removes the label" ;;
-    epic) echo "A roadmap-level capability: never worked itself, it follows its sub-issues and closes with the last one" ;;
+    epic) echo "Roadmap-level capability: never worked itself; follows its sub-issues, closes with the last one" ;;
     run) echo "A skill run's ticket: lists the tickets the run works; left out of triage, refine and the counts" ;;
   esac
 }
@@ -83,12 +83,12 @@ case "$cmd" in
       old=""; case "$n" in deferred) old=parked ;; decision) old=discussion ;; esac
       if [ -n "$old" ] && grep -qixF "$old" <<<"$(ghs api --paginate "repos/$repo/labels?per_page=100" --jq '.[].name')"; then
         if [ "$dry" -eq 1 ]; then echo "would rename $repo label $old to $n"; continue; fi
-        ghs api -X PATCH "repos/$repo/labels/$old" -f new_name="$n" -f description="$(desc "$n")" >/dev/null           || die "could not rename label $old to $n in $repo (no write access?)"
+        res="$(ghs api -X PATCH "repos/$repo/labels/$old" -f new_name="$n" -f description="$(desc "$n")" 2>&1)" || die "could not rename label $old to $n in $repo: $res"
         echo "renamed $repo label $old to $n"; continue
       fi
       if [ "$dry" -eq 1 ]; then echo "would create $repo label $n ($(desc "$n"))"; continue; fi
-      ghs api -X POST "repos/$repo/labels" -f name="$n" -f color="$(color "$n")" -f description="$(desc "$n")" \
-        >/dev/null || die "could not create label $n in $repo (no write access?)"
+      res="$(ghs api -X POST "repos/$repo/labels" -f name="$n" -f color="$(color "$n")" -f description="$(desc "$n")" 2>&1)" \
+        || die "could not create label $n in $repo: $res"
       echo "created $repo label $n"
     done <<<"$todo"
     ;;
