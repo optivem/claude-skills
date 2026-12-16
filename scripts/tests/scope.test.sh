@@ -22,6 +22,8 @@ ok "lists alpha" "$([ "$(repos)" = o/alpha ]; echo $?)"
 echo '{"repos": ["gamma", "home", "alpha"]}' > "$ws/home/testrepos.json"
 case=default-current; run
 ok "no flag, repos file present: the current repo only (optivem/claude-skills#810)" "$(head -1 <<<"$out" | grep -qx 'scope current 1' && [ "$(repos)" = o/alpha ]; echo $?)"
+case=default-own-file; out="$(bash "$scripts/scope.sh" -C "$ws/home" 2>"$tmp/err")"; rc=$?
+ok "no flag, the current clone has its own repos file: its repos (optivem/claude-skills#833) (got $(head -1 <<<"$out"))" "$([ "$rc" -eq 0 ] && head -1 <<<"$out" | grep -q '^scope scope.json 3 .*home/testrepos.json$' && [ "$(repos)" = o/gamma,o/home,o/alpha ]; echo $?)"
 case=scope-json; run --scope
 ok "exit 0 (got $rc)" "$rc"
 ok "--scope: repos file wins over the current repo" "$(head -1 <<<"$out" | grep -q '^scope scope.json 3 .*home/testrepos.json$'; echo $?)"

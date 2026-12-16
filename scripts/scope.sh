@@ -5,7 +5,9 @@
 #   FYI line on stderr says so (optivem/claude-skills#470); --workspace: the .code-workspace folders (workspace.sh --code-workspace);
 #   --scope: the repos of the repos file (scope.json), in its order (else the current repo when the workspace has none); when the
 #   current repo is not listed in it, one FYI line on stderr names it as not in scope (optivem/claude-skills#810);
-#   nothing: the current repo only. A wider scope is always asked for with a flag, so it is visible in the command.
+#   nothing: the repos file's repos when the current clone has its own repos file (scope.json) at its root, as --scope;
+#   else the current repo only: a repos file found only in another repo (e.g. home's) is not used (optivem/claude-skills#833,
+#   keeping #810's case: a plain run in a repo without its own file never sweeps another repo's list).
 #   (Issue refs come before all of these; the skill handles them and does not call this script.)
 # Prints a first line `scope <repo|workspace|scope.json|current> <count>[ <repos file path>]`, then one `<owner/repo> <path>` line per repo.
 #   --missing (scope.json only): then one `missing <owner/repo> <expected path>` line per listed repo with no clone, instead of
@@ -30,6 +32,11 @@ while [ $# -gt 0 ]; do
 done
 
 extra="" missing=""
+# No scope flag: the current clone's own repos file, if any, gives the scope (optivem/claude-skills#833).
+if [ "${#repos[@]}" -eq 0 ] && ! $ws && ! $sc; then
+  own="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: '$dir' is not in a git repo" >&2; exit 1; }
+  [ -f "$own/${OPTIVEM_REPOS_FILE:-scope.json}" ] && sc=true
+fi
 if [ "${#repos[@]}" -gt 0 ] && $ws; then
   echo "optivem: FYI: --repo and --workspace both given; the --repo list wins" >&2
 fi
