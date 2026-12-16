@@ -256,6 +256,7 @@ ok "--lineage (a cleared session): the live run is listed too, marked live" "$([
 hook_out="$(printf '{"session_id":"s-now","source":"clear","cwd":"%s"}' "$tmp/clone" | bash "$scripts/run-ticket.sh" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"; rc=$?
 ok "--hook: exit 0 (got $rc)" "$rc"
 ok "--hook after /clear: the live run offered with --lineage, the quiet one plainly" "$(jq -e '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | test("--finish o/hq#90 --lineage") and test("--finish o/hq#93`") and test("cleared"))' <<<"$hook_out" >/dev/null; echo $?)"
+ok "--hook: --abandon offered next to --finish (optivem/claude-skills#825)" "$(jq -e '.hookSpecificOutput.additionalContext | test("--abandon o/hq#90 --lineage") and test("--abandon o/hq#93`")' <<<"$hook_out" >/dev/null; echo $?)"
 hook_out="$(printf '{"session_id":"s-now","source":"startup","cwd":"%s"}' "$tmp/clone" | bash "$scripts/run-ticket.sh" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"
 ok "--hook at startup: a live run of another session is not offered" "$(jq -e '.hookSpecificOutput.additionalContext | (test("o/hq#90") | not) and test("o/hq#93")' <<<"$hook_out" >/dev/null; echo $?)"
 hook_out="$(printf '{"session_id":"s-old","source":"resume"}' | bash "$scripts/run-ticket.sh" -C "$tmp/clone" orphans --hook --repo o/hq --computer nobody 2>"$tmp/err")"; rc=$?
@@ -274,6 +275,27 @@ run dead --repo o/hq --run o/hq#93 --finish --apply
 ok "a quiet run: ended without --lineage" "$([ "$rc" -eq 0 ] && grep -q '^closed o/hq#93$' <<<"$out"; echo $?)"
 run dead --repo o/hq --finish
 ok "--finish needs --run (exit 2)" "$([ "$rc" -eq 2 ]; echo $?)"
+
+case="dead --abandon: every in-progress ticket returned, shipped ones too (optivem/claude-skills#825)"
+jq -n --arg b80 "$(printf '%b' "$b80")" '[{number:80,body:$b80},{number:90,body:"Run kind: implement\n\n## Tickets\n"}]' > "$STUB_DIR/runs.json"
+rm -f "$STUB_DIR/moves"
+run dead --repo o/hq --run o/hq#80 --abandon
+ok "dry run: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "the shipped ticket is returned, with its commit" "$(has "return o/hq#80 o/r#13 ready $s13")"
+ok "the others are returned as before" "$([ "$(has 'return o/hq#80 o/r#11 ready')" = 0 ] && [ "$(has 'return o/hq#80 o/r#12 backlog')" = 0 ]; echo $?)"
+ok "no shipped line" "$(grep -q '^shipped ' <<<"$out"; [ $? = 1 ]; echo $?)"
+ok "a ticket not in progress is still left" "$(has 'left o/hq#80 o/r#15 - status Todo, not in progress')"
+run dead --repo o/hq --run o/hq#80 --abandon --apply
+ok "--apply: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "--apply: moves the shipped ticket too" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#11 ready' 'o/r#12 backlog' 'o/r#13 ready')" ]; echo $?)"
+ok "--apply: the shipped ticket's comment names its commit" "$(called "repos/o/r/issues/13/comments -f body=Run o/hq#80 was abandoned; returned to ready (its commit $s13 stays")"
+ok "--apply: the run gets the abandoned note" "$(called 'repos/o/hq/issues/80/comments -f body=Run abandoned (last write 2026-12-09T08:00:00Z), closed as not completed. Returned: o/r#11 (ready), o/r#12 (backlog), o/r#13 (ready, commit')"
+ok "--apply: closed as not completed" "$(field 'state_reason=not_planned')"
+rm -f "$STUB_DIR/moves"
+run dead --repo o/hq --run o/hq#90 --abandon --apply
+ok "a live run is refused like --finish: exit 4 (got $rc)" "$([ "$rc" -eq 4 ] && grep -q '^live o/hq#90 ' "$tmp/err" && grep -q 'abandon only a run' "$tmp/err"; echo $?)"
+run dead --repo o/hq --abandon
+ok "--abandon needs --run (exit 2)" "$([ "$rc" -eq 2 ] && grep -q 'dead --abandon needs --run' "$tmp/err"; echo $?)"
 
 case="last write over REST reads every comment page (optivem/claude-skills#719)"
 # o/r#95's newest comment is on page 2: alive must see it, not only page 1.

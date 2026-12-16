@@ -22,3 +22,11 @@ A run whose leading session is gone (a `/clear`, a lost or ended session; optive
 2. **Verify the shipped ones**: for each `shipped <run> <ticket> <sha>` line, check its Done when against the pushed code and close it through `close.sh` ([auto-close.md](auto-close.md)), as an already-done ticket; one whose Done when isn't met goes back to ready with a comment of what remains.
 3. **Release the claims**: in each clone of the run's repos, `bash "$S/claimed.sh" --release "implement run <run ref>" -C <clone>`; a version bump or other change left uncommitted in a clone is named under **Needs your attention**, never committed here.
 4. **Hand back** as [end-of-run.md](end-of-run.md) → **Hand back**, short: the tickets closed, returned and left. `dead --apply` already closed the run ticket as not completed; when it failed (a `failed` line), close it with `run-ticket.sh close <run ref> --summary "<the hand-back>"`.
+
+## Abandon a run (`--abandon <run ref>`)
+
+Drop a run instead of finishing it (optivem/claude-skills#825): nothing is verified or closed, and every ticket the run held becomes available again.
+
+1. **Its tickets**: `bash "$S/run-ticket.sh" -C <clone dir> dead --apply --run <run ref> --abandon` (add `--lineage` as for `--finish`). Exit 4 (`live <run> <last write>`): the run still writes and is not this session's: stop, nothing changed, say so under **Needs your attention**. Every in-progress ticket is unassigned, moved back to ready (backlog when it has no Done when) and commented; a `return <run> <ticket> <status> <sha>` line is a ticket that already had a commit pushed: list it under **Needs your attention** so its next worker checks that commit first. A `left` one (closed, or not in progress, so already available) is listed under FYI. The run ticket is closed as not completed with an *abandoned* note.
+2. **Release the claims**: as **Finish an orphaned run** step 3.
+3. **Hand back**, short: the tickets returned (with any commit) and left. A `failed` line leaves the run ticket open: name it under **Needs your attention** with the same `--abandon` command to re-run (a ticket already returned is then `left`, so a re-run is safe).

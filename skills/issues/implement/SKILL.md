@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Get work off the board - stops while a pipeline is red (fix those with /optivem:fix-pipelines), then implement, verify and commit each ready ticket (lanes in parallel), asking nothing, and close what is done. /optivem:refine readies tickets. Takes refs, a filter, --workspace or nothing.
-argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--loop] [--top <N>] [--started] [--pipelines [--repo <name>]...] [--finish <run ref>]"
+argument-hint: "[issue refs | --repo <name>... [--label <label>] | --workspace] [--loop] [--top <N>] [--started] [--pipelines [--repo <name>]...] [--finish <run ref>] [--abandon <run ref>]"
 disable-model-invocation: true
 ---
 
@@ -30,6 +30,7 @@ This skill asks nothing. A red pipeline is not worked here: it stops the run, wh
 - **`--started`** (optivem/claude-skills#808): only started work: limit the ready queue (step 2 Queue order) to the refs of `bash "$S/started.sh" -C <clone dir> --refs --kind implement` (the started epics' open sub-issues in Todo or In progress, in-flight epic first, plus outside tickets In progress), in the usual board order; none: say so in one line and stop.
 - **`--pipelines [--repo <name>]...`** (optivem/claude-skills#695, #784): kept for existing callers; runs `/optivem:fix-pipelines` with the same scope and nothing else ([pipelines.md](pipelines.md) → **`--pipelines`**).
 - **`--finish <run ref> [--lineage]`** (optivem/claude-skills#719): only the end-of-run of an orphaned run (its leading session was cleared or lost; the session-start hook names it): [rare-paths.md](rare-paths.md) → **Finish an orphaned run**. Nothing else runs.
+- **`--abandon <run ref> [--lineage]`** (optivem/claude-skills#825): drop a run instead of finishing it: every in-progress ticket goes back to ready (or backlog), shipped ones too, unverified; claims released, run ticket closed as not completed: [rare-paths.md](rare-paths.md) → **Abandon a run**. Nothing else runs.
 - **`--workspace`**: every repo, ordered by **Solve order**; what says `--workspace` also holds for several `--repo`.
 - **Issue refs**: `#12` (current repo), `api#12`, `my-org/api#12`, or an issue URL; several allowed. Skips steps 0 and 1: only those tickets, from the pre-work checks on; each must be refined (pre-work check 4).
 - A script-started run is marked by the environment variable `OPTIVEM_RUN=script` instead (set by `scripts/morning.sh`; read it with `echo "${OPTIVEM_RUN:-}"`). A stale plugin stops the run before any other work: the cycle ends with the version line in its log (see **Version first**, optivem/claude-skills#639).
@@ -135,7 +136,7 @@ At step 3, read [tracking.md](tracking.md) and follow it (the tracking issue; th
 
 - **The issue is the source of truth.** No plan files: a ticket's steps are its `## Steps` checklist. Progress lives in commits (which reference the issue), ticked checkboxes and the ticket's comments.
 - **Never close, reopen or comment on an issue without approval**, except the defaults above, the assignment claim, the status moves (inProgress on claim, the waiting states, ready on hand-back, backlog when stuck), a Bug's Diagnosis section, the `## Decisions` lines, stuck, blocker and discovery-note comments, the `stuck` label, and the Steps checklist and its ticks above.
-- **No `/clear` while this session leads a run** (optivem/claude-skills#719): a cleared session leaves the run with nobody to end it. When the user asks to clear (or says they will), warn first and offer to finish the run (hand back now) or hand it off (`run-ticket.sh close --failed`, then `/optivem:implement` resumes); clearing anyway is the user's call, and the session-start hook then offers `--finish <run ref>`.
+- **No `/clear` while this session leads a run** (optivem/claude-skills#719): a cleared session leaves the run with nobody to end it. When the user asks to clear (or says they will), warn first and offer to finish the run (hand back now) or hand it off (`run-ticket.sh close --failed`, then `/optivem:implement` resumes); clearing anyway is the user's call, and the session-start hook then offers `--finish <run ref>` (or `--abandon <run ref>`).
 - **Always look for a faster schedule: parallelize and batch** (optivem/claude-skills#793): whenever lanes are formed, a ticket joins, or a lane or ticket finishes, check again what can safely run at the same time, and run it. Order is still set by blocked-by links, `## Decisions` and Solve order, never by speed. Safe means:
   - **Other repos run in parallel**, always, once their blockers are done.
   - **Start dependents as soon as their blocker is committed**, not when it is pushed or reviewed.

@@ -14,7 +14,7 @@
 #        run-ticket.sh [-C <dir>] close <run> --failed <what>   comment what failed or cut the run off, leave it open
 #        run-ticket.sh [-C <dir>] runs [--json] [--repo <owner/repo>] [--stale-hours <N>]
 #                                                               the open run tickets with their tickets (one query)
-#        run-ticket.sh [-C <dir>] dead [--apply] [--repo <owner/repo>] [--stale-hours <N>] [--run <owner/repo#N> [--finish [--lineage]]]
+#        run-ticket.sh [-C <dir>] dead [--apply] [--repo <owner/repo>] [--stale-hours <N>] [--run <owner/repo#N> [--finish|--abandon [--lineage]]]
 #                                                               the dead runs and what to do with their tickets
 #        run-ticket.sh [-C <dir>] orphans [--repo <owner/repo>] [--session <id>] [--computer <name>] [--lineage] [--hook]
 #                                                               this computer's open runs led by another session
@@ -52,6 +52,10 @@
 # dead --run <ref> looks at that run only. --finish (`/optivem:implement --finish <ref>`, optivem/claude-skills#719): the
 # run is ended now when it is quiet past --stale-hours, or at once with --lineage (this session led it before a /clear);
 # a run that wrote more recently, without --lineage, is refused: `live <run> <last write>` on stderr, exit 4.
+# --abandon (`/optivem:implement --abandon <ref>`, optivem/claude-skills#825): ends the run like --finish (same --run,
+# --lineage and live refusal), but makes every in-progress ticket available again instead of leaving shipped ones for
+# implement to verify: a shipped ticket is returned too (`return <run> <ticket> <ready|backlog> <sha>`, its comment
+# names the commit), and so is one with no clone to check. The run ticket's note says it was abandoned.
 # orphans (optivem/claude-skills#719): the open run tickets whose `Computer:` is this computer (--computer, default the
 # host name), whose `Session:` is not this session (--session, default $CLAUDE_SESSION_ID) and that are quiet past the
 # runStaleHours setting (no write of their own, as `dead` reads it): a run whose leading session is gone. With --lineage
@@ -351,9 +355,9 @@ case "$cmd" in
       while read -r _ r k s w st; do
         [ -n "$r" ] || continue
         if [ "$st" = live ]; then
-          msg+="${msg:+$'\n'}optivem: the open $k run $r of this computer still writes (session $s, last write $w): if this session led it before the /clear, finish it with \`/optivem:implement --finish $r --lineage\`; if another session leads it, leave it."
+          msg+="${msg:+$'\n'}optivem: the open $k run $r of this computer still writes (session $s, last write $w): if this session led it before the /clear, finish it with \`/optivem:implement --finish $r --lineage\` (or drop it and return its tickets: \`/optivem:implement --abandon $r --lineage\`); if another session leads it, leave it."
         else
-          msg+="${msg:+$'\n'}optivem: the open $k run $r of this computer is quiet (session $s, last write $w): its session looks gone; finish it with \`/optivem:implement --finish $r\`."
+          msg+="${msg:+$'\n'}optivem: the open $k run $r of this computer is quiet (session $s, last write $w): its session looks gone; finish it with \`/optivem:implement --finish $r\` (or drop it and return its tickets: \`/optivem:implement --abandon $r\`)."
         fi
       done <<<"$found"
       if [ "$src" = clear ]; then
@@ -361,7 +365,7 @@ case "$cmd" in
       else
         msg+=$'\n'"If its session is gone (a /clear, a lost or ended session), its end-of-run has not run (verify the shipped tickets, release the claims, close the run)."
       fi
-      msg+=" Offer the user to finish it (recommended: its work is pushed, only the bookkeeping is missing), or to leave it when another session still leads it."
+      msg+=" Offer the user to finish it (recommended: its work is pushed, only the bookkeeping is missing), to abandon it (every in-progress ticket back to ready, shipped ones unverified), or to leave it when another session still leads it."
       jq -cn --arg m "$msg" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}'
       exit 0
     fi
@@ -395,11 +399,12 @@ case "$cmd" in
     done
     ;;
   dead)
-    apply=0 repo="" hours="" only="" finish=0 lineage=0
+    apply=0 repo="" hours="" only="" finish=0 lineage=0 abandon=0
     while [ $# -gt 0 ]; do
       case "$1" in
         --apply) apply=1; shift ;;
         --finish) finish=1; shift ;;
+        --abandon) finish=1; abandon=1; shift ;;
         --lineage) lineage=1; shift ;;
         --run) [ $# -ge 2 ] || usage; check_ref "$2"; only="$2"; shift 2 ;;
         --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
@@ -407,7 +412,8 @@ case "$cmd" in
         *) usage ;;
       esac
     done
-    [ "$finish" -eq 0 ] || [ -n "$only" ] || { echo "optivem: dead --finish needs --run <owner/repo#N>" >&2; exit 2; }
+    flag=--finish; [ "$abandon" -eq 0 ] || flag=--abandon
+    [ "$finish" -eq 0 ] || [ -n "$only" ] || { echo "optivem: dead $flag needs --run <owner/repo#N>" >&2; exit 2; }
     [ -n "$repo" ] || repo="$(run_repo)"
     if [ -z "$hours" ]; then
       hours="$(bash "$here/config.sh" --get runStaleHours "$dir" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
@@ -432,7 +438,7 @@ case "$cmd" in
       if [ $(( now - t )) -lt $(( hours * 3600 )) ]; then
         if [ "$finish" -eq 1 ]; then
           echo "live $run $last" >&2
-          echo "optivem: $run wrote at $last, less than $hours hours ago: it looks led by a live session; finish only a run this session led before a /clear (--lineage), or wait until it is quiet" >&2
+          echo "optivem: $run wrote at $last, less than $hours hours ago: it looks led by a live session; ${flag#--} only a run this session led before a /clear (--lineage), or wait until it is quiet" >&2
           exit 4
         fi
         continue
@@ -455,17 +461,17 @@ case "$cmd" in
         if [ "$st" != "In progress" ]; then
           echo "left $run $ref - status ${st:-none}, not in progress"; left_list+="${left_list:+, }$ref (${st:-no status})"; continue
         fi
-        c="$(clone_of "$ir")"
-        if [ -z "$c" ]; then
+        c="$(clone_of "$ir")" sha=""
+        if [ -z "$c" ] && [ "$abandon" -eq 0 ]; then
           echo "left $run $ref - in progress, but no clone of $ir to check for a shipped commit"
           left_list+="${left_list:+, }$ref (no clone to check)"; continue
         fi
-        sha="$(shipped_sha "$c" "$ref")"
-        if [ -n "$sha" ]; then
+        [ -z "$c" ] || sha="$(shipped_sha "$c" "$ref")"
+        if [ -n "$sha" ] && [ "$abandon" -eq 0 ]; then
           echo "shipped $run $ref $sha"; left_list+="${left_list:+, }$ref (shipped in $sha, for implement to verify)"; continue
         fi
         if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(jqr .body <<<"$issue")"; then to=ready; else to=backlog; fi
-        echo "return $run $ref $to"
+        echo "return $run $ref $to${sha:+ $sha}"
         [ "$apply" -eq 1 ] || continue
         [ -n "$me" ] || me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the current account (gh api user)"
         if jq -e --arg me "$me" '.assignees | index($me)' <<<"$issue" >/dev/null; then
@@ -475,12 +481,16 @@ case "$cmd" in
         if ! out="$(bash "$board_sh" -C "$dir" move "$ref" "$to" 2>&1)"; then
           echo "failed $ref $(tr -d '\r' <<<"$out" | tail -n1)"; err=1; bad=1; continue
         fi
-        ghs api "repos/$ir/issues/$in/comments" -f "body=Run $run ended without finishing; returned to $to" >/dev/null \
+        if [ "$abandon" -eq 1 ]; then cm="Run $run was abandoned; returned to $to"
+          [ -z "$sha" ] || cm+=" (its commit $sha stays on the default branch: check it before working this again)"
+        else cm="Run $run ended without finishing; returned to $to"; fi
+        ghs api "repos/$ir/issues/$in/comments" -f "body=$cm" >/dev/null \
           || { echo "failed $ref could not comment"; err=1; bad=1; continue; }
-        echo "returned $ref $to"; done_list+="${done_list:+, }$ref ($to)"
+        echo "returned $ref $to"; done_list+="${done_list:+, }$ref ($to${sha:+, commit $sha})"
       done
       [ "$apply" -eq 1 ] && [ "$bad" -eq 0 ] || continue
-      note="Run cut off: no write since $last (more than $hours hours), closed as not completed. Returned: ${done_list:-none}. Left: ${left_list:-none}."
+      if [ "$abandon" -eq 1 ]; then note="Run abandoned (last write $last), closed as not completed. Returned: ${done_list:-none}. Left: ${left_list:-none}."
+      else note="Run cut off: no write since $last (more than $hours hours), closed as not completed. Returned: ${done_list:-none}. Left: ${left_list:-none}."; fi
       ghs api "repos/$repo/issues/$num/comments" -f "body=$note" >/dev/null || { echo "failed $run could not comment"; err=1; continue; }
       ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f state_reason=not_planned >/dev/null \
         || { echo "failed $run could not close"; err=1; continue; }
