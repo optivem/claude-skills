@@ -59,8 +59,10 @@ printf '#!/usr/bin/env bash\necho "usage: bare [--repo r] [--yes]"\n' >"$tmp/bar
 cfg "{\"commitCommand\":\"bash $tmp/full.sh\",\"localStackGate\":\"run\"}"; b 1
 check "custom command gets --no-push, --repo <clone> with one lane too" '[ "$(grep ^commit: <<<"$out")" = "commit: bash $tmp/full.sh --no-push --repo $ctop" ] && ! grep -q "^note:" <<<"$out"'
 check "localStackGate run" 'grep -q "^gate: run the full gate" <<<"$out"'
-# gateTests (optivem/claude-skills#793): lane (the default) batches the unit suite once per lane; ticket restores the full gate per ticket.
-check "gateTests lane by default: per-ticket compile + lint + own tests, unit suite once per lane" 'grep -q "^tests: per ticket, gate on compile + lint + the ticket.s own new or changed tests only" <<<"$out" && grep -q "run once per lane, at its end" <<<"$out"'
+# gateTests (optivem/claude-skills#793, #831): push (the default) runs the unit suite once per clone before each push; lane once per lane; ticket restores the full gate per ticket.
+check "gateTests push by default: per-ticket compile + lint + own tests, unit suite once before each push" 'grep -q "^tests: per ticket, gate on compile + lint + the ticket.s own new or changed tests only" <<<"$out" && grep -q "run once per clone, right before its push" <<<"$out" && grep -q "unit suite: push sweep" <<<"$out"'
+cfg '{"gateTests":"lane"}'; b 1
+check "gateTests lane: unit suite once per lane, at its end" 'grep -q "^tests: per ticket, gate on compile + lint" <<<"$out" && grep -q "run once per lane, at its end" <<<"$out" && [ "$(grep -c "^tests:" <<<"$out")" -eq 1 ]'
 cfg '{"gateTests":"ticket"}'; b 1
 check "gateTests ticket: the full gate before each ticket's commit" 'grep -q "^tests: run the full gate, unit suite included, before each ticket.s commit$" <<<"$out" && [ "$(grep -c "^tests:" <<<"$out")" -eq 1 ]'
 cfg "{\"commitCommand\":\"bash $tmp/full.sh\",\"localStackGate\":\"run\"}"  # back to the custom command for the checks below

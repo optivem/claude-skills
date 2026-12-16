@@ -256,10 +256,11 @@
     },
     "gateTests": {
       "enum": [
+        "push",
         "lane",
         "ticket"
       ],
-      "description": "When an /optivem:implement lane runs its tests (optivem/claude-skills#793). lane (default) = each ticket gates on compile + lint + its own new or changed tests; the unit suite (and any other local test suite) runs once per lane at its end, the lane sweep, alongside the review, and a failure there goes back as a fix commit naming the ticket that broke it. ticket = every ticket runs the full gate, unit suite included, before its commit."
+      "description": "When /optivem:implement runs the full unit suite (optivem/claude-skills#793, #831). push (default) = each ticket gates on compile + lint + its own new or changed tests; the unit suite (and any other local test suite the repo doesn't leave to CI) runs once per clone, right before each push, the push sweep, alongside the last reviews, and a failure there goes back as a fix commit naming the ticket that broke it. lane = the same, but the sweep runs once per lane at its end. ticket = every ticket runs the full gate, unit suite included, before its commit."
     },
     "localStackGate": {
       "enum": [

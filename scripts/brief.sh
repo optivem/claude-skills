@@ -20,8 +20,9 @@
 #                          (optivem/claude-skills#607; true, the default: no line, workflow runs are a default)
 #     gate-units: yes      only when the gateUnits setting is non-empty: the brief's `Gate units: yes` line
 #                          (optivem/claude-skills#580, #656; `[]`, the default: no line)
-#     tests: <sentence>    the gateTests line (optivem/claude-skills#793): `lane` (default) a ticket gates on compile +
-#                          lint + its own tests, the unit suite runs once per lane at its end; `ticket` the full gate per ticket
+#     tests: <sentence>    the gateTests line (optivem/claude-skills#793, #831): `push` (default) a ticket gates on compile
+#                          + lint + its own tests, the unit suite runs once per clone right before each push; `lane` the
+#                          same, once per lane at its end; `ticket` the full gate per ticket
 # Usage: brief.sh groups --workers <N>   (optivem/claude-skills#579)
 #   Splits one clone's tickets into parallel worker groups. Stdin: one ticket per line in solve order,
 #   `<ref><TAB><size><TAB><file> <file>...` (size small|medium|big, ~10/30/90 min, or minutes; the files it will edit,
@@ -140,5 +141,6 @@ esac
 case "$units" in ''|'[]'|null) ;; *) echo "gate-units: yes" ;; esac
 case "$tests" in
   ticket) echo "tests: run the full gate, unit suite included, before each ticket's commit" ;;
-  *) echo "tests: per ticket, gate on compile + lint + the ticket's own new or changed tests only (when they are cheap); the unit suite and any other local test suite run once per lane, at its end (the orchestrator's lane sweep, alongside the review): name it in the result as \`unit suite: lane sweep\`, never as passed" ;;
+  lane) echo "tests: per ticket, gate on compile + lint + the ticket's own new or changed tests only (when they are cheap); the unit suite and any other local test suite run once per lane, at its end (the orchestrator's lane sweep, alongside the review): name it in the result as \`unit suite: lane sweep\`, never as passed" ;;
+  *) echo "tests: per ticket, gate on compile + lint + the ticket's own new or changed tests only (when they are cheap); the unit suite and any other local test suite run once per clone, right before its push (the orchestrator's push sweep, alongside the last reviews): name it in the result as \`unit suite: push sweep\`, never as passed" ;;
 esac
