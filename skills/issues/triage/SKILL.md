@@ -13,7 +13,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Run
 
-**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the current repo only (optivem/claude-skills#810); `--scope`, the scope.json repos (several: **Workspace mode** below); `--repo <name>` (repeatable) or `--workspace`, as **Workspace mode** says.
+**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the current repo, or the repos of its own scope.json when it has one (optivem/claude-skills#810, #833); `--scope`, the scope.json repos (several: **Workspace mode** below); `--repo <name>` (repeatable) or `--workspace`, as **Workspace mode** says.
 
 **Named refs** (`#N` or `owner/repo#N`, optivem/claude-skills#802): the pass triages only those issues: run `bash "$S/expand-parent.sh" -C <clone dir> --report <ref>...` once; its ref lines are the triage set (a named parent stands for its open sub-issues, recursively, closed ones left out; a plain ticket unchanged), and step 1's list is cut to them (no triage-set anchor; a named ref is always read). Each `parent <ref>: <refs>` line goes in the report as *<parent> is a parent: triaged its sub-issues <refs>*; the parent itself is never classified, closed or moved (it closes when its last sub-issue closes, optivem/claude-skills#708). Exit 1 or 5: the refs as given, said under FYI.
 
