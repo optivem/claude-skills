@@ -2,7 +2,9 @@
 # Tests for not-before.sh (optivem/claude-skills#209) with `gh` stubbed: the `Not before: <version>` marker read
 # from a body on stdin; the released version from the latest release, else the highest semver tag, else the
 # clone's version file; semver order (pre-release below its release, 1.10 above 1.9); another repo's version
-# (`Not before: x/y 1.7.0` or two arguments, optivem/claude-skills#595). No network.
+# (`Not before: x/y 1.7.0` or two arguments, optivem/claude-skills#595); --wait (optivem/claude-skills#829): released
+# at once, released on a later read, a failed release-stage run and no RC after acceptance stop it, never a workflow
+# started. No network.
 # Run: bash scripts/tests/not-before.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,9 +14,13 @@ export PATH="$tmp/bin:$PATH"; mkdir -p "$tmp/bin" "$tmp/clone"
 git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
 
 # gh stub: $STUB_RELEASE is the latest release's tag (empty: 404), $STUB_TAGS the tags (one per line),
-# $STUB_UNATTACHED=1 answers like a cloud session the repo isn't attached to.
+# $STUB_UNATTACHED=1 answers like a cloud session the repo isn't attached to; $STUB_RELEASES the releases list and
+# $STUB_RUNS the workflow runs (JSON arrays); a file $STUB_DIR/released makes x/y's latest release its content. Every
+# call is logged to $STUB_DIR/calls.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+echo "$*" >> "$STUB_DIR/calls"
+[ ! -f "$STUB_DIR/released" ] || STUB_OTHER_RELEASE="$(cat "$STUB_DIR/released")"
 if [ "${STUB_UNATTACHED:-}" = 1 ]; then echo "access to this repository is not enabled for this session" >&2; exit 1; fi
 filter=""; path=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
@@ -26,12 +32,15 @@ case "$path" in
     [ -n "${STUB_OTHER_RELEASE:-}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     jq -nr --arg t "$STUB_OTHER_RELEASE" '{tag_name: $t}' | jq -r "$filter" ;;
   "repos/x/y/tags?per_page=100") echo "" | jq -r 'empty' ;;
+  "repos/x/y/releases?per_page=50") printf '%s' "${STUB_RELEASES:-[]}" | jq -r "$filter" ;;
+  "repos/x/y/actions/runs?per_page=50") printf '{"workflow_runs":%s}' "${STUB_RUNS:-[]}" | jq -r "$filter" ;;
   "repos/o/r/tags?per_page=100")
     printf '%s\n' "${STUB_TAGS:-}" | jq -R 'select(length > 0) | {name: .}' | jq -s . | jq -r "$filter" ;;
   *) echo "gh stub: unexpected path: $path" >&2; exit 1 ;;
 esac
 SH
 chmod +x "$tmp/bin/gh"
+export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR"
 
 ok() {  # $1 description, $2 condition result
   if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi
@@ -84,6 +93,35 @@ export STUB_RELEASE=v2.1.1 STUB_OTHER_RELEASE=""
 
 STUB_UNATTACHED=1 run 1.0.0
 ok "repo not attached: exit 5 with the attach hint (got $rc)" "$([ "$rc" -eq 5 ] && grep -q "attach it to the session" "$tmp/err"; echo $?)"
+
+# --wait (optivem/claude-skills#829). The sleep stand-in publishes the release (when $STUB_DIR/publish holds a tag).
+cat > "$tmp/bin/fake-sleep" <<'SH'
+#!/usr/bin/env bash
+echo "sleep $1" >> "$STUB_DIR/calls"
+[ ! -f "$STUB_DIR/publish" ] || cp "$STUB_DIR/publish" "$STUB_DIR/released"
+SH
+chmod +x "$tmp/bin/fake-sleep"
+export OPTIVEM_SLEEP="$tmp/bin/fake-sleep" STUB_OTHER_RELEASE=v1.11.0
+rm -f "$STUB_DIR/calls"
+run --wait x/y 1.11.0
+ok "wait, already released: at once, no sleep (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$out" = 'released 1.11.0 (latest 1.11.0)' ] && ! grep -q '^sleep' "$STUB_DIR/calls"; echo $?)"
+export STUB_OTHER_RELEASE=v1.10.0 STUB_RELEASES='[{"tag_name":"v1.11.0-rc.1","prerelease":true,"created_at":"2026-12-16T10:00:00Z"}]'
+export STUB_RUNS='[{"name":"gh-acceptance-stage","status":"in_progress","conclusion":null,"created_at":"2026-12-16T09:00:00Z","updated_at":"2026-12-16T09:00:00Z","html_url":"u1"}]'
+echo v1.11.0 > "$STUB_DIR/publish"; rm -f "$STUB_DIR/calls"
+printf 'Not before: x/y 1.11.0\n' | bash "$scripts/not-before.sh" -C "$tmp/clone" --wait --interval 5 > "$tmp/out" 2>"$tmp/err"; rc=$?; out="$(cat "$tmp/out")"
+ok "wait from a body: released on the next read (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$out" = 'released 1.11.0 (latest 1.11.0)' ] && grep -q '^sleep 5$' "$STUB_DIR/calls"; echo $?)"
+ok "wait: never starts a workflow" "$(! grep -qE 'workflow run|dispatches|rerun|-X POST|--method POST' "$STUB_DIR/calls"; echo $?)"
+rm -f "$STUB_DIR/publish" "$STUB_DIR/released"
+export STUB_RUNS='[{"name":"gh-release-stage","status":"completed","conclusion":"failure","created_at":"2026-12-16T11:00:00Z","updated_at":"2026-12-16T11:05:00Z","html_url":"https://github.com/x/y/actions/runs/9"},{"name":"gh-post-release-stage","status":"completed","conclusion":"success","created_at":"2026-12-16T12:00:00Z","updated_at":"2026-12-16T12:00:00Z","html_url":"u3"}]'
+run --wait x/y 1.11.0
+ok "wait: a failed release-stage run after the RC stops it, naming the run (got $rc)" "$([ "$rc" -eq 3 ] && grep -q 'release-stage run for 1.11.0 failed: https://github.com/x/y/actions/runs/9' "$tmp/err"; echo $?)"
+export STUB_RELEASES='[]' STUB_RUNS='[{"name":"gh-acceptance-stage","status":"completed","conclusion":"failure","created_at":"2099-01-01T00:00:00Z","updated_at":"2099-01-01T00:00:00Z","html_url":"u4"}]'
+run --wait x/y 1.11.0
+ok "wait: no RC once acceptance finished stops it (got $rc)" "$([ "$rc" -eq 3 ] && grep -q 'no RC for 1.11.0' "$tmp/err"; echo $?)"
+export STUB_RUNS='[{"name":"gh-acceptance-stage","status":"queued","conclusion":null,"created_at":"2099-01-01T00:00:00Z","updated_at":"2099-01-01T00:00:00Z","html_url":"u5"}]'
+run --wait --interval 10 --timeout 25 x/y 1.11.0
+ok "wait: no RC while acceptance runs keeps waiting, then times out (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$out" = 'waiting on release 1.11.0 (latest 1.10.0)' ] && [ "$(grep -c '^sleep' "$STUB_DIR/calls")" -ge 1 ]; echo $?)"
+export STUB_OTHER_RELEASE="" STUB_RELEASES="" STUB_RUNS=""
 
 echo "not-before: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

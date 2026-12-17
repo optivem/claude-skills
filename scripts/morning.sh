@@ -3,7 +3,7 @@
 # fresh `claude -p` session with stop conditions, and save each cycle's output to a log file.
 #
 # Usage: morning.sh [-C <clone-dir>] [--once | --watch [--until HH:MM]] [--max-turns N] [--max-budget-usd X] [--log-dir D]
-#                   [--tracking <owner/repo#N>] [--dry-run] [implement args...]
+#                   [--tracking <owner/repo#N>] [--after-release] [--dry-run] [implement args...]
 #        morning.sh --install [bin-dir]   copy this script to <bin-dir>/optivem-morning (default ~/.local/bin): a
 #                                         launcher with a stable path for cron or Task Scheduler
 #   -C <clone-dir>       the repo to run in (default: the current directory)
@@ -23,6 +23,11 @@
 #   --tracking <ref>     the run's tracking issue, for the stop notice below (default: the last cycle's
 #                        `optivem-tracking: owner/repo#N` line, else the newest open `Implement run` issue
 #                        in the homeRepo setting's repo, else the clone's repo)
+#   --after-release      (optivem/claude-skills#829) before the first cycle, wait until each ticket ref in the implement
+#                        args has its `Not before: <owner/repo> <version>` release out as a final release (not-before.sh
+#                        --wait), then start; already released: at once. Never starts a workflow (the pipeline starts its
+#                        own release stage); stops with the error when that release failed or will not come. A session
+#                        hand-off that waits on a release uses this flag, never a watcher script of its own
 #   --dry-run            print the looped claude command and the cycle cap instead of running it
 #   implement args  passed on, e.g. --workspace or --repo api; OPTIVEM_RUN=script is always set
 #
@@ -56,7 +61,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 if [ "${1:-}" = --install ]; then
   bin="${2:-$HOME/.local/bin}"
@@ -75,7 +80,7 @@ if [ ! -f "$here/../.claude-plugin/plugin.json" ] && [ -z "${OPTIVEM_MORNING_RES
 fi
 
 dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false tracking="" tracking_given=false args=()
-watch=false until=
+watch=false until= after_release=false
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
@@ -84,6 +89,7 @@ while [ $# -gt 0 ]; do
     --log-dir) [ -n "${2:-}" ] || usage; logdir="$2"; shift 2 ;;
     --tracking) [[ "${2:-}" =~ ^[^/[:space:]]+/[^#[:space:]]+#[0-9]+$ ]] || usage; tracking="$2"; tracking_given=true; shift 2 ;;
     --dry-run) dry=true; shift ;;
+    --after-release) after_release=true; shift ;;
     --once) once=true; shift ;;
     --watch) watch=true; shift ;;
     --until) [[ "${2:-}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage; until="$2"; shift 2 ;;
@@ -151,10 +157,30 @@ if $dry && $watch; then
   exit 0
 fi
 if $dry; then
+  ! $after_release || echo "# first: wait until the Not before: release of each ticket ref is out (not-before.sh --wait)"
   echo "# up to $cycles cycle(s), each a fresh session, until optivem-cycle: done or no-progress:"
   printf '%q ' "${cmd[@]}"; echo
   echo "# stopped at maxCycles or no-progress with work left: comment on ${tracking:-the optivem-tracking issue of the cycle, else the newest open Implement run issue} and send a push"
   exit 0
+fi
+
+# --after-release (optivem/claude-skills#829): wait for each ticket's `Not before:` release, only reading; exits with
+# not-before.sh's code when the release failed (3) or the wait timed out (1).
+if $after_release; then
+  not_before_sh="${OPTIVEM_NOT_BEFORE_SH:-$here/not-before.sh}"   # a stub in scripts/tests/morning.test.sh
+  refs=()
+  for a in ${args[@]+"${args[@]}"}; do
+    if [[ "$a" =~ ^[^/[:space:]]+/[^#[:space:]]+#[0-9]+$ ]]; then refs+=("$a")
+    elif [[ "$a" =~ ^#?[0-9]+$ ]]; then refs+=("$(. "$here/lib.sh"; repo_of . 2>/dev/null || true)#${a#\#}"); fi
+  done
+  [ ${#refs[@]} -gt 0 ] || { echo "optivem: --after-release needs ticket refs (the tickets carry the Not before: line)" >&2; exit 2; }
+  for r in "${refs[@]}"; do
+    body="$(gh issue view "${r##*#}" -R "${r%#*}" --json body -q .body 2>/dev/null)" \
+      || { echo "optivem: --after-release: could not read $r" >&2; exit 1; }
+    wrc=0; wout="$(printf '%s\n' "$body" | bash "$not_before_sh" -C . --wait)" || wrc=$?
+    [ "$wrc" -eq 0 ] || { echo "optivem: --after-release: $r: ${wout:-stopped (not-before.sh exit $wrc)}" >&2; exit "$wrc"; }
+    echo "optivem: --after-release: $r: ${wout:-no Not before: line, nothing to wait for}"
+  done
 fi
 
 # The plugin's own repo: its manifest names the repository this plugin comes from.

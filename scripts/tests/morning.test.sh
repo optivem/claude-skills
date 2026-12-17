@@ -31,6 +31,7 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 args="$*"
 case "$args" in
+  "issue view 12 -R o/r --json body -q .body") echo "Not before: x/y 1.11.0" ;;
   *"repos/o/r/issues?state=open"*) echo 40 ;;
   *"repos/o/none/issues?state=open"*) ;;
   *"-X POST repos/o/r/issues/"*"/comments"*)
@@ -258,6 +259,23 @@ echo z2 > "$tmp/r2/more2.txt"; git -C "$tmp/r2" add more2.txt && git -C "$tmp/r2
 echo "implement run o/r#9" > "$tmp/r2/.git/optivem-push-hold"
 out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs2" --once 2>&1)"
 ok "push hold set: not pushed, says why" "$(grep -q 'not pushed: the clone.s push hold is set' <<<"$out" && [ ! -f "$STUB_DIR/sync-args" ]; echo $?)"
+
+case="--after-release (optivem/claude-skills#829)"
+rm -f "$tmp/r2/.git/optivem-push-hold"
+cat > "$tmp/bin/nb" <<'SH'
+#!/usr/bin/env bash
+echo "$* | $(cat)" >> "$STUB_DIR/nb-args"
+[ -z "${STUB_NB_FAIL:-}" ] || { echo "optivem: the release-stage run for 1.11.0 failed: u9 (x/y)" >&2; exit 3; }
+echo "released 1.11.0 (latest 1.11.0)"
+SH
+chmod +x "$tmp/bin/nb"; export OPTIVEM_NOT_BEFORE_SH="$tmp/bin/nb"; rm -f "$STUB_DIR/nb-args" "$STUB_DIR/prompt"
+out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs3" --once --after-release o/r#12 2>&1)"
+ok "waits on the ticket's Not before: line, then starts implement" "$(grep -q -- '--wait | Not before: x/y 1.11.0' "$STUB_DIR/nb-args" && grep -q 'after-release: o/r#12: released 1.11.0' <<<"$out" && grep -q '^/optivem:implement o/r#12|' "$STUB_DIR/prompt"; echo $?)"
+rm -f "$STUB_DIR/prompt"
+out="$(STUB_NB_FAIL=1 bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs3" --once --after-release o/r#12 2>&1)"; rc=$?
+ok "a failed release stops it with the error, no cycle" "$([ "$rc" -eq 3 ] && grep -q 'release-stage run for 1.11.0 failed' <<<"$out" && [ ! -f "$STUB_DIR/prompt" ]; echo $?)"
+out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs3" --once --after-release --workspace 2>&1)"; rc=$?
+ok "no ticket ref: exit 2" "$([ "$rc" -eq 2 ] && grep -q 'needs ticket refs' <<<"$out"; echo $?)"
 
 echo "morning: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

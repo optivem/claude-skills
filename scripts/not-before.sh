@@ -2,6 +2,7 @@
 # Is a ticket still waiting on a release? (optivem/claude-skills#209)
 # Usage: not-before.sh [-C <dir>] [<owner/repo>] [<version>]   compare <version> with the repo's released version
 #        <issue body> | not-before.sh [-C <dir>]  read it from the body's `Not before: [<owner/repo>] <version>` line
+#        not-before.sh [-C <dir>] --wait [--interval S] [--timeout S] [<owner/repo>] [<version>]   (or a body on stdin)
 # The released version is the repo's latest GitHub release, else its highest semver tag, else the version file of
 # the clone (.claude-plugin/plugin.json, package.json or VERSION). The repo is <owner/repo> when given (a version of
 # another repo, e.g. `Not before: optivem/gh-optivem 1.7.0`, optivem/claude-skills#595; its version file is read
@@ -9,17 +10,35 @@
 # Prints one line: nothing (no marker), `released <version> (latest <current>)` or
 # `waiting on release <version> (latest <current|none>)`.
 #
-# Exit codes: 0 no marker or released, 1 waiting on the release, 2 bad arguments, 5 the repo isn't attached to
-# this session (cloud session): attach it.
+# --wait (optivem/claude-skills#829): wait until the version is a final release instead of reporting once (the waiting
+# side of `--after-release`): re-read every --interval seconds (default 120), print `released ...` and exit 0 once it
+# is (at once when it already is: safe to re-run). It only reads; it never starts a workflow (the pipeline starts its
+# own release stage). It stops (exit 3, an `optivem: ...` line naming the run or the version) when a release-stage run
+# (a workflow named `*release-stage`, not `post-release`) newer than the version's newest RC (`v<version>-rc.N`
+# pre-release) failed, or when the version has no RC, no pipeline run (commit, acceptance or release workflow) is
+# queued or running, and an acceptance run finished since the wait started. --timeout S (default 21600: 6 hours):
+# exit 1 still waiting.
+#
+# Exit codes: 0 no marker or released, 1 waiting on the release, 2 bad arguments, 3 the release failed or will not
+# come (--wait), 5 the repo isn't attached to this session (cloud session): attach it.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,4p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
-dir=.
-if [ "${1:-}" = -C ]; then [ $# -ge 2 ] || usage; dir="$2"; shift 2; fi
-case "${1:-}" in -h|--help) usage ;; esac
+dir=. wait=false interval=120 timeout=21600 pos=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
+    --wait) wait=true; shift ;;
+    --interval) [[ "${2:-}" =~ ^[0-9]+$ ]] || usage; interval="$2"; shift 2 ;;
+    --timeout) [[ "${2:-}" =~ ^[0-9]+$ ]] || usage; timeout="$2"; shift 2 ;;
+    -h|--help) usage ;;
+    *) pos+=("$1"); shift ;;
+  esac
+done
+set -- ${pos[@]+"${pos[@]}"}
 [ $# -le 2 ] || usage
 
 semver_re='v?[0-9]+(\.[0-9]+){0,2}(-[0-9A-Za-z.-]+)?'
@@ -69,6 +88,8 @@ gh_or_5() {
   printf '%s\n' "$out"
 }
 
+# The repo's released version, without a leading v (empty: none found).
+latest_version() {
 current="$(gh_or_5 api "repos/$repo/releases/latest" --jq .tag_name || true)"
 if [ -z "$current" ]; then
   best=""
@@ -86,10 +107,46 @@ if [ -z "$current" ] && [ "$repo" = "$own" ]; then
   [ -n "$current" ] || [ ! -f "$dir/VERSION" ] || current="$(head -n1 "$dir/VERSION" | tr -d '\r[:space:]')"
 fi
 current="${current#v}"
+}
+is_released() { [ -n "$current" ] && [[ "$current" =~ ^${semver_re}$ ]] && [ "$(cmp "$current" "$want")" != -1 ]; }
 
-if [ -n "$current" ] && [[ "$current" =~ ^${semver_re}$ ]] && [ "$(cmp "$current" "$want")" != -1 ]; then
+# --wait: why the release will not come, or nothing. $1: the wait's start (ISO 8601 UTC).
+release_stopped() {
+  local rc_at runs
+  # The version's newest RC: a pre-release tagged v<want>-rc.N.
+  rc_at="$(gh_or_5 api "repos/$repo/releases?per_page=50" \
+    --jq "[.[] | select(.prerelease and (.tag_name | ltrimstr(\"v\") | startswith(\"$want-rc\")))] | map(.created_at) | max // empty" || true)"
+  runs="$(gh_or_5 api "repos/$repo/actions/runs?per_page=50" \
+    --jq '[.workflow_runs[] | {name: (.name // ""), status, conclusion, created_at, updated_at, html_url}]' || true)"
+  [ -n "$runs" ] || runs="[]"
+  if [ -n "$rc_at" ]; then
+    jqr --arg rc "$rc_at" '[.[] | select((.name | test("release-stage"; "i")) and (.name | test("post-release"; "i") | not) and .created_at >= $rc)]
+      | sort_by(.created_at) | last // empty | select(.status == "completed" and .conclusion == "failure")
+      | "the release-stage run for '"$want"' failed: \(.html_url)"' <<<"$runs"
+    return
+  fi
+  jqr --arg start "$1" '
+    if any(.[]; .status != "completed" and (.name | test("commit|acceptance|release"; "i"))) then empty
+    elif any(.[]; .status == "completed" and (.name | test("acceptance"; "i")) and .updated_at >= $start)
+    then "no RC for '"$want"' (no v'"$want"'-rc.N pre-release) and acceptance has finished: the release will not come; check the acceptance run"
+    else empty end' <<<"$runs"
+}
+
+latest_version
+if is_released; then
   echo "released $want (latest $current)"
   exit 0
+fi
+if $wait; then
+  start="$(date -u +%Y-%m-%dT%H:%M:%SZ)" t0="$(date +%s)"
+  while :; do
+    why="$(release_stopped "$start")"
+    [ -z "$why" ] || { echo "optivem: $why ($repo)" >&2; exit 3; }
+    [ $(( $(date +%s) - t0 + interval )) -le "$timeout" ] || break
+    ${OPTIVEM_SLEEP:-sleep} "$interval"
+    latest_version
+    if is_released; then echo "released $want (latest $current)"; exit 0; fi
+  done
 fi
 echo "waiting on release $want (latest ${current:-none})"
 exit 1
