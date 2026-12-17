@@ -86,6 +86,7 @@ Which one when:
   Do the work (unattended)                 /optivem:implement
   Where things stand (started work)        /optivem:progress
   Where given tickets stand                /optivem:progress <ref>...
+  Find a ticket by words                   /optivem:search <words>
   One pipeline run, in detail              /optivem:fix-pipelines --run <id|url>
   Questions and things only you can do     /optivem:unblock
   Save work / end the session              /optivem:commit, /optivem:wrap-up

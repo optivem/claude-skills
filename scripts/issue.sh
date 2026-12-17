@@ -33,6 +33,12 @@
 #        issue.sh search <owner/repo> [--open] [--label <l>] [--full] <keywords>...
 #                                            issues matching: `#N state title` lines (--full: JSON {number,title,body,labels,outside},
 #                                            body null when outside)
+#        issue.sh search --list <owner/repo>[,<owner/repo>...] [--open] <words>...
+#                                            the /optivem:search output (optivem/claude-skills#837), over all the repos in one
+#                                            search: `open|closed <owner/repo#N> <title> <url>` lines, open ones first, at most
+#                                            20, then `<shown> of <total> matches shown, <n> left out` when there are more; no
+#                                            match: one line with the words and the repos. --open: no closed ones. Exit 1 when a
+#                                            repo can't be read (GitHub's search drops it silently) or the search failed or timed out
 #        issue.sh last-audit <owner/repo>    the date of the newest `Implement run` issue's `Last audit:` line (YYYY-MM-DD, or never)
 #        issue.sh was-unlabeled <ref> <label>  prints `yes` when the label was ever removed from the issue, else `no`
 #        issue.sh visibility <owner/repo>    public|private|internal
@@ -47,7 +53,7 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,53p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 [ $# -ge 2 ] || usage
@@ -129,6 +135,53 @@ claim() {
   [ "$wl" = "$login" ] || ghs api -X DELETE "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null 2>&1 || true
   taken "claimed by another run ($wr, $wl) a moment earlier"
 }
+# search --list: see the usage above. Every repo is read first, because GitHub's search silently leaves out a repo it
+# can't read when another one in the query matches.
+search_list() {
+  local repos=() words="" open=0 cap=20 d i q s rc states=(open closed) lines="" total=0 shown=0 names
+  [ $# -ge 1 ] || usage
+  IFS=, read -ra repos <<<"$1"; shift
+  while [ $# -gt 0 ]; do case "$1" in --open) open=1 ;; *) words="$words $1" ;; esac; shift; done
+  words="$(tr -s '[:space:]' ' ' <<<"$words" | sed 's/^ //; s/ $//')"
+  [ -n "$words" ] || { echo "optivem: no words to search for" >&2; exit 2; }
+  [ "${#repos[@]}" -gt 0 ] || usage
+  for i in "${!repos[@]}"; do [[ "${repos[i]}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "optivem: '${repos[i]}' is not a repo (owner/repo)" >&2; exit 2; }; done
+  d="$(mktemp -d)"; trap 'rm -rf "$errf" "'"$d"'"' EXIT
+  for i in "${!repos[@]}"; do
+    (rc=0; (errf="$d/r$i.err"; ghs api "repos/${repos[i]}" --jq .full_name >"$d/r$i") || rc=$?; echo "$rc" >"$d/r$i.rc") &
+    [ $(((i + 1) % 8)) -ne 0 ] || wait   # at most 8 reads at once
+  done
+  wait
+  q="is:issue"
+  for i in "${!repos[@]}"; do
+    rc="$(cat "$d/r$i.rc")"
+    [ "$rc" -ne 5 ] || exit 5
+    [ "$rc" -eq 0 ] && [ -s "$d/r$i" ] || { echo "optivem: could not read ${repos[i]} (the error is above); nothing searched" >&2; exit 1; }
+    q="repo:$(cat "$d/r$i") $q"
+  done
+  [ "$open" = 0 ] || states=(open)
+  for s in "${states[@]}"; do
+    (rc=0; (errf="$d/$s.err"; ghs api -X GET search/issues -f "q=$q is:$s $words" -f "per_page=$cap" --jq '"\(.total_count) \(.incomplete_results)",
+      (.items[] | "\(.state) \(.html_url | capture("github[.]com/(?<r>[^/]+/[^/]+)/") | .r)#\(.number) \(.title) \(.html_url)")' >"$d/$s") || rc=$?; echo "$rc" >"$d/$s.rc") &
+  done
+  wait
+  for s in "${states[@]}"; do
+    rc="$(cat "$d/$s.rc")"
+    [ "$rc" -ne 5 ] || exit 5
+    [ "$rc" -eq 0 ] || { echo "optivem: the search for $s tickets failed (the error is above)" >&2; exit 1; }
+    read -r i rc <"$d/$s" || true
+    [[ "$i" =~ ^[0-9]+$ ]] || { echo "optivem: the search for $s tickets gave no readable answer" >&2; exit 1; }
+    [ "$rc" = false ] || { echo "optivem: GitHub's search timed out before it had every $s match; run it again" >&2; exit 1; }
+    total=$((total + i)); lines="$lines$(tail -n +2 "$d/$s")"$'\n'
+  done
+  if [ "$total" -eq 0 ]; then
+    names="${repos[*]}"; s="open or closed"; [ "$open" = 0 ] || s=open
+    echo "No $s ticket matches \"$words\" in ${names// /, }"; return 0
+  fi
+  lines="$(sed '/^$/d' <<<"$lines" | sed "${cap}q")"
+  printf '%s\n' "$lines"; shown="$(grep -c . <<<"$lines")"
+  [ "$shown" -ge "$total" ] || echo "$shown of $total matches shown, $((total - shown)) left out"
+}
 need_file() { [ -s "$1" ] || { echo "optivem: file '$1' is missing or empty" >&2; exit 2; }; }
 case "$cmd" in
   body|view) ref_parse "$1"
@@ -162,7 +215,8 @@ case "$cmd" in
     else cat "$errf" >&2; die "could not unlabel $repo#$num"; fi ;;
   open-blockers) ref_parse "$1"
     ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --jq '.[] | select(.state=="open") | .number' ;;
-  search) repo="$1"; shift; q="repo:$repo is:issue"; full=0
+  search) if [ "$1" = --list ]; then shift; search_list "$@"; exit 0; fi
+    repo="$1"; shift; q="repo:$repo is:issue"; full=0
     while [ $# -gt 0 ]; do case "$1" in
       --open) q="$q is:open"; shift ;; --full) full=1; shift ;;
       --label) [ -n "${2:-}" ] || usage; q="$q label:$2"; shift 2 ;;
