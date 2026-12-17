@@ -7,8 +7,10 @@
 #   <ref>        owner/repo#N, an issue URL, or #N / N (the repo of -C, default: the current directory)
 #   -C <dir>     the clone of the current repo; other repos' clones come from workspace.sh (not-before needs one)
 #   --start      implement's start-up (optivem/claude-skills#581), the one mode that writes (it pulls): for every clone at once,
-#                its sync (`sync.sh <clone>`, or the syncCommand setting run inside the clone), its pipeline-Bug list
-#                (`pipeline-bugs.sh -C <clone> --red`: the open pipeline Bugs and the untracked red pipelines, #784) and its ready queue (`board.sh -C <clone> list ready --json`), all in
+#                its sync (`sync.sh <clone>`, or the syncCommand setting run inside the clone) and its ready queue
+#                (`board.sh -C <clone> list ready --json`), and one pipeline-Bug list for every clone and every scope.json
+#                repo (`pipeline-bugs.sh --scope-default --red -C <clone>...`: the open pipeline Bugs and the untracked red
+#                pipelines, #784, the same list as /optivem:fix-pipelines, #826; its line has "clone":"*"), all in
 #                parallel; --no-lists: the syncs only (a run with refs or --label). Each finished step appends one line
 #                {"clone","step":"sync"|"pipelines"|"board","rc":N,"out":"<its output>"} to the result file (its first
 #                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is sync.sh's: aborted, never resolved, that clone's
@@ -16,7 +18,8 @@
 #                A stale plugin copy stops it first (optivem/claude-skills#707): `version.sh --check` runs before anything
 #                else and, on exit 3, its line is printed and written to the result file as {"step":"stale","rc":3,"out"}
 #                then {"step":"end"}; nothing is synced and it exits 3 (a --wait then exits 1).
-#   --wait       block until that clone's steps are in the result file (or the end line), print its lines; exit 0 its
+#   --wait       block until that clone's steps (the "*" pipelines line counts for every clone) are in the result file
+#                (or the end line), print its lines; exit 0 its
 #                sync passed (its lane can start while the other clones are still syncing), 1 it failed or is missing
 # Prints one JSON line per ticket:
 #   {"ref","title","state","assignees":[...],"labels":[...],"type":"" when none (the native issue type),
@@ -117,14 +120,16 @@ if [ "${1:-}" = --start ]; then
   fi
   rmdir "$f.lock" 2>/dev/null || true
   jq -nc --argjson l "$lists" '{step: "start", lists: $l}' > "$f" || die "can't write $f"
-  pids=()
+  pids=() pargs=()
   for c in "$@"; do
     step "$f" "$c" sync do_sync "$c" & pids+=("$!")
     if $lists; then
-      step "$f" "$c" pipelines bash "$pbugs_sh" -C "$c" --red &
+      pargs+=(-C "$c")
       step "$f" "$c" board bash "$board_sh" -C "$c" list ready --json &
     fi
   done
+  # One red-pipeline list for the clones and every scope.json repo (optivem/claude-skills#826), as fix-pipelines reads it.
+  ! $lists || step "$f" "*" pipelines bash "$pbugs_sh" --scope-default --red "${pargs[@]}" &
   bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done
   wait; append "$f" '{"step":"end"}'
   exit "$bad"
@@ -135,10 +140,10 @@ if [ "${1:-}" = --wait ]; then
   while :; do
     # done: the end line, or this clone's sync line plus (unless the run has --no-lists) both of its list lines
     if [ -f "$f" ] && st="$(jq -rs --arg c "$c" '(map(select(.step == "start"))[0].lists // true) as $l
-        | (map(select(.clone == $c)) | map(.step)) as $s
+        | (map(select(.clone == $c or (.clone == "*" and .step == "pipelines"))) | map(.step)) as $s
         | if any(.[]; .step == "end") or (($s | index("sync")) and (($l | not) or (($s | index("pipelines")) and ($s | index("board")))))
           then "done" else "wait" end' "$f" 2>/dev/null)" && [ "$st" = done ]; then
-      jq -c --arg c "$c" 'select(.clone == $c)' "$f"
+      jq -c --arg c "$c" 'select(.clone == $c or (.clone == "*" and .step == "pipelines"))' "$f"
       rc="$(jq -rs --arg c "$c" 'map(select(.clone == $c and .step == "sync"))[0].rc // "none"' "$f")"
       [ "$rc" = 0 ] && exit 0
       exit 1

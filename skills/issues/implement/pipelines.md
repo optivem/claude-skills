@@ -6,18 +6,19 @@
 
 Log this step in the run log ([tracking.md](tracking.md) → **Run log**): `run-log.sh ... start pipelines` before, `end pipelines "<N red, the repos not read>"` after.
 
-The start-up already ran `pipeline-bugs.sh -C <clone> --red` per repo (`prework.sh --start`): read its lines from the start-up file, never call it again. One issue-list call, one monitor-run call and one runs call per repo, no log download. Lines:
+The start-up already ran `pipeline-bugs.sh --scope-default --red -C <clone>...` once for every clone and every scope.json repo (`prework.sh --start`, its line `"clone":"*"`; the same list `/optivem:fix-pipelines` reads, so the two agree on what is red, optivem/claude-skills#826): read its lines from the start-up file, never call it again. One issue-list call, one monitor-run call and one runs call per repo, no log download. Lines:
 
 - `<owner/repo>#<N> Pipeline red: <workflow>`: an open pipeline Bug (filed by the repo's pipeline-bug caller, `.github/workflows/pipeline-bug.yml`).
 - `red <owner/repo> untracked <workflow name><TAB><run url>`: a red pipeline no open Bug names, read as the dashboard reads it (`pipeline-runs.sh`, optivem/claude-skills#791).
 - `monitor <owner/repo> failed|unreadable ...` (optivem/claude-skills#618): the caller itself is broken, so an empty list there proves nothing.
+- `missing <owner/repo> no clone at <path>`: a scope.json repo with no clone (read by name on main): never counted as green.
 - Exit 1: a repo could not be read: never counted as green.
 
 A repo without the caller: step 0's `warn pipeline-bug` line says so, with `/optivem:setup` as the fix.
 
 ## Red trunk gate
 
-In every mode that runs this step (no arguments, `--repo`, `--workspace`, a scope.json scope, `--loop`): **any** Bug, `red`, `monitor` or unread-repo line means trunk is red. Then stop here, before the pre-work checks, the tracking issue and any lane, and hand back at once ([end-of-run.md](end-of-run.md) → **Hand back**, only the items that apply):
+In every mode that runs this step (no arguments, `--repo`, `--workspace`, a scope.json scope, `--loop`), and always over every scope.json repo too, whatever the run's scope (the exception to the **Scope** default, optivem/claude-skills#826): **any** Bug, `red`, `monitor`, `missing` or unread-repo line means trunk is red. Then stop here, before the pre-work checks, the tracking issue and any lane, and hand back at once ([end-of-run.md](end-of-run.md) → **Hand back**, only the items that apply):
 
 - Verdict: *Trunk red: N pipelines in M repos; no new work until they are green.*
 - **Needs your attention**: one line per red pipeline (`<owner/repo>`: `<workflow>`, the Bug ref or *no Bug yet* with the run link), per `monitor` line (with `/optivem:setup`), per unread repo.

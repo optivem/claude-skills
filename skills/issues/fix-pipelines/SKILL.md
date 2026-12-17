@@ -10,17 +10,18 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## Scope
 
-**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**): no flag, the current repo, or the repos of its own scope.json when it has one (optivem/claude-skills#810, #833); `--scope`, the scope.json repos; `--repo <name>` (repeatable), those repos; `--workspace`, every repo. **Pull first** as that file says, each clone with `sync.sh <clone>`.
+**Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**), with one exception to its default (optivem/claude-skills#826): no flag (or `--scope`) checks every scope.json repo plus the current repo, because a red-pipeline check that covers one repo gives a false green; `--repo <name>` (repeatable) narrows it to those repos; `--workspace` widens it to every repo. **Pull first** as that file says, each clone with `sync.sh <clone>`.
 
 - **`--run <run-id|url>`** (moved here from `/optivem:board`, optivem/claude-skills#807): only that pipeline run, read-only, in the shared run-report format (optivem/claude-skills#467): `bash "$S/run-report.sh" <owner/repo> <run-id>` (the repo from the URL, else the scope's first repo) prints it ready to show: the run link, the tested commit with the ticket refs it names, the state, start, last activity (or end) and elapsed time, the tokens of the implement run behind the commit when there was one, and the jobs grouped by status in one table (✅ success, ⏳ in progress with their start window or queued, ❌ failed). A red run prints only its failed jobs with the first real error, no table. Show its output as it is and stop; skip the steps below, and file and fix nothing. Any other skill that reports a single pipeline run uses this script, not its own format.
 
 ## 1. List
 
-`bash "$S/pipeline-bugs.sh" -C <clone dir>... --red --empty-note` (one issue-list call, one monitor-run call and one runs call per repo; no log download):
+No flag or `--scope`: `bash "$S/pipeline-bugs.sh" --scope-default -C <current clone> --red --empty-note` (the script reads scope.json itself through `scope.sh`; the same list `/optivem:implement`'s red trunk gate reads). `--repo`: `bash "$S/pipeline-bugs.sh" -C <clone dir>... --red --empty-note`, a clone per named repo; `--workspace`: the same with every workspace clone, plus `--scope-default`. One issue-list call, one monitor-run call and one runs call per repo; no log download. Lines:
 
 - `<owner/repo>#<N> Pipeline red: <workflow>`: an open pipeline Bug, filed by the repo's pipeline-bug caller (`.github/workflows/pipeline-bug.yml`) or by this skill (step 2), oldest first. The caller comments on a repeat and closes a Bug it filed (its `<!-- pipeline-bug state=` marker) on a green run; it never closes a Bug this skill filed, so step 3.4 closes every Bug that is still open on its green check (optivem/claude-skills#822).
 - `red <owner/repo> untracked <workflow name><TAB><run url>`: a red pipeline no open Bug names (the caller missed it), read as the dashboard reads it (`pipeline-runs.sh`: a tag-push pipeline on its tag run, optivem/claude-skills#791).
 - `monitor <owner/repo> failed|unreadable ...`: the caller itself is broken, so an empty list there proves nothing: under **Needs your attention** with the run link, the repo never counted as green, and `/optivem:setup` as the fix.
+- `missing <owner/repo> no clone at <path>`: a scope.json repo with no clone, read by name (on main, so its tag-push pipelines are not told apart): under **Needs your attention** with the clone as the fix, never counted as green.
 - `nothing to fix: ...`: print that line (with any `monitor` line) as the whole report and stop.
 - Exit 1: a repo could not be read: under **Needs your attention**, never counted as green; go on with the others.
 

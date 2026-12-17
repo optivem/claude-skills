@@ -271,7 +271,7 @@ cat > "$tmp/bin/stub-sync.sh" <<'SH'
 #!/usr/bin/env bash
 case "$1" in *slow) sleep 3; echo "slow: up to date" ;; *bad) echo "bad: rebase conflict, aborted" >&2; exit 1 ;; *) echo "${1##*/}: up to date" ;; esac
 SH
-printf '#!/usr/bin/env bash\necho "o/r#7 Pipeline red: ci"\n' > "$tmp/bin/stub-pbugs.sh"
+printf '#!/usr/bin/env bash\necho "o/r#7 Pipeline red: ci"\necho "args: $*"\n' > "$tmp/bin/stub-pbugs.sh"
 printf '#!/usr/bin/env bash\necho "{\\"number\\":1,\\"workable\\":true}"\n' > "$tmp/bin/stub-board.sh"
 printf '#!/usr/bin/env bash\n[ "${1:-}" = --check ] || exit 1\nif [ -f "%s/stale" ]; then echo "optivem plugin 1.0.0 is loaded (2.0.0 installed): a newer version is out"; exit 3; fi\n' "$tmp/st" > "$tmp/bin/stub-version.sh"
 export OPTIVEM_VERSION_SH="$tmp/bin/stub-version.sh"
@@ -283,8 +283,8 @@ ok "--wait: the fast clone is ready (exit $rc) before the slow one has synced" "
   && ! jq -e --arg c "$tmp/st/slow" 'select(.clone == $c and .step == "sync")' "$res" >/dev/null; echo $?)"
 wait "$spid"; rc=$?
 ok "--start: exit 1 when one sync failed" "$([ "$rc" -eq 1 ]; echo $?)"
-ok "--start: 3 steps per clone, a start and an end line" "$([ "$(grep -c . "$res")" -eq 11 ] && head -1 "$res" | grep -q '"lists":true' && tail -1 "$res" | grep -q '"end"'; echo $?)"
-ok "--start: the lists are recorded" "$(jq -e --arg c "$tmp/st/slow" 'select(.clone == $c and .step == "pipelines") | .out | test("Pipeline red")' "$res" >/dev/null \
+ok "--start: sync and board per clone, one pipelines line, a start and an end line" "$([ "$(grep -c . "$res")" -eq 9 ] && head -1 "$res" | grep -q '"lists":true' && tail -1 "$res" | grep -q '"end"'; echo $?)"
+ok "--start: the lists are recorded, one pipelines list for every clone and scope.json (#826)" "$(jq -e --arg c "$tmp/st/slow" 'select(.clone == "*" and .step == "pipelines") | .out | (test("Pipeline red") and test("args: --scope-default --red -C .*fast -C .*slow -C .*bad"))' "$res" >/dev/null \
   && jq -e --arg c "$tmp/st/slow" 'select(.clone == $c and .step == "board") | .rc == 0' "$res" >/dev/null; echo $?)"
 w="$(bash "$scripts/prework.sh" --wait "$res" "$tmp/st/bad")"; rc=$?
 ok "--wait: a failed sync is exit 1 with its line" "$([ "$rc" -eq 1 ] && grep -q 'rebase conflict' <<<"$w"; echo $?)"
