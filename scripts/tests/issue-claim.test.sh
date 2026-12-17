@@ -132,6 +132,40 @@ ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
 case="bot issue without the marker, assigned by the bot"; pbug 'github-actions[bot]'; echo 'no marker' > "$STUB_DIR/body"; run --run r1
 ok "exit 4: not a pipeline Bug (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
 
+# claim --verify (optivem/claude-skills#832): the re-check right before a ticket's work starts, read-only.
+verify() { out="$(bash "$scripts/issue.sh" claim o/r#1 --verify "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
+case="verify: two runs race for one ticket"; reset
+( bash "$scripts/issue.sh" claim o/r#1 --run a >/dev/null 2>&1 ) &
+( bash "$scripts/issue.sh" claim o/r#1 --run b >/dev/null 2>&1 ) &
+wait
+verify --run a; rca=$rc; verify --run b; rcb=$rc
+rcs="$(printf '%s\n' "$rca" "$rcb" | sort | tr '\n' ' ')"
+ok "only one run may start it (verify exit codes: $rcs)" "$([ "$rcs" = "0 4 " ]; echo $?)"
+case="verify: this run holds it"; reset; run --run r1; verify --run r1
+ok "exit 0, holds (got $rc: $out $err)" "$([ "$rc" = 0 ] && [ "$out" = "holds o/r#1 (run r1)" ]; echo $?)"
+calls_before="$(grep -c . "$STUB_DIR/calls")"; verify --run r1
+ok "read-only: no POST or DELETE" "$(! tail -n +"$((calls_before + 1))" "$STUB_DIR/calls" | grep -q -- "-X\|-f "; echo $?)"
+case="verify: another session claimed it first"; reset
+echo '[{"id":5,"user":{"login":"other"},"body":"optivem-claim: run rX","created_at":"2026-01-01T00:00:00Z"}]' > "$STUB_DIR/comments"
+echo '["other"]' > "$STUB_DIR/assignees"; verify --run r1
+ok "exit 4, claimed by who at when (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by other (run rX) at 2026-01-01T00:00:00Z"* ]]; echo $?)"
+case="verify: another person assigned after the claim"; reset; run --run r1; echo '["me","other"]' > "$STUB_DIR/assignees"; verify --run r1
+ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by other"* ]]; echo $?)"
+case="verify: a later In run marker of another run"; reset; run --run o/home#9
+jq -c '. + [{id: 900, user: {login: "me"}, body: "In run o/home#8", created_at: "2999-01-01T00:00:00Z"}]' "$STUB_DIR/comments" > "$tmp/c" && mv "$tmp/c" "$STUB_DIR/comments"
+verify --run o/home#9; ok "exit 4, names the other run (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by run o/home#8 at 2999-01-01T00:00:00Z"* ]]; echo $?)"
+case="verify: this run's own In run marker"; reset; run --run o/home#9
+jq -c '. + [{id: 900, user: {login: "me"}, body: "In run o/home#9", created_at: "2999-01-01T00:00:00Z"}]' "$STUB_DIR/comments" > "$tmp/c" && mv "$tmp/c" "$STUB_DIR/comments"
+verify --run o/home#9; ok "exit 0 (got $rc: $err)" "$rc"
+case="verify: never claimed"; reset; verify --run r1; ok "exit 4 (got $rc)" "$([ "$rc" = 4 ] && [[ "$err" == *"no live claim by run r1"* ]]; echo $?)"
+case="verify: another session's uncommitted diff names it"; reset; run --run r1
+git init -q "$tmp/clone" && git -C "$tmp/clone" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+echo "work on o/r#1" > "$tmp/clone/notes.md"; git -C "$tmp/clone" -c core.autocrlf=false add notes.md
+verify --run r1 -C "$tmp/clone"; ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another session at "* ]]; echo $?)"
+rm -f "$tmp/clone/notes.md"; git -C "$tmp/clone" rm -q --cached notes.md
+verify --run r1 -C "$tmp/clone"; ok "clean clone: exit 0 (got $rc: $err)" "$rc"
+case="verify: no run id"; reset; OPTIVEM_RUN_ID="" verify; ok "exit 2 (got $rc)" "$([ "$rc" = 2 ]; echo $?)"
+
 case="bad flag"; reset; run --nope; ok "exit 2 (got $rc)" "$([ "$rc" = 2 ]; echo $?)"
 
 printf 'issue-claim: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
