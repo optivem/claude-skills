@@ -24,7 +24,9 @@
 #   15 tickets a lane whose tickets are all done collapses to one row (`<lane>: N done`)
 #   FYI: <tokens> tokens so far, ~<per ticket> per ticket[ (budget ~<budget>)].[ Tracking: <ref>]
 # Time left, per lane (optivem/claude-skills#651): each queued or running ticket's estimate (the mean elapsed time of
-# the finished tickets of its size, else the size's estimate; a running one less its elapsed time, at least 0) summed
+# the finished tickets of its size, else the size's estimate calibrated by the run's measured durations: times the
+# measured / estimated ratio of all finished tickets, kept between 0.1 and 3, optivem/claude-skills#828; the size
+# estimates are --estimates <small>,<medium>,<big> minutes, default 10,30,90; a running one less its elapsed time, at least 0) summed
 # over the lane; per batch the longest lane; the batches summed; plus the run's tail (final pass, version bump, push:
 # --tail <minutes>, the progressTailMinutes setting, default 15). A ticket's elapsed time starts at its own start, or at
 # the end of the ticket before it in its lane when that is later (a lane's start stamped on all its tickets). Pace: stalled when a ticket runs and nothing was updated for longer than
@@ -53,7 +55,7 @@
 # Exit codes: 0 ok, 1 the state file is malformed, 2 bad arguments.
 set -euo pipefail
 usage() { sed -n '4,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-f="" now="$(date +%s)" summary=0 workers=0 source="state file" tracking="" budget="" tail=15
+f="" now="$(date +%s)" summary=0 workers=0 estimates="10,30,90" source="state file" tracking="" budget="" tail=15
 counts=0 c_skip="" c_already="" c_split="" c_qleft=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -65,6 +67,7 @@ while [ $# -gt 0 ]; do
     --now) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; now="$2"; shift 2 ;;
     --summary) summary=1; shift ;;
     --workers) workers=1; shift ;;
+    --estimates) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+,[0-9]+,[0-9]+$ ]] || usage; estimates="$2"; shift 2 ;;
     --source) [ $# -ge 2 ] && [ -n "$2" ] || usage; source="$2"; shift 2 ;;
     --tracking) [ $# -ge 2 ] && [ -n "$2" ] || usage; tracking="$2"; shift 2 ;;
     --budget) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; budget="$2"; shift 2 ;;
@@ -100,7 +103,7 @@ if [ "$counts" -eq 1 ]; then
   echo "Status: $line"
   exit 0
 fi
-tr -d '\r' <"$f" | awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
+tr -d '\r' <"$f" | awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
 function dur(s) { s = int(s); if (s < 0) s = 0; return s >= 3600 ? int(s / 3600) "h " int((s % 3600) / 60) "m" : int(s / 60) "m" }
 function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
 /^#/ || /^[ \t]*$/ { next }
@@ -111,7 +114,8 @@ function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
   wt[n] = $12; t0s[n] = ($7 ~ /^[0-9]+$/) ? $7 + 0 : ""; t1s[n] = ($8 ~ /^[0-9]+$/) ? $8 + 0 : ""
   bat[n] = ($11 ~ /^[0-9]+$/) ? $11 + 0 : (n == 1 ? 1 : bat[n - 1])
   tok[n] = $9; sz[n] = ($5 == "big" || $5 == "medium") ? $5 : "small"
-  est = (sz[n] == "big" ? 90 : sz[n] == "medium" ? 30 : 10) * 60; esec[n] = est
+  if (!esz["small"]) { split(estimates, ev, ","); esz["small"] = ev[1] * 60; esz["medium"] = ev[2] * 60; esz["big"] = ev[3] * 60 }
+  est = esz[sz[n]]; esec[n] = est
   # A start or end that is not a number (empty, `-`) is unset, never epoch 0 (optivem/claude-skills#758).
   t0 = ($7 ~ /^[0-9]+$/) ? $7 : ""; t1 = ($8 ~ /^[0-9]+$/) ? $8 : ""
   # A ticket starts at its own start, or when the ticket before it in its lane ended, whichever is later.
@@ -133,7 +137,8 @@ function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
   if (st[n] != "done" && st[n] != "committed" && st[n] != "rerun") notdone[lane[n]] = 1
   cnt[lane[n]]++
 }
-function estof(i) { return szn[sz[i]] > 0 ? szfin[sz[i]] / szn[sz[i]] : esec[i] }
+function ratio(   r) { if (finest <= 0) return 1; r = fin / finest; return r < 0.1 ? 0.1 : r > 3 ? 3 : r }
+function estof(i) { return szn[sz[i]] > 0 ? szfin[sz[i]] / szn[sz[i]] : esec[i] * ratio() }
 function short(r, home) { return (substr(r, 1, index(r, "#") - 1) == home) ? substr(r, index(r, "#")) : r }
 function workertable(   i, j, l, nl, ln, home, s, tk, mo, msee, scnt, e, fs, fe, open, run, rv, fin, blk, stk, w, k2, z, el, stat, seen, order, lbat, openb) {
   print "| Worker (lane) | Model | Tickets | Size | Estimate | Elapsed | Status |"
@@ -208,7 +213,7 @@ END {
   else {
     print "Now"
     for (i = 1; i <= n; i++) if (st[i] == "running")
-      printf "- %s %s (lane: %s, %s), running %s of ~%s\n", ref[i], title[i], lane[i], model[i], el[i] == "" ? "0m" : dur(el[i]), dur(esec[i])
+      printf "- %s %s (lane: %s, %s), running %s of ~%s\n", ref[i], title[i], lane[i], model[i], el[i] == "" ? "0m" : dur(el[i]), dur(estof(i))
   }
   print ""
   print "| Lane | Ticket | Title | Status | Elapsed | Tokens | Commit |"

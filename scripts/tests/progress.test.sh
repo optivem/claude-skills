@@ -156,7 +156,7 @@ check "rerun rows are finished for the Verdict" '[ "$out" = "Progress · Verdict
   row "fin" o/r#8 "Eight" sonnet small done 1000 1300 - z 1; } >"$tmp/w1"
 out="$(bash "$scripts/progress.sh" "$tmp/w1" --workers --now 1700)"
 check "workers: header" 'head -1 <<<"$out" | grep -qx "| Worker (lane) | Model | Tickets | Size | Estimate | Elapsed | Status |"'
-check "workers: a running lane, sizes counted, estimate from the measured means" 'grep -qx "| docs | sonnet | o/r#1, o/r#2 | 1 small, 1 medium | ~35m | 11m | running |" <<<"$out"'
+check "workers: a running lane, sizes counted, estimate from the measured means" 'grep -qx "| docs | sonnet | o/r#1, o/r#2 | 1 small, 1 medium | ~11m | 11m | running |" <<<"$out"'
 check "workers: a lane in review" 'grep -qx "| code | opus | o/r#3 | 1 big | ~8m | 8m | reviewing |" <<<"$out"'
 check "workers: a later wave waits for the earlier batch open tickets" 'grep -qx "| later | sonnet | o/r#4 | 1 small | ~5m |  | waiting (after #2) |" <<<"$out"'
 check "workers: the wait field names the blocker" 'grep -qx "| later2 | sonnet | o/r#5 | 1 small | ~5m |  | waiting (after o/r#3 review) |" <<<"$out"'
@@ -167,5 +167,23 @@ out="$(bash "$scripts/progress.sh" "$tmp/empty" --workers)"
 check "workers: no tickets" '[ "$out" = "Progress · Workers: no run in progress" ]'
 grep -qF 'progress.sh" <state file> --workers' "$skills/implement/SKILL.md" && grep -qF 'progress.sh" <state file> --workers' "$skills/implement/work.md"
 check "implement SKILL.md and work.md name the workers table" '[ $? -eq 0 ]'
+
+# Calibrated estimates (optivem/claude-skills#828): a size with no finished ticket of its own takes its estimate times
+# the run's measured / estimated ratio (here 2m of 10m: 0.2), kept between 0.1 and 3; --estimates sets the sizes.
+{ row "a" o/r#1 "One" sonnet small done 1000 1120 - x1
+  row "b" o/r#2 "Two" sonnet big queued "" "" - ""
+  row "c" o/r#3 "Three" sonnet medium running 1100 "" - ""; } >"$tmp/cal"
+out="$(bash "$scripts/progress.sh" "$tmp/cal" --now 1160 --tail 0)"
+check "calibration: a big ticket at 0.2 of 90m (18m), the longest lane" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 1 of 3 done (33%), ~18m left, on pace"'
+check "calibration: the Now line shows the calibrated estimate (6m of 30m)" 'grep -qx -- "- o/r#3 Three (lane: c, sonnet), running 1m of ~6m" <<<"$out"'
+sed 's/\t1120\t/\t1001\t/' "$tmp/cal" >"$tmp/cal2"
+out="$(bash "$scripts/progress.sh" "$tmp/cal2" --now 1160 --tail 0 --summary)"
+check "calibration: the ratio is kept at 0.1 or more (big: 9m)" '[ "$out" = "Progress · Verdict: running, 1 of 3 done (33%), ~9m left, on pace" ]'
+out="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5 --tail 0 --estimates 5,15,45 --summary)"
+check "--estimates: the size estimates in minutes (5m + 45m)" '[ "$out" = "Progress · Verdict: running, 0 of 3 done (0%), ~50m left, on pace" ]'
+bash "$scripts/progress.sh" "$tmp/s2" --estimates 5,15 >/dev/null 2>&1
+check "bad --estimates: exit 2" '[ $? -eq 2 ]'
+grep -q "Speed-up check" "$skills/implement/SKILL.md" && grep -q "plain second clone" "$skills/implement/work.md"
+check "implement names the speed-up check and the second clone (optivem/claude-skills#828)" '[ $? -eq 0 ]'
 
 echo "progress.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
