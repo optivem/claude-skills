@@ -61,7 +61,13 @@ jq -r "$jqf" <<'JSON'
 JSON
 SH
 chmod +x "$tmp/bin/gh"
-export PATH="$tmp/bin:$PATH" STUB_DIR="$tmp"
+# scope.sh stubbed (optivem/claude-skills#826): $STUB_SCOPE's text when set, else no scope.json (the current repo only).
+cat > "$tmp/bin/stub-scope.sh" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_DIR/scope.log"
+if [ -n "${STUB_SCOPE:-}" ]; then printf '%s\n' "$STUB_SCOPE"; else echo "scope current 1"; echo "o/r ."; fi
+SH
+export PATH="$tmp/bin:$PATH" STUB_DIR="$tmp" OPTIVEM_SCOPE_SH="$tmp/bin/stub-scope.sh"
 
 repo="$tmp/repo"; mkdir -p "$repo/.github/workflows"; git -C "$repo" init -q; git -C "$repo" remote add origin https://github.com/o/r.git
 printf 'name: commit-stage\non: push\n' > "$repo/.github/workflows/commit-stage.yml"
@@ -111,6 +117,15 @@ out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/clean 2>&1)"; rc=$?
 check "without --empty-note none prints nothing" '[ $rc -eq 0 ] && [ -z "$out" ]'
 out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/broken --empty-note 2>&1)"; rc=$?
 check "--empty-note never says nothing to fix when a repo was not read" '[ $rc -eq 1 ] && ! grep -q "nothing to fix" <<<"$out"'
+
+# The coverage line (optivem/claude-skills#826): a check over fewer repos than scope.json lists says so, never a bare green.
+out="$(STUB_SCOPE="$(printf 'scope scope.json 3 /w/home/scope.json\no/clean /w/clean\no/a /w/a\nmissing o/b /w/b')" \
+  bash "$src/scripts/pipeline-bugs.sh" --repo o/clean --empty-note 2>&1)"; rc=$?
+check "--empty-note over 1 of 3 scope.json repos: nothing to fix, then the coverage line" '[ $rc -eq 0 ] && [ "$out" = "$(printf "nothing to fix: no open pipeline Bug in o/clean\ncoverage checked 1 of 3 scope.json repos; not checked: o/a, o/b")" ]'
+out="$(STUB_SCOPE="$(printf 'scope scope.json 1 /w/home/scope.json\no/clean /w/clean')" bash "$src/scripts/pipeline-bugs.sh" --repo o/clean --empty-note 2>&1)"
+check "--empty-note over every scope.json repo: no coverage line" '[ "$out" = "nothing to fix: no open pipeline Bug in o/clean" ]'
+out="$(STUB_SCOPE="$(printf 'scope scope.json 2 /w/home/scope.json\no/clean /w/clean\no/a /w/a')" bash "$src/scripts/pipeline-bugs.sh" --repo o/clean 2>&1)"
+check "without --empty-note: no coverage line" '! grep -q "^coverage" <<<"$out"'
 
 out="$(bash "$src/scripts/pipeline-bugs.sh" --bogus 2>&1)"; rc=$?; export rc
 check "bad argument exits 2" '[ $rc -eq 2 ]'

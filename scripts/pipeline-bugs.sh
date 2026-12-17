@@ -14,7 +14,10 @@
 #                     not listed in scope.json is still checked. A scope.json repo with no clone is read by name (on main)
 #                     and prints `missing <owner/repo> no clone at <path>`, and the exit is 1: never counted as green.
 #   --empty-note      when no repo has an open pipeline Bug (and every repo was read), print one line
-#                     `nothing to fix: no open pipeline Bug in <repos>` (`/optivem:implement --pipelines`, #695)
+#                     `nothing to fix: no open pipeline Bug in <repos>` (`/optivem:implement --pipelines`, #695); and
+#                     when the repos checked are fewer than scope.json lists (e.g. a --repo run), one last line
+#                     `coverage checked <K> of <M> scope.json repos; not checked: <repos>`, so an empty list never reads
+#                     as green for the repos left out (optivem/claude-skills#826)
 #   --red             also find the red pipelines no open pipeline Bug names (the watcher missed them, the red trunk
 #                     gate, optivem/claude-skills#784): each active pipeline's latest completed run (pipeline-runs.sh:
 #                     on the default branch, a tag-push pipeline on any ref); a failure, timed_out, startup_failure or
@@ -34,7 +37,7 @@
 # stderr or `monitor ... unreadable` line names it and the cause), 2 bad arguments.
 set -uo pipefail
 
-usage() { sed -n '8,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 slug_of() { # <dir>: owner/repo of its github origin
   git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##'
@@ -59,14 +62,16 @@ if [ ${#repos[@]} -eq 0 ]; then
   repos=("$s"); paths=(".")
 fi
 
-rc=0 found=0 nomiss=()
+rc=0 found=0 nomiss=() scope=""
 # The scope.json repos (optivem/claude-skills#826): read through scope.sh, never from a flag the caller has to remember.
-if $sdef; then
+if $sdef || $note; then
   sdir=""; for p in "${paths[@]}"; do [ -n "$p" ] && { sdir="$p"; break; }; done
   if ! scope="$(bash "$scope_sh" -C "${sdir:-.}" --scope --missing 2>/dev/null | tr -d '\r')"; then
-    echo "optivem: could not read the scope.json repos (scope.sh); only the given repos are checked" >&2; rc=1; scope=""
+    $sdef && { echo "optivem: could not read the scope.json repos (scope.sh); only the given repos are checked" >&2; rc=1; }
+    scope=""
   fi
-  if [ "$(head -n1 <<<"$scope" | awk '{print $2}')" = scope.json ]; then
+  [ "$(head -n1 <<<"$scope" | awk '{print $2}')" = scope.json ] || scope=""
+  if $sdef && [ -n "$scope" ]; then
     while read -r a rest; do
       [ -n "$a" ] || continue
       if [ "$a" = missing ]; then s="${rest%% *}" p="" miss="${rest#* }"; else s="$a" p="$rest" miss=""; fi
@@ -125,5 +130,16 @@ for i in "${!repos[@]}"; do
 done
 if $note && [ "$found" -eq 0 ] && [ "$rc" -eq 0 ]; then
   echo "nothing to fix: no open pipeline Bug in $(IFS=,; echo "${repos[*]}" | sed 's/,/, /g')"
+fi
+if $note && [ -n "$scope" ]; then
+  m=0 k=0 left=()
+  while read -r a rest; do
+    [ -n "$a" ] || continue
+    [ "$a" = missing ] && a="${rest%% *}"
+    m=$((m + 1)) hit=false
+    for x in "${repos[@]}"; do [ "$x" = "$a" ] && hit=true; done
+    if $hit; then k=$((k + 1)); else left+=("$a"); fi
+  done < <(tail -n +2 <<<"$scope")
+  [ "$k" -ge "$m" ] || echo "coverage checked $k of $m scope.json repos; not checked: $(IFS=,; echo "${left[*]}" | sed 's/,/, /g')"
 fi
 exit "$rc"

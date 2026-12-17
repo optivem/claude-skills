@@ -22,7 +22,8 @@ No flag or `--scope`: `bash "$S/pipeline-bugs.sh" --scope-default -C <current cl
 - `red <owner/repo> untracked <workflow name><TAB><run url>`: a red pipeline no open Bug names (the caller missed it), read as the dashboard reads it (`pipeline-runs.sh`: a tag-push pipeline on its tag run, optivem/claude-skills#791).
 - `monitor <owner/repo> failed|unreadable ...`: the caller itself is broken, so an empty list there proves nothing: under **Needs your attention** with the run link, the repo never counted as green, and `/optivem:setup` as the fix.
 - `missing <owner/repo> no clone at <path>`: a scope.json repo with no clone, read by name (on main, so its tag-push pipelines are not told apart): under **Needs your attention** with the clone as the fix, never counted as green.
-- `nothing to fix: ...`: print that line (with any `monitor` line) as the whole report and stop.
+- `coverage checked <K> of <M> scope.json repos; not checked: <repos>` (a `--repo` run, optivem/claude-skills#826): always shown, also under `nothing to fix`, so a narrowed check never reads as green for the repos it left out.
+- `nothing to fix: ...`: print that line (with any `monitor` or `coverage` line) as the whole report and stop.
 - Exit 1: a repo could not be read: under **Needs your attention**, never counted as green; go on with the others.
 
 **Show the list first** (optivem/claude-skills#794): before step 2, show the user every red pipeline as one table, in the order step 3 will fix them (open Bugs oldest first, then the untracked ones as they will be filed): repo, workflow, Bug ref (or *untracked*), run link. Under it, any `monitor` line and any repo that could not be read. Then go on without waiting.
