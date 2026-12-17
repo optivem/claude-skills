@@ -26,6 +26,13 @@
 #                                            (its run handed back or was returned by in-progress.sh --apply) and never
 #                                            wins. A live claim by the same <id> counts as this run's: exit 0.
 #                                            <id>: --run, else OPTIVEM_RUN_ID, else <host>-<pid>-<epoch>
+#        issue.sh claim <ref> --run <id> --verify [-C <clone>]
+#                                            re-check right before the ticket's work starts (optivem/claude-skills#832),
+#                                            read-only: exit 0 `holds <ref> (run <id>)` only when this run's claim holds
+#                                            the ticket live: the earliest live claim comment is <id>'s, no other login is
+#                                            assigned, no later `In run <ref>` comment names another run, and (with -C)
+#                                            `claimed.sh` finds no uncommitted diff in <clone> naming it; else exit 4
+#                                            `claimed by <who> at <time>` (skip it, never stuck)
 #        issue.sh unclaim <ref>              remove the logged-in user from the assignees
 #        issue.sh label <ref> <label>...     add labels
 #        issue.sh unlabel <ref> <label>      remove a label (no error when it is not on the issue)
@@ -53,7 +60,7 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,53p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,60p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 [ $# -ge 2 ] || usage
@@ -65,12 +72,13 @@ ref_parse() {
 # The live claim comments of $repo#$num, oldest first: `<comment id> <login> <run id>` lines. Live: posted after the
 # issue's last `unassigned` event (an earlier claim belongs to a run that handed back or was returned as stale).
 live_claims() {
-  local since
+  local since t="${1:-}" ts=""
+  [ -z "$t" ] || ts=' \(.created_at)'
   since="$(ghs api --paginate "repos/$repo/issues/$num/events" --jq '.[] | select(.event == "unassigned") | .created_at' | sort | tail -n1)" \
     || die "could not read the events of $repo#$num"
   ghs api --paginate "repos/$repo/issues/$num/comments" \
     --jq ".[] | select((.body // \"\") | startswith(\"optivem-claim: run \")) | select(.created_at > \"$since\")
-          | \"\\(.id) \\(.user.login) \\(.body | split(\"\\n\")[0] | ltrimstr(\"optivem-claim: run \"))\"" \
+          | \"\\(.id)$ts \\(.user.login) \\(.body | split(\"\\n\")[0] | ltrimstr(\"optivem-claim: run \"))\"" \
     | sort -n || die "could not read the comments of $repo#$num"
 }
 taken() { echo "optivem: $repo#$num is taken: $1; skip it" >&2; exit 4; }
@@ -95,11 +103,40 @@ own_marker() {
     || die "could not read the comments of $repo#$num"
   [ -n "$last" ] && [ "$last" = "In run $1" ]
 }
+# claim --verify: see the usage above. Read-only; exit 0 when this run's claim holds the ticket, else 4 (taken).
+verify() {
+  local run="$1" clone="$2" login j first cid ct cl cr others marker mt mr loc
+  [ -n "$run" ] || { echo "optivem: claim --verify needs --run <id> (or OPTIVEM_RUN_ID)" >&2; exit 2; }
+  login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
+  first="$(live_claims t | head -n1)" || exit 1
+  [ -n "$first" ] || taken "no live claim by run $run (never claimed, or handed back)"
+  read -r cid ct cl cr <<<"$first"
+  [ "$cr" = "$run" ] || taken "claimed by $cl (run $cr) at $ct"
+  j="$(ghs api "repos/$repo/issues/$num" --jq '[.assignees[].login]')" || die "could not read $repo#$num"
+  others="$(jq -r --arg l "$login" '[.[] | select(. != $l)] | join(", ")' <<<"$j")"
+  [ -z "$others" ] || taken "claimed by $others (assigned) at $ct or later"
+  # The latest `In run <ref>` marker posted after this run's claim and naming another run.
+  marker="$(ghs api --paginate "repos/$repo/issues/$num/comments" \
+    --jq ".[] | select((.body // \"\") | startswith(\"In run \")) | select(.created_at >= \"$ct\") | \"\\(.created_at) \\(.user.login) \\(.body | split(\"\\n\")[0] | ltrimstr(\"In run \"))\"" \
+    | tr -d '\r' | tail -n 1)" || die "could not read the comments of $repo#$num"
+  if [ -n "$marker" ]; then
+    read -r mt _ mr <<<"$marker"
+    [ "$mr" = "$run" ] || taken "claimed by run $mr at $mt"
+  fi
+  if [ -n "$clone" ]; then
+    loc="$(bash "$here/claimed.sh" "$repo#$num" -C "$clone" | tr -d '\r')" || die "could not check $clone for local work on $repo#$num"
+    case "$loc" in taken*) taken "claimed by another session at $(date -u +%Y-%m-%dT%H:%M:%SZ): ${loc#taken }" ;; esac
+  fi
+  echo "holds $repo#$num (run $run)"
+}
 claim() {
-  local run="${OPTIVEM_RUN_ID:-}" login j who inprog st mine first claims
-  while [ $# -gt 0 ]; do case "$1" in --run) [ -n "${2:-}" ] || usage; run="$2"; shift 2 ;; *) usage ;; esac; done
-  [ -n "$run" ] || run="$(hostname 2>/dev/null || echo host)-$$-$(date +%s)"
+  local run="${OPTIVEM_RUN_ID:-}" login j who inprog st mine first claims vf=0 clone=""
+  while [ $# -gt 0 ]; do case "$1" in --run) [ -n "${2:-}" ] || usage; run="$2"; shift 2 ;; --verify) vf=1; shift ;;
+    -C) [ -n "${2:-}" ] || usage; clone="$2"; shift 2 ;; *) usage ;; esac; done
   run="${run//[$'\r\n']/ }"
+  if [ "$vf" = 1 ]; then verify "$run" "$clone"; return; fi
+  [ -z "$clone" ] || usage
+  [ -n "$run" ] || run="$(hostname 2>/dev/null || echo host)-$$-$(date +%s)"
   login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
   j="$(ghs api "${status_api[@]}" "repos/$repo/issues/$num" --jq "$pipeline_bug_jq"'{assignees: [.assignees[].login], status: (.status.name // ""), author: (.user.login // ""), pbug: pipeline_bug}')" || die "could not read $repo#$num"
   who="$(jqr '.assignees | join(", ")' <<<"$j")"
