@@ -145,4 +145,27 @@ check "counts: a rerun row is re-run and still open, not implemented and closed"
 out="$(bash "$scripts/progress.sh" "$tmp/r1" --now 2000 --summary)"
 check "rerun rows are finished for the Verdict" '[ "$out" = "Progress · Verdict: finished, 3 of 3 done (100%)" ]'
 
+# --workers (optivem/claude-skills#827): one row per worker (lane) with model, tickets, size, estimate, elapsed, status.
+{ row "docs" o/r#1 "One" sonnet small done 1000 1600 5000 abc 1
+  row "" o/r#2 "Two" sonnet medium running 1600 "" - ""
+  row "code" o/r#3 "Three" opus big reviewing 1000 1500 - x 1
+  row "later" o/r#4 "Four" sonnet small queued "" "" - "" 2
+  row "later2" o/r#5 "Five" sonnet small queued "" "" - "" 2 "after o/r#3 review"
+  row "st" o/r#6 "Six" sonnet small committed 1000 1100 - y 1
+  row "" o/r#7 "Seven" sonnet small stuck "" "" - ""
+  row "fin" o/r#8 "Eight" sonnet small done 1000 1300 - z 1; } >"$tmp/w1"
+out="$(bash "$scripts/progress.sh" "$tmp/w1" --workers --now 1700)"
+check "workers: header" 'head -1 <<<"$out" | grep -qx "| Worker (lane) | Model | Tickets | Size | Estimate | Elapsed | Status |"'
+check "workers: a running lane, sizes counted, estimate from the measured means" 'grep -qx "| docs | sonnet | o/r#1, o/r#2 | 1 small, 1 medium | ~35m | 11m | running |" <<<"$out"'
+check "workers: a lane in review" 'grep -qx "| code | opus | o/r#3 | 1 big | ~8m | 8m | reviewing |" <<<"$out"'
+check "workers: a later wave waits for the earlier batch open tickets" 'grep -qx "| later | sonnet | o/r#4 | 1 small | ~5m |  | waiting (after #2) |" <<<"$out"'
+check "workers: the wait field names the blocker" 'grep -qx "| later2 | sonnet | o/r#5 | 1 small | ~5m |  | waiting (after o/r#3 review) |" <<<"$out"'
+check "workers: committed N of M with the stuck count" 'grep -qx "| st | sonnet | o/r#6, o/r#7 | 2 small | ~11m | 1m | committed 1 of 2, 1 stuck |" <<<"$out"'
+check "workers: a finished lane is done" 'grep -qx "| fin | sonnet | o/r#8 | 1 small | ~5m | 5m | done |" <<<"$out"'
+check "workers: a reviewing ticket shows in the full table and counts as finished" 'bash "$scripts/progress.sh" "$tmp/w1" --now 1700 | grep -qx "| code | o/r#3 | Three | reviewing | 8m |  | x |"'
+out="$(bash "$scripts/progress.sh" "$tmp/empty" --workers)"
+check "workers: no tickets" '[ "$out" = "Progress · Workers: no run in progress" ]'
+grep -qF 'progress.sh" <state file> --workers' "$skills/implement/SKILL.md" && grep -qF 'progress.sh" <state file> --workers' "$skills/implement/work.md"
+check "implement SKILL.md and work.md name the workers table" '[ $? -eq 0 ]'
+
 echo "progress.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

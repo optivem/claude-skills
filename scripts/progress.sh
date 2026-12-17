@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Renders an implement run's progress report from its state file (optivem/claude-skills#452, #428): the same output in
 # the session (/optivem:progress, implement) and in the run's tracking issue.
-# Usage: progress.sh <state-file> [--now <epoch>] [--summary] [--source <text>] [--tracking <ref>] [--budget <tokens>] [--tail <minutes>]
+# Usage: progress.sh <state-file> [--now <epoch>] [--summary | --workers] [--source <text>] [--tracking <ref>] [--budget <tokens>] [--tail <minutes>]
 #        progress.sh <state-file> --counts [--skipped <list>] [--already-done <list>] [--split-closed <list>] [--queue-left <N>]
 #   The state file has one tab-separated row per ticket, in solve order, lanes grouped (lines starting with # are skipped):
-#     lane  ref  title  model  size  status  start  end  tokens  sha  [batch]
+#     lane  ref  title  model  size  status  start  end  tokens  sha  [batch  [wait]]
 #   lane: empty means the lane of the row above; size: small|medium|big (~10 / ~30 / ~90 min); status: queued|running|
-#   committed|done|rerun|blocked|stuck (committed: its local commit passed the gate and waits only for the clone's push;
+#   reviewing|committed|done|rerun|blocked|stuck (reviewing: its commit is in the review gate, finished for the time
+#   left; committed: its local commit passed the gate and waits only for the clone's push;
 #   finished for the time left; rerun: finished with no fix commit, e.g. only a workflow re-run, so the ticket stays
 #   open, optivem/claude-skills#758); start, end: epoch seconds from `date +%s` (empty or `-` until set: a value that is
 #   not a number counts as unset, never as epoch 0, optivem/claude-skills#758), the ticket's own start;
 #   tokens: a number or `-`; sha: empty until committed; batch (optional, optivem/claude-skills#651): a number, empty
-#   means the batch of the row above (the first row: 1); lanes of one batch run in parallel, batches one after another.
+#   means the batch of the row above (the first row: 1); lanes of one batch run in parallel, batches one after another;
+#   wait (optional, optivem/claude-skills#827): what a queued lane waits for, in words (e.g. `after #136, #138`).
 # Prints, in the Report format (stage prefix `Progress ·`):
 #   Progress · Verdict: running, N of M done (x%), ~<time left> left, <on pace|slower than estimated|stalled>
 #     (nothing queued or running: `Progress · Verdict: finished, N of M done (x%)`)
@@ -28,6 +30,14 @@
 # the end of the ticket before it in its lane when that is later (a lane's start stamped on all its tickets). Pace: stalled when a ticket runs and nothing was updated for longer than
 # 2x the largest estimate among the running tickets; slower than estimated when a running ticket is past its estimate
 # or the finished ones took longer than their estimates together; else on pace.
+# --workers (optivem/claude-skills#827) prints only the workers table, one row per lane (worker) in file order:
+#   | Worker (lane) | Model | Tickets | Size | Estimate | Elapsed | Status |
+#   Model: the lane's models; Tickets: its refs; Size: its sizes counted (`2 small, 1 big`); Estimate: the sum of its
+#   tickets' estimates (the same estimates as the time left); Elapsed: from its first start to its last end, or to now
+#   while open; Status: `running` (a ticket runs), `reviewing` (a commit in review), `done` (all finished), `committed
+#   N of M` (N of its M tickets finished, the rest open or stopped, plus `, K blocked` / `, K stuck`), else `waiting`:
+#   with the wait field, `waiting (<wait>)`; a lane of a later batch with no wait field, `waiting (after <the open
+#   tickets of the earlier batches>)`.
 # --summary prints only the Verdict line: the session shows that line, the tracking issue the full report
 # (optivem/claude-skills#544). An empty state file prints `Progress · Verdict: no run in progress`.
 # --counts (optivem/claude-skills#728): the hand-back's status line, the run's counts in one line, a count of 0 left out:
@@ -43,7 +53,7 @@
 # Exit codes: 0 ok, 1 the state file is malformed, 2 bad arguments.
 set -euo pipefail
 usage() { sed -n '4,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-f="" now="$(date +%s)" summary=0 source="state file" tracking="" budget="" tail=15
+f="" now="$(date +%s)" summary=0 workers=0 source="state file" tracking="" budget="" tail=15
 counts=0 c_skip="" c_already="" c_split="" c_qleft=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -54,6 +64,7 @@ while [ $# -gt 0 ]; do
     --queue-left) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; c_qleft="$2"; shift 2 ;;
     --now) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; now="$2"; shift 2 ;;
     --summary) summary=1; shift ;;
+    --workers) workers=1; shift ;;
     --source) [ $# -ge 2 ] && [ -n "$2" ] || usage; source="$2"; shift 2 ;;
     --tracking) [ $# -ge 2 ] && [ -n "$2" ] || usage; tracking="$2"; shift 2 ;;
     --budget) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; budget="$2"; shift 2 ;;
@@ -73,7 +84,7 @@ if [ "$counts" -eq 1 ]; then
     /^#/ || /^[ \t]*$/ { next }
     NF < 10 { printf "optivem: progress.sh: line %d has %d fields, expected 10 or 11\n", NR, NF > "/dev/stderr"; bad = 1; exit 1 }
     ($2 in skip) { next }
-    $6 == "done" || $6 == "committed" { im++ } $6 == "blocked" { b++ } $6 == "stuck" { s++ } $6 == "queued" || $6 == "running" { q++ }
+    $6 == "done" || $6 == "committed" || $6 == "reviewing" { im++ } $6 == "blocked" { b++ } $6 == "stuck" { s++ } $6 == "queued" || $6 == "running" { q++ }
     $6 == "rerun" { r++ }
     END { if (!bad) print im + 0, b + 0, s + 0, q + 0, r + 0 }')" || exit 1
   [ -n "${impl:-}" ] || exit 1
@@ -89,13 +100,15 @@ if [ "$counts" -eq 1 ]; then
   echo "Status: $line"
   exit 0
 fi
-tr -d '\r' <"$f" | awk -F'\t' -v now="$now" -v summary="$summary" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
+tr -d '\r' <"$f" | awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
 function dur(s) { s = int(s); if (s < 0) s = 0; return s >= 3600 ? int(s / 3600) "h " int((s % 3600) / 60) "m" : int(s / 60) "m" }
 function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
 /^#/ || /^[ \t]*$/ { next }
 {
   if (NF < 10) { printf "optivem: progress.sh: line %d has %d fields, expected 10 or 11\n", NR, NF > "/dev/stderr"; bad = 1; exit 1 }
   n++; lane[n] = ($1 != "" || n == 1) ? $1 : lane[n - 1]; ref[n] = $2; title[n] = $3; model[n] = $4; st[n] = $6; sha[n] = $10
+  if ($6 == "reviewing") { st[n] = "committed"; rev[n] = 1 }
+  wt[n] = $12; t0s[n] = ($7 ~ /^[0-9]+$/) ? $7 + 0 : ""; t1s[n] = ($8 ~ /^[0-9]+$/) ? $8 + 0 : ""
   bat[n] = ($11 ~ /^[0-9]+$/) ? $11 + 0 : (n == 1 ? 1 : bat[n - 1])
   tok[n] = $9; sz[n] = ($5 == "big" || $5 == "medium") ? $5 : "small"
   est = (sz[n] == "big" ? 90 : sz[n] == "medium" ? 30 : 10) * 60; esec[n] = est
@@ -120,8 +133,50 @@ function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
   if (st[n] != "done" && st[n] != "committed" && st[n] != "rerun") notdone[lane[n]] = 1
   cnt[lane[n]]++
 }
+function estof(i) { return szn[sz[i]] > 0 ? szfin[sz[i]] / szn[sz[i]] : esec[i] }
+function short(r, home) { return (substr(r, 1, index(r, "#") - 1) == home) ? substr(r, index(r, "#")) : r }
+function workertable(   i, j, l, nl, ln, home, s, tk, mo, msee, scnt, e, fs, fe, open, run, rv, fin, blk, stk, w, k2, z, el, stat, seen, order, lbat, openb) {
+  print "| Worker (lane) | Model | Tickets | Size | Estimate | Elapsed | Status |"
+  print "|---|---|---|---|---|---|---|"
+  for (i = 1; i <= n; i++) if (!(lane[i] in seen)) { seen[lane[i]] = 1; order[++nl] = lane[i]; lbat[lane[i]] = bat[i] }
+  for (i = 1; i <= n; i++) if (st[i] == "queued" || st[i] == "running") if (openb == "" || bat[i] < openb) openb = bat[i]
+  for (j = 1; j <= nl; j++) {
+    l = order[j]; ln = 0; tk = ""; mo = ""; split("", msee); split("", scnt); e = 0; fs = ""; fe = ""; open = 0
+    run = 0; rv = 0; fin = 0; blk = 0; stk = 0; w = ""; home = ""
+    for (i = 1; i <= n; i++) {
+      if (lane[i] != l) continue
+      ln++; if (home == "") home = substr(ref[i], 1, index(ref[i], "#") - 1)
+      tk = tk (tk == "" ? "" : ", ") ref[i]
+      if (!(model[i] in msee)) { msee[model[i]] = 1; mo = mo (mo == "" ? "" : "/") model[i] }
+      scnt[sz[i]]++; e += estof(i)
+      if (t0s[i] != "" && (fs == "" || t0s[i] < fs)) fs = t0s[i]
+      if (t1s[i] != "" && t1s[i] > fe) fe = t1s[i]
+      if (st[i] == "running") run++
+      if (rev[i]) rv++
+      if (st[i] == "done" || st[i] == "committed" || st[i] == "rerun") fin++
+      if (st[i] == "blocked") blk++
+      if (st[i] == "stuck") stk++
+      if (st[i] == "queued" || st[i] == "running") { open++; if (w == "" && wt[i] != "") w = wt[i] }
+    }
+    s = ""
+    for (k2 = 1; k2 <= 3; k2++) { z = k2 == 1 ? "small" : k2 == 2 ? "medium" : "big"; if (scnt[z] > 0) s = s (s == "" ? "" : ", ") scnt[z] " " z }
+    el = fs == "" ? "" : dur((open > 0 ? now : (fe != "" ? fe : now)) - fs)
+    if (run > 0) stat = "running"
+    else if (rv > 0) stat = "reviewing"
+    else if (fin == ln) stat = "done"
+    else if (fin > 0 || blk + stk > 0) stat = "committed " fin " of " ln (blk > 0 ? ", " blk " blocked" : "") (stk > 0 ? ", " stk " stuck" : "")
+    else {
+      if (w == "" && openb != "" && lbat[l] > openb) {
+        for (i = 1; i <= n; i++) if (bat[i] < lbat[l] && (st[i] == "queued" || st[i] == "running")) w = w (w == "" ? "after " : ", ") short(ref[i], home)
+      }
+      stat = w == "" ? "waiting" : "waiting (" w ")"
+    }
+    printf "| %s | %s | %s | %s | ~%s | %s | %s |\n", l, mo, tk, s, dur(e), el, stat
+  }
+}
 END {
   if (bad) exit 1
+  if (workers) { if (n == 0) print "Progress · Workers: no run in progress"; else workertable(); exit 0 }
   if (n == 0) { print "Progress · Verdict: no run in progress"; exit 0 }
   pct = int(done * 100 / n)
   stalled = running > 0 && last > 0 && now - last > 2 * maxrun
@@ -130,7 +185,7 @@ END {
     # Per lane: the sum of the estimates of its open tickets; per batch: the longest lane; batches add up; then the tail.
     for (i = 1; i <= n; i++) {
       if (st[i] != "queued" && st[i] != "running") continue
-      e = szn[sz[i]] > 0 ? szfin[sz[i]] / szn[sz[i]] : esec[i]
+      e = estof(i)
       if (st[i] == "running" && el[i] != "") { e -= el[i]; if (e < 0) e = 0 }
       lrem[bat[i] SUBSEP lane[i]] += e; hasbat[bat[i]] = 1
     }
@@ -164,7 +219,7 @@ END {
       if (first) printf "| %s: %d done |  |  |  |  |  |  |\n", lane[i], cnt[lane[i]]
       continue
     }
-    printf "| %s | %s | %s | %s | %s | %s | %s |\n", first ? lane[i] : "", ref[i], title[i], st[i], el[i] == "" ? "" : dur(el[i]), tok[i] ~ /^[0-9]+$/ ? k(tok[i]) : "", sha[i]
+    printf "| %s | %s | %s | %s | %s | %s | %s |\n", first ? lane[i] : "", ref[i], title[i], rev[i] ? "reviewing" : st[i], el[i] == "" ? "" : dur(el[i]), tok[i] ~ /^[0-9]+$/ ? k(tok[i]) : "", sha[i]
   }
   print ""
   fyi = "FYI: " k(toks) " tokens so far"
