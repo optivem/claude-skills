@@ -3,7 +3,7 @@
 # named parent's open sub-issues, never the parent itself (it closes when its last sub-issue closes,
 # optivem/claude-skills#708).
 #
-# Usage: expand-parent.sh [-C <clone dir>] [--report] <ref>...
+# Usage: expand-parent.sh [-C <clone dir>] [--report] [--roots] <ref>...
 #   <ref>: owner/repo#N, or #N / N for the clone's repo.
 # Prints the work list, one ref per line, in the order given: a ref that is not a parent (no open sub-issue) comes
 # back unchanged; a parent is replaced by its open sub-issues in sub-issue order, recursively (a sub-issue that is a
@@ -11,6 +11,14 @@
 # once. One GraphQL query per level of the tree, every ref of that level in it (at most 100 sub-issues per parent).
 # --report: first, one line per named parent: `parent <ref>: <its expanded refs, comma-separated>`, so the skill's
 # report can say *<parent> is a parent: worked its sub-issues <refs>*.
+# --roots (optivem/claude-skills#835): then, before the ref lines, the root blockers of the work list: its open
+# blocked-by links outside the list, followed down (one GraphQL query per level) to the ones that wait on no open
+# blocker outside the list, one line each, ranked by how many refs of the list each frees (directly or through a chain),
+# then priority (P0 first, none = P2), then oldest:
+#   root <ref> <kind> frees=<n> <P> <created YYYY-MM-DD> blocks=<freed refs, comma-separated> via=<the blockers between, or -> <title>
+# <kind> is blocker-kind.sh's (queue-wait: Ready or In progress, implement works it first; needs-refining; needs-you),
+# from the root's status, labels and title (one REST read per root). A blocker inside the list is left out (worked in
+# the run anyway).
 #
 # Exit codes: 0 ok, 1 the sub-issues could not be read (nothing printed), 2 bad arguments, 5 as lib.sh (session block).
 set -uo pipefail
@@ -19,11 +27,12 @@ blocked_msg="can't read sub-issues from this session (GitHub GraphQL is blocked)
 . "$here/lib.sh"
 usage() { sed -n '6,7p' "$0" | sed 's/^# //' >&2; exit 2; }
 
-clone="." report=false raws=()
+clone="." report=false roots=false raws=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; clone="$2"; shift 2 ;;
     --report) report=true; shift ;;
+    --roots) roots=true; shift ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) raws+=("$1"); shift ;;
@@ -104,5 +113,66 @@ for i in "${!raws[@]}"; do
   notes+=("parent $ref: $(printf '%s, ' "${mine[@]}" | sed 's/, $//')")
 done
 
+# The root blockers of the work list (--roots): walk the open blocked-by links level by level, the list first.
+root_lines=()
+if $roots; then
+  declare -A inlist=() visited=() edges=()
+  walk=()
+  for l in "${lines[@]}"; do case "$l" in */*#*) inlist[$l]=1; visited[$l]=1; walk+=("$l") ;; esac; done
+  outs=() depth=0
+  while [ ${#walk[@]} -gt 0 ] && [ "$depth" -lt 10 ]; do
+    q="query{" i=0
+    for ref in "${walk[@]}"; do
+      repo="${ref%#*}"
+      q+="i$i:repository(owner:\"${repo%%/*}\",name:\"${repo#*/}\"){issue(number:${ref##*#}){blockedBy(first:50){nodes{number state repository{nameWithOwner}}}}} "
+      i=$((i + 1))
+    done
+    q+="}"
+    out="$(ghs api graphql -f query="$q")" || { echo "expand-parent: could not read the blockers of ${walk[*]}" >&2; exit 1; }
+    rows="$(jqr '.data // {} | to_entries[] | (.key | ltrimstr("i")) as $k | (.value.issue.blockedBy.nodes // [])[]
+      | select(.state == "OPEN") | "\($k)\t\(.repository.nameWithOwner)#\(.number)"' <<<"$out")" \
+      || { echo "expand-parent: could not parse the blockers of ${walk[*]}" >&2; exit 1; }
+    next=()
+    while IFS=$'\t' read -r k b; do
+      [ -n "$b" ] || continue
+      [ -z "${inlist[$b]:-}" ] || continue
+      edges[${walk[$k]}]+="$b "
+      if [ -z "${visited[$b]:-}" ]; then visited[$b]=1; outs+=("$b"); next+=("$b"); fi
+    done <<<"$rows"
+    walk=("${next[@]}")
+    depth=$((depth + 1))
+  done
+  if [ ${#outs[@]} -gt 0 ]; then
+    # Each root's status, labels, title and age: one REST read each.
+    info="[]"
+    for b in "${outs[@]}"; do
+      [ -z "${edges[$b]:-}" ] || continue
+      repo="${b%#*}"
+      one="$(ghs api "${status_api[@]}" "repos/$repo/issues/${b##*#}" \
+        --jq "{ref: \"$b\", status: (.status.name // null), labels: [.labels[]?.name], title, created_at, state}")" \
+        || { echo "expand-parent: could not read the blocker $b" >&2; exit 1; }
+      info="$(jq -c --argjson o "$one" '. + [$o]' <<<"$info")"
+    done
+    graph="$(for x in "${!edges[@]}"; do for b in ${edges[$x]}; do printf '%s\t%s\n' "$x" "$b"; done; done)"
+    list="$(printf '%s\n' "${lines[@]}" | grep '/' || true)"
+    mapfile -t root_lines < <(jqr -n --argjson info "$info" --arg graph "$graph" --arg list "$list" \
+      "$(bash "$here/blocker-kind.sh" jq)"'
+      ([$graph | split("\n")[] | select(length > 0) | split("\t")] | reduce .[] as $e ({}; .[$e[0]] += [$e[1]])) as $adj
+      | def reach($n; $seen): if ($seen | index([$n])) then [] else [$n] + [($adj[$n] // [])[] | reach(.; $seen + [$n])[]] end;
+      [$list | split("\n")[] | select(length > 0)] as $refs
+      | [$refs[] | {s: ., r: (reach(.; []) | .[1:] | unique)}] as $reached
+      | $info[]
+      | . as $root
+      | ([.labels[] | select(test("^P[0-3]$"))] | sort | .[0] // "P2") as $p
+      | [$reached[] | select(.r | index([$root.ref])) | .s] as $freed
+      | ([$reached[] | select(.r | index([$root.ref])) | .r[]] | unique
+         | map(select(. != $root.ref and (reach(.; []) | index([$root.ref])))) ) as $via
+      | {ref, kind: blocker_kind, frees: ($freed | length), p: $p, created: ((.created_at // "") | .[0:10]),
+         blocks: ($freed | join(",")), via: (if ($via | length) > 0 then ($via | join(",")) else "-" end), title}' \
+      | jq -rs 'sort_by(-.frees, .p, .created)[] | "root \(.ref) \(.kind) frees=\(.frees) \(.p) \(.created) blocks=\(.blocks) via=\(.via) \(.title)"' | tr -d '\r')
+  fi
+fi
+
 if $report && [ ${#notes[@]} -gt 0 ]; then printf '%s\n' "${notes[@]}"; fi
+[ ${#root_lines[@]} -eq 0 ] || printf '%s\n' "${root_lines[@]}"
 printf '%s\n' "${lines[@]}"
