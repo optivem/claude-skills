@@ -131,7 +131,11 @@ clone_of() {
 ensure_label() {
   local have
   have="$(ghs api --paginate "repos/$1/labels?per_page=100" --jq '.[].name')" || die "could not list the labels of $1"
-  grep -qixF run <<<"$have" && return 0
+  # Label names are case-insensitive on GitHub: compare lowercased text (the case-insensitive and fixed-string grep flags together abort GNU grep 3.0, optivem/claude-skills#840).
+  local rc=0
+  grep -qxF run <<<"$(tr '[:upper:]' '[:lower:]' <<<"$have")" || rc=$?
+  [ "$rc" -le 1 ] || die "grep failed (exit $rc) while looking for the run label in $1; on Windows update Git for Windows (winget upgrade --id Git.Git)"
+  [ "$rc" -ne 0 ] || return 0
   ghs api -X POST "repos/$1/labels" -f name=run -f color=bfd4f2 \
     -f description="A skill run's ticket: lists the tickets it works; left out of triage, refine and the counts" \
     >/dev/null || die "could not create the run label in $1 (no write access?)"

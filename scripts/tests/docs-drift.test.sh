@@ -46,5 +46,17 @@ for f in "$src"/scripts/*.sh; do
   check "CONTRIBUTING Layout has a row for scripts/$b" 'grep -qF "$b" <<<"$rows"'
 done
 
+# No plugin script or skill combines grep's case-insensitive and fixed-string flags (optivem/claude-skills#840): GNU
+# grep 3.0 of an old Git for Windows aborts (exit 134) on that mix. Compare lowercased text with -xF instead. Flag
+# clusters, separate flags and the long options are all caught; this file is skipped, as it names the pattern.
+mixed="$(cd "$src" && grep -rnE --exclude=docs-drift.test.sh --exclude-dir=.git -I \
+  -e 'grep +([^|;&<>]* )?-[a-zA-Z]*(i[a-zA-Z]*F|F[a-zA-Z]*i)' \
+  -e 'grep +[^|;&<>]*( -[a-zA-Z]*i[a-zA-Z]*| --ignore-case)( [^|;&<>]*)? (-[a-zA-Z]*F|--fixed-strings)' \
+  -e 'grep +[^|;&<>]*( -[a-zA-Z]*F[a-zA-Z]*| --fixed-strings)( [^|;&<>]*)? (-[a-zA-Z]*i|--ignore-case)' \
+  scripts skills hooks agents 2>/dev/null || true)"
+out="$mixed"
+check "no grep call combines -i with -F" '[ -z "$mixed" ]'
+out=""
+
 echo "docs-drift: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

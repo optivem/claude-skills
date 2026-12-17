@@ -61,10 +61,17 @@ names() {
 }
 # The labels <repo> lacks (label names are case-insensitive on GitHub); $2 as for names.
 missing() {
-  local have n
+  local have n rc
   have="$(ghs api --paginate "repos/$1/labels?per_page=100" --jq '.[].name')" || die "could not list the labels of $1"
-  while IFS= read -r n; do grep -qixF "$n" <<<"$have" || echo "$n"; done < <(names "${2:-}")
+  have="$(lower "$have")"
+  while IFS= read -r n; do
+    rc=0; grep -qxF "$(lower "$n")" <<<"$have" || rc=$?
+    [ "$rc" -le 1 ] || die "grep failed (exit $rc) while looking for the $n label in $1"
+    [ "$rc" -eq 0 ] || echo "$n"
+  done < <(names "${2:-}")
 }
+# Lowercased text, so labels compare with grep -xF: the case-insensitive and fixed-string grep flags together abort GNU grep 3.0 (optivem/claude-skills#840).
+lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
 
 case "$cmd" in
   missing)
@@ -81,7 +88,13 @@ case "$cmd" in
     while IFS= read -r n; do
       # A repo still on an old label name gets it renamed, never recreated, so its tickets keep it (parked -> deferred: optivem/claude-skills#563; discussion -> decision: #534).
       old=""; case "$n" in deferred) old=parked ;; decision) old=discussion ;; esac
-      if [ -n "$old" ] && grep -qixF "$old" <<<"$(ghs api --paginate "repos/$repo/labels?per_page=100" --jq '.[].name')"; then
+      has_old=1
+      if [ -n "$old" ]; then
+        rc=0; grep -qxF "$(lower "$old")" <<<"$(lower "$(ghs api --paginate "repos/$repo/labels?per_page=100" --jq '.[].name')")" || rc=$?
+        [ "$rc" -le 1 ] || die "grep failed (exit $rc) while looking for the $old label in $repo"
+        has_old=$rc
+      fi
+      if [ "$has_old" -eq 0 ]; then
         if [ "$dry" -eq 1 ]; then echo "would rename $repo label $old to $n"; continue; fi
         res="$(ghs api -X PATCH "repos/$repo/labels/$old" -f new_name="$n" -f description="$(desc "$n")" 2>&1)" || die "could not rename label $old to $n in $repo: $res"
         echo "renamed $repo label $old to $n"; continue

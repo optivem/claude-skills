@@ -467,6 +467,16 @@ if command -v jq >/dev/null 2>&1; then
   fi
 fi
 
+# grep that aborts on the case-insensitive and fixed-string flags together (optivem/claude-skills#840): GNU grep 3.0 of an
+# old Git for Windows exits 134 on that mix. The plugin's scripts never combine them; this warns so a user on that
+# grep knows to update Git, and so a script still hitting it is no mystery. The flags are built here so the drift
+# scan in tests/docs-drift.test.sh does not flag this probe. OPTIVEM_GREP_PROBE overrides the grep (tests).
+gfl="-qix"; grc=0
+printf 'run\n' | "${OPTIVEM_GREP_PROBE:-grep}" "${gfl}F" RUN >/dev/null 2>&1 || grc=$?
+if [ "$grc" -gt 1 ]; then
+  warn "grep: the local grep aborts (exit $grc) when its case-insensitive and fixed-string flags are combined (GNU grep 3.0 of an old Git for Windows); fix: update Git for Windows: close every Claude Code session, VS Code and Git Bash window, then run winget upgrade --id Git.Git in PowerShell"
+fi
+
 # Settings files.
 check_settings() {
   local f="$1" out

@@ -27,6 +27,14 @@ STUB_LATEST="" run
 check "offline: info line" 'grep -q "^info plugin: could not compare the installed version (2.1.0) with main" <<<"$plugin_line"'
 
 fast board deny-rules version
+# grep abort (optivem/claude-skills#840): a grep that aborts on its case-insensitive plus fixed-string flags is one warn line.
+printf '#!/usr/bin/env bash\ncase "$*" in *i*F*) exit 134 ;; esac\nexit 0\n' > "$tmp/abortgrep"; chmod +x "$tmp/abortgrep"
+STUB_LATEST=2.1.0 run
+check "working grep: no grep line" '! grep -q "^warn grep:" <<<"$out"'
+OPTIVEM_GREP_PROBE="$tmp/abortgrep" STUB_LATEST=2.1.0 run
+check "aborting grep: one warn line" '[ "$(grep -c "^warn grep:" <<<"$out")" -eq 1 ]'
+check "aborting grep: names the exit and the Git for Windows fix" 'grep -q "^warn grep: .*aborts (exit 134).*winget upgrade --id Git.Git" <<<"$out"'
+
 # Branch line (optivem/claude-skills#150): a non-default branch in a trunk-based repo gets one warn line with the fix.
 STUB_LATEST=2.1.0 run
 check "on main: no branch line" '! grep -q " branch " <<<"$out"'

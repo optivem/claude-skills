@@ -77,6 +77,15 @@ ok "body: start time" "$(bodyhas 'Started: 20' lastbody)"
 ok "body: checklist item" "$(bodyhas '- [ ] o/r#5 Export retry' lastbody)"
 ok "body: second item" "$(bodyhas '- [ ] o/r#6 Import' lastbody)"
 
+case="open: grep itself errors (optivem/claude-skills#840)"
+printf 'bug\nrun\n' > "$STUB_DIR/labels"
+mkdir -p "$tmp/badgrep"; realgrep="$(command -v grep)"
+printf '#!/usr/bin/env bash\ncase "$1" in -qxF) echo "grep: aborted" >&2; exit 134 ;; esac\nexec "%s" "$@"\n' "$realgrep" > "$tmp/badgrep/grep"; chmod +x "$tmp/badgrep/grep"
+PATH="$tmp/badgrep:$PATH" run open implement
+ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "says grep failed, not 'no write access' (got $(cat "$tmp/err"))" "$(grep -q 'grep failed (exit 134)' "$tmp/err"; echo $?)"
+ok "label not created" "$([ "$(called 'POST repos/o/r/labels')" -ne 0 ]; echo $?)"
+
 case="open: label there, homeRepo, no session"
 printf 'Run\n' > "$STUB_DIR/labels"
 printf '{"homeRepo":"o/hq"}' > "$HOME/.claude/optivem.json"

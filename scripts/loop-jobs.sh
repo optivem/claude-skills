@@ -142,7 +142,9 @@ case "$os:$cmd" in
     for l in "${loops[@]}"; do
       tn="optivem\\$l-$name"
       if $print; then printf 'schtasks /Delete /F /TN "%s"\n' "$tn"; continue; fi
-      if grep -qiF "\"\\$tn\"," <<<"$tasks"; then
+      rc=0; grep -qF "$(tr '[:upper:]' '[:lower:]' <<<"\"\\$tn\",")" <<<"$(tr '[:upper:]' '[:lower:]' <<<"$tasks")" || rc=$?  # never mix the grep case and fixed-string flags: GNU grep 3.0 aborts (optivem/claude-skills#840)
+      [ "$rc" -le 1 ] || fail "grep failed (exit $rc) while looking for $tn"
+      if [ "$rc" -eq 0 ]; then
         sch /Delete /F /TN "$tn" >/dev/null || fail "schtasks could not delete $tn"
         echo "optivem: removed $tn"
       else
