@@ -127,6 +127,21 @@ check "--empty-note over every scope.json repo: no coverage line" '[ "$out" = "n
 out="$(STUB_SCOPE="$(printf 'scope scope.json 2 /w/home/scope.json\no/clean /w/clean\no/a /w/a')" bash "$src/scripts/pipeline-bugs.sh" --repo o/clean 2>&1)"
 check "without --empty-note: no coverage line" '! grep -q "^coverage" <<<"$out"'
 
+# --scope-default (optivem/claude-skills#826): every scope.json repo plus the given one, read through scope.sh.
+: > "$tmp/scope.log"
+out="$(STUB_SCOPE="$(printf 'scope scope.json 2 /w/home/scope.json\no/clean /w/clean\no/a /w/a')" \
+  bash "$src/scripts/pipeline-bugs.sh" --scope-default -C "$repo" --empty-note 2>&1)"; rc=$?
+check "--scope-default, scope.json present: its repos and the current one, scope.sh --scope --missing from the clone" '[ $rc -eq 0 ] && grep -q "^o/r#3 " <<<"$out" && grep -q "^o/a#3 " <<<"$out" && grep -qx -- "-C $repo --scope --missing" "$tmp/scope.log" && ! grep -q "^coverage" <<<"$out"'
+out="$(STUB_SCOPE="$(printf 'scope scope.json 2 /w/home/scope.json\no/r /w/r\no/clean /w/clean')" bash "$src/scripts/pipeline-bugs.sh" --scope-default --repo o/r 2>&1)"
+check "--scope-default: a repo both given and listed is checked once" '[ "$(grep -c "^o/r#3 " <<<"$out")" -eq 1 ]'
+out="$(bash "$src/scripts/pipeline-bugs.sh" --scope-default --repo o/clean --empty-note 2>&1)"; rc=$?
+check "--scope-default, no scope.json: only the given repo" '[ $rc -eq 0 ] && [ "$out" = "nothing to fix: no open pipeline Bug in o/clean" ]'
+out="$(STUB_SCOPE="$(printf 'scope scope.json 2 /w/home/scope.json\no/clean /w/clean\nmissing o/a /w/my a')" \
+  bash "$src/scripts/pipeline-bugs.sh" --scope-default --repo o/clean --empty-note 2>&1)"; rc=$?
+check "--scope-default, a missing clone: a missing line, read by name, exit 1, never nothing to fix" '[ $rc -eq 1 ] && grep -qx "missing o/a no clone at /w/my a" <<<"$out" && grep -q "^o/a#3 " <<<"$out" && ! grep -q "nothing to fix" <<<"$out"'
+out="$(OPTIVEM_SCOPE_SH=/nonexistent/scope.sh bash "$src/scripts/pipeline-bugs.sh" --scope-default --repo o/clean --empty-note 2>&1)"; rc=$?
+check "--scope-default, scope.sh fails: exit 1, named, never nothing to fix" '[ $rc -eq 1 ] && grep -q "could not read the scope.json repos" <<<"$out" && ! grep -q "nothing to fix" <<<"$out"'
+
 out="$(bash "$src/scripts/pipeline-bugs.sh" --bogus 2>&1)"; rc=$?; export rc
 check "bad argument exits 2" '[ $rc -eq 2 ]'
 
