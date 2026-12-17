@@ -3,9 +3,11 @@
 # user's judgment, in one call, so the skill never hand-writes a jq regex. Read-only, REST only.
 # Usage: topics.sh [<owner/repo>] [-C <dir>]
 #   <owner/repo>   the repo (default: the origin remote of -C, default the current directory, via lib.sh repo_of)
-# Output, tab-separated, one line per topic (one per ticket, whatever number of kinds it matches), oldest first:
+# Output, tab-separated, one line per topic (one per ticket, whatever number of kinds it matches), in unblock order
+# (optivem/claude-skills#836): most open tickets freed first, then priority label (P0 first, none = P2), then oldest:
 #   <owner/repo>#<N>  <kind[,kind]>  <title>  <unticked questions>  <created_at>  <updated_at>  <open blocking>
-#   (<open blocking>: the open issues this ticket blocks, one dependencies/blocking call per topic)
+#   (<open blocking>: the open issues this ticket frees, directly or through a chain of blocked-by links, one
+#   dependencies/blocking call per issue reached)
 # Kinds: `decision` (label `decision`, or a `Decide:` title), `deferred` (label `deferred`: a marker kept on every topic of such a ticket, next to its other kinds, whatever its latest comment says
 # (optivem/claude-skills#542); a deferred ticket with no other kind is a topic only when its latest
 # comment by the repo's own people, read with comments.sh, contains a `?`), `questions` (an unticked `- [ ]` item under
@@ -57,12 +59,27 @@ topics="$(jq -r --arg me "$me" "$nld_jq"'
       (if (.labels | index("deferred")) then "deferred" else empty end),
       (if $q > 0 then "questions" else empty end) ] as $k
   | select($k | length > 0)
-  | [.number, ($k | join(",")), .title, $q, .created_at, .updated_at] | @tsv' <<<"$issues" | tr -d '\r' | sort -t$'\t' -k5,5)" \
+  | ((.labels | map(ascii_downcase) | map(select(test("^p[0-3]$"))) | first // "p2") | ltrimstr("p")) as $pri
+  | [.number, ($k | join(",")), .title, $q, .created_at, .updated_at, $pri] | @tsv' <<<"$issues" | tr -d '\r' | sort -t$'\t' -k5,5)" \
   || die "could not read the issues of $repo (jq failed on the issue list)"
 [ -n "$topics" ] || exit 0
 
+# Open issues freed by $1: its blocking links, followed through the chain (each issue read once).
+freed_count() {
+  local seen=" " queue="$1" cur nums x
+  while [ -n "$queue" ]; do
+    cur="${queue%% *}"; [ "$queue" = "$cur" ] && queue="" || queue="${queue#* }"
+    nums="$(ghs api "repos/$repo/issues/$cur/dependencies/blocking" --jq '.[] | select(.state == "open") | .number' | tr -d '\r')" \
+      || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not read what $repo#$cur blocks (gh api dependencies/blocking failed)"; }
+    for x in $nums; do
+      case "$seen" in *" $x "*) ;; *) seen="$seen$x "; queue="${queue:+$queue }$x" ;; esac
+    done
+  done
+  set -- $seen; echo $#
+}
+
 # A deferred ticket is a topic only when its latest comment asks a question; one comment read per deferred ticket.
-while IFS=$'\t' read -r n kinds title q created updated; do
+while IFS=$'\t' read -r n kinds title q created updated pri; do
   case ",$kinds," in
     *,deferred,*)
       c="$(bash "$here/comments.sh" "$repo#$n" 2>/dev/null)" || { echo "optivem: could not read the comments of $repo#$n (comments.sh failed)" >&2; exit 1; }
@@ -71,8 +88,8 @@ while IFS=$'\t' read -r n kinds title q created updated; do
         [ "$kinds" = deferred ] && continue   # nothing else to decide: not a topic; with other kinds it keeps its marker
       fi ;;
   esac
-  blk="$(ghs api "repos/$repo/issues/$n/dependencies/blocking" --jq '[.[] | select(.state == "open")] | length' | tr -d '\r')" \
-    || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not read what $repo#$n blocks (gh api dependencies/blocking failed)"; }
-  printf '%s#%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$n" "$kinds" "$title" "$q" "$created" "$updated" "$blk"
-done <<<"$topics"
+  blk="$(freed_count "$n")" || exit $?
+  printf '%s\t%s\t%s\t%s#%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$((100000 - blk))" "$pri" "$created" "$repo" "$n" "$kinds" "$title" "$q" "$created" "$updated" "$blk"
+done <<<"$topics" | sort -t$'\t' -k1,1n -k2,2n -k3,3 | cut -f4-
+rcs=("${PIPESTATUS[@]}"); [ "${rcs[0]}" -eq 0 ] || exit "${rcs[0]}"
 exit 0

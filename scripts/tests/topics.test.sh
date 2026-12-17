@@ -103,10 +103,12 @@ check "pull request skipped" '! printf "%s\n" "$out" | grep -q "^o/r#13	"'
 check "outside account: its body is never read, so its questions are no topic (#20)" '! printf "%s\n" "$out" | grep -q "^o/r#20	"'
 check "spike ticket: not a topic" '! printf "%s\n" "$out" | grep -q "^o/r#15	"'
 check "several kinds on one ticket: one line" 'has 14 decision,questions && [ "$(printf "%s\n" "$out" | grep -c "^o/r#14	")" = 1 ]'
-printf '[{"state":"open"},{"state":"closed"},{"state":"open"}]' > "$STUB_DIR/blocking-4.json"
+printf '[{"number":30,"state":"open"},{"number":31,"state":"closed"},{"number":32,"state":"open"}]' > "$STUB_DIR/blocking-4.json"
+printf '[{"number":33,"state":"open"},{"number":30,"state":"open"}]' > "$STUB_DIR/blocking-32.json"
+printf '[{"number":34,"state":"open"}]' > "$STUB_DIR/blocking-14.json"
 out="$(bash "$scripts/topics.sh" o/r 2>/dev/null)"
-check "7th column: open issues the topic blocks (2 of 3 open for #4, 0 for #5)" '[ "$(printf "%s\n" "$out" | grep "^o/r#4	" | cut -f7)" = 2 ] && [ "$(printf "%s\n" "$out" | grep "^o/r#5	" | cut -f7)" = 0 ]'
-check "oldest first" '[ "$(printf "%s\n" "$out" | cut -f1 | head -n1)" = "o/r#2" ]'
+check "7th column: open issues the topic frees, directly or through a chain (#4: 30, 32 and 33 via 32, not the closed 31 = 3; 0 for #5)" '[ "$(printf "%s\n" "$out" | grep "^o/r#4	" | cut -f7)" = 3 ] && [ "$(printf "%s\n" "$out" | grep "^o/r#5	" | cut -f7)" = 0 ]'
+check "an item that frees more tickets comes before an older one that frees none (#4 frees 3, #14 frees 1, then #2 and the rest, oldest first)" '[ "$(printf "%s\n" "$out" | cut -f1 | head -n3 | tr "\n" " ")" = "o/r#4 o/r#14 o/r#2 " ]'
 check "only listed repo and comments of deferred tickets are read" '! grep -q "issues/2/comments\|issues/4/comments" "$STUB_DIR/calls" && grep -q "issues/6/comments" "$STUB_DIR/calls"'
 
 # the repo from the origin remote when none is given
