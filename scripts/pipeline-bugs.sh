@@ -5,9 +5,14 @@
 # counts them). Oldest first. The runs are read by pipeline-runs.sh, the reader the page uses too, so this script and
 # the page agree on what is red (optivem/claude-skills#791).
 #
-# Usage: pipeline-bugs.sh [-C <clone dir>]... [--repo <owner/repo>]... [--empty-note] [--red]
+# Usage: pipeline-bugs.sh [-C <clone dir>]... [--repo <owner/repo>]... [--scope-default] [--empty-note] [--red]
 #   -C <dir>          a clone (its origin's owner/repo; its workflow files tell the tag-push pipelines); repeatable
 #   --repo <o/r>      a repo by name, no clone: every pipeline read on main; repeatable
+#   --scope-default   also every scope.json repo (scope.sh --scope --missing, from the first -C, else the current
+#                     directory), with no scope flag from the caller: a red pipeline check that covers one repo gives a
+#                     false green (optivem/claude-skills#826). The given repos (or the current one) stay in, so a repo
+#                     not listed in scope.json is still checked. A scope.json repo with no clone is read by name (on main)
+#                     and prints `missing <owner/repo> no clone at <path>`, and the exit is 1: never counted as green.
 #   --empty-note      when no repo has an open pipeline Bug (and every repo was read), print one line
 #                     `nothing to fix: no open pipeline Bug in <repos>` (`/optivem:implement --pipelines`, #695)
 #   --red             also find the red pipelines no open pipeline Bug names (the watcher missed them, the red trunk
@@ -29,20 +34,22 @@
 # stderr or `monitor ... unreadable` line names it and the cause), 2 bad arguments.
 set -uo pipefail
 
-usage() { sed -n '8,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 slug_of() { # <dir>: owner/repo of its github origin
   git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##'
 }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-repos=() paths=() note=false red=false
+scope_sh="${OPTIVEM_SCOPE_SH:-$here/scope.sh}"
+repos=() paths=() note=false red=false sdef=false
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; s="$(slug_of "$2")"; [ -n "$s" ] || { echo "optivem: $2 has no github origin" >&2; exit 1; }; repos+=("$s"); paths+=("$2"); shift 2 ;;
     --repo) [ $# -ge 2 ] || usage; repos+=("$2"); paths+=(""); shift 2 ;;
     --empty-note) note=true; shift ;;
     --red) red=true; shift ;;
+    --scope-default) sdef=true; shift ;;
     -h|--help) usage ;;
     *) usage ;;
   esac
@@ -52,7 +59,25 @@ if [ ${#repos[@]} -eq 0 ]; then
   repos=("$s"); paths=(".")
 fi
 
-rc=0 found=0
+rc=0 found=0 nomiss=()
+# The scope.json repos (optivem/claude-skills#826): read through scope.sh, never from a flag the caller has to remember.
+if $sdef; then
+  sdir=""; for p in "${paths[@]}"; do [ -n "$p" ] && { sdir="$p"; break; }; done
+  if ! scope="$(bash "$scope_sh" -C "${sdir:-.}" --scope --missing 2>/dev/null | tr -d '\r')"; then
+    echo "optivem: could not read the scope.json repos (scope.sh); only the given repos are checked" >&2; rc=1; scope=""
+  fi
+  if [ "$(head -n1 <<<"$scope" | awk '{print $2}')" = scope.json ]; then
+    while read -r a rest; do
+      [ -n "$a" ] || continue
+      if [ "$a" = missing ]; then s="${rest%% *}" p="" miss="${rest#* }"; else s="$a" p="$rest" miss=""; fi
+      dup=false; for x in "${repos[@]}"; do [ "$x" = "$s" ] && dup=true; done
+      $dup && continue
+      repos+=("$s"); paths+=("$p")
+      [ -z "$miss" ] || nomiss+=("missing $s no clone at $miss")
+    done < <(tail -n +2 <<<"$scope")
+  fi
+fi
+for m in "${nomiss[@]+"${nomiss[@]}"}"; do echo "$m"; rc=1; done
 # The pipelines' and watchers' last runs, read by the one shared reader the Optivem Flow page uses (pipeline-runs.sh,
 # optivem/claude-skills#791): a red pipeline here is a red pipeline on the page, tag-push pipelines included. All repos at once.
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
