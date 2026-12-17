@@ -43,7 +43,11 @@ for s in intake ready inProgress inReview; do
   items+="$out"$'\n'
 done
 
-jq -r -s --argjson refs "$refs" --arg kind "$kind" --argjson epics "$(jq -s -c . <<<"${epics:-}")" '
+# The epics go to jq as a file, never as an argument: a repo with many epics would pass Windows' ~32k command-line limit
+# ("Argument list too long", optivem/claude-skills#830).
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; if command -v cygpath >/dev/null 2>&1; then work="$(cygpath -m "$work")"; fi
+printf '%s\n' "${epics:-}" >"$work/epics.json"
+jq -r -s --argjson refs "$refs" --arg kind "$kind" --slurpfile epics "$work/epics.json" '
   def started_epic: (.closed + .in_progress + .in_review) > 0;
   def lbl: [(.labels // [])[] | ascii_downcase];
   def st: ((.status // "") | ascii_downcase);

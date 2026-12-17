@@ -159,7 +159,8 @@ one() {
     else
       for bn in $(jq -r '.[] | select(.blocked) | .n' "$tag.issues" | tr -d '\r'); do
         if body="$(api "repos/$repo/issues/$bn/dependencies/blocked_by?per_page=100")"; then
-          bl="$(jq -c --arg n "$bn" --argjson b "$body" '. + {($n): [$b[] | select(.state == "open")
+          printf '%s' "$body" >"$tag.bb"  # a page of blockers as a file, never an argument (optivem/claude-skills#830)
+          bl="$(jq -c --arg n "$bn" --slurpfile b "$tag.bb" '. + {($n): [$b[0][] | select(.state == "open")
             | {ref: "\(.repository_url | sub(".*/repos/"; ""))#\(.number)", labels: [.labels[]?.name | ascii_downcase]}]}' <<<"$bl")"
         else errs+=("could not read the blockers of #$bn"); fi
       done
@@ -173,7 +174,8 @@ one() {
   local sk sj='{}'
   for sk in $(jq -r '.[] | select(.stuck and (.run | not)) | .n' "$tag.issues" 2>/dev/null | tr -d '\r'); do
     if body="$(api "repos/$repo/issues/$sk/comments?per_page=100")"; then
-      sj="$(jq -c --arg n "$sk" --argjson c "$body" '. + {($n): ([$c[] | select((.body // "") | test("^\\s*(Stuck|Not refined):")) | .created_at] | last)}' <<<"$sj")" \
+      printf '%s' "$body" >"$tag.sc"  # a page of comments as a file, never an argument (optivem/claude-skills#830)
+      sj="$(jq -c --arg n "$sk" --slurpfile c "$tag.sc" '. + {($n): ([$c[0][] | select((.body // "") | test("^\\s*(Stuck|Not refined):")) | .created_at] | last)}' <<<"$sj")" \
         || errs+=("could not parse the comments of #$sk")
     else errs+=("could not read the comments of #$sk"); fi
   done
@@ -221,9 +223,12 @@ one() {
   else errs+=("could not list the labels"); labels=null; fi
   check="$(bash "$here/pipeline-bug-workflow.sh" --check "$path" 2>/dev/null | tr -d '\r' | head -n1)"
   sonar="$(cfg sonar.enabled "$path")"
-  jq -n -c --arg repo "$repo" --slurpfile issues "$tag.issues" --argjson runs "$runs" --argjson labels "$labels" \
-    --arg check "$check" --arg sonar "$sonar" --argjson rounds "$rounds" --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
-    ["p0","p1","p2","p3","decision","spike","human","deferred","live-check","setup","stuck","run"] as $need
+  # The runs and rounds grow with the repo: files, never arguments (Windows' ~32k command-line limit, optivem/claude-skills#830).
+  printf '%s' "$runs" >"$tag.runs"; printf '%s' "$rounds" >"$tag.rounds"
+  jq -n -c --arg repo "$repo" --slurpfile issues "$tag.issues" --slurpfile runsf "$tag.runs" --argjson labels "$labels" \
+    --arg check "$check" --arg sonar "$sonar" --slurpfile roundsf "$tag.rounds" --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
+    ($runsf[0]) as $runs | ($roundsf[0]) as $rounds
+    | ["p0","p1","p2","p3","decision","spike","human","deferred","live-check","setup","stuck","run"] as $need
     | ($runs | map(select(.role == "pipeline"))) as $pl
     | ([$check | capture("unwatched=(?<u>\\[[^]]*\\])").u | (try fromjson catch [])] | first // []) as $unw
     | { repo: $repo, errors: $errs, issues: ($issues[0] // []), rounds: $rounds, pipelines: $pl, watchers: ($runs | map(select(.role == "watcher"))),
@@ -282,11 +287,13 @@ done <<<"$missing"
 [ -z "$missing" ] || scope_text="$((count + $(grep -c . <<<"$missing"))) repos from scope.json"
 
 printf '%s' "$all" >"$work/all.json"
-data="$(jq -n -c --slurpfile repos "$work/all.json" --argjson runs "$runs_json" --argjson runsClosed "$runs_closed" --argjson roundsDays "$rounds_days" --arg runsErr "$runs_err" --arg scope "$scope_text" \
+printf '%s' "$runs_json" >"$work/runs.json"; printf '%s' "$runs_closed" >"$work/runs-closed.json"  # files, never arguments (#830)
+data="$(jq -n -c --slurpfile repos "$work/all.json" --slurpfile runsf "$work/runs.json" --slurpfile runsClosedf "$work/runs-closed.json" --argjson roundsDays "$rounds_days" --arg runsErr "$runs_err" --arg scope "$scope_text" \
   --arg gen "$generated" --arg now "$now" --arg track "$track" --argjson readyLow "$ready_low" --argjson staleHours "$stale_hours" --argjson refreshSecs "$refresh_secs" --arg refreshErr "$refresh_err" --argjson runStale "$run_stale" \
   --argjson ipStale "$ip_stale" --argjson stuckHours "$stuck_hours" --arg r1 "$r1" --argjson secs "$((t1 - t0))" --argjson calls "$(grep -c . "$calls")" \
   --rawfile callList "$calls" '
-  {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, staleHours: $staleHours, refreshSecs: $refreshSecs, refreshError: $refreshErr, runStaleHours: $runStale, ipStaleHours: $ipStale, stuckHours: $stuckHours,
+  ($runsf[0]) as $runs | ($runsClosedf[0]) as $runsClosed
+  | {scope: $scope, generated: $gen, now: $now, track: $track, readyLow: $readyLow, staleHours: $staleHours, refreshSecs: $refreshSecs, refreshError: $refreshErr, runStaleHours: $runStale, ipStaleHours: $ipStale, stuckHours: $stuckHours,
    repos: $repos[0], runs: $runs, runsClosed: $runsClosed, roundsDays: $roundsDays, runsError: $runsErr, calls: $calls, seconds: $secs,
    callList: ($callList | split("\n") | map(select(length > 0) | split("\t") | {at: .[0], ok: (.[1] == "ok"), path: .[2]})),
    rate: ($r1 | split(" ") | if length == 3 then {left: (.[0] | tonumber), limit: (.[1] | tonumber), reset: (.[2] | tonumber)} else null end)}')" \

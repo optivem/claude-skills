@@ -96,6 +96,15 @@ one() {
            p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}' 2>/dev/null)" \
     || { printf '%s\terror\tcould not list the open issues\n' "$repo"; return; }
   say() { printf '%s\t%s\n' "$repo" "$(IFS=$'\t'; echo "$*")"; }
+  # Data that grows with the repo goes to jq as files, never as arguments: a busy repo's events passed Windows' ~32k
+  # command-line limit ("Argument list too long") and silently dropped a block (optivem/claude-skills#830).
+  local td; td="$(mktemp -d "$out_dir/one.XXXXXX")"; if command -v cygpath >/dev/null 2>&1; then td="$(cygpath -m "$td")"; fi
+  step_failed() { # <step> <stderr file>: a jq failure stops this repo's report, named, never a silently partial one
+    local why; why="$(tr -d '\r' <"$2" 2>/dev/null | head -n1)"
+    say "$1" error "jq failed in the $1 step: ${why:-no message}"
+    echo "optivem: status: the $1 step failed for $repo (jq): ${why:-no message}" >&2
+    exit 1
+  }
 
   # Statuses: the native issue status of each open issue, from the same list (optivem/claude-skills#259).
   say source native
@@ -132,7 +141,8 @@ one() {
         | select(.issue.pull_request | not) | {e: .event, n: .issue.number, t: .created_at}' 2>/dev/null)"      && bugs="$(ghs api --paginate "repos/$repo/issues?state=all&since=$cutoff&per_page=100" --jq '.[] | select(.pull_request | not)
         | select(.title | startswith("Pipeline red: ")) | {n: .number, t: .created_at, text: (.title + "
 " + (.body // ""))}' 2>/dev/null)"; then
-    jqr -n --arg r "$repo" --arg c "$cutoff" --argjson ev "$(jq -s . <<<"$ev")" --argjson b "$(jq -s . <<<"$bugs")" '
+    printf '%s\n' "$ev" >"$td/ev.json"; printf '%s\n' "$bugs" >"$td/bugs.json"
+    jqr -n --arg r "$repo" --arg c "$cutoff" --slurpfile ev "$td/ev.json" --slurpfile b "$td/bugs.json" '
       ($ev | map(select(.e == "closed" and .t >= $c))) as $cl
       | ($cl | map(.n) | unique) as $closed
       | [$closed[] as $n | ([$cl[] | select(.n == $n) | .t] | min) as $at
@@ -141,7 +151,8 @@ one() {
       | [$b[] | select(.t >= $c) | . as $x | ($x.text | ascii_downcase) as $t
          | select(any($closed[]; . as $n | $x.n != $n
              and ($t | test("(^|[^0-9a-z_/])#\($n)([^0-9]|$)") or test("(^|[^0-9a-z_.-])\($re)#\($n)([^0-9]|$)"))))] as $bug
-      | "\($r)	stability	\($closed | length)	\($reopened | length)	\($bug | length)	\(($reopened | map("#\(.)")) + ($bug | map("#\(.n)")) | join(","))"'
+      | "\($r)	stability	\($closed | length)	\($reopened | length)	\($bug | length)	\(($reopened | map("#\(.)")) + ($bug | map("#\(.n)")) | join(","))"' \
+      2>"$td/stability.err" || step_failed stability "$td/stability.err"
   else say stability error "could not read the issue events"; fi
 
   # Waiting on the user, from the same list: one line per ticket at most (optivem/claude-skills#669). A decision is the
@@ -271,7 +282,10 @@ one() {
     if [ "${u:--}" = - ] && [ "$br" = "$repo" ]; then u="$(jqr -s -r --argjson n "$bn" '[.[] | select(.number == $n) | .updated_at // "-"] | first // "-"' <<<"$issues")"; fi
     resolved+="$n"$'\t'"$b"$'\t'"$k"$'\t'"${st:-}"$'\t'"${u:--}"$'\n'
   done <<<"$links"
-  jqr -R -s -r --arg r "$repo" --arg sc "$scope_repos" --argjson is "$(jqr -s -c '[.[] | select(.blocked_by > 0) | {n: .number, title}]' <<<"$issues")" "$bk_defs"'
+  jqr -c 'select(.blocked_by > 0) | {n: .number, title}' <<<"$issues" >"$td/is.json" 2>"$td/is.err" || step_failed blocked "$td/is.err"
+  jqr -s -c --arg r "$repo" 'map({key: "\($r)#\(.number)", value: {st: ((.status // "") | ascii_downcase), lb: (.labels | map(ascii_downcase)), up: (.updated_at // "-")}}) | from_entries' \
+    <<<"$issues" >"$td/known.json" 2>"$td/known.err" || step_failed stuck-chain "$td/known.err"
+  jqr -R -s -r --arg r "$repo" --arg sc "$scope_repos" --slurpfile is "$td/is.json" "$bk_defs"'
     ($sc | split(",") | map(select(. != ""))) as $scope
     | split("\n") | map(select(. != "") | split("\t") | {n: (.[0] | tonumber), ref: .[1], lb: ((.[2] // "") | ascii_downcase | split(",")),
         st: ((.[3] // "") | ascii_downcase), inscope: ((.[1] | sub("#.*"; "")) as $br | ($br == $r) or ($scope | index($br) != null))}) as $all
@@ -280,15 +294,15 @@ one() {
     | (if all($bs[]; {status: .st, labels: (.lb - ["-"]), outside: (.inscope | not)} | blocker_kind | blocks_kind | not) then "chain" else "blocked" end) as $k
     | (if all($rd[]; .) then "ready" else "unrefined" end) as $w
     | (if any($bs[]; .ref == "error") then "error" else ($bs | map(.ref) | join(",")) end) as $refs
-    | "\($r)\tblocked\t#\($n)\t\($t)\t\($refs)\t\($k)\t\($w)"' <<<"$resolved"
+    | "\($r)\tblocked\t#\($n)\t\($t)\t\($refs)\t\($k)\t\($w)"' <<<"$resolved" 2>"$td/blocked.err" || step_failed blocked "$td/blocked.err"
 
   # Stuck chains and cycles (optivem/claude-skills#745), from the same links: the graph is this repo's blocked tickets and
   # their blockers; a node is known from the open list (this repo) or from the link (labels, status, last update).
   local days; days="$(cfg_get triage.stuckChainDays "$path")"; [[ "$days" =~ ^[0-9]+$ ]] || days=14
   jqr -R -s -r --arg r "$repo" --argjson days "$days" --argjson now "${STATUS_NOW:-0}" \
-    --argjson is "$(jqr -s -c '[.[] | select(.blocked_by > 0) | {n: .number, title}]' <<<"$issues")" \
-    --argjson known "$(jqr -s -c --arg r "$repo" 'map({key: "\($r)#\(.number)", value: {st: ((.status // "") | ascii_downcase), lb: (.labels | map(ascii_downcase)), up: (.updated_at // "-")}}) | from_entries' <<<"$issues")" '
-    ($now | if . == 0 then (now | floor) else . end) as $t
+    --slurpfile is "$td/is.json" --slurpfile knownf "$td/known.json" '
+    ($knownf[0]) as $known
+    | ($now | if . == 0 then (now | floor) else . end) as $t
     | split("\n") | map(select(. != "") | split("\t") | select(.[1] != "error")
         | {from: "\($r)#\(.[0])", ref: .[1], lb: ((.[2] // "") | ascii_downcase | split(",")), st: ((.[3] // "") | ascii_downcase), up: (.[4] // "-")}) as $all
     | (([$all[] | {key: .ref, value: {st, lb, up}}] | from_entries) + $known) as $node
@@ -309,7 +323,7 @@ one() {
         ($is[] | .n as $n | .title as $tt | "\($r)#\($n)" as $me
          | first(($edges[$me] // [])[] as $b | chain($b; [$me]) | .[1:] as $c
              | ([$c[] | why(.) | select(. != null)] | first) as $w | select($w != null) | {root: ($c | last), why: $w})
-         | "\($r)\tstuck-chain\t#\($n)\t\($tt)\t\(.root)\t\(.why)")' <<<"$resolved"
+         | "\($r)\tstuck-chain\t#\($n)\t\($tt)\t\(.root)\t\(.why)")' <<<"$resolved" 2>"$td/stuck.err" || step_failed stuck-chain "$td/stuck.err"
 }
 
 list="$(targets)" || { echo "optivem: could not resolve the repo(s) of '$dir'" >&2; exit 1; }
@@ -319,14 +333,17 @@ list="$(targets)" || { echo "optivem: could not resolve the repo(s) of '$dir'" >
 first_repo="" out_dir="$(mktemp -d)" n=0
 scope_repos="$(awk '{ print $1 }' <<<"$list" | paste -sd, -)"  # the repos read: a blocker outside them is never a chain
 trap 'rm -rf "$out_dir"' EXIT
+pids=()
 while read -r repo path; do
   [ -n "${repo:-}" ] || continue
   [ -n "$first_repo" ] || first_repo="$repo"
-  one "$repo" "$path" >"$out_dir/$n" </dev/null &
+  one "$repo" "$path" >"$out_dir/$n" </dev/null & pids+=("$!")
   n=$((n + 1))
 done <<<"$list"
-wait
+bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done
 for ((i = 0; i < n; i++)); do cat "$out_dir/$i"; done
+# A repo whose report stopped on a failed step (its error line and stderr name the step): the script stops too (#830).
+[ "$bad" -eq 0 ] || exit 1
 
 # The last implement run, in the tracking repo.
 track="$(cfg_get homeRepo "$dir")"

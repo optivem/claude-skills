@@ -344,5 +344,21 @@ run; has "stability${tab}0${tab}0${tab}0${tab}"
 rm -f "$STUB_DIR/events.json"
 run; has "stability${tab}error${tab}could not read the issue events"
 
+# A busy repo (optivem/claude-skills#830): over 32k characters of events go to jq as a file, never as an argument, so
+# Windows' command-line limit never drops the block ("Argument list too long").
+{ echo '['; for i in $(seq 1000 1799); do printf '{"event": "closed", "created_at": "%s", "issue": {"number": %s}},\n' "$(ago 2)" "$i"; done
+  printf '{"event": "closed", "created_at": "%s", "issue": {"number": 11}}]\n' "$(ago 3)"; } > "$STUB_DIR/events.json"
+ok "[$case] the events are over 32k characters" "$([ "$(jq -c '.[] | {e: .event, n: .issue.number, t: .created_at}' "$STUB_DIR/events.json" | wc -c)" -gt 32768 ]; echo $?)"
+run; ok "[$case] busy repo: exit 0 (got $rc)" "$rc"
+has "stability${tab}801${tab}0${tab}0${tab}"
+ok "[$case] busy repo: no error" "$(! grep -q "Argument list too long" "$tmp/err" 2>/dev/null; echo $?)"
+# A jq failure in the block stops the script, naming the step, never a silently partial report.
+real_jq="$(command -v jq)"
+printf '#!/usr/bin/env bash\ncase " $* " in *" --slurpfile ev "*) echo "jq: error: boom" >&2; exit 5 ;; esac\nexec "%s" "$@"\n' "$real_jq" > "$tmp/bin/jq"; chmod +x "$tmp/bin/jq"
+out="$(bash "$scripts/status.sh" -C "$repo" 2>"$tmp/err")"; rc=$?
+rm -f "$tmp/bin/jq"
+ok "[$case] a jq failure: exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "[$case] a jq failure: the step is named on stderr and in the report" "$(grep -q "the stability step failed for o/r (jq): jq: error: boom" "$tmp/err" && grep -q "stability${tab}error${tab}jq failed in the stability step" <<<"$out"; echo $?)"
+
 echo "status: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

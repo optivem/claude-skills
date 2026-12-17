@@ -65,6 +65,7 @@ if [ -n "$path" ]; then
 fi
 errs=() runs='[]' n=0
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+if command -v cygpath >/dev/null 2>&1; then work="$(cygpath -m "$work")"; fi  # Git Bash: a C:/ path the native jq can open
 if body="$(api "repos/$repo/actions/workflows?per_page=100")"; then
   wfs="$(jq -c '[.workflows[] | {id, name, state, file: (.path | sub("^\\.github/workflows/"; "") | sub("\\.ya?ml$"; ""))}]' <<<"$body")" \
     || { wfs='[]'; errs+=("could not parse the workflows"); }
@@ -106,8 +107,8 @@ wait
 i=0
 while IFS=$'\t' read -r role f st w q; do
   i=$((i + 1))
-  if [ -f "$work/run.$i" ] && body="$(cat "$work/run.$i")"; then
-    runs="$(jq -c --arg role "$role" --arg f "$f" --arg nm "$w" --arg st "$st" --argjson b "$body" '(($b.workflow_runs // [])[0]) as $r
+  if [ -s "$work/run.$i" ]; then  # the run body as a file: one run with its repository objects is tens of kB (#830)
+    runs="$(jq -c --arg role "$role" --arg f "$f" --arg nm "$w" --arg st "$st" --slurpfile b "$work/run.$i" '(($b[0].workflow_runs // [])[0]) as $r
       | . + [{role: $role, file: $f, name: $nm, enabled: ($st == "active"),
         state: (if $r == null then "none"
                 elif ($r.conclusion | IN("failure", "timed_out", "startup_failure", "action_required")) then "fail" else "pass" end),
@@ -116,6 +117,8 @@ while IFS=$'\t' read -r role f st w q; do
   else errs+=("could not read the last run of $f"); fi
 done < <([ -f "$work/plan" ] && cat "$work/plan")
 
-jq -n -c --argjson runs "$runs" --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" \
-  '{runs: $runs, errors: $errs}'
+# The runs go to jq on stdin, never as an argument: a repo with ~100 pipelines passes Windows' ~32k command-line limit
+# ("Argument list too long", optivem/claude-skills#830).
+jq -c --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" \
+  '{runs: ., errors: $errs}' <<<"$runs"
 [ ${#errs[@]} -eq 0 ] || exit 3
