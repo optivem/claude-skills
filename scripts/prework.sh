@@ -65,6 +65,8 @@
 #    owner/repo#M, or its URL): remove the link with `link.sh unblock`, commenting that line),
 #    "unclear_blockers":[{"blocker","line"}] (a Decisions line that names an open blocker without saying so: ask, never
 #    remove); both [] for an outside account's ticket
+#    "autonomous":null|"handled by gh optivem orchestrate (ATDD repo): a story/bug" (optivem/claude-skills#839: the repo's `atdd`
+#    setting is true and the kind is Feature or Bug: skip it with that reason; a Task and a non-ATDD repo: null)
 # A ticket with open_questions > 0 and decisions true needs the judgment of whether its Decisions answer them in other words.
 # What stays judgment (the caller's): already done, size, lanes, whether the Done when is testable. Comments are read here only for
 # `restuck`/`unstuck` (own people, one call, only for a ticket with comments), events for `unstuck`/`removed_labels` (one call); anything else is comments.sh. A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
@@ -360,7 +362,11 @@ one() {
   sc="$(clone_of "$repo")"
   [ -z "$sc" ] || shipped="$(shipped_shas "$sc" "$ref")"
   [ -n "$shipped" ] || shipped=null
-  jq -c --arg v "$verdict" --argjson sh "$shipped" --arg sc "$stale_claim" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .shipped = $sh | .stale_claim = (if $sc == "" then null else $sc end)' <<<"$line"
+  # autonomous (optivem/claude-skills#839): in an `atdd: true` repo a Feature or Bug (a story or bug) belongs to `gh optivem orchestrate`
+  atdd=false
+  [ -z "$sc" ] || [ "$(bash "$here/config.sh" --get atdd "$sc" 2>/dev/null | tr -d '\r')" != true ] || atdd=true
+  jq -c --arg v "$verdict" --argjson sh "$shipped" --arg sc "$stale_claim" --argjson atdd "$atdd" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .shipped = $sh | .stale_claim = (if $sc == "" then null else $sc end)
+    | .autonomous = (if $atdd and (.kind == "Feature" or .kind == "Bug") then "handled by gh optivem orchestrate (ATDD repo): a story/bug" else null end)' <<<"$line"
   return 0
 }
 

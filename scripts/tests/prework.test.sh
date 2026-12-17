@@ -313,5 +313,19 @@ rm -f "$tmp/st/custom-ran"; echo "implement run o/r#1" > "$tmp/st/held/.git/opti
 OPTIVEM_SYNC_SH="$tmp/bin/stub-sync2.sh" bash "$scripts/prework.sh" --start "$res3" --no-lists "$tmp/st/held" >/dev/null 2>&1
 ok "--start, a push hold: sync.sh, not the custom syncCommand" "$([ ! -f "$tmp/st/custom-ran" ] && [ -f "$tmp/st/synced" ]; echo $?)"
 
+# autonomous (optivem/claude-skills#839): an `atdd: true` repo hands its Feature and Bug tickets to `gh optivem orchestrate`.
+run o/r#22 o/r#23 o/r#3
+ok "non-ATDD repo: autonomous null for a Feature, a Bug and a Task" "$([ "$(jq -sr 'map(.autonomous) | map(. == null) | all' <<<"$out")" = true ]; echo $?)"
+mkdir -p "$tmp/clone/.claude"; echo '{"atdd": true}' > "$tmp/clone/.claude/optivem.json"
+run o/r#22 o/r#23 o/r#3 o/r#7
+reason='handled by gh optivem orchestrate (ATDD repo): a story/bug'
+ok "ATDD repo: a Feature (label) is skipped with the reason" "$([ "$(field 1 '.autonomous')" = "$reason" ]; echo $?)"
+ok "ATDD repo: a Bug (label) is skipped with the reason" "$([ "$(field 2 '.autonomous')" = "$reason" ]; echo $?)"
+ok "ATDD repo: a Task is taken" "$([ "$(field 3 '.autonomous')" = null ]; echo $?)"
+ok "ATDD repo: an untyped ticket is taken" "$([ "$(field 4 '.autonomous')" = null ]; echo $?)"
+run o/r#1
+ok "ATDD repo: a Bug by native type is skipped" "$([ "$(field 1 '.autonomous')" = "$reason" ]; echo $?)"
+rm -rf "$tmp/clone/.claude"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
