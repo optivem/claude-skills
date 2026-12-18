@@ -35,8 +35,9 @@ done
 [ -n "$repo" ] || repo="$(repo_of "$dir")" || die "no repo given and none found from the origin remote of $dir"
 
 me="$(ghs api user --jq .login)" || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not read the gh login (gh api user failed; run gh auth status)"; }
+il="$(ignore_labels "$dir")" || exit 1
 issues="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
-  --jq "$outside_jq"'.[] | select(.pull_request | not) | {number, title, body: (if (.author_association | outside) then "" else (.body // "") end), labels: [.labels[].name],
+  --jq "$outside_jq"'.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | {number, title, body: (if (.author_association | outside) then "" else (.body // "") end), labels: [.labels[].name],
         assignees: [.assignees[].login], created_at, updated_at}')" \
   || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not list the open issues of $repo (gh api failed)"; }
 [ -n "$issues" ] || exit 0

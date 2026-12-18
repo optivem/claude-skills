@@ -104,8 +104,9 @@ case "$cmd" in
     rows=""
     for r in "${epic_repos[@]}"; do
       [ -n "$r" ] || r="$slug"
+      il="$(ignore_labels "$dir")" || exit 1
       epics="$(ghs api "${status_api[@]}" -X GET --paginate "repos/$r/issues" -f state=open -f labels=epic -f per_page=100 \
-        --jq '.[] | select(.pull_request | not) | select([.labels[].name | ascii_downcase] | index(["epic"])) | {number, title, created_at,
+        --jq '.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | select([.labels[].name | ascii_downcase] | index(["epic"])) | {number, title, created_at,
               total: (.sub_issues_summary.total // 0), closed: (.sub_issues_summary.completed // 0),
               priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \
         || die "could not list the open epics of $r"
@@ -134,8 +135,9 @@ case "$cmd" in
   list)
     intake=0
     if [ "$1" = intake ]; then intake=1; name=Backlog; else name="$(status_of "$1")"; fi
+    il="$(ignore_labels "$dir")" || exit 1
     items="$(ghs api "${status_api[@]}" -X GET --paginate "repos/$slug/issues" -f state=open -f per_page=100 \
-      --jq '.[] | select(.pull_request | not) | {number, title, body, created_at, updated_at, labels: [.labels[].name], author_association, user: .user.login,
+      --jq '.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | {number, title, body, created_at, updated_at, labels: [.labels[].name], author_association, user: .user.login,
               assignees: [.assignees[].login], status: (.status.name // null),
               subs: ((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)),
               p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}')" \

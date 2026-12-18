@@ -31,6 +31,7 @@
   "productCodePaths": ["src/**", "system/**", "system-test/**"],
   "protectedPaths": [],
   "gateUnits": [],
+  "ignoreLabels": [],
   "gateTests": "push",
   "reviewGate": "code",
   "loopMinutes": { "triage": 1440, "refine": 60, "implement": 15 },

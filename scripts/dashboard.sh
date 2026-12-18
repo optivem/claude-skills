@@ -135,7 +135,10 @@ one() {
     [ "$(jq length <<<"$body")" -ge 100 ] || break
     page=$((page + 1))
   done
-  jq -c -s --arg parked "$parked" 'add // [] | [.[] | select(.pull_request | not)
+  il="$(bash "$here/config.sh" --get ignoreLabels "$path" | tr -d '\r')" || { errs+=("could not read the ignoreLabels setting"); il=""; }
+  [ -n "$il" ] || il='[]'
+  jq -c -s --arg parked "$parked" --argjson il "$il" 'add // [] | [.[] | select(.pull_request | not)
+    | select(([.labels[].name | ascii_downcase] | any(IN($il[] | ascii_downcase))) | not)
     | ([.labels[].name | ascii_downcase]) as $l
     | { n: .number, title, status: (.status.name // null), updated: .updated_at, labels: $l,
         run: ($l | index("run") != null),

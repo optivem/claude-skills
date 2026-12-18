@@ -139,8 +139,9 @@ case "$cmd" in
     done
     repo="$(repo_here)"
     # One list call per 100 issues (no search API, so no search rate limit), PRs dropped.
+    il="$(ignore_labels "$dir")" || exit 1
     items="$(ghs api "${status_api[@]}" --paginate "repos/$repo/issues?state=open&per_page=100" \
-      --jq '.[] | select(.pull_request | not) | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {number, title,
+      --jq '.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {number, title,
               priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
               labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, comments: (.comments // 0), status: (.status.name // null), body, author_association, user: (.user.login // "")}')" \
       || die "could not list the open issues of $repo"
