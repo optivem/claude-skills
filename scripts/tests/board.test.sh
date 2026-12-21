@@ -162,5 +162,15 @@ ok "busy repo: the in-flight epic still orders its sub-issue first (got: $out)" 
 ok "busy repo: no argument-list error" "$(! grep -q "Argument list too long" "$tmp/err"; echo $?)"
 rm -f "$tmp/expand.txt"
 
+# A stalled gh call (optivem/claude-skills#861): a gh that never answers ends at OPTIVEM_GH_TIMEOUT with a message
+# that names the repo and the call, never a silent hang and never an empty list.
+mkdir -p "$tmp/stall"; printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$tmp/stall/gh"; chmod +x "$tmp/stall/gh"
+t0="$(date +%s)"
+out="$(PATH="$tmp/stall:$PATH" OPTIVEM_GH_TIMEOUT=2 timeout 20 bash "$scripts/board.sh" -C "$tmp/clone" list inProgress --json 2>"$tmp/err")"; rc=$?
+took=$(( $(date +%s) - t0 ))
+ok "stalled gh: fails within the limit, not after the outer 20 s (rc $rc, ${took}s)" "$([ "$rc" -ne 0 ] && [ "$took" -lt 15 ]; echo $?)"
+ok "stalled gh: no list printed" "$([ -z "$out" ]; echo $?)"
+ok "stalled gh: names the repo and the call (got: $(cat "$tmp/err"))" "$(grep -q 'gh timed out after 2s (o/r): gh api .*repos/o/r/issues' "$tmp/err"; echo $?)"
+
 echo "board: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

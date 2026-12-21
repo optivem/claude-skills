@@ -45,13 +45,18 @@
 # Statuses are read from `.status.name` of the REST issue (the `status` filter of the issues list is ignored by the
 # API) and written with `status` on PATCH, both with the header X-GitHub-Api-Version: 2026-03-10.
 #
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 the repo isn't attached to this session (cloud session).
+# Every gh call has a time limit (optivem/claude-skills#861): OPTIVEM_GH_TIMEOUT seconds per call (default 60, 0: none);
+# a call over it prints `optivem: gh timed out after <N>s (<owner/repo>): gh <call>` and exits 124.
+#
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 the repo isn't attached to this session (cloud session), 124 a gh call
+# timed out.
 # No GitHub project is read or written (optivem/claude-skills#281).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { sed -n '5,43p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+gh_time_limit
 expand_sh="${OPTIVEM_EXPAND_PARENT_SH:-$here/expand-parent.sh}"   # stubbed in scripts/tests/board.test.sh
 
 dir=. slug=
@@ -147,9 +152,15 @@ case "$cmd" in
     erefs="$( [ -z "$items" ] || jqr -s -r --arg r "$slug" '.[] | select(any(.labels[]; ascii_downcase == "epic")) | "\($r)#\(.number)"' <<<"$items")"
     if [ -n "$erefs" ]; then
       # shellcheck disable=SC2086 # one ref per word
-      members="$(bash "$expand_sh" --report $erefs 2>/dev/null | tr -d '\r' | { grep '^parent ' || true; } \
+      eerr="$(mktemp)"
+      members="$(bash "$expand_sh" --report $erefs 2>"$eerr" | tr -d '\r' | { grep '^parent ' || true; } \
         | jqr -R -s 'split("\n") | map(select(length > 0) | capture("^parent (?<e>[^:]+): (?<m>.*)$") | {key: .e, value: (.m | split(", "))}) | from_entries')" \
         || members='{}'
+      # Unreadable sub-issues only drop the epic order, but a timed-out call stops the list (optivem/claude-skills#861).
+      if grep -q 'gh timed out after' "$eerr"; then
+        grep 'gh timed out after' "$eerr" >&2; rm -f "$eerr"; echo "optivem: could not read the epics' sub-issues of $slug" >&2; exit 124
+      fi
+      rm -f "$eerr"
       [ -n "$members" ] || members='{}'
     fi
     # The members go to jq as a file, never as an argument: many epics would pass Windows' ~32k command-line limit

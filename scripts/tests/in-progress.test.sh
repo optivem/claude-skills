@@ -204,5 +204,25 @@ ok "a stale deferred ticket goes to backlog, never ready" "$(has 'stale o/r#10 b
 ok "no epic line says stale" "$(! grep -qE '^stale o/r#(60|62) ' <<<"$out"; echo $?)"
 ok "only the deferred ticket moved and unassigned" "$([ "$(cat "$STUB_DIR/moves")" = 'o/r#10 backlog' ] && [ "$(cat "$STUB_DIR/deletes")" = 'repos/o/r/issues/10/assignees' ]; echo $?)"
 
+case="a stalled gh call fails within the limit, never a silent hang (optivem/claude-skills#861)"
+mkdir -p "$tmp/stall"; printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$tmp/stall/gh"; chmod +x "$tmp/stall/gh"
+line 3 '[]' "$old" > "$STUB_DIR/list"; rm -f "$STUB_DIR/moves"
+t0="$(date +%s)"
+out="$(PATH="$tmp/stall:$PATH" OPTIVEM_GH_TIMEOUT=2 timeout 20 bash "$scripts/in-progress.sh" -C "$tmp/clone" --tracking o/r --me me --apply 2>"$tmp/err" | tr -d '\r')"; rc=${PIPESTATUS[0]}
+took=$(( $(date +%s) - t0 ))
+ok "fails within the limit, not after the outer 20 s (rc $rc, ${took}s)" "$([ "$rc" -ne 0 ] && [ "$took" -lt 15 ]; echo $?)"
+ok "names the repo and the call (got: $(cat "$tmp/err"))" "$(grep -q 'gh timed out after 2s (o/r): gh api repos/o/r/issues?state=open' "$tmp/err"; echo $?)"
+ok "nothing returned or moved" "$([ -z "$out" ] && [ ! -s "$STUB_DIR/moves" ]; echo $?)"
+case="a stalled Ready read stops the run, never skipped as empty (optivem/claude-skills#861)"
+: > "$STUB_DIR/list"; rm -f "$STUB_DIR/moves"
+cat > "$tmp/stall/board.sh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in *"list ready"*) echo "optivem: gh timed out after 2s (o/r): gh api repos/o/r/issues" >&2; exit 124 ;; esac
+exit 0
+SH
+OPTIVEM_BOARD_SH="$tmp/stall/board.sh" run --me me
+ok "exits 124 (got $rc)" "$([ "$rc" -eq 124 ]; echo $?)"
+ok "the timeout message is shown (got: $(cat "$tmp/err"))" "$(grep -q 'gh timed out after 2s (o/r)' "$tmp/err"; echo $?)"
+
 echo "in-progress: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

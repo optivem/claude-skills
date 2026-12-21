@@ -46,7 +46,12 @@
 #                                             ready ticket; an assignment with no run claim is the user's and is not listed
 # With --apply each stale-ready line is followed by `unassigned <ref>` (it stays in Ready); each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
 #
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 as board.sh (the repo isn't attached to this session: nothing checked).
+# Every gh call, and every one of the scripts it runs, has a time limit (optivem/claude-skills#861): OPTIVEM_GH_TIMEOUT
+# seconds per call (default 60, 0: none). A call over it prints `optivem: gh timed out after <N>s (<owner/repo>): gh
+# <call>` and stops the script (exit 124), never read as an empty list.
+#
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 as board.sh (the repo isn't attached to this session: nothing checked),
+# 124 a gh call timed out.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests/in-progress.test.sh
@@ -54,6 +59,11 @@ board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/in-pro
 
 usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+gh_time_limit
+# A read that may be skipped when it fails is still never skipped when it timed out (exit 124): its stderr goes to
+# $skip_err, and a timeout shows it and stops the script.
+skip_err="$(mktemp)"; trap 'rm -f "$errf" "$skip_err"' EXIT
+timed_out() { [ "$1" -eq 124 ] || return 0; cat "$skip_err" >&2; exit 124; }
 
 dir="." tracking="" tracking_set="" ending="" recent="" me="" apply=""
 while [ $# -gt 0 ]; do
@@ -86,22 +96,22 @@ err=0
 # ticket, one alive call per claimed one. A Ready list that can't be read is skipped (the in-progress sort stands).
 stale_ready() {
   local rl j ref n who comments run out
-  rl="$(bash "$board_sh" -C "$top" list ready --json 2>/dev/null | tr -d '\r')" || return 0
+  rl="$(bash "$board_sh" -C "$top" list ready --json 2>"$skip_err" | tr -d '\r')" || { timed_out "$?"; return 0; }
   while IFS= read -r j; do
     [ -n "$j" ] || continue
     ref="$(jqr .ref <<<"$j")" who="$(jqr '.assignees // [] | join(",")' <<<"$j")"
     [[ ",$who," == *",$me,"* ]] || continue
     n="${ref#*#}"
     comments="$(ghs api --paginate "repos/${ref%%#*}/issues/$n/comments" \
-      --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, body: (.body // "")}' 2>/dev/null | jq -sc '.')" || continue
+      --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, body: (.body // "")}' 2>"$skip_err" | jq -sc '.')" || { timed_out "$?"; continue; }
     run="$(jq -r '[.[] | select(.body | test("^[[:space:]]*In run [^[:space:]/#]+/[^[:space:]/#]+#[0-9]+")) | {at, run: (.body | capture("^[[:space:]]*In run (?<r>[^[:space:]/#]+/[^[:space:]/#]+#[0-9]+)").r)}] | sort_by(.at) | last.run // ""' <<<"$comments" | tr -d '\r')" || continue
     [ -n "$run" ] || continue
-    out="$(bash "$run_ticket_sh" -C "$top" alive "$run" 2>/dev/null | tr -d '\r')" || continue
+    out="$(bash "$run_ticket_sh" -C "$top" alive "$run" 2>"$skip_err" | tr -d '\r')" || { timed_out "$?"; continue; }
     case "$out" in closed\ *|dead\ *) ;; *) continue ;; esac
     echo "stale-ready $ref $run - its claim names the run $run, which is ${out%% *}: nothing holds it - $(jqr .title <<<"$j")"
     [ -n "$apply" ] || continue
-    if ghs api -X DELETE "repos/${ref%%#*}/issues/$n/assignees" -f "assignees[]=$me" >/dev/null 2>&1; then echo "unassigned $ref"
-    else echo "failed $ref could not unassign $me"; err=1; fi
+    if (ghs api -X DELETE "repos/${ref%%#*}/issues/$n/assignees" -f "assignees[]=$me" >/dev/null 2>"$skip_err"); then echo "unassigned $ref"
+    else timed_out "$?"; echo "failed $ref could not unassign $me"; err=1; fi
   done <<<"$(tr -d '\r' <<<"$rl")"
 }
 if [ -z "$list" ]; then stale_ready; exit "$err"; fi

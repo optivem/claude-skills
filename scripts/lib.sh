@@ -2,8 +2,8 @@
 #   . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # Set blocked_msg before calling ghs to say what is skipped when the session blocks GraphQL.
 
-# A failure that already exited 5 (session block) keeps its code and message.
-die() { local rc=$?; [ "$rc" -ne 5 ] || exit 5; echo "optivem: $*" >&2; exit 1; }
+# A failure that already exited 5 (session block) keeps its code and message; a timed-out gh call (124) keeps its code.
+die() { local rc=$?; [ "$rc" -ne 5 ] || exit 5; echo "optivem: $*" >&2; [ "$rc" -ne 124 ] || exit 124; exit 1; }
 # jq on Windows ends lines with CRLF; strip the CR so values compare cleanly.
 jqr() { jq -r "$@" | tr -d '\r'; }
 
@@ -19,11 +19,35 @@ repo_in_args() {
     if [[ "$a" =~ ^/?repos/([^/]+/[^/?]+) ]]; then echo "${BASH_REMATCH[1]}"; return; fi
   done
 }
+# A time limit for every gh call (optivem/claude-skills#861): OPTIVEM_GH_TIMEOUT seconds per call (0 or unset: none).
+# A script opts in with gh_time_limit, which defaults it to 60 and exports it, so the scripts it runs inherit it.
+gh_time_limit() { export OPTIVEM_GH_TIMEOUT="${OPTIVEM_GH_TIMEOUT:-60}"; }
+# gh under that limit: a stalled call is killed and exits 124 (137 if it had to be killed hard).
+gh_t() {
+  local t="${OPTIVEM_GH_TIMEOUT:-0}"
+  [[ "$t" =~ ^[0-9]+$ ]] || { echo "optivem: OPTIVEM_GH_TIMEOUT '$t' is not a whole number of seconds" >&2; return 2; }
+  if [ "$t" -gt 0 ] && command -v timeout >/dev/null 2>&1; then timeout -k 5 "$t" gh "$@"; else gh "$@"; fi
+}
+# The gh call for a message: its words without --jq/-q filters and field values, cut to 200 characters.
+gh_call() {
+  local a s="gh" skip=""
+  for a in "$@"; do
+    if [ -n "$skip" ]; then skip=""; continue; fi
+    case "$a" in --jq|-q|-f|-F|--raw-field|--field|-H|--header) skip=1; continue ;; esac
+    s+=" $a"
+  done
+  printf '%s' "${s:0:200}"
+}
 # gh, but a session that blocks GraphQL, REST paths outside its repos, or a repo not attached to it exits 5
-# with one line.
+# with one line; a call over OPTIVEM_GH_TIMEOUT exits 124 with one line naming the repo and the call, never an empty result.
 ghs() {
   local out rc=0 repo
-  out="$(gh "$@" 2>"$errf")" || rc=$?
+  out="$(gh_t "$@" 2>"$errf")" || rc=$?
+  if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "${OPTIVEM_GH_TIMEOUT:-0}" != 0 ]; }; then
+    repo="$(repo_in_args "$@")"
+    echo "optivem: gh timed out after ${OPTIVEM_GH_TIMEOUT}s (${repo:-no repo}): $(gh_call "$@"); retry, or raise OPTIVEM_GH_TIMEOUT" >&2
+    exit 124
+  fi
   if [ "$rc" -ne 0 ]; then
     if grep -q "$unattached" "$errf" || grep -q "$unattached" <<<"$out"; then
       repo="$(repo_in_args "$@")"
@@ -62,7 +86,7 @@ repo_of() {
   slug="$(git -C "$dir" remote get-url origin 2>/dev/null | tr -d '\r' \
     | sed -nE 's#^(https://([^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com(:22)?/)([^/]+/[^/]+)/?$#\4#p')" || slug=""
   slug="${slug%.git}"
-  if [ -n "$slug" ]; then echo "$slug"; else (cd "$dir" && gh repo view --json nameWithOwner -q .nameWithOwner | tr -d '\r'); fi
+  if [ -n "$slug" ]; then echo "$slug"; else (cd "$dir" && gh_t repo view --json nameWithOwner -q .nameWithOwner | tr -d '\r'); fi
 }
 # jq: `not_before` turns an issue body into the version of its first `Not before: [<owner/repo>] <version>` line (read
 # as not-before.sh reads it, without a leading v; a date or date-time value whole, optivem/claude-skills#851), else null; `not_before_repo` into that line's <owner/repo> (the
