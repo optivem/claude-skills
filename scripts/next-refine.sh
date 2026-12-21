@@ -156,11 +156,16 @@ if $skipunch; then
   if $haslist && fp="$(bash "$fingerprints_sh" unchanged --skill refine -C "$dir" --list "$lst" 2>/dev/null | tr -d '\r')"; then
     if [ -n "$fp" ]; then
       fpmap="$(jq -c -s 'map({key: (.number | tostring), value: .questions}) | from_entries' <<<"$fp")" || die "could not read the fingerprints (jq failed)"
-      split="$(jq -c -s --arg r "$repo" --argjson fp "$fpmap" '
+      # The map goes to jq as a file, never as an argument (Windows' ~32k command-line limit, optivem/claude-skills#845).
+      fpf="$(mktemp)"; if command -v cygpath >/dev/null 2>&1; then fpf="$(cygpath -m "$fpf")"; fi
+      printf '%s\n' "$fpmap" >"$fpf"
+      split="$(jq -c -s --arg r "$repo" --slurpfile fpa "$fpf" '
+        $fpa[0] as $fp |
         map(. + {n: (.ref | sub(".*#"; "")), u: ((.ref | sub("#.*"; "")) == $r and ($fp[(.ref | sub(".*#"; ""))] != null))})
         | {rest: map(select(.u | not) | del(.n, .u)),
            unch: map(select(.u) | [.ref, .priority, .title, "unchanged", ($fp[.n] | tojson)] | @tsv)}' <<<"$cands" | tr -d '\r')" \
-        || die "could not read the ticket list (jq failed)"
+        || { rm -f "$fpf"; die "could not read the ticket list (jq failed)"; }
+      rm -f "$fpf"
       cands="$(jq -c '.rest[]' <<<"$split" | tr -d '\r')"
       unch="$(jq -r '.unch[]' <<<"$split" | tr -d '\r')"
     fi

@@ -153,5 +153,14 @@ out="$(b list ready 2>&1 | cut -d' ' -f2 | tr '\n' ' ')"
 ok "sub-issues unreadable: priority, then oldest (got: $out)" "$([ "$out" = '#2 #1 #4 #5 #6 #7 #12 #13 ' ]; echo $?)"
 rm -f "$tmp/expand-fail" "$tmp/expand.txt"
 
+# A busy repo (optivem/claude-skills#845): over 32k characters of epic members go to jq as a file, never as an argument,
+# so Windows' command-line limit never drops the list ("Argument list too long").
+{ printf 'parent o/r#31: o/r#4\nparent o/r#30: o/r#12, o/r#11\n'; for i in $(seq 2000 2999); do printf 'parent o/r#%s: o/r#%s, o/r#%s\n' "$i" "$((i + 5000))" "$((i + 6000))"; done; } > "$tmp/expand.txt"
+ok "busy repo: the members are over 32k characters" "$([ "$(wc -c < "$tmp/expand.txt")" -gt 32768 ]; echo $?)"
+out="$(b list ready 2>"$tmp/err" | cut -d' ' -f2 | tr '\n' ' ')"
+ok "busy repo: the in-flight epic still orders its sub-issue first (got: $out)" "$([ "$out" = '#2 #1 #12 #5 #6 #7 #4 #13 ' ]; echo $?)"
+ok "busy repo: no argument-list error" "$(! grep -q "Argument list too long" "$tmp/err"; echo $?)"
+rm -f "$tmp/expand.txt"
+
 echo "board: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

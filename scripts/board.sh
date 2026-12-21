@@ -152,8 +152,13 @@ case "$cmd" in
         || members='{}'
       [ -n "$members" ] || members='{}'
     fi
-    [ -z "$items" ] || jqr -s --arg r "$slug" --arg s "$name" --argjson i "$intake" --argjson j "$json" --argjson m "$members" "$nb_jq$outside_jq$nld_jq$pipeline_bug_jq"'
-      (map(select(any(.labels[]; ascii_downcase == "epic"))) | sort_by([.p, .created_at]) | map("\($r)#\(.number)")) as $epics
+    # The members go to jq as a file, never as an argument: many epics would pass Windows' ~32k command-line limit
+    # (optivem/claude-skills#845).
+    mfile="$(mktemp)"; if command -v cygpath >/dev/null 2>&1; then mfile="$(cygpath -m "$mfile")"; fi
+    printf '%s\n' "$members" >"$mfile"
+    [ -z "$items" ] || jqr -s --arg r "$slug" --arg s "$name" --argjson i "$intake" --argjson j "$json" --slurpfile mm "$mfile" "$nb_jq$outside_jq$nld_jq$pipeline_bug_jq"'
+      $mm[0] as $m
+      | (map(select(any(.labels[]; ascii_downcase == "epic"))) | sort_by([.p, .created_at]) | map("\($r)#\(.number)")) as $epics
       | (map({key: "\($r)#\(.number)", value: (.status // "" | ascii_downcase)}) | from_entries) as $st
       | ([$epics[] | select(($m[.] // []) | any(($st[.] // "") | IN("in progress", "in review")))] | .[0]) as $fly
       | ([$epics[] as $e | ($m[$e] // [])[] | {key: ., value: $e}] | reverse | from_entries) as $of
@@ -169,6 +174,7 @@ case "$cmd" in
           open_sub_issues: .subs, parent: (.subs > 0), epic, in_flight: (.epic != null and .epic == $fly), order,
           not_before: (if $o then null else .body | not_before end), author_association: (.author_association // null), outside: $o} | tojson
         else "\($r)#\(.number) #\(.number) \(.title)" end' <<<"$items"
+    rm -f "$mfile"
     ;;
   move)
     name="$(status_of "$2")"

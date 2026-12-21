@@ -54,6 +54,10 @@ fi
 
 # number<TAB>hash for every issue of the list (title + body + comment count; an outside account's body is absent)
 hdir="$(mktemp -d)"; trap 'rm -rf "$hdir" "$errf"' EXIT
+# The store and the questions go to jq as files, never as arguments (Windows' ~32k command-line limit, optivem/claude-skills#845).
+sfile="$hdir.store.json"; qf="$hdir.q.json"; trap 'rm -rf "$hdir" "$errf" "$sfile" "$qf"' EXIT
+printf '%s\n' "$store" >"$sfile"
+if command -v cygpath >/dev/null 2>&1; then sfile="$(cygpath -m "$sfile")"; qf="$(cygpath -m "$qf")"; fi
 jq -r '[.number, ([.title, (.body // ""), ((.comments // 0) | tostring)] | join("\u0001") | @base64 | gsub("\n"; ""))] | @tsv' "$list" | tr -d '\r' \
   | while IFS=$'\t' read -r n b; do printf '%s' "$b" >"$hdir/$n"; done
 # one sha1sum call for all of them (a process per ticket is slow)
@@ -62,16 +66,19 @@ hashes="$(cd "$hdir" && { ls | grep . >/dev/null && sha1sum -- * || true; } | aw
 case "$cmd" in
 unchanged)
   [ -n "$hashes" ] || exit 0
-  jq -c -R -s --arg s "$skill" --argjson store "$store" '
-    ($store[$s].f // {}) as $f
+  jq -c -R -s --arg s "$skill" --slurpfile st "$sfile" '
+    $st[0] as $store
+    | ($store[$s].f // {}) as $f
     | split("\n") | map(select(length > 0) | split("\t")) | .[]
     | select($f[.[0]] != null and $f[.[0]].h == .[1])
     | {number: (.[0] | tonumber), questions: ($f[.[0]].q // [])}' <<<"$hashes" | tr -d '\r'
   ;;
 record)
   q="{}"; [ -z "$qfile" ] || q="$(tr -d '\r' <"$qfile")"
-  new="$(jq -c -R -s --arg s "$skill" --arg at "$now" --arg nums "$numbers" --argjson q "$q" --argjson store "$store" '
-    ($nums | split(",") | map(select(length > 0))) as $only
+  printf '%s\n' "$q" >"$qf"
+  new="$(jq -c -R -s --arg s "$skill" --arg at "$now" --arg nums "$numbers" --slurpfile qq "$qf" --slurpfile st "$sfile" '
+    $qq[0] as $q | $st[0] as $store
+    | ($nums | split(",") | map(select(length > 0))) as $only
     | (split("\n") | map(select(length > 0) | split("\t"))
        | map(select(($only | length) == 0 or (.[0] as $n | $only | index($n) != null)))
        | map({key: .[0], value: ({h: .[1]} + (if ($q[.[0]] // []) | length > 0 then {q: $q[.[0]]} else {} end))}) | from_entries) as $f

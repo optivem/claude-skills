@@ -84,4 +84,16 @@ ok "a value over 48 KB is not written ($out)" "$([ ! -s "$tmp/writes" ] && [ "$o
 fp bogus >/dev/null; ok "unknown command exits 2" "$([ $? -eq 2 ]; echo $?)"
 fp record --skill nope --list "$tmp/list1.jsonl" >/dev/null; ok "unknown skill exits 2" "$([ $? -eq 2 ]; echo $?)"
 
+# A busy repo (optivem/claude-skills#845): a store over 32k characters goes to jq as a file, never as an argument, so
+# Windows' command-line limit never drops it ("Argument list too long").
+export STUB_VAR="$(jq -c -n '{other: {at: "2026-12-01T00:00:00Z", f: ([range(1000; 2300)] | map({key: tostring, value: {h: "0123456789"}}) | from_entries)}}')"
+ok "busy repo: the store is over 32k characters" "$([ "${#STUB_VAR}" -gt 32768 ]; echo $?)"
+: > "$tmp/writes"
+out="$(fp record --skill triage --list "$tmp/list1.jsonl" --now 2026-12-08T12:00:00Z)"
+ok "busy repo: record keeps the other skill's big section and adds its own ($out)" "$(grep -q -- '-X PATCH' "$tmp/writes" && [ "$out" = recorded=3 ]; echo $?)"
+ok "busy repo: no argument-list error" "$(! grep -q "Argument list too long" "$tmp/err"; echo $?)"
+export STUB_VAR="$(jq -c -n --slurpfile l "$tmp/list1.jsonl" '{triage: {at: "x", f: ([range(1000; 2300)] | map({key: tostring, value: {h: "0123456789"}}) | from_entries) + {"1": {h: "zz"}}}}')"
+out="$(fp unchanged --skill triage --list "$tmp/list1.jsonl")"
+ok "busy repo: unchanged reads the big store: no error, nothing falsely unchanged" "$([ -z "$out" ] && ! grep -q "Argument list too long" "$tmp/err"; echo $?)"
+
 printf 'fingerprints.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

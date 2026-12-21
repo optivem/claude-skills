@@ -160,5 +160,14 @@ out="$(STUB_LOCAL_FAIL=1 bash "$scripts/actions.sh" --repo o/r 2>"$tmp/err")"
 check "the repo's own search fails: untracked search-failed, cause on stderr" 'grep -qF "111${tab}u1${tab}untracked${tab}search-failed" <<<"$out" && grep -q "could not search the open issues" "$tmp/err"'
 out="$(bash "$scripts/actions.sh" --repo o/r 2>&1)"
 check "both searches fine, no hit: plain untracked" 'grep -qE "111${tab}u1${tab}untracked$" <<<"$out"'
+# A busy repo (optivem/claude-skills#845): over 32k characters of issue comments go to jq as a file, never as an argument,
+# so Windows' command-line limit never drops the match ("Argument list too long").
+pad="$(head -c 3000 /dev/zero | tr '\0' 'x')"
+{ printf '{"items":['; for n in $(seq 100 119); do printf '{"number":%s,"title":"busy","body":"b","comments":1},' "$n"; done; printf '{"number":120,"title":"busy","body":"b","comments":1}]}\n'; } >"$STUB_DIR/search.json"
+for n in $(seq 100 119); do echo "[{\"author_association\":\"OWNER\",\"body\":\"$pad\"}]" >"$STUB_DIR/comments-$n.json"; done
+echo '[{"author_association":"OWNER","body":"Failing in https://x/actions/runs/111"}]' >"$STUB_DIR/comments-120.json"
+out="$(bash "$scripts/actions.sh" --repo o/r 2>"$tmp/err")"
+check "busy repo: the comments are over 32k characters" '[ "$(cat "$STUB_DIR"/comments-1[01]?.json | wc -c)" -gt 32768 ]'
+check "busy repo: the run id in the last comment still matches (run tier), no argument-list error" 'grep -qF "111${tab}u1${tab}tracked${tab}#120${tab}run" <<<"$out" && ! grep -q "Argument list too long" "$tmp/err"'
 echo "actions.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -145,14 +145,20 @@ check() {
     items="$(ghs api -X GET search/issues -f q="$q" -f per_page=30 --jq '.items')"       || { items="[]"; lsearch=failed; echo "optivem: could not search the open issues of $repo for the failure of run $id; not reporting it as untracked" >&2; }
     # An issue's comments count too (the repo's own people only, as comments.sh does).
     ct="{}"
+    ctf="$(mktemp)"; cf="$(mktemp)"
+    if command -v cygpath >/dev/null 2>&1; then ctf="$(cygpath -m "$ctf")"; cf="$(cygpath -m "$cf")"; fi
     for n in $(jqr '.[] | select(.comments > 0) | .number' <<<"$items"); do
       c="$(ghs api --paginate "repos/$repo/issues/$n/comments" \
         --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR")) | .body')" || c=""
-      ct="$(jq -n --argjson a "$ct" --arg k "$n" --arg v "$c" '$a + {($k): $v}')"
+      # Each ticket's comments are added through files, never arguments (Windows' ~32k command-line limit, optivem/claude-skills#845).
+      printf '%s\n' "$ct" >"$ctf"; printf '%s' "$c" >"$cf"
+      ct="$(jq -c -n --slurpfile a "$ctf" --arg k "$n" --rawfile v "$cf" '$a[0] + {($k): $v}')"
     done
+    printf '%s\n' "$ct" >"$ctf"
     hits="$(jqr --arg id "$id" --arg name "$name" --arg file "$wfile" --arg inner "$inner" --arg errs "$errs" \
-      --argjson ct "$ct" '
-        def has($s; $t): ($s | ascii_downcase) | contains($t | ascii_downcase);
+      --slurpfile cta "$ctf" '
+        $cta[0] as $ct
+        | def has($s; $t): ($s | ascii_downcase) | contains($t | ascii_downcase);
         ([$id] + ($inner | split(" ") | map(select(. != "")))) as $ids
         | ($errs | split("\n") | map(select(. != ""))) as $es
         | [.[] | . as $i | (($i.title // "") + "\n" + ($i.body // "") + "\n" + ($ct[($i.number | tostring)] // "")) as $all
@@ -166,6 +172,7 @@ check() {
         | if ($m | length) == 0 then empty
           else ($m | map(.t) | min) as $b
             | "\(["run","title","body-weak","error"][$b - 1])\t\($m | map(select(.t == $b) | .n) | join(","))" end' <<<"$items")" || hits=""
+    rm -f "$ctf" "$cf"
     # The fix often belongs to another repo (the failing workflow builds code from a template repo): unless the repo's own
     # issues already cite the run id, search the run id across the workspace's owners; a hit there is the run tier
     # (optivem/claude-skills#364), listed as owner/repo#N.

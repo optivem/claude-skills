@@ -214,6 +214,11 @@ rm "$STUB_DIR/fp-fail"
 for n in 1 2 4 5 6; do echo "{\"number\":$n,\"questions\":[]}"; done > "$STUB_DIR/unchanged.jsonl"
 run --skip-unchanged; rc_is 0 "all unchanged"
 [ "$(grep -c "${tab}unchanged${tab}" <<<"$out")" -eq 5 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: all five candidates are listed as unchanged: $out"; }
+# A busy repo (optivem/claude-skills#845): stored questions over 32k characters go to jq as a file, never as an argument.
+big="$(head -c 40000 /dev/zero | tr '\0' 'x')"
+echo "{\"number\":2,\"questions\":[{\"s\":\"later\",\"t\":\"$big\"}]}" > "$STUB_DIR/unchanged.jsonl"
+run --skip-unchanged; rc_is 0 "--skip-unchanged with over 32k characters of stored questions"
+[ "$(grep -c "o/r#2${tab}P0${tab}two${tab}unchanged${tab}" <<<"$out")" -eq 1 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: busy repo: #2 is still set aside as unchanged"; }
 rm "$STUB_DIR/unchanged.jsonl"
 
 # stuck (optivem/claude-skills#624): implement couldn't work it, so refine takes it (not workable for implement); a stuck
