@@ -82,6 +82,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { sed -n '3,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+gh_time_limit
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/run-ticket.test.sh
 link_sh="${OPTIVEM_LINK_SH:-$here/link.sh}"     # a stub in scripts/tests/run-ticket.test.sh
 

@@ -42,6 +42,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
 usage() { sed -n '12,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+gh_time_limit
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"          # stubs in scripts/tests/next-refine.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 fingerprints_sh="${OPTIVEM_FINGERPRINTS_SH:-$here/fingerprints.sh}"

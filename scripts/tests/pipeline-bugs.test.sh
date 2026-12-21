@@ -145,5 +145,14 @@ check "--scope-default, scope.sh fails: exit 1, named, never nothing to fix" '[ 
 out="$(bash "$src/scripts/pipeline-bugs.sh" --bogus 2>&1)"; rc=$?; export rc
 check "bad argument exits 2" '[ $rc -eq 2 ]'
 
+# A stalled gh call (optivem/claude-skills#870): a gh that never answers ends at OPTIVEM_GH_TIMEOUT with a message that
+# names the repo and the call, never a silent hang and never an empty list.
+mkdir -p "$tmp/stall"; printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$tmp/stall/gh"; chmod +x "$tmp/stall/gh"
+t0="$(date +%s)"
+out="$(PATH="$tmp/stall:$PATH" OPTIVEM_GH_TIMEOUT=2 timeout 25 bash "$src/scripts/pipeline-bugs.sh" --repo o/stuck 2>&1)"; rc=$?
+took=$(( $(date +%s) - t0 ))
+check "stalled gh: fails within the limit, not after the outer 25 s (rc $rc, ${took}s)" '[ $rc -ne 0 ] && [ "$took" -lt 20 ]'
+check "stalled gh: names the repo and the call" 'grep -q "gh timed out after 2s (o/stuck): gh api --paginate repos/o/stuck/issues" <<<"$out"'
+
 echo "pipeline-bugs.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

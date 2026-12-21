@@ -26,6 +26,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
+gh_time_limit
 usage() { sed -n '4,6p' "$0" | sed 's/^# //' >&2; exit 2; }
 
 clone="." refs=()

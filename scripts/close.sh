@@ -28,6 +28,7 @@ bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (op
 
 usage() { sed -n '5,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+gh_time_limit
 
 ref="" file="" reason=completed ready_deps="" scope=""
 while [ $# -gt 0 ]; do

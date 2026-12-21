@@ -25,6 +25,7 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 blocked_msg="can't read sub-issues from this session (GitHub GraphQL is blocked); work the named refs as given"
 . "$here/lib.sh"
+gh_time_limit
 usage() { sed -n '6,7p' "$0" | sed 's/^# //' >&2; exit 2; }
 
 clone="." report=false roots=false raws=()

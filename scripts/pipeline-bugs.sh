@@ -43,6 +43,8 @@ slug_of() { # <dir>: owner/repo of its github origin
   git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##'
 }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$here/lib.sh"
+gh_time_limit
 
 scope_sh="${OPTIVEM_SCOPE_SH:-$here/scope.sh}"
 repos=() paths=() note=false red=false sdef=false
@@ -85,7 +87,7 @@ fi
 for m in "${nomiss[@]+"${nomiss[@]}"}"; do echo "$m"; rc=1; done
 # The pipelines' and watchers' last runs, read by the one shared reader the Optivem Flow page uses (pipeline-runs.sh,
 # optivem/claude-skills#791): a red pipeline here is a red pipeline on the page, tag-push pipelines included. All repos at once.
-work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+work="$(mktemp -d)"; trap 'rm -rf "$work" "$errf"' EXIT
 for i in "${!repos[@]}"; do
   { p="${paths[$i]}"; bash "$here/pipeline-runs.sh" "${repos[$i]}" ${p:+"$p"} >"$work/pr.$i" 2>/dev/null; echo $? >"$work/rc.$i"; } &
 done
@@ -108,9 +110,15 @@ for i in "${!repos[@]}"; do
                 else empty end)' <<<"$pr" | tr -d '\r' | sed "s#^#monitor $r #"
   fi
 
-  if ! out="$(gh api --paginate "repos/$r/issues?state=open&sort=created&direction=asc&per_page=100" \
-      --jq '.[] | select(.pull_request | not) | select(.title | startswith("Pipeline red: ")) | "\(.number)\t\(.title)"' 2>&1)"; then
-    echo "optivem: could not list the open issues of $r: $(tail -n 1 <<<"$out")" >&2
+  lrc=0
+  out="$(gh_t api --paginate "repos/$r/issues?state=open&sort=created&direction=asc&per_page=100" \
+      --jq '.[] | select(.pull_request | not) | select(.title | startswith("Pipeline red: ")) | "\(.number)\t\(.title)"' 2>&1)" || lrc=$?
+  if [ "$lrc" -ne 0 ]; then
+    if [ "$lrc" -eq 124 ] || [ "$lrc" -eq 137 ]; then
+      echo "optivem: gh timed out after ${OPTIVEM_GH_TIMEOUT}s ($r): gh api --paginate repos/$r/issues; could not list the open issues; retry, or raise OPTIVEM_GH_TIMEOUT" >&2
+    else
+      echo "optivem: could not list the open issues of $r: $(tail -n 1 <<<"$out")" >&2
+    fi
     rc=1; continue
   fi
   titles=""

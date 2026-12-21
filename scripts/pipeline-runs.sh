@@ -18,6 +18,8 @@
 # Calls: 1 for the workflow list, then 1 per pipeline and watcher. Never logs, never older runs.
 # Exit codes: 0 every read whole, 3 some reads failed (each an `errors` entry, the object still printed), 2 bad arguments.
 set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+gh_time_limit
 
 usage() { sed -n '6,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
@@ -35,7 +37,8 @@ done
 hdr=(-H "X-GitHub-Api-Version: 2026-03-10")
 api() { # <path>: one GitHub call (never --paginate), logged to --calls; the body on stdout
   local body rc=0 ef; ef="$(mktemp)"
-  body="$(gh api "${hdr[@]}" "$1" 2>"$ef")" || rc=$?
+  body="$(gh_t api "${hdr[@]}" "$1" 2>"$ef")" || rc=$?
+  [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || echo "gh timed out after ${OPTIVEM_GH_TIMEOUT}s ($repo): gh api $1" >"$ef"
   [ -z "$calls" ] || printf '%s\t%s\t%s\n' "$(date -u +%H:%M:%S)" "$([ "$rc" -eq 0 ] && echo ok || echo fail)" "$1" >>"$calls"
   [ "$rc" -eq 0 ] || { tr -d '\r' <"$ef" | head -n1 >&2; rm -f "$ef"; return 1; }
   rm -f "$ef"; printf '%s' "$body"
@@ -64,7 +67,7 @@ if [ -n "$path" ]; then
   b="$(git -C "$path" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')"; [ -n "$b" ] && br="$b"
 fi
 errs=() runs='[]' n=0
-work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+work="$(mktemp -d)"; trap 'rm -rf "$work" "$errf"' EXIT
 if command -v cygpath >/dev/null 2>&1; then work="$(cygpath -m "$work")"; fi  # Git Bash: a C:/ path the native jq can open
 if body="$(api "repos/$repo/actions/workflows?per_page=100")"; then
   wfs="$(jq -c '[.workflows[] | {id, name, state, file: (.path | sub("^\\.github/workflows/"; "") | sub("\\.ya?ml$"; ""))}]' <<<"$body")" \
