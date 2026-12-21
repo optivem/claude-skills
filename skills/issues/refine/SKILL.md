@@ -37,7 +37,7 @@ Each decision is its own standalone `AskUserQuestion` (a dialog hides the chat b
 
 ## Steps
 
-**Pull first** (every mode, refs and `--unattended` included; [shared-rules.md](../shared-rules.md) → **Pull first**): before step 1 and before any code or issue is read (the topics' research and the pre-flight's "already done" check included), bring every clone in scope up to date as that rule says, one sync per clone. Run it as `bash "$S/sync.sh" <clone dir>` (or the `syncCommand` setting, run inside that clone with no argument: `cd <clone dir> && <syncCommand>`), never a raw `git pull` (the guard blocks it).
+**Pull first** (every mode, refs and `--unattended` included; [shared-rules.md](../shared-rules.md) → **Pull first**): before step 1 and before any code or issue is read (the topics' research and the pre-flight's "already done" check included), bring every clone in scope up to date as that rule says, one sync per clone. Run it as `bash "$S/sync.sh" <clone dir>` (or the `syncCommand` setting, run inside that clone with no argument: `bash "$S/each-repo.sh" --dir <clone dir> --in-dir --no-prefix -- <syncCommand>`), never a raw `git pull` (the guard blocks it).
 
 **Step timings** ([shared-rules.md](../shared-rules.md) → **Step timings**, optivem/claude-skills#644): time Pull first and each step with `run-log.sh` (`<scratchpad>/refine-run-log.tsv`); the `run-log.sh ... summary` timing line ends the **FYI**.
 

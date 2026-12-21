@@ -19,7 +19,7 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 ## With a configured command
 
-If the `syncCommand` setting is non-null, run it **inside** each clone in scope with no argument (`cd <clone dir> && <syncCommand>`, one per clone; shared-rules.md → **Pull first**) and report its output. With `--all`, run it once and let it decide its own scope.
+If the `syncCommand` setting is non-null, run it **inside** each clone in scope with no argument (`bash "$S/each-repo.sh" --dir <clone dir> --in-dir --no-prefix -- <syncCommand>`, one per clone; shared-rules.md → **Pull first**) and report its output. With `--all`, run it once and let it decide its own scope.
 
 ## Default: plain git
 

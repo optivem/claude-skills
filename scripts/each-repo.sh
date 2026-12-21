@@ -3,7 +3,7 @@
 # Workspace-wide steps used to loop over the repos one at a time (`for r in ...; do board.sh -C ...; done`), each
 # waiting on its own `gh` call: 7 repos took ~12 s where the same reads side by side take ~3 s.
 #
-# Usage: each-repo.sh [-C <clone dir>] [<scope flags>...] [--dir <clone dir>]... [--jobs N] [--timeout S] [--no-prefix] -- <command> [<arg>...]
+# Usage: each-repo.sh [-C <clone dir>] [<scope flags>...] [--dir <clone dir>]... [--jobs N] [--timeout S] [--no-prefix] [--in-dir] -- <command> [<arg>...]
 #   The repos: every --dir given (named by the folder), else the repos `scope.sh -C <clone dir> <scope flags>` lists
 #   (`--workspace`, `--scope`, `--repo <name>`...; nothing: the current repo), in that order.
 #   In the command and its args, {dir} is replaced by the repo's clone dir and {repo} by its owner/repo (the folder
@@ -11,6 +11,8 @@
 #   --jobs N     at most N repos at once (default and cap 7: one batch of 7 stays inside the gh rate limit)
 #   --timeout S  stop a repo's command after S seconds (optivem/claude-skills#862): its stderr line is
 #                `each-repo: <repo> timed out after S s` and it counts as failed; the others still run
+#   --in-dir     run the command with the repo's clone dir as its working directory (a custom syncCommand runs inside its
+#                clone this way, with no `cd <dir> && ...` for the agent to write, optivem/claude-skills#865)
 #   --no-prefix  print each repo's output as it is; by default every line is `<repo><TAB><line>`
 # Each repo's stdout and stderr are kept apart from the others' and printed in repo order once its batch is done.
 # A repo whose command fails gets a stderr line `each-repo: <repo> exit <code>`; the others still run.
@@ -19,9 +21,9 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-usage() { sed -n '6,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-clone="." jobs=7 prefix=true dirs=() scope_args=() secs=""
+clone="." jobs=7 prefix=true indir=false dirs=() scope_args=() secs=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --) shift; break ;;
@@ -30,6 +32,7 @@ while [ $# -gt 0 ]; do
     --jobs) [ $# -ge 2 ] || usage; jobs="$2"; shift 2 ;;
     --timeout) [ $# -ge 2 ] || usage; secs="$2"; shift 2 ;;
     --no-prefix) prefix=false; shift ;;
+    --in-dir) indir=true; shift ;;
     -h|--help) usage ;;
     --repo) [ $# -ge 2 ] || usage; scope_args+=("$1" "$2"); shift 2 ;;
     *) scope_args+=("$1"); shift ;;
@@ -59,6 +62,7 @@ run_one() { # <index>
   local i="$1" a cmd=()
   shift
   for a in "$@"; do a="${a//\{dir\}/${paths[$i]}}"; a="${a//\{repo\}/${names[$i]}}"; cmd+=("$a"); done
+  if $indir; then cd "${paths[$i]}" || { echo "each-repo: no such folder: ${paths[$i]}" > "$tmp/$i.err"; echo 1 > "$tmp/$i.rc"; return; }; fi
   ${tmo[@]+"${tmo[@]}"} "${cmd[@]}" > "$tmp/$i.out" 2> "$tmp/$i.err" < /dev/null
   echo $? > "$tmp/$i.rc"
 }
