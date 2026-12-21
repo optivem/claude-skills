@@ -52,6 +52,7 @@ case "$path" in */actions/workflows/*/runs*)
     *) run success "u$id" ;;
   esac | jq -r "$jqf"; exit ;;
 esac
+case "$path" in repos/o/spell/issues*) echo '[{"number":9,"title":"Pipeline red: Commit_Stage.yml"}]' | jq -r "$jqf"; exit ;; esac
 case "$path" in repos/o/clean/issues*) echo '[]' | jq -r "$jqf"; exit ;; esac
 jq -r "$jqf" <<'JSON'
 [{"number":3,"title":"Pipeline red: commit-stage"},
@@ -101,6 +102,10 @@ check "no completed watcher run yet: a monitor unreadable line" 'grep -qx "monit
 # --red: red pipelines no open Bug names (the red trunk gate, optivem/claude-skills#784), read as the page reads them (#791).
 out="$(bash "$src/scripts/pipeline-bugs.sh" -C "$repo" --red 2>&1)"; rc=$?
 check "--red: the untracked red pipelines, a failed tag-push run included, tracked and green ones left out" '[ $rc -eq 0 ] && [ "$(grep "^red " <<<"$out" | LC_ALL=C sort)" = "$(printf "red o/r untracked QA Stage\tu2\nred o/r untracked meta-release\tu7tag")" ] && grep -q "^o/r#3 " <<<"$out"'
+# A Bug titled in another spelling (case, `-`/`_`/space, `.yml`) still tracks its workflow (optivem/claude-skills#872);
+# a different workflow (qa-stage) stays untracked.
+out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/spell --red 2>&1)"; rc=$?
+check "--red: a Bug in another spelling tracks commit-stage; qa-stage stays untracked" '[ $rc -eq 0 ] && ! grep -q "untracked commit-stage" <<<"$out" && grep -q "^red o/spell untracked QA Stage" <<<"$out"'
 out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/r 2>&1)"
 check "without --red: no red line" '! grep -q "^red " <<<"$out"'
 out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/clean --red --empty-note 2>&1)"; rc=$?

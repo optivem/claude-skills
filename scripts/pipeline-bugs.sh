@@ -64,6 +64,10 @@ if [ ${#repos[@]} -eq 0 ]; then
   repos=("$s"); paths=(".")
 fi
 
+# A workflow name or Bug title in one spelling (optivem/claude-skills#872): lowercase, `-`, `_` and spaces folded to one
+# space, a `.yml`/`.yaml` suffix dropped, so `Pipeline red: gh Acceptance Stage` tracks `gh-acceptance-stage.yml`.
+norm() { tr '[:upper:]' '[:lower:]' | sed -E 's/\.ya?ml\b//g; s/[-_[:space:]]+/ /g; s/^ //; s/ $//'; }
+
 rc=0 found=0 nomiss=() scope=""
 # The scope.json repos (optivem/claude-skills#826): read through scope.sh, never from a flag the caller has to remember.
 if $sdef || $note; then
@@ -124,14 +128,14 @@ for i in "${!repos[@]}"; do
   titles=""
   while IFS=$'\t' read -r n t; do
     t="${t%$'\r'}" # jq on Windows ends lines with CRLF
-    [ -n "$n" ] && { printf '%s#%s %s\n' "$r" "$n" "$t"; found=$((found + 1)); titles+="$(tr '[:upper:]' '[:lower:]' <<<"$t")"$'\n'; }
+    [ -n "$n" ] && { printf '%s#%s %s\n' "$r" "$n" "$t"; found=$((found + 1)); titles+="$(norm <<<"$t")"$'\n'; }
   done <<<"$out"
 
   $red && [ -n "$runs" ] || continue
   # The red pipelines (optivem/claude-skills#784): a failed last run whose workflow name or file name no open Bug title contains.
   while IFS=$'\t' read -r nm file url; do
     url="${url%$'\r'}"; [ -n "$nm" ] || continue
-    lnm="$(tr '[:upper:]' '[:lower:]' <<<"$nm")" lfile="$(tr '[:upper:]' '[:lower:]' <<<"$file")"
+    lnm="$(norm <<<"$nm")" lfile="$(norm <<<"$file")"
     if grep -qF -- "$lnm" <<<"$titles" || { [ -n "$lfile" ] && grep -qF -- "$lfile" <<<"$titles"; }; then continue; fi
     printf 'red %s untracked %s\t%s\n' "$r" "$nm" "$url"; found=$((found + 1))
   done < <(jq -r '.[] | select(.role == "pipeline" and .state == "fail") | "\(.name)\t\(.file)\t\(.url)"' <<<"$runs" | tr -d '\r')
