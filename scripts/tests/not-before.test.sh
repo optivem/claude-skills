@@ -123,5 +123,21 @@ run --wait --interval 10 --timeout 25 x/y 1.11.0
 ok "wait: no RC while acceptance runs keeps waiting, then times out (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$out" = 'waiting on release 1.11.0 (latest 1.10.0)' ] && [ "$(grep -c '^sleep' "$STUB_DIR/calls")" -ge 1 ]; echo $?)"
 export STUB_OTHER_RELEASE="" STUB_RELEASES="" STUB_RUNS=""
 
+# A date-style marker is compared with the current time (optivem/claude-skills#851).
+export NOT_BEFORE_NOW="$(date -u -d '2026-12-18 09:00 UTC' +%s)"
+body $'Not before: 2026-12-17 16:00 UTC'
+ok "a past date-time: released, exit 0 (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$out" = 'released 2026-12-17 16:00 UTC (now 2026-12-18T09:00:00Z)' ]; echo $?)"
+body $'- **Not before:** 2026-12-18'
+ok "a date that is today (midnight UTC, passed): released (got $rc: $out)" "$([ "$rc" -eq 0 ] && [[ "$out" == released\ 2026-12-18* ]]; echo $?)"
+body $'Not before: 2026-12-19T10:00:00Z'
+ok "a future date-time: waiting, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$out" = 'waiting until 2026-12-19T10:00:00Z (now 2026-12-18T09:00:00Z)' ]; echo $?)"
+body $'Not before: 2026-12-19'
+ok "a future date: waiting (got $rc: $out)" "$([ "$rc" -eq 1 ] && [[ "$out" == waiting\ until\ 2026-12-19* ]]; echo $?)"
+run 2026-12-17
+ok "a date as an argument: released (got $rc: $out)" "$([ "$rc" -eq 0 ] && [[ "$out" == released* ]]; echo $?)"
+body $'Not before: 3.0.0'
+ok "a version is still compared with the release (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$out" = 'waiting on release 3.0.0 (latest 2.1.1)' ]; echo $?)"
+unset NOT_BEFORE_NOW
+
 echo "not-before: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
