@@ -308,6 +308,16 @@ has "$tmp/bk3/index.html" 'on you 1 (0 decision, 0 human, 0 review, 1 stuck)'
 for i in 1 2 3; do sed -n 's#.*Blocked</span>\(.\{0,300\}\).*#\1#p' "$tmp/bk$i/index.html" | grep -o '<code>[^<]*</code>' > "$tmp/bk$i.fix"; done
 has "$tmp/bk1.fix" '/optivem:refine'; has "$tmp/bk3.fix" '/optivem:unblock'
 hasnt "$tmp/bk1.fix" 'unblock'; hasnt "$tmp/bk2.fix" 'unblock'; hasnt "$tmp/bk3.fix" 'implement'
+# Human tickets in two groups (optivem/claude-skills#860): api#20 can be done now, api#21 waits on api#22 (Backlog).
+mkdir -p "$tmp/hg"
+jq --arg tk "{$tk}" '.repos[0].issues = [({"n":20,"title":"Do it now","status":"Backlog","stuck":false,"blocked":false} + ($tk | fromjson) | .human = true | .labels = ["human"]),
+  ({"n":21,"title":"Do it later","status":"Backlog","stuck":false,"blocked":true,"blockers":[{"ref":"o/api#22","labels":[]}]} + ($tk | fromjson) | .human = true | .labels = ["human"]),
+  {"n":22,"title":"The blocker","status":"Backlog","stuck":false,"blocked":false} + ($tk | fromjson)]' "$tmp/saved.json" > "$tmp/saved.hg.json"
+bash "$scripts/dashboard.sh" --from "$tmp/saved.hg.json" -o "$tmp/hg/index.html" >/dev/null 2>&1; ok $? "--from: human groups exits 0"
+has "$tmp/hg/index.html" '<p><b>You can do now</b></p><ul class="t"><li><a href="https://github.com/o/api/issues/20">'
+has "$tmp/hg/index.html" '<p><b>Waiting on a blocker</b></p><ul class="t"><li><a href="https://github.com/o/api/issues/21">'
+has "$tmp/hg/index.html" 'waiting on api#22'
+
 # Live checks never block (optivem/claude-skills#811): api#16 is a live check (human, live-check): not on you, a grey
 # "N live checks to verify" line; api#17 waits only on it: not blocked, not a queue wait. api#18 waits on a Backlog
 # ticket (needs refining) and api#19 on a decision ticket (needs you): both Blocked, the queue wait api#21 is not.

@@ -413,7 +413,11 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
      (if ($onYou | length) > 0 then "<p><b>On you</b></p>" + tlist(
        [$wOver | sort_by(.since)[], ($wStuck | map(select(.over | not)) | sort_by(.since)[]) | . as $x | tick
          | .note = "stuck \(ago($x.since)) · /optivem:refine \($x.repo)#\($x.n)" | .over = $x.over]
-       + [$onYou | map(select(.stuck | not)) | sort_by(.updated)[] | tick]) else "" end)
+       + [$onYou | map(select((.stuck | not) and ((.human and (.decision | not)) | not))) | sort_by(.updated)[] | tick]) else "" end)
+     + (([$onYou[] | select((.stuck | not) and .human and (.decision | not) and (.chainBlocked | not))] | length) > 0 as $any
+       | if $any then "<p><b>You can do now</b></p>" + tlist([$onYou | map(select((.stuck | not) and .human and (.decision | not) and (.chainBlocked | not))) | sort_by(.updated)[] | tick]) else "" end)
+     + (([$onYou[] | select((.stuck | not) and .human and (.decision | not) and .chainBlocked)] | length) > 0 as $any
+       | if $any then "<p><b>Waiting on a blocker</b></p>" + tlist([$onYou | map(select((.stuck | not) and .human and (.decision | not) and .chainBlocked)) | sort_by(.updated)[] | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "waiting on \($by) · \(.note)"]) else "" end)
      + (if ($onOther | length) > 0 then "<p><b>On another ticket</b></p>" + tlist([$onOther | sort_by(.updated)[] | (if .blockKind == "needs-you" then "waiting on a ticket that needs you" else "waiting on an unrefined ticket" end) as $k
        | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "\($k)\(if $by != "" then " (\($by))" else "" end) · \(.note)"]) else "" end) end)},
   {nm: "Stale", s: (if ($staleRuns | length) + ($staleIp | length) > 0 then "yellow" else "green" end),
