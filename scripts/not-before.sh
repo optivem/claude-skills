@@ -45,7 +45,7 @@ done
 set -- ${pos[@]+"${pos[@]}"}
 [ $# -le 2 ] || usage
 
-date_re='[0-9]{4}-[0-9]{2}-[0-9]{2}([ T][0-9]{2}:[0-9]{2}(:[0-9]{2})?)?([[:space:]]*(UTC|Z))?'
+date_re='[0-9]{4}-[0-9]{2}-[0-9]{2}([ T][0-9]{2}:[0-9]{2}(:[0-9]{2})?)?([[:space:]]*(UTC|Z|[+-][0-9]{2}:?[0-9]{2}|[A-Z]{2,5}))?'
 semver_re='v?[0-9]+(\.[0-9]+){0,2}(-[0-9A-Za-z.-]+)?'
 repo_re='[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
 other=""
@@ -54,10 +54,18 @@ if [ $# -eq 0 ]; then
   # A date-style marker: the first `Not before: <date>` line; else the body goes on to the version parse below.
   input="$(tr -d '\r')"
   datewant="$(sed -nE "s#^[[:space:]]*(- )?(\*\*)?[Nn]ot [Bb]efore:?(\*\*)?:?[[:space:]]*\`?($date_re)\`?([^0-9A-Za-z].*)?\$#\4#p" <<<"$input" | head -n1)"
-elif [ $# -eq 1 ] && [[ "$1" =~ ^${date_re}$ ]]; then datewant="$1"; fi
+elif [ $# -eq 1 ] && [[ "$1" =~ ^${date_re}$ ]]; then datewant="$1"
+elif [ $# -eq 2 ] && [[ "$2" =~ ^${date_re}$ ]]; then datewant="$2"; fi  # a date is the same for every repo
 if [ -n "$datewant" ]; then
-  stamp="$(sed -E 's/^([0-9-]{10})T/\1 /; s/[[:space:]]*(UTC|Z)$//' <<<"$datewant") UTC"
-  at="$(date -d "$stamp" +%s 2>/dev/null)" || { echo "optivem: '$datewant' is not a date" >&2; exit 2; }
+  # UTC, Z and a +hh:mm / +hhmm offset are read; any other zone name (CET, PST...) is refused, never dropped.
+  [[ "$datewant" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})([ T]([0-9:]+))?[[:space:]]*(.*)$ ]]
+  tz="${BASH_REMATCH[4]}"; tm="${BASH_REMATCH[3]:-00:00}"
+  case "$tz" in
+    ""|UTC|Z) tz=UTC ;;
+    [+-][0-9][0-9]:[0-9][0-9]|[+-][0-9][0-9][0-9][0-9]) tz="${tz/:/}" ;;
+    *) echo "optivem: the zone '$tz' of '$datewant' is not supported: write UTC, Z or an offset like +02:00" >&2; exit 2 ;;
+  esac
+  at="$(date -d "${BASH_REMATCH[1]} $tm $tz" +%s 2>/dev/null)" || { echo "optivem: '$datewant' is not a date" >&2; exit 2; }
   now_() { local n="${NOT_BEFORE_NOW:-0}"; [ "$n" != 0 ] || n="$(date +%s)"; echo "$n"; }
   stamp_now() { date -u -d "@$(now_)" +%Y-%m-%dT%H:%M:%SZ; }
   if $wait; then

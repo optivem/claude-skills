@@ -139,5 +139,19 @@ body $'Not before: 3.0.0'
 ok "a version is still compared with the release (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$out" = 'waiting on release 3.0.0 (latest 2.1.1)' ]; echo $?)"
 unset NOT_BEFORE_NOW
 
+# prework reads the marker through lib.sh's nb_jq: a date or date-time goes through whole, not as the version "2026".
+nbv() { (. "$scripts/lib.sh"; jq -r "$nb_jq"'.body | not_before // empty' <<<"$(jq -Rn --arg b "$1" '{body: $b}')") 2>/dev/null; }
+ok "nb_jq: a date-time with a zone goes through whole (got $(nbv 'Not before: 2026-12-17 16:00 UTC'))" "$([ "$(nbv 'Not before: 2026-12-17 16:00 UTC')" = '2026-12-17 16:00 UTC' ]; echo $?)"
+ok "nb_jq: a date alone" "$([ "$(nbv '- **Not before:** 2026-12-17')" = '2026-12-17' ]; echo $?)"
+ok "nb_jq: a version as before" "$([ "$(nbv 'Not before: v2.1.0')" = '2.1.0' ]; echo $?)"
+export NOT_BEFORE_NOW="$(date -u -d '2026-12-17 14:30 UTC' +%s)"
+body $'Not before: 2026-12-17 16:00 +02:00'
+ok "an offset is applied: 16:00+02:00 is 14:00 UTC, passed (got $rc: $out)" "$([ "$rc" -eq 0 ]; echo $?)"
+body $'Not before: 2026-12-17 16:00 -02:00'
+ok "an offset is applied: 16:00-02:00 is 18:00 UTC, waiting (got $rc: $out)" "$([ "$rc" -eq 1 ]; echo $?)"
+body $'Not before: 2026-12-17 16:00 CET'
+ok "a zone name it cannot read fails loudly: exit 2 naming it (got $rc: $out $(cat "$tmp/err"))" "$([ "$rc" -eq 2 ] && grep -q "zone 'CET'" "$tmp/err"; echo $?)"
+unset NOT_BEFORE_NOW
+
 echo "not-before: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
