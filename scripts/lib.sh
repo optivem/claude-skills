@@ -90,3 +90,16 @@ nld_jq='def no_longer_decision: reduce ((. // "") | gsub("\r"; "") | split("\n")
     elif ($l | test("^#{1,2}[ \t]")) then .in = false
     elif .in and ($l | test("no longer a (decision|discussion)"; "i")) then .hit = true else . end) | .hit;
   def held($l; $b): any($l[]; ascii_downcase | IN("deferred", "parked", "stuck", "human", "run", "epic")) or (any($l[]; ascii_downcase | IN("decision", "discussion")) and ($b | no_longer_decision | not)); '
+# ignoreLabels (optivem/claude-skills#846): labels whose open issues every issue list leaves out. `ignore_labels [dir]` prints the
+# effective setting of <dir>'s repo as a lowercase JSON array (a config read error is fatal, never "no ignore labels").
+# `ignore_select <json array>` prints a jq filter (for `select(...)`-less use inside a pipeline) that drops an issue (a REST
+# object with .labels[].name, or one with .labels as plain strings) carrying any of them; empty list: passes everything.
+ignore_labels() {
+  local v
+  v="$(bash "$(dirname "${BASH_SOURCE[0]}")/config.sh" --get ignoreLabels "${1:-.}")" || { echo "optivem: could not read the ignoreLabels setting of ${1:-.} (config.sh failed)" >&2; return 1; }
+  [ -n "$v" ] || v='[]'
+  jq -e 'type == "array" and all(type == "string")' <<<"$v" >/dev/null 2>&1 \
+    || { echo "optivem: the ignoreLabels setting of ${1:-.} is not an array of labels: $v" >&2; return 1; }
+  jq -c 'map(ascii_downcase)' <<<"$v" | tr -d '\r'
+}
+ignore_select() { printf 'select(([.labels[] | (.name? // .) | ascii_downcase] | any(IN(%s[]))) | not)' "$1"; }

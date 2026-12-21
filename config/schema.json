@@ -242,6 +242,11 @@
       },
       "description": "Globs (repo-relative, git pathspec glob syntax) of human-owned files the agent may not change, e.g. \".github/workflows/**\", \"CLAUDE.md\". At the gate /optivem:implement checks a ticket's commits against them (scripts/protected-paths.sh): a changed file they match sends the worker back unless the ticket's Done when names that path. Separate from acceptanceTestPaths. [] = none."
     },
+    "ignoreLabels": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Labels (case-insensitive) of issues that are not the team's work, e.g. [\"student\"] (optivem/claude-skills#846). An open issue carrying any of them is left out of every issue list the plugin reads for the repo: triage, refine, implement's queue, progress, status and the dashboard. Named by ref, /optivem:implement reports it as carrying an ignored label and stops. [] = none."
+    },
     "gateUnits": {
       "type": "array",
       "items": {

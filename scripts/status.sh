@@ -89,9 +89,10 @@ targets() {
 roles=(backlog ready inProgress inReview)
 
 one() {
-  local repo="$1" path="$2" issues role name
+  local repo="$1" path="$2" issues role name il
+  il="$(ignore_labels "$path")" || { printf '%s\terror\tcould not read the ignoreLabels setting\n' "$repo"; return; }
   issues="$(ghs api "${status_api[@]}" --paginate "repos/$repo/issues?state=open&per_page=100" \
-    --jq '.[] | select(.pull_request | not) | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {number, title, body: (.body // ""), labels: [.labels[].name],
+    --jq '.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {number, title, body: (.body // ""), labels: [.labels[].name],
            assigned: (.assignees | length > 0), status: (.status.name // null), created_at, updated_at, blocked_by: (.issue_dependencies_summary.blocked_by // 0),
            p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}' 2>/dev/null)" \
     || { printf '%s\terror\tcould not list the open issues\n' "$repo"; return; }

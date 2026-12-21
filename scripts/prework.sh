@@ -58,6 +58,7 @@
 #    claim comment names a run that `run-ticket.sh alive` reports closed or dead: nothing holds it, so unassign it and work
 #    it like any ready ticket; null when unassigned, no claim comment, or the run is live; an assignment with no run claim
 #    is the user's: a skip)
+#    "ignored":null|"<label>" (optivem/claude-skills#846: the first of its labels in the repo's `ignoreLabels` setting: not the team's work, reported and never worked),
 #    "open_sub_issues":N, "parent":bool (optivem/claude-skills#708: open sub-issues > 0: a parent follows its children and
 #    is never worked itself: skip it as `parent`, never mark it stuck)
 #    "touches":null|"<text>" (the body's `Touches:` line written by /optivem:refine, optivem/claude-skills#543: the
@@ -273,7 +274,12 @@ one() {
               | any($mig[]; .who == $a and ((.t - $t) | fabs) <= 600)) | not)
           | .label) | sort' <<<"$events")"
 
-  line="$(jq -c --arg ref "$ref" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson removed "$removed" --argjson blockers "$blockers" --argjson bobjs "$bobjs" "$bk_defs$nb_jq$pipeline_bug_jq"'
+  cl="$(clone_of "$repo")"; [ -n "$cl" ] || cl="$dir"
+  if ! il="$(ignore_labels "$cl" 2>"$errf")"; then
+    jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the ignoreLabels setting: " + $e)}'
+    return 1
+  fi
+  line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson removed "$removed" --argjson blockers "$blockers" --argjson bobjs "$bobjs" "$bk_defs$nb_jq$pipeline_bug_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     # The lines under heading t, up to the next heading.
@@ -333,6 +339,7 @@ one() {
        done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($pb or ($dw and $nq == 0)), restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
        touches: $touches,
+       ignored: ([.labels[].name | select(ascii_downcase as $n | $il | index($n))] | .[0] // null),
        open_sub_issues: ((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)),
        parent: (((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)) > 0),
        stale_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "stale") | del(.k)] end),
