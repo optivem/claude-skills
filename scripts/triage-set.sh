@@ -3,29 +3,71 @@
 # `Implement run` tracking issue; a full pass is due when the last full pass is over `triage.fullPassDays` (default 7) days old (optivem/claude-skills#420, #548).
 # Usage: triage-set.sh anchor -C <dir> [--tracking <owner/repo>] [--now <iso>]   print the mode and anchor
 #        triage-set.sh record -C <dir> --full|--pass [--now <iso>]               record that a pass ran
+#        triage-set.sh fresh -C <dir> --list <file> [--ref <ref>] [--only "<N>..."]  tickets nothing changed since filing
 # The last pass is the repo variable OPTIVEM_LAST_TRIAGE (`<last pass>,<last full pass>`, ISO UTC), so every
 # computer sees it. `--tracking`: the repo holding the `Implement run` issues (default: the clone's repo; `none`: no
 # such issues). `anchor` prints `mode=full|incremental`, `anchor=<what>`, `since=<iso>` (incremental only) and
 # `note=<why>`; an unreadable variable is a full pass, said in `note`, never an error. REST only.
 #
+# `fresh` (optivem/claude-skills#848, local git only, no gh call; run after commit-map.sh fetched): for each issue of
+# the `priority.sh open-list` file (outside accounts skipped; `--only`: just those numbers), prints `fresh #<N> <why>`
+# when no commit on <ref> (default origin's HEAD branch) since its created_at touches the files its body names (paths
+# that exist on <ref>, globs allowed), or, when it names none, when <ref> has no commit at all since its filing. Such a
+# ticket is still-valid without a code read: nothing has changed under it since it was written.
+#
 # Exit codes: 0 ok, 1 failure (the variable could not be written), 2 bad arguments, 5 repo not attached to this session.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,4p;5,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
-case "$cmd" in anchor|record) ;; *) usage ;; esac
-dir=.; tracking=""; now=""; kind=""
+case "$cmd" in anchor|record|fresh) ;; *) usage ;; esac
+dir=.; tracking=""; now=""; kind=""; list=""; ref=""; only=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
     --tracking) [ $# -ge 2 ] || usage; tracking="$2"; shift 2 ;;
     --now) [ $# -ge 2 ] || usage; now="$2"; shift 2 ;;
     --full|--pass) kind="${1#--}"; shift ;;
+    --list) [ $# -ge 2 ] || usage; list="$2"; shift 2 ;;
+    --ref) [ $# -ge 2 ] || usage; ref="$2"; shift 2 ;;
+    --only) [ $# -ge 2 ] || usage; only=" $(tr ',#' '  ' <<<"$2") "; shift 2 ;;
     *) usage ;;
   esac
 done
+if [ "$cmd" = fresh ]; then
+  [ -n "$list" ] || usage
+  [ -r "$list" ] || die "cannot read the issue list $list"
+  if [ -z "$ref" ]; then
+    ref="$(git -C "$dir" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | tr -d '\r' || true)"
+    [ -n "$ref" ] || ref=origin/main
+  fi
+  git -C "$dir" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || die "no ref $ref in $dir (run commit-map.sh first, it fetches)"
+  files="$(mktemp)"; trap 'rm -f "$files"' EXIT
+  git -C "$dir" ls-tree -r --name-only "$ref" | tr -d '\r' > "$files"
+  jq -r 'select((.outside // false) | not) | [.number, .created_at, ((.body // "") | @base64)] | @tsv' "$list" | tr -d '\r' |
+  while IFS=$'\t' read -r num created body64; do
+    [ -z "$only" ] || [[ "$only" == *" $num "* ]] || continue
+    body="$(printf '%s' "$body64" | base64 -d 2>/dev/null || true)"
+    paths=()
+    while IFS= read -r tok; do
+      while [[ "$tok" == *. ]]; do tok="${tok%.}"; done
+      [ -n "$tok" ] || continue
+      re="$(sed -e 's/[.]/[.]/g' -e 's|[*]|[^/]*|g' <<<"$tok")"
+      grep -qE "^$re(/|\$)" "$files" || continue
+      paths+=(":(glob)$tok" ":(glob)$tok/**")
+    done < <(sed -E 's#https?://[^[:space:])>]+##g' <<<"$body" | grep -oE '[A-Za-z0-9_.*-]+(/[A-Za-z0-9_.*-]+)+' | sort -u)
+    if [ "${#paths[@]}" -gt 0 ]; then
+      hit="$(git -C "$dir" log -1 --format=%h --since="$created" "$ref" -- "${paths[@]}" 2>/dev/null | tr -d '\r')"
+      [ -n "$hit" ] || echo "fresh #$num no commit on $ref since its filing ($created) touches the files it names"
+    else
+      hit="$(git -C "$dir" log -1 --format=%h --since="$created" "$ref" 2>/dev/null | tr -d '\r')"
+      [ -n "$hit" ] || echo "fresh #$num no commit on $ref since its filing ($created)"
+    fi
+  done
+  exit 0
+fi
 [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 epoch() { date -u -d "$1" +%s 2>/dev/null; }
 repo="$(repo_of "$dir")"

@@ -69,4 +69,26 @@ ok "record --full, none yet: POST with both times ($out)" "$(grep -q -- '-X POST
 out="$(bash "$scripts/triage-set.sh" record -C "$tmp/clone" --pass --now 2026-12-08T12:00:00Z 2>&1)"
 ok "record --pass: PATCH, the full time kept ($out)" "$(grep -q -- '-X PATCH' "$tmp/writes" && has recorded=2026-12-08T12:00:00Z,2026-12-03T09:00:00Z; echo $?)"
 
+# fresh (optivem/claude-skills#848): a ticket no commit since its filing touches (its named files, or any commit when it
+# names none) is printed; one a later commit touched is not. Local git only: the gh stub fails on any call.
+f="$tmp/fresh"; mkdir -p "$f"; git -C "$f" init -q
+gc() { GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" git -C "$f" -c user.name=t -c user.email=t@t commit -q -m "$2"; }
+mkdir -p "$f/scripts" "$f/docs"; echo a > "$f/scripts/a.sh"; echo b > "$f/docs/b.md"
+git -C "$f" add -A; gc 2026-12-01T10:00:00Z base
+echo a2 > "$f/scripts/a.sh"; git -C "$f" add -A; gc 2026-12-05T10:00:00Z "touch a"
+git -C "$f" update-ref refs/remotes/origin/main HEAD
+jq -nc '{number:1, created_at:"2026-12-03T00:00:00Z", body:"Touches: scripts/a.sh."}' > "$tmp/list"
+jq -nc '{number:2, created_at:"2026-12-03T00:00:00Z", body:"Touches: docs/b.md, see https://github.com/o/r/blob/main/scripts/a.sh"}' >> "$tmp/list"
+jq -nc '{number:3, created_at:"2026-12-03T00:00:00Z", body:"No paths here, see o/r#4."}' >> "$tmp/list"
+jq -nc '{number:4, created_at:"2026-12-06T00:00:00Z", body:"Nothing named."}' >> "$tmp/list"
+jq -nc '{number:5, created_at:"2026-12-03T00:00:00Z", body:"Touches: scripts/*.sh"}' >> "$tmp/list"
+jq -nc '{number:6, created_at:"2026-12-06T00:00:00Z", body:"x", outside:true}' >> "$tmp/list"
+out="$(bash "$scripts/triage-set.sh" fresh -C "$f" --list "$tmp/list" --ref origin/main 2>&1)"; rc=$?
+nums="$(grep -oE '^fresh #[0-9]+' <<<"$out" | tr '\n' ' ')"
+ok "fresh: #2 (its file untouched) and #4 (no commit since) only ($rc: $out)" "$([ "$rc" -eq 0 ] && [ "$nums" = "fresh #2 fresh #4 " ]; echo $?)"
+out="$(bash "$scripts/triage-set.sh" fresh -C "$f" --list "$tmp/list" --ref origin/main --only "1,2" 2>&1)"
+ok "fresh --only: just the named numbers ($out)" "$([ "$(grep -c '^fresh' <<<"$out")" -eq 1 ] && grep -q '^fresh #2 ' <<<"$out"; echo $?)"
+out="$(bash "$scripts/triage-set.sh" fresh -C "$f" --list "$tmp/list" --ref origin/nope 2>&1)"; rc=$?
+ok "fresh: a missing ref fails ($rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+
 printf 'triage-set.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
