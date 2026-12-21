@@ -62,6 +62,8 @@
 #    "other_repos":[...], "archived_repos":[...] (optivem/claude-skills#855: the repos other than the ticket's own that its `Touches:`
 #    line or body names as `owner/repo#N` or a github.com URL, at most 10, and which of them are archived: work outside the
 #    ticket's repo, so an unattended run treats it per prework.md)
+#    "duplicate_of":null|"owner/repo#M" (optivem/claude-skills#877: another ticket in the same call with the same `Touches:` line
+#    and a Done-when line in common: probably the same work; work it in its twin's lane and close both on one commit)
 #    "stale_claim":null|"<run ref>" (optivem/claude-skills#703: an assigned ticket whose newest own-people `In run <ref>`
 #    claim comment names a run that `run-ticket.sh alive` reports closed or dead: nothing holds it, so unassign it and work
 #    it like any ready ticket; null when unassigned, no claim comment, or the run is live; an assignment with no run claim
@@ -178,7 +180,7 @@ while [ $# -gt 0 ]; do
     -h|--help) usage ;;
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
     -*) usage ;;
-    *) refs+=("$1"); shift ;;
+    *) a="$1"; a="${a%$'\r'}"; refs+=("$a"); shift ;;
   esac
 done
 [ "${#refs[@]}" -gt 0 ] || usage
@@ -363,6 +365,8 @@ one() {
                    elif ([.labels[].name | ascii_downcase] | (index("bug") or index("enhancement"))) then "label" else "none" end),
        outside: (($pb | not) and ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not)),
        blockers: $blockers, blocker_kinds: [$bobjs[] | {ref, kind: blocker_kind}], blocked_kind: ($bobjs | ticket_block_kind), nb: (.body | not_before), nbr: (.body | not_before_repo),
+       nbm: ([$l[] | gsub("`[^`]*`"; "") | select(test("\\bnot before\\b"; "i"))] | length > 0),
+       dwt: (section($l; "done when") | map(norm | select(length >= 12))),
        done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($pb or ($dw and $nq == 0)), restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
        touches: $touches,
@@ -385,6 +389,8 @@ one() {
 
   nb="$(jq -r '.nb // ""' <<<"$line")"; nbr="$(jq -r '.nbr // ""' <<<"$line")"
   verdict=none
+  # A `Not before` line with no version (prose such as "Not before that release"): the wait can't be read, never `none` (optivem/claude-skills#878).
+  if [ -z "$nb" ] && [ "$(jq -r '.nbm' <<<"$line")" = true ]; then verdict=unknown; fi
   if [ -n "$nb" ] && [ -n "$nbr" ] && [ "$nbr" != "$repo" ]; then
     # Another repo's version: its releases, no clone needed.
     nrc=0; bash "$here/not-before.sh" -C "$dir" "$nbr" "$nb" >/dev/null 2>&1 || nrc=$?
@@ -418,7 +424,7 @@ one() {
   done
   orj="$(printf '%s' "$other_repos" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
   arj="$(printf '%s' "$archived_repos" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
-  jq -c --argjson orj "$orj" --argjson arj "$arj" --arg v "$verdict" --argjson sh "$shipped" --argjson shu "$shipped_uncertain" --arg sc "$stale_claim" --argjson atdd "$atdd" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .other_repos = $orj | .archived_repos = $arj | .shipped = $sh | .shipped_uncertain = $shu | .stale_claim = (if $sc == "" then null else $sc end)
+  jq -c --argjson orj "$orj" --argjson arj "$arj" --arg v "$verdict" --argjson sh "$shipped" --argjson shu "$shipped_uncertain" --arg sc "$stale_claim" --argjson atdd "$atdd" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr, .nbm) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .other_repos = $orj | .archived_repos = $arj | .shipped = $sh | .shipped_uncertain = $shu | .stale_claim = (if $sc == "" then null else $sc end)
     | .autonomous = (if $atdd and (.kind == "Feature" or .kind == "Bug") then "handled by gh optivem orchestrate (ATDD repo): a story/bug" else null end)' <<<"$line"
   return 0
 }
@@ -429,13 +435,21 @@ for i in "${!refs[@]}"; do
   if [ "$i" -ge "$jobs" ]; then wait "${pids[$((i - jobs))]}" || true; fi
   ( one "${repos[$i]}" "${nums[$i]}" ) >"$work/$i.out" 2>"$work/$i.err" & pids[$i]=$!
 done
-rc_all=0
+rc_all=0; all=""
 for i in "${!refs[@]}"; do
   rc=0; wait "${pids[$i]}" || rc=$?
-  cat "$work/$i.out"; cat "$work/$i.err" >&2
+  all+="$(cat "$work/$i.out")"$'\n'; cat "$work/$i.err" >&2
   # A timed-out read (exit 124) still gets its line, never dropped silently (optivem/claude-skills#862).
-  [ "$rc" -ne 124 ] || [ -s "$work/$i.out" ] || jq -nc --arg r "${repos[$i]}#${nums[$i]}" '{ref: $r, error: "a gh call timed out"}'
+  [ "$rc" -ne 124 ] || [ -s "$work/$i.out" ] || all+="$(jq -nc --arg r "${repos[$i]}#${nums[$i]}" '{ref: $r, error: "a gh call timed out"}')"$'\n'
   [ "$rc" -ne 5 ] || exit 5
   [ "$rc" -eq 0 ] || rc_all=1
 done
+# duplicate_of (optivem/claude-skills#877): the first other ticket of this call with the same Touches line and a Done-when line in common.
+printf '%s' "$all" | jq -c -s '. as $t | [range(0; length) as $i | $t[$i]
+  | if has("error") then . else . as $x | ($x.dwt // []) as $xd | (($x.touches // "") | ascii_downcase | gsub("[[:space:]]+"; " ")) as $tc
+    | del(.dwt)
+    | .duplicate_of = (if $tc == "" then null else
+        ([$t | to_entries[] | select(.key != $i) | .value
+          | select((has("error") | not) and ((.touches // "") | ascii_downcase | gsub("[[:space:]]+"; " ")) == $tc
+                   and any((.dwt // [])[]; . as $d | $xd | any(. == $d))) | .ref] | .[0]) end) end] | .[]'
 exit "$rc_all"

@@ -69,6 +69,7 @@ gh_time_limit
 [ $# -ge 2 ] || usage
 cmd="$1"; shift
 ref_parse() {
+  set -- "${1%$'\r'}"
   case "$1" in */*#[0-9]*) repo="${1%%#*}"; num="${1#*#}" ;; *) echo "optivem: '$1' is not an issue ref (owner/repo#N)" >&2; exit 2 ;; esac
   [[ "$num" =~ ^[0-9]+$ ]] || { echo "optivem: '$1' is not an issue ref (owner/repo#N)" >&2; exit 2; }
 }

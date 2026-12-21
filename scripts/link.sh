@@ -21,7 +21,7 @@ gh_time_limit
 
 # Split an issue ref into "<owner/repo> <N>".
 parse() {
-  local arg="$1" repo num
+  local arg="${1%$'\r'}" repo num
   case "$arg" in
     */*#*) repo="${arg%%#*}"; num="${arg#*#}" ;;
     \#*|[0-9]*) repo="$(repo_of)" \

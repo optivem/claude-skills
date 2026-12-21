@@ -45,6 +45,7 @@ done
 case "$reason" in completed|not_planned|duplicate) ;; *) echo "optivem: --reason must be completed, not_planned or duplicate" >&2; exit 2 ;; esac
 [ -s "$file" ] || { echo "optivem: comment file '$file' is missing or empty" >&2; exit 2; }
 
+ref="${ref%$'\r'}"  # a ref from jq -r on Windows ends in CR (optivem/claude-skills#882)
 case "$ref" in
   */*#*) repo="${ref%%#*}"; num="${ref#*#}" ;;
   \#*|[0-9]*) repo="$(repo_of)" || die "could not resolve the current repo for '$ref'; write it as owner/repo#N"

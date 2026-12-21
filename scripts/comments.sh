@@ -28,6 +28,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$ref" ] || usage
 
+ref="${ref%$'\r'}"  # a ref from jq -r on Windows ends in CR (optivem/claude-skills#882)
 case "$ref" in
   */*#*) repo="${ref%%#*}"; num="${ref#*#}" ;;
   \#*|[0-9]*) repo="$(repo_of)" || die "could not resolve the current repo for '$ref'; write it as owner/repo#N"

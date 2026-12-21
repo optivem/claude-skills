@@ -159,5 +159,8 @@ ok "--scope o/other: its Ready blocker chains" "$(grep -qx 'ready o/r#27' <<<"$o
 run o/r#20 "$tmp/c.md"
 ok "without --ready-dependents: nothing moved" "$(! grep -q 'status=Todo' "$STUB_DIR/calls" && ! grep -q '^ready ' <<<"$out"; echo $?)"
 
+run $'o/r#1\r' "$tmp/c.md"
+ok "a ref with a trailing CR is accepted (optivem/claude-skills#882) (got $rc: $(cat "$tmp/err"))" "$rc"
+
 echo "close: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

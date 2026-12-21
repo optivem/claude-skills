@@ -93,6 +93,9 @@ Waits on the optivem-testing 1.1.10 release.
 - Done when: it works (2026-12-09)
 ' open Feature '[]' '[]' ;;
   repos/o/r/issues/24) issue 24 $'## Why\nThe pre-work checks skip tickets that are blocked by an open issue, waiting on a `Not before` release, or whose clone another session is editing.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/60|repos/o/r/issues/61) issue "${path##*/}" $'## Why\nx\n\nTouches: scripts/dup.sh\n\n## Done when\n- the export retries three times\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/62) issue 62 $'## Why\nx\n\nTouches: scripts/dup.sh\n\n## Done when\n- something else entirely different\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/63) issue 63 $'## Done when\n- ok\n\nNot before that release.\n' open "" '[]' '[]' ;;
   repos/o/r/issues/50) issue 50 $'## Why\nBlocks o/other#254, which waits on the 3.0 release.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/r/issues/51) issue 51 $'## Why\no/other#254 waits until this ticket ships, and a release follows.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/r/issues/52) issue 52 $'## Why\nEdit the READMEs in o/old#1 and o/live#2, and o/r#3.\n\nTouches: https://github.com/o/gone\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
@@ -360,6 +363,24 @@ ok "ATDD repo: an untyped ticket is taken" "$([ "$(field 4 '.autonomous')" = nul
 run o/r#1
 ok "ATDD repo: a Bug by native type is skipped" "$([ "$(field 1 '.autonomous')" = "$reason" ]; echo $?)"
 rm -rf "$tmp/clone/.claude"
+
+# duplicate_of (optivem/claude-skills#877): same Touches and a shared Done-when line, within one call.
+run o/r#60 o/r#61 o/r#62
+ok "#60 names its twin #61 as duplicate_of" "$([ "$(field 1 '.duplicate_of')" = o/r#61 ]; echo $?)"
+ok "#61 names #60" "$([ "$(field 2 '.duplicate_of')" = o/r#60 ]; echo $?)"
+ok "#62 same Touches but another Done when: not a duplicate" "$([ "$(field 3 '.duplicate_of')" = null ]; echo $?)"
+ok "internal dwt field not printed" "$([ "$(field 1 'has("dwt")')" = false ]; echo $?)"
+run o/r#60
+ok "a lone ticket: duplicate_of null" "$([ "$(field 1 '.duplicate_of')" = null ]; echo $?)"
+
+# A prose 'Not before' line with no version: verdict unknown, never none (optivem/claude-skills#878).
+run o/r#63 o/r#24
+ok "#63 'Not before that release.' gives verdict unknown" "$([ "$(field 1 '.not_before.verdict')" = unknown ]; echo $?)"
+ok "#24 a backticked mention of the mechanism stays none" "$([ "$(field 2 '.not_before.verdict')" = none ]; echo $?)"
+
+# A ref ending in CR (jq -r on Windows) is accepted (optivem/claude-skills#882).
+run $'o/r#60\r'
+ok "a ref with a trailing CR is accepted (rc $rc: $(cat "$tmp/err"))" "$([ "$rc" -eq 0 ] && [ "$(field 1 .ref)" = o/r#60 ]; echo $?)"
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -67,5 +67,9 @@ case="gh fails"
 run o/r#9
 ok "exit 1 with a message" "$([ "$rc" = 1 ] && grep -q 'could not read the comments of o/r#9' "$tmp/err"; echo $?)"
 
+case="trailing CR"
+run $'o/r#1\r'
+ok "a ref with a trailing CR is accepted (optivem/claude-skills#882) (got $rc: $(cat "$tmp/err"))" "$rc"
+
 echo "comments: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
