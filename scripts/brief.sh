@@ -51,7 +51,7 @@ groups() { # brief.sh groups --workers <N>: stdin `<ref><TAB><size><TAB><file> <
     {
       n++; ref[n] = $1; e[n] = est($2); p[n] = n
       if ($3 ~ /^[ ]*$/) unknown = unknown (unknown == "" ? "" : " ") $1
-      m = split($3, f, " ")
+      g3 = $3; gsub(/,/, " ", g3); m = split(g3, f, " ")
       for (i = 1; i <= m; i++) {
         if (f[i] == "") continue
         if (f[i] in owner) { a = find(owner[f[i]]); b = find(n); if (a != b) { if (a < b) p[b] = a; else p[a] = b } }

@@ -89,6 +89,8 @@ g 'a#1\tmedium\tf1\na#2\tmedium\tf2\na#3\tsmall\tf3\na#4\tsmall\tf4\na#5\t20\tf5
 check "groups: packed onto 2 workers, balanced by estimate" '[ "$(grep -c "^group" <<<"$out")" -eq 2 ] && grep -q "^group 1 ~50 min: a#1 a#5$" <<<"$out" && grep -q "^group 2 ~50 min: a#2 a#3 a#4$" <<<"$out"'
 g 'a#1\tsmall\tf1\na#2\tsmall\t\na#3\tsmall\tf3\n' 3
 check "groups: a ticket with no files: fallback, one group in order" 'grep -q "^fallback: no files known for a#2" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -eq 1 ] && grep -q "^group 1 ~30 min: a#1 a#2 a#3$" <<<"$out"'
+g 'a#1\tsmall\tf1,f2\na#2\tsmall\tf3\na#3\tsmall\tf2 f4\n' 3
+check "groups: a comma-separated file list is split like a space-separated one" 'grep -q "^group [0-9] ~20 min: a#1 a#3$" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -eq 2 ]'
 printf 'a#1\tsmall\tf1\n' | bash "$scripts/brief.sh" groups >/dev/null 2>&1
 check "groups without --workers: exit 2" '[ $? -eq 2 ]'
 
