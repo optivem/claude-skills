@@ -7,8 +7,11 @@
 #                 its size's estimate (--estimates minutes, default 10,30,90: pass progress-estimates.sh get's line)
 #   --tickets     one tab-separated line per ticket: `<ref>  <files, space-separated>  <blocked-by refs, space-separated>
 #                 [<build unit>]` (files: the ticket's Touches, repo-relative, globs allowed; `-` for none)
+#                 (a glob or a directory covers the files under it; a ticket with no known files, `-`, is never moved
+#                 to a second clone). Every queued or running ticket of the state file needs a line: a missing one fails.
 #   -C <clone>    a ticket without a build unit column gets it from the clone's gateUnits setting (gate.sh units: the
-#                 units its files belong to); else from its files' top-level directories
+#                 units its files belong to; a file outside every unit: the full gate). No gateUnits, or no -C: the
+#                 whole repo is one build unit, so split-units only comes from the unit column
 # Prints `critical-path ~<total>: <lane> (batch <b>, ~<min>) -> ...` (the longest lane of each batch, batches in order),
 # then one `speedup <move> <refs>: <why>, saves ~<min>` line per move that shortens the total, or one
 # `speedup none: <why>` line. Moves:
@@ -18,7 +21,7 @@
 #                 blocker is committed
 #   split-long    a lane at least 2x the next-longest lane of its batch, on one build unit, whose tickets fall into
 #                 groups sharing no file and no blocked-by link: one worker per group
-# Exit codes: 0 ok, 1 a malformed input, 2 bad arguments.
+# Exit codes: 0 ok, 1 a malformed input, a ticket missing from --tickets or a gate.sh error, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '5,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -37,7 +40,7 @@ done
 [ -r "$state" ] || { echo "optivem: cannot read the state file $state" >&2; exit 1; }
 [ -r "$tickets" ] || { echo "optivem: cannot read the tickets file $tickets" >&2; exit 1; }
 
-# Fill in the build unit column: gateUnits (with -C), else the files' top-level directories.
+# Fill in the build unit column: gateUnits (with -C), else one unit for the whole repo.
 filled="$(mktemp)"; trap 'rm -f "$filled"' EXIT
 while IFS=$'\t' read -r ref files blockers unit || [ -n "$ref" ]; do
   ref="${ref%$'\r'}"; files="${files%$'\r'}"; blockers="${blockers%$'\r'}"; unit="${unit%$'\r'}"
@@ -46,10 +49,14 @@ while IFS=$'\t' read -r ref files blockers unit || [ -n "$ref" ]; do
   [ "$blockers" != "-" ] || blockers=""
   if [ -z "$unit" ] && [ -n "$files" ]; then
     read -ra fa <<<"$files"
-    if [ -n "$dir" ] && out="$(bash "$here/gate.sh" units -C "$dir" "${fa[@]}" 2>/dev/null)" && ! grep -q '^full' <<<"$out"; then
-      unit="$(sed -n 's/^unit //p' <<<"$out" | tr -d '\r' | sort -u | paste -sd '|' -)"
-    else
-      unit="$(for f in "${fa[@]}"; do f="${f#./}"; case "$f" in */*) echo "${f%%/*}" ;; *) echo . ;; esac; done | sort -u | paste -sd '|' -)"
+    unit=repo
+    if [ -n "$dir" ]; then
+      out="$(bash "$here/gate.sh" units -C "$dir" "${fa[@]}")" || { echo "optivem: speedup.sh: gate.sh units failed for $ref (see above)" >&2; exit 1; }
+      out="$(tr -d '\r' <<<"$out")"
+      if grep -q '^full gateUnits is empty' <<<"$out"; then unit=repo
+      elif grep -q '^full' <<<"$out"; then unit=full
+      else unit="$(sed -n 's/^unit //p' <<<"$out" | sort -u | paste -sd '|' -)"
+      fi
     fi
   fi
   printf '%s\t%s\t%s\t%s\n' "$ref" "$files" "$blockers" "$unit"
@@ -61,8 +68,31 @@ function repo(r) { return substr(r, 1, index(r, "#") - 1) }
 # total of a schedule: per batch the longest lane, batches summed; lb[] the lane batches, ll[] the lane lengths
 function total(lb, ll,   l, b, mx, t) { split("", mx); for (l in ll) { b = lb[l]; if (ll[l] > mx[b]) mx[b] = ll[l] } t = 0; for (b in mx) t += mx[b]; return t }
 function copy(src, dst,   k) { split("", dst); for (k in src) dst[k] = src[k] }
+# a path glob as a regex: `**` any depth, `*` and `?` within one directory
+function glob2re(g,   i, c, out) {
+  out = ""
+  for (i = 1; i <= length(g); i++) {
+    c = substr(g, i, 1)
+    if (c == "*" && substr(g, i + 1, 1) == "*") { out = out ".*"; i++ }
+    else if (c == "*") out = out "[^/]*"
+    else if (c == "?") out = out "[^/]"
+    else if (index("\\^$.[]|()+{}", c)) out = out "\\" c
+    else out = out c
+  }
+  return "^" out "(/.*)?$"
+}
+function lit(g,   i) { i = match(g, /[*?]/); return i ? substr(g, 1, i - 1) : g }
+# two file entries share a file: equal, a directory or glob covering the other, or two globs with overlapping prefixes
+function shares(a, b,   ga, gb, pa, pb) {
+  if (a == b) return 1
+  ga = (a ~ /[*?]/); gb = (b ~ /[*?]/)
+  if (!gb && b ~ glob2re(a)) return 1
+  if (!ga && a ~ glob2re(b)) return 1
+  if (ga && gb) { pa = lit(a); pb = lit(b); return index(pa, pb) == 1 || index(pb, pa) == 1 }
+  return 0
+}
 FILENAME == ARGV[1] {   # the tickets file
-  tf[$1] = $2; tb[$1] = $3; tu[$1] = $4; next
+  known[$1] = 1; tf[$1] = $2; tb[$1] = $3; tu[$1] = $4; next
 }
 /^#/ || /^[ \t]*$/ { next }
 {
@@ -72,6 +102,7 @@ FILENAME == ARGV[1] {   # the tickets file
   sz = ($5 == "big" || $5 == "medium") ? $5 : "small"
   est[n] = (sz == "small") ? ev[1] : (sz == "medium") ? ev[2] : ev[3]
   if (!(lane[n] in seen)) { seen[lane[n]] = 1; order[++nl] = lane[n]; lb[lane[n]] = bat[n] }
+  if ((st[n] == "queued" || st[n] == "running") && !($2 in known)) { printf "optivem: speedup.sh: %s (state line %d) has no line in the tickets file\n", $2, FNR > "/dev/stderr"; bad = 1; exit 1 }
   if (st[n] == "queued" || st[n] == "running") { open[n] = 1; ll[lane[n]] += est[n]; lopen[lane[n]] = lopen[lane[n]] (lopen[lane[n]] == "" ? "" : " ") n }
   idx[ref[n]] = n
 }
@@ -101,10 +132,11 @@ END {
       }
       for (i = 1; i <= m && free; i++) {
         nf = split(tf[ref[ti[i]]], fa, " ")
+        if (nf == 0) { free = 0; break }   # unknown files: it may share one
         for (p = 1; p <= n && free; p++) {
           if (!open[p] || lb[lane[p]] >= lb[l] || repo(ref[p]) != repo(ref[ti[i]])) continue
           ng = split(tf[ref[p]], fb, " ")
-          for (q = 1; q <= nf && free; q++) for (r = 1; r <= ng && free; r++) if (fa[q] == fb[r]) { free = 0 }
+          for (q = 1; q <= nf && free; q++) for (r = 1; r <= ng && free; r++) if (shares(fa[q], fb[r])) { free = 0 }
         }
       }
       if (free) {
@@ -138,7 +170,7 @@ END {
           link = 0; a = ref[ti[i]]; c = ref[ti[k]]
           if (index(" " tb[a] " ", " " c " ") || index(" " tb[c] " ", " " a " ")) link = 1
           nf = split(tf[a], fa, " "); ng = split(tf[c], fb, " ")
-          for (q = 1; q <= nf && !link; q++) for (r = 1; r <= ng && !link; r++) if (fa[q] == fb[r]) link = 1
+          for (q = 1; q <= nf && !link; q++) for (r = 1; r <= ng && !link; r++) if (shares(fa[q], fb[r])) link = 1
           if (!link && (nf == 0 || ng == 0)) link = 1   # a ticket with no known files is kept with the others
           if (link) { g = grp[k]; for (r = 1; r <= m; r++) if (grp[r] == g) grp[r] = grp[i]; changed = 1 }
         }
