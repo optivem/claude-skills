@@ -176,6 +176,18 @@ out="$(bash "${COMMIT_SH:-$scripts/commit.sh}" --repo "$tmp/w" --no-push --inclu
 check "productCodePaths setting: its globs are product code" '[ "$rc" -eq 7 ] && [[ "$out" == *"lib/x.txt"* ]]'
 rm -rf .claude lib
 
+# Every listed path lands in the commit, or the run fails naming the ones left out (optivem/claude-skills#879): a
+# newline-separated --paths list commits all its files, the line reports the file count, and a --files-only commit
+# that leaves files staged exits non-zero naming them (the commit kept).
+printf 'k\n' >k1.txt; printf 'k\n' >k2.txt; printf 'k\n' >k3.txt; git add k1.txt k2.txt k3.txt
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --no-push --files-only --paths $'k1.txt\nk2.txt\nk3.txt' "Kit files (o/r#5)" 2>&1)"; rc=$?
+check "newline-separated --paths: all 3 files in the commit, nothing left staged" '[ "$rc" -eq 0 ] && [ "$(git show --name-only --format= HEAD | grep -c .)" -eq 3 ] && [ -z "$(git diff --cached --name-only)" ] || { echo "$out"; false; }'
+check "the line reports the committed file count" '[[ "$out" == *"committed "*" (3 files)"* ]] || { echo "$out"; false; }'
+printf 'l\n' >l1.txt; printf 'l\n' >l2.txt; git add l1.txt l2.txt
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --no-push --files-only --paths "l1.txt" "One of two (o/r#6)" 2>&1)"; rc=$?
+check "--files-only leaving a file staged: non-zero, the file named, the commit kept" '[ "$rc" -ne 0 ] && [[ "$out" == *"still staged"*"l2.txt"* ]] && [ "$(git log --format=%s -1)" = "One of two (o/r#6)" ] || { echo "$out"; false; }'
+git restore --staged l2.txt; rm -f l2.txt
+
 # A pull --rebase conflict where both sides only added lines at the same place (optivem/claude-skills#813): both kept,
 # the remote's lines first, then the local ones, the commit pushed and the file named; anywhere in the file, not only at
 # its end. Any other conflict still aborts (exit 6, the file named, the commit kept local).

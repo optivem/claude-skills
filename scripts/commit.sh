@@ -5,7 +5,7 @@
 # Usage: commit.sh [--repo <name|path>] [--paths "<paths>"] [--paths-from <file|->] [--all] [--include-untracked] [--no-push] [--files-only] [--yes] ["message"]
 #   (default)            the current repo
 #   --repo <name|path>   that repo: a folder, or a repo name under the workspace root
-#   --paths "<paths>"    stage and commit only these paths (space-separated; a surgical commit)
+#   --paths "<paths>"    stage and commit only these paths (space- or newline-separated; a surgical commit)
 #   --paths-from <file>  the same, one path per line from a file (or - for stdin): no command-line length limit
 #   --all                every git repo in the workspace (ignored with --repo or --paths)
 #   --include-untracked  also stage untracked files (otherwise only tracked ones: git add -u)
@@ -49,7 +49,8 @@ while [ $# -gt 0 ]; do
     *) [ -z "$msg" ] || usage; msg="$1"; shift ;;
   esac
 done
-read -r -a pathv <<<"$paths"
+# Space- or newline-separated: a list given one path per line once committed only its first line (optivem/claude-skills#879).
+read -r -d '' -a pathv <<<"$paths" || true
 if [ -n "$pathsfrom" ]; then
   if [ "$pathsfrom" = - ]; then src=/dev/stdin; else src="$pathsfrom"; fi
   [ "$src" = /dev/stdin ] || [ -f "$src" ] || { echo "optivem: --paths-from file not found: $pathsfrom" >&2; exit 2; }
@@ -82,6 +83,9 @@ default_branch() {
   for b in main master; do git -C "$d" rev-parse -q --verify "refs/remotes/origin/$b" >/dev/null && { echo "$b"; return; }; done
   echo main
 }
+
+# The number of files in the HEAD commit.
+nfiles() { git -C "$d" show --name-only --format= HEAD | grep -c .; }
 
 # Stage and commit one repo. Returns 0 (committed or nothing to commit), 1, 2 or 7; sets why.
 commit_one() {
@@ -194,6 +198,21 @@ commit_one() {
       $ok || { why="failed: git commit (the index holds staged changes outside the listed paths, e.g. $f; unstage them with git restore --staged <file>)"; unstage_ours; return 1; }
       git -C "$d" commit -q -m "$msg" >&2 || { why="failed: git commit"; unstage_ours; return 1; }
     fi
+    committed=true
+    # Every listed path's change is in the commit, and a --files-only commit leaves nothing staged; otherwise fail
+    # loudly, the commit kept and not pushed (optivem/claude-skills#879: a commit once took 1 of 33 files and exited 0).
+    local left="" lf
+    i=0
+    while [ "$i" -lt ${#pathv[@]} ]; do
+      left+="$(git -C "$d" status --porcelain -- "${pathv[@]:i:chunk}" | cut -c4-)"$'\n'
+      i=$((i + chunk))
+    done
+    if $filesonly; then left+="$(git -C "$d" diff --cached --name-only)"; fi
+    lf="$(grep -v '^$' <<<"$left" | tr -d '\r' | sort -u | paste -sd ' ' -)"
+    if [ -n "$lf" ]; then
+      why="failed: committed $(git -C "$d" rev-parse --short HEAD) ($(nfiles) files), but these stay out of it, still staged or changed: $lf; commit or unstage them (git restore --staged <file>); not pushed"
+      return 1
+    fi
   else
     if $untracked; then g add -A; else g add -u; fi || { why="failed: git add"; return 1; }
     g commit -q -m "$msg" || { why="failed: git commit"; return 1; }
@@ -207,11 +226,11 @@ for d in "${dirs[@]}"; do
   committed=false
   lock; commit_one; rc=$?; unlock
   if [ "$rc" -eq 0 ] && $nopush; then
-    if $committed; then echo "${d##*/}: committed $(git -C "$d" rev-parse --short HEAD); not pushed (--no-push)"
+    if $committed; then echo "${d##*/}: committed $(git -C "$d" rev-parse --short HEAD) ($(nfiles) files); not pushed (--no-push)"
     else echo "${d##*/}: nothing to commit; not synced (--no-push)"; fi
   elif [ "$rc" -eq 0 ]; then
     out="$(bash "$here/sync.sh" --autostash "$d")"; rc=$?
-    ! $committed || why="committed $(git -C "$d" rev-parse --short HEAD); "
+    ! $committed || why="committed $(git -C "$d" rev-parse --short HEAD) ($(nfiles) files); "
     echo "${d##*/}: $why${out#*: }"
   else
     echo "${d##*/}: $why"
