@@ -12,7 +12,7 @@
 #           (from its own start, or the end of the ticket before it in its lane when later); a ref already kept is
 #           replaced; the newest 300 lines are kept. Run once when a run hands back.
 #   --file  the history file (default: $OPTIVEM_DURATIONS, else ~/.claude/optivem-runs/durations.tsv)
-# Exit codes: 0 ok, 1 the setting or the state file is malformed, 2 bad arguments.
+# Exit codes: 0 ok, 1 the setting or the state file is malformed or the settings can't be read, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '4,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -53,7 +53,8 @@ if [ "$cmd" = record ]; then
   exit 0
 fi
 
-set_val="$(bash "$here/config.sh" --get progressEstimates "$dir" 2>/dev/null | tr -d '\r' || true)"
+set_val="$(bash "$here/config.sh" --get progressEstimates "$dir")" || { echo "optivem: could not read the progressEstimates setting (config.sh failed, see above)" >&2; exit 1; }
+set_val="$(tr -d '\r' <<<"$set_val")"
 if [ -n "$set_val" ]; then
   [[ "$set_val" =~ ^[0-9]+,[0-9]+,[0-9]+$ ]] || { echo "optivem: the progressEstimates setting '$set_val' is not <small>,<medium>,<big> minutes" >&2; exit 1; }
   echo "$set_val"; echo "source: setting" >&2; exit 0

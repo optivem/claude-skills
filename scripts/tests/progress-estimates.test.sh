@@ -41,6 +41,8 @@ mkdir -p "$tmp/clone/.claude"; echo '{"progressEstimates": "5,15,45"}' > "$tmp/c
 get; ok "the progressEstimates setting wins ($out)" "$([ "$out" = 5,15,45 ] && grep -q 'source: setting' "$tmp/err"; echo $?)"
 echo '{"progressEstimates": "fast"}' > "$tmp/clone/.claude/optivem.json"
 get; ok "a malformed setting fails ($rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+echo '{"progressEstimates": ' > "$tmp/clone/.claude/optivem.json"
+get; ok "an unreadable settings file fails loudly, not the history ($rc $out)" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && [ -s "$tmp/err" ]; echo $?)"
 ok "the setting is in the schema" "$(echo '{"progressEstimates": "5,15,45"}' > "$tmp/v.json"; bash "$scripts/config.sh" --validate "$tmp/v.json" >/dev/null 2>&1; echo $?)"
 
 out="$(bash "$scripts/progress-estimates.sh" bogus 2>&1)"; rc=$?
