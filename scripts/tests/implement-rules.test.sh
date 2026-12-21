@@ -275,5 +275,14 @@ has "status line: also on the tracking issue" "The same line goes into the comme
 has "triage closes a shipped blocker with evidence" "**Shipped blocker**" "$src/skills/issues/triage/SKILL.md"
 has "settings doc names triage.stuckChainDays" '"stuckChainDays": 14' "$src/docs/settings.md"
 
+# optivem/claude-skills#880: --ignore-red goes on past a red trunk, still reported and recorded; never in a script run.
+has "implement takes --ignore-red" "[--ignore-red]" "$impl/SKILL.md"
+has "SKILL.md documents --ignore-red" "**\`--ignore-red\`**: go on past a red trunk" "$impl/SKILL.md"
+has "pipelines: --ignore-red section" "## \`--ignore-red\`" "$impl/pipelines.md"
+has "pipelines: --ignore-red recorded on the run ticket" '--decision "- Red trunk ignored (--ignore-red)' "$impl/pipelines.md"
+has "pipelines: a script run never ignores red" "**A script-started run** (\`OPTIVEM_RUN=script\`) never ignores red" "$impl/pipelines.md"
+size="$(wc -c <"$impl/SKILL.md")"
+if [ "$size" -le 36000 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: implement SKILL.md is $size bytes, over 36000 (optivem/claude-skills#871)"; fi
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

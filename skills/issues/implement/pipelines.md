@@ -25,7 +25,15 @@ In every mode that runs this step (no arguments, `--repo`, `--workspace`, a scop
 - **Next**: `/clear`, then `/optivem:fix-pipelines` (with this run's scope flags, e.g. `--repo <name>` or `--workspace`).
 - A script-started run (`OPTIVEM_RUN=script`): the **Cycle line** `optivem-cycle: no-progress`, so `morning.sh` stops instead of looping on a red trunk.
 
-No red line: say *"no red pipelines"* and go on with step 2. Named refs and `--label` skip this step and so the gate: naming a ticket is the user's explicit choice.
+With `--ignore-red` (below), trunk red does not stop the run. No red line: say *"no red pipelines"* and go on with step 2. Named refs and `--label` skip this step and so the gate: naming a ticket is the user's explicit choice.
+
+## `--ignore-red`
+
+`/optivem:implement --ignore-red` (optivem/claude-skills#880) is the user's explicit choice to build on a red trunk (*"I know pipelines are failing, go on anyway"*). Trunk red then does not stop the run: say *"trunk red, ignored (--ignore-red): N pipelines in M repos"* and go on with step 2. Nothing red is hidden:
+
+- **Needs your attention** in the hand-back still lists every red pipeline, `monitor` line and unread repo, as the gate's lines above, with **Next** naming `/optivem:fix-pipelines`.
+- **Run ticket**: once step 3 has opened it, record the override under its `## Decisions`: `bash "$S/issue-body.sh" <run ref> --decision "- Red trunk ignored (--ignore-red): <owner/repo>: <workflow> (<Bug ref or run link>); ... (<date>)"`, one entry listing every red line.
+- **A script-started run** (`OPTIVEM_RUN=script`) never ignores red: the flag is dropped with a FYI line (*"--ignore-red ignored: script-started run"*), and the gate stops the cycle as above.
 
 ## `--pipelines`
 
