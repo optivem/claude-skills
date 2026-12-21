@@ -58,6 +58,9 @@ else
 fi
 # Windows (Git Bash): print C:/... paths, which the file tools accept.
 root="$(cd "$root" && { pwd -W 2>/dev/null || pwd; })"
+# Git Bash can report the same folder in its short 8.3 form (C:/Users/NAME_~1/...) or its long one: compare long forms only.
+longpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m -l "$1" 2>/dev/null || printf '%s\n' "$1"; else printf '%s\n' "$1"; fi; }
+root="$(longpath "$root")"
 
 if $root_only; then echo "$root"; exit 0; fi
 
@@ -118,6 +121,7 @@ emit() {
   if [ "${#want[@]}" -gt 0 ]; then
     for w in ${want[@]+"${want[@]}"}; do
       w="${w%/}"
+      case "$w" in */*) [ -e "$w" ] && w="$(longpath "$w")" ;; esac
       if [ "$w" = "$name" ] || [ "$w" = "${name#*/}" ] || [ "$w" = "${d##*/}" ] || [ "$w" = "${d%/}" ]; then hit=true; seen+=("$w"); fi
     done
     $hit || return 0
