@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Edit an issue body with less risk when two sessions may write at once (optivem/claude-skills#319): re-read the body,
 # apply the one-line change, PATCH, wait briefly (OPTIVEM_BODY_SETTLE seconds, default 2), re-read and check the change
-# is still there; if a racing write overwrote it, re-apply it (one retry). GitHub has no compare-and-swap on bodies, so
+# is still there; if a racing write overwrote it, re-apply it (up to 5 attempts, with a growing backoff). GitHub has no compare-and-swap on bodies, so
 # two writes in the very instant between one's read and its PATCH can still race; a lost line is detected and
 # re-written, not prevented. refine, implement and create use it wherever they write a `## Decisions` line or
 # tick an `## Open questions` checkbox, never a hand-made read-modify-write PATCH. The body is normalised to LF line endings.
@@ -153,7 +153,7 @@ verify() {  # the change is in the re-read body
   done
 }
 
-for attempt in 1 2; do
+for attempt in 1 2 3 4 5; do
   read_body
   apply
   if cmp -s "$tmp/body" "$tmp/new"; then
@@ -167,6 +167,7 @@ for attempt in 1 2; do
     echo "recorded: $ref"
     exit 0
   fi
+  sleep $(( attempt * ${OPTIVEM_BODY_SETTLE:-2} ))   # back off before re-reading and re-applying on a conflict
 done
 check_moved
-die "the change to $ref is not in its body after a retry (another session may be writing it; the ref is not transferred); re-read the issue and run it again"
+die "the change to $ref is not in its body after 5 attempts (another session may be writing it; the ref is not transferred); re-read the issue and run it again"

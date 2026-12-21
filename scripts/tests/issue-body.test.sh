@@ -89,6 +89,11 @@ run o/r#5 --decision "- n: y (d)"
 ok "exit 0 after one dropped write (got $rc: $(cat "$tmp/err"))" "$rc"; has "- n: y (d)"
 ok "two PATCHes" "$([ "$(cat "$STUB_DIR/patches")" -eq 2 ]; echo $?)"
 
+case=retry-several; body "$B"; export STUB_DROP=3
+run o/r#5 --decision "- n: y (d)"
+ok "exit 0 after three dropped writes (got $rc)" "$rc"; has "- n: y (d)"
+ok "four PATCHes" "$([ "$(cat "$STUB_DIR/patches")" -eq 4 ]; echo $?)"
+
 case=late-overwrite; body '## Decisions
 - first: yes
 '
@@ -124,9 +129,9 @@ case=append-section-replace; body '## Why\nx\n\n## Diagnosis\nold guess\n\n## Do
 run o/r#5 --append-section "$tmp/diag.md"
 ok "exit 0 (got $rc)" "$rc"; lacks "old guess"; has "Root cause: a.sh:3"; has "## Done when"; has "- ok"
 ok "one Diagnosis heading" "$([ "$(grep -c '^## Diagnosis' "$STUB_DIR/body")" = 1 ]; echo $?)"
-case=append-section-dropped; body "$PB"; export STUB_DROP=2
+case=append-section-dropped; body "$PB"; export STUB_DROP=5
 run o/r#5 --append-section "$tmp/diag.md"
-ok "a write dropped twice fails (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; has "error: boom"
+ok "a write dropped on every attempt fails (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; has "error: boom"
 unset STUB_DROP
 case=append-section-bad; body "$PB"; printf 'no heading\n' > "$tmp/nohead.md"
 run o/r#5 --append-section "$tmp/nohead.md"
