@@ -560,8 +560,10 @@ for d in "${dirs[@]}"; do
   # A leftover push hold (optivem/claude-skills#606): sync.sh --hold writes <git dir>/optivem-push-hold; a run that crashed
   # before its hand-back leaves it, and every later commit in the clone silently stays local. A hold is live only while the
   # clone's owner marker (claimed.sh --owner) names the same run and is not stale; otherwise no live run owns it.
-  hf="$(git -C "$top" rev-parse --git-path optivem-push-hold 2>/dev/null)" || hf=""
+  # The hold lives in the common git dir, also for a linked worktree of the clone (optivem/claude-skills#823).
+  hf="$(git -C "$top" rev-parse --git-common-dir 2>/dev/null)" || hf=""
   case "$hf" in ''|/*|[A-Za-z]:*) ;; *) hf="$top/$hf" ;; esac
+  [ -z "$hf" ] || hf="$hf/optivem-push-hold"
   if [ -n "$hf" ] && [ -f "$hf" ]; then
     hwho="$(head -n1 "$hf" | tr -d '\r')"
     howner="$(bash "$here/claimed.sh" --owner -C "$top" 2>/dev/null | tr -d '\r')" || howner=""

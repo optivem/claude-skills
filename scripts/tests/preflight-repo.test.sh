@@ -27,7 +27,13 @@ check "leftover push hold: a warn line with the sync.sh --release fix" 'grep -q 
 bash "$plugin/scripts/claimed.sh" --own "implement run o/hq#1" -C "$up" >/dev/null
 out="$(bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
 check "a live run's push hold: an info line, no warn" 'grep -q "^info push-hold a/b: pushes held by implement run o/hq#1 (a live run" <<<"$out" && ! grep -q "^warn push-hold" <<<"$out"'
-rm -f "$up/.git/optivem-push-hold" "$up/.git/optivem-owner"
+rm -f "$up/.git/optivem-owner"
+# A linked worktree of a held clone (optivem/claude-skills#823): the hold is read from the common git dir.
+git -C "$up" worktree add -q "$tmp/upwt" -b wt-823 2>/dev/null
+out="$(bash "$plugin/scripts/preflight.sh" "$tmp/upwt" 2>&1)"
+check "linked worktree of a held clone: the leftover push hold is a warn line" 'grep -q "^warn push-hold .*pushes held by implement run o/hq#1, which no live run owns" <<<"$out"'
+git -C "$up" worktree remove --force "$tmp/upwt" 2>/dev/null
+rm -f "$up/.git/optivem-push-hold"
 
 # jq 1.7+ (optivem/claude-skills#612): a jq 1.6 that can't parse a date (as on Windows) is a warn line with the upgrade
 # command; the jq running the tests (1.7+) gives no jq line.
