@@ -78,6 +78,14 @@ check "release --accepted: a commit naming no accepted ref refuses (exit 4), #10
 out="$(bash "$scripts/sync.sh" --release --who "implement run R" --no-push "$tmp/w" 2>&1)"; rc=$?
 check "release --no-push: hold lifted, nothing pushed" '[ "$rc" -eq 0 ] && [ ! -e .git/optivem-push-hold ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 3 ] && [[ "$out" == *"3 unpushed commit(s) stay local"* ]] || { echo "$out"; false; }'
 git reset -q --hard HEAD~2
+# --accepted takes commas as well as spaces, and an entry that is not owner/repo#N is a usage error (optivem/claude-skills#875).
+git commit -q --allow-empty -m "Second (o/r#4)"
+bash "$scripts/sync.sh" --hold "implement run R" "$tmp/w" >/dev/null 2>&1
+out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1, junk" "$tmp/w" 2>&1)"; rc=$?
+check "release --accepted with a malformed entry: usage error (exit 2) naming the format, nothing pushed" '[ "$rc" -eq 2 ] && [[ "$out" == *"owner/repo#N"* ]] && [ "$(git rev-list --count @{u}..HEAD)" -eq 2 ] || { echo "$out"; false; }'
+out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1,o/r#4" "$tmp/w" 2>&1)"; rc=$?
+check "release --accepted comma-separated: both accepted commits push" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] || { echo "$out"; false; }'
+git commit -q --allow-empty -m "Good work again (o/r#1)"
 bash "$scripts/sync.sh" --hold "implement run R" "$tmp/w" >/dev/null 2>&1
 out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1" "$tmp/w" 2>&1)"; rc=$?
 check "release --accepted: only accepted commits push" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] && [ ! -e .git/optivem-push-hold ] || { echo "$out"; false; }'

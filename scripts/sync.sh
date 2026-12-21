@@ -19,7 +19,8 @@
 #                is in the clone's common git dir (like optivem.lock and optivem-owner), so a linked worktree sees it too.
 #   --stuck "<ref>" --who "<who>"  record <ref> (owner/repo#N) in <who>'s hold as a ticket the run marked stuck
 #                (optivem/claude-skills#772); exit 1 when there is no hold, 3 when it is another holder's.
-#   --accepted "<ref>..."  with --release: the refs the run accepted (gate and review passed); an unpushed commit
+#   --accepted "<ref>..."  with --release: the refs the run accepted (gate and review passed; owner/repo#N, space- or
+#                comma-separated, anything else a usage error); an unpushed commit
 #                that names none of them is refused like a stuck ticket's.
 #   --no-push    with --release: lift the hold only, never pull or push; the unpushed commits stay local (counted on
 #                the line). stuck.md uses it, so a stuck ticket's commit is saved and dropped before anything pushes.
@@ -51,7 +52,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '4,50p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,51p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 all=false autostash=false hold="" release=false relwho="" stuck="" accepted="" accepted_set=false nopush=false
 while [ $# -gt 0 ]; do
@@ -75,6 +76,12 @@ dir="${1:-.}"
 { [ -n "$stuck" ] && { $release || $all || [ -n "$hold" ] || [ -z "$relwho" ]; }; } && usage
 { [ -n "$relwho" ] && ! $release && [ -z "$stuck" ]; } && usage
 { { $accepted_set || $nopush; } && ! $release; } && usage
+# --accepted: owner/repo#N refs, space- or comma-separated; any other entry is a usage error, never a silent
+# not-accepted refusal of every commit (optivem/claude-skills#875).
+accepted="${accepted//,/ }"
+for ref in $accepted; do
+  [[ "$ref" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$ ]] || { echo "optivem: --accepted takes owner/repo#N refs, space- or comma-separated; not a ref: $ref" >&2; exit 2; }
+done
 
 # git in a repo, quiet on success; its output goes to stderr.
 g() { git -C "$d" "$@" >&2; }
