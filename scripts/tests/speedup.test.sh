@@ -26,6 +26,12 @@ printf 'o/r#1\tscripts/*.sh\t-\no/r#2\tscripts/b.sh\t-\no/r#3\tscripts/c.sh\to/r
 run; ok "second-clone: a glob covering its file keeps it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
 printf 'o/r#1\tscripts\t-\no/r#2\tscripts/b.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
 run; ok "second-clone: a directory covering its file keeps it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
+printf 'o/r#1\tscripts\t-\no/r#2\tscripts/*.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
+run; ok "second-clone: its glob under an earlier directory keeps it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
+printf 'o/r#1\tscripts/*.sh\t-\no/r#2\tscripts\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
+run; ok "second-clone: its directory holding an earlier glob keeps it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
+printf 'o/r#1\tdocs\t-\no/r#2\tscripts/*.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
+run; ok "second-clone: a glob outside the earlier directory still moves ($out)" "$(grep -q 'second-clone o/r#2' <<<"$out"; echo $?)"
 printf 'o/r#1\tscripts/a.sh\t-\no/r#2\t-\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
 run; ok "second-clone: unknown files keep it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
 printf 'o/r#1\tscripts/a.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
@@ -51,6 +57,14 @@ run -C "$tmp/clone"; ok "a gate.sh error fails loudly ($rc $out)" "$([ "$rc" -eq
 printf 'o/r#20\tx.sh\t-\tu\no/r#21\ty.sh\t-\tu\no/r#22\tx.sh\t-\tu\no/r#30\tz.sh\t-\tu\n' > "$tmp/tickets"
 run
 ok "split-long: 2 groups, saves ~30m ($out)" "$(grep -q '^speedup split-long o/r#20,o/r#21,o/r#22: lane l is ~1h 10m, at least 2x .* 2 groups .*saves ~30m$' <<<"$out"; echo $?)"
+# a full-gate ticket is not a unit of its own: two units plus one full-gate ticket count as 2
+printf 'o/r#20\tx.sh\t-\ta\no/r#21\ty.sh\t-\tb\no/r#22\tw.sh\t-\tfull\no/r#30\tz.sh\t-\ta\n' > "$tmp/tickets"
+run; ok "split-units: a full-gate ticket is no unit of its own ($out)" "$(! grep -q 'spans 3 build units' <<<"$out"; echo $?)"
+# split-units saving nothing does not hide split-long: two units in a strict chain, file-disjoint
+printf 'o/r#20\tx.sh\t-\ta\no/r#22\tv.sh\t-\ta\no/r#21\ty.sh\to/r#22\tb\no/r#30\tz.sh\t-\ta\n' > "$tmp/tickets"
+{ row l o/r#20 medium 1; row '' o/r#22 medium ''; row '' o/r#21 medium ''; row m o/r#30 small ''; } > "$tmp/state"
+run; ok "split-long still checked when split-units saves nothing ($out)" "$(! grep -q 'split-units' <<<"$out" && grep -q '^speedup split-long .*saves ~30m$' <<<"$out"; echo $?)"
+{ row l o/r#20 medium 1; row '' o/r#21 medium ''; row '' o/r#22 small ''; row m o/r#30 small ''; } > "$tmp/state"
 printf 'o/r#20\tsrc/x.sh\t-\tu\no/r#21\tsrc/**\t-\tu\no/r#22\tsrc/y.sh\t-\tu\no/r#30\tz.sh\t-\tu\n' > "$tmp/tickets"
 run; ok "split-long: a glob covering the others keeps one group ($out)" "$(! grep -q 'split-long' <<<"$out"; echo $?)"
 

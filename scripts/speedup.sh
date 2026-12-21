@@ -19,7 +19,7 @@
 #                 the open lanes of the earlier batches: start it now in a second clone
 #   split-units   a lane whose open tickets span several build units: one lane per unit, a dependent starting when its
 #                 blocker is committed
-#   split-long    a lane at least 2x the next-longest lane of its batch, on one build unit, whose tickets fall into
+#   split-long    a lane at least 2x the next-longest lane of its batch that split-units does not shorten, whose tickets fall into
 #                 groups sharing no file and no blocked-by link: one worker per group
 # Exit codes: 0 ok, 1 a malformed input, a ticket missing from --tickets or a gate.sh error, 2 bad arguments.
 set -euo pipefail
@@ -89,6 +89,9 @@ function shares(a, b,   ga, gb, pa, pb) {
   if (!gb && b ~ glob2re(a)) return 1
   if (!ga && a ~ glob2re(b)) return 1
   if (ga && gb) { pa = lit(a); pb = lit(b); return index(pa, pb) == 1 || index(pb, pa) == 1 }
+  # exactly one glob: shared when the plain entry is a directory holding the literal prefix of the glob
+  if (ga) { pa = lit(a); return pa == b || index(pa, b "/") == 1 }
+  if (gb) { pb = lit(b); return pb == a || index(pb, a "/") == 1 }
   return 0
 }
 FILENAME == ARGV[1] {   # the tickets file
@@ -146,18 +149,19 @@ END {
     }
     # move 2: a lane spanning several build units; its longest chain is the same-unit order plus its blocked-by links
     split("", us); nu = 0
-    for (i = 1; i <= m; i++) { u = tu[ref[ti[i]]]; if (u != "" && !(u in us)) { us[u] = 1; nu++ } }
+    for (i = 1; i <= m; i++) { u = tu[ref[ti[i]]]; if (u != "" && u != "full" && !(u in us)) { us[u] = 1; nu++ } }
     if (nu >= 2) {
-      split("", fin); split("", lastu); longest = 0
+      split("", fin); split("", lastu); longest = 0; barrier = 0
       for (i = 1; i <= m; i++) {
-        p = ti[i]; u = tu[ref[p]]; s0 = (u in lastu) ? fin[lastu[u]] : 0
+        # a ticket on the full gate (or with no unit) waits for the lane so far, and the rest wait for it
+        p = ti[i]; u = tu[ref[p]]; s0 = (u == "" || u == "full") ? longest : (u in lastu) ? fin[lastu[u]] : 0
+        if (barrier > s0) s0 = barrier
         nb2 = split(tb[ref[p]], bl, " ")
         for (q = 1; q <= nb2; q++) if ((bl[q] in idx) && (idx[bl[q]] in fin) && fin[idx[bl[q]]] > s0) s0 = fin[idx[bl[q]]]
-        fin[p] = s0 + est[p]; if (u != "") lastu[u] = p; if (fin[p] > longest) longest = fin[p]
+        fin[p] = s0 + est[p]; if (u == "" || u == "full") barrier = fin[p]; else lastu[u] = p; if (fin[p] > longest) longest = fin[p]
       }
       copy(ll, nll); nll[l] = longest; s = base - total(lb, nll)
-      if (s > 0) { printf "speedup split-units %s: lane %s spans %d build units, one lane per unit, a dependent starting when its blocker is committed, saves ~%s\n", refs, l, nu, fmt(s); moves++ }
-      continue
+      if (s > 0) { printf "speedup split-units %s: lane %s spans %d build units, one lane per unit, a dependent starting when its blocker is committed, saves ~%s\n", refs, l, nu, fmt(s); moves++; continue }
     }
     # move 3: a lane at least 2x the next-longest of its batch, split into groups sharing no file and no blocked-by link
     next2 = 0; for (k in ll) if (k != l && lb[k] == lb[l] && ll[k] > next2) next2 = ll[k]
