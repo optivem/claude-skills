@@ -38,6 +38,7 @@ case "$method $path" in
   "GET user") jq -r "$filter" <<<'{"login":"me"}' ;;
   "GET repos/"*/issues/[0-9]*)  # issue-<N>.json, with created_at from created-<N>; else the body file
     n="${path##*/}"
+    if [ -f "$STUB_DIR/fail-$n" ]; then echo "HTTP 500: server error" >&2; exit 1; fi
     if [ -f "$STUB_DIR/issue-$n.json" ] || [ -f "$STUB_DIR/created-$n" ]; then
       jq -r "$filter" <<<"$(jq -n --argjson i "$(cat "$STUB_DIR/issue-$n.json" 2>/dev/null || echo '{}')" --arg c "$(cat "$STUB_DIR/created-$n" 2>/dev/null)" '$i + (if $c == "" then {} else {created_at: $c} end)')"
     else jq -r "$filter" <<<"$(jq -n --rawfile b "$STUB_DIR/body" '{body: $b}')"; fi ;;
@@ -346,23 +347,39 @@ echo '[{"created_at":"2026-12-09T07:00:00Z","updated_at":"2026-12-09T07:00:00Z",
 run dead --repo o/hq --run o/hq#97 --abandon
 ok "--abandon still ends a paused run (got: $out)" "$(grep -q '^dead o/hq#97 ' <<<"$out" && grep -q '^return o/hq#97 o/r#11 ready' <<<"$out"; echo $?)"
 
+# Only the explicit pause wording counts: a later "resumed after the pause", "push hold released" or "unpaused" does not.
+for t in "Resumed after the pause" "The push hold released, all pushed" "Unpaused and working again" "Pausing is not needed here"; do
+  jq -n --arg b "$t" '[{created_at:"2026-12-09T07:00:00Z",updated_at:"2026-12-09T07:00:00Z",body:$b}]' > "$STUB_DIR/comments-97-1.json"
+  run dead --repo o/hq
+  ok "'$t' is not a pause: the run is dead (got: $out)" "$(grep -q '^dead o/hq#97 ' <<<"$out" && ! grep -q '^paused' <<<"$out"; echo $?)"
+done
+echo '[{"created_at":"2026-12-09T07:00:00Z","updated_at":"2026-12-09T07:00:00Z","body":"Run optivem/home#224: 14 unpushed commits under a push hold"}]' > "$STUB_DIR/comments-97-1.json"
+run dead --repo o/hq; ok "'under a push hold' is a pause (got: $out)" "$(grep -q '^paused o/hq#97 ' <<<"$out"; echo $?)"
+printf '{"state":"open"}' > "$STUB_DIR/issue-97.json"
+run alive o/hq#97; ok "alive: a paused run is paused, not dead (got: $out)" "$([ "$out" = 'paused o/hq#97 2026-12-09T07:00:00Z' ]; echo $?)"
+echo '[{"created_at":"2026-12-09T07:00:00Z","updated_at":"2026-12-09T07:00:00Z","body":"Resumed"}]' > "$STUB_DIR/comments-97-1.json"
+run alive o/hq#97; ok "alive: not paused, quiet 5 hours: dead (got: $out)" "$([ "$out" = 'dead o/hq#97 2026-12-09T07:00:00Z' ]; echo $?)"
+
 case="follow-ups of a dead run are linked to the tickets it returns (optivem/claude-skills#849)"
 # o/hq#98 filed o/r#843 (names o/r#11), o/r#844 (names nothing returned) and o/r#846 (names o/r#11, the link fails).
 jq -n '[{number:98,body:"Run kind: implement\n\n## Tickets\n- [ ] o/r#11 A"}]' > "$STUB_DIR/runs.json"
 printf '2026-12-09T07:00:00Z' > "$STUB_DIR/created-98"
-echo '[{"created_at":"2026-12-09T07:00:00Z","updated_at":"2026-12-09T07:00:00Z","body":"Filed o/r#843, o/r#844 and o/r#846 as follow-ups"}]' > "$STUB_DIR/comments-98-1.json"
+echo '[{"created_at":"2026-12-09T07:00:00Z","updated_at":"2026-12-09T07:00:00Z","body":"Filed o/r#843, o/r#844, o/r#846 and o/r#847 as follow-ups"}]' > "$STUB_DIR/comments-98-1.json"
 printf '{"state":"open","body":"Builds on o/r#11","assignees":[]}' > "$STUB_DIR/issue-843.json"
 printf '{"state":"open","body":"unrelated","assignees":[]}' > "$STUB_DIR/issue-844.json"
 printf '{"state":"open","body":"Follows #11 in the same files","assignees":[]}' > "$STUB_DIR/issue-846.json"
+touch "$STUB_DIR/fail-847"
 cat > "$tmp/bin/link.sh" <<'SH'
 #!/usr/bin/env bash
 while [ $# -gt 0 ]; do case "$1" in -C) shift 2 ;; *) break ;; esac; done
 echo "$*" >> "$STUB_DIR/links"
-[ "$2" != o/r#846 ]
+[ "$2" != o/r#846 ] || { echo "HTTP 422: link refused" >&2; exit 1; }
 SH
 chmod +x "$tmp/bin/link.sh"; export OPTIVEM_LINK_SH="$tmp/bin/link.sh"; rm -f "$STUB_DIR/links"
 run dead --repo o/hq --apply
-ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "exit 1: a follow-up could not be linked or read (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "a failed read of a follow-up is an attention line with the error, not a skip (got: $out)" "$(grep -q '^attention o/r#847 could not be read.*HTTP 500' <<<"$out"; echo $?)"
+ok "a failed link keeps link.sh's error in the attention line" "$(grep -q '^attention o/r#846 names o/r#11.*HTTP 422: link refused' <<<"$out"; echo $?)"
 ok "the follow-up naming the returned ticket is linked (got: $out)" "$(has 'linked o/r#843 blocked-by o/r#11')"
 ok "a failed link goes to attention" "$(grep -q '^attention o/r#846 names o/r#11' <<<"$out"; echo $?)"
 ok "the unrelated one is not touched" "$(! grep -q '844' "$STUB_DIR/links" && ! grep -q '844' <<<"$out"; echo $?)"

@@ -19,7 +19,7 @@
 #        run-ticket.sh [-C <dir>] orphans [--repo <owner/repo>] [--session <id>] [--computer <name>] [--lineage] [--hook]
 #                                                               this computer's open runs led by another session
 #        run-ticket.sh [-C <dir>] alive <run> [--stale-hours <N>]
-#                                                               `live|dead <run> <last write>` or `closed <run>`
+#                                                               `live|dead|paused <run> <last write>` or `closed <run>`
 # <kind> is implement, refine or unblock; the title is `<Kind> run <date>` and the body lists the run kind, session,
 # computer, start time and the checklist of tickets (`- [ ] <owner/repo#N> <title>`). <run> and <ticket> are owner/repo#N.
 # open prints the run's ref (<owner/repo>#N). The repo is --repo, else the homeRepo setting, else the clone's own repo; homeRepo `none` means no run tickets (exit 3). The `run` label is
@@ -47,7 +47,7 @@
 # without finishing; returned to <status>` (`returned <ticket> <status>`); then the run ticket gets a comment (cut off,
 # last write, the tickets returned and left) and is closed as not completed (`closed <run>`). A ticket that fails prints
 # `failed <ticket> <why>` (exit 1) and its run stays open for the next run to retry.
-# A run whose newest comment (not a heartbeat or `Started` line) says it is paused or under a push hold is not dead by
+# A run whose newest comment (not a heartbeat or `Started` line) starts with `Paused` or says it is under a push hold is not dead by
 # the timeout alone (optivem/claude-skills#850): its work may exist only in its clone. dead prints `paused <run> <last
 # write> - <why>` and leaves its tickets held; --finish and --abandon still end it. With --apply, tickets the run named
 # in its comments or checklist whose body names a returned ticket get a blocked-by link to it (optivem/claude-skills#849):
@@ -119,6 +119,16 @@ last_note() {
   local c
   c="$(ghs api --paginate "repos/$1/issues/$2/comments?per_page=100" --jq '.[] | (.body // "") | gsub("\r?\n"; " ")')" || return 1
   printf '%s\n' "$c" | tr -d '\r' | grep -vE '^(Heartbeat|Started) |^$' | tail -n1 || true
+}
+
+# 0 when the run ticket's newest note is an explicit pause: it starts with `Paused` or `Run paused` (the line a run writes
+# when it stops for the night), or says the run is under / has set a push hold. Later words that merely mention a pause
+# ("Resumed after the pause", "push hold released", "unpaused") do not count. Prints the note on stdout.
+is_paused() {
+  local n
+  n="$(last_note "$1" "$2")" || return 2
+  grep -qiE '^[[:space:]]*(run )?paused([[:space:]:,.;!-]|$)|(under|with) (a|the) push hold|push hold (is |was )?(set|held|in place|on)([^a-z]|$)' <<<"$n" || return 1
+  printf '%s\n' "$n"
 }
 
 # Every ref named in the run ticket's comments (the follow-ups it filed are among them), one per line.
@@ -334,7 +344,12 @@ case "$cmd" in
     t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
     [ "$t" -gt 0 ] || die "could not read the last write of the run $run (got '$last')"
     now="${RUN_TICKET_NOW:-0}"; [ "$now" != 0 ] || now="$(date +%s)"
-    if [ $(( now - t )) -ge $(( hours * 3600 )) ]; then echo "dead $run $last"; else echo "live $run $last"; fi
+    if [ $(( now - t )) -ge $(( hours * 3600 )) ]; then
+      # A run that ended with a pause comment or a push hold is held, never dead (optivem/claude-skills#850).
+      prc=0; is_paused "$repo" "$num" >/dev/null || prc=$?
+      [ "$prc" -ne 2 ] || die "could not read the comments of the run $run"
+      if [ "$prc" -eq 0 ]; then echo "paused $run $last"; else echo "dead $run $last"; fi
+    else echo "live $run $last"; fi
     ;;
   orphans)
     repo="" session="${CLAUDE_SESSION_ID:-}" computer="" hook=0 lineage=0
@@ -470,8 +485,9 @@ case "$cmd" in
       # A run that ended with a pause comment or a push hold holds work only in its clone (optivem/claude-skills#850): the
       # staleness alone never takes it for dead. --finish and --abandon are the user's explicit end of it.
       if [ "$finish" -eq 0 ]; then
-        note_="$(last_note "$repo" "$num")" || die "could not read the comments of the run $run"
-        if grep -qiE 'paused|push hold' <<<"$note_"; then
+        prc=0; note_="$(is_paused "$repo" "$num")" || prc=$?
+        [ "$prc" -ne 2 ] || die "could not read the comments of the run $run"
+        if [ "$prc" -eq 0 ]; then
           cmp_="$(jqr .body <<<"$j" | sed -n 's/^Computer: //p' | head -n1)"
           echo "paused $run $last - its last comment says it is paused (computer ${cmp_:-not known}); its work may exist only in its clone, so its tickets stay held: resume it there, or /optivem:implement --abandon $run"
           continue
@@ -526,20 +542,27 @@ case "$cmd" in
       # Follow-ups the run filed against tickets it did not ship (optivem/claude-skills#849): a ticket named in the run's
       # comments or checklist whose body names a returned ticket is blocked by it, so no later run takes it first.
       if [ ${#ret_refs[@]} -gt 0 ]; then
-        mapfile -t cand < <({ comment_refs "$repo" "$num"; jqr .body <<<"$j" | tr -d '\r' | grep -oE '[^/[:space:]]+/[^#[:space:]]+#[0-9]+' || true; } | sort -u)
+        crefs="$(comment_refs "$repo" "$num")" || die "could not read the comments of the run $run to find its follow-ups"
+        mapfile -t cand < <({ printf '%s\n' "$crefs"; jqr .body <<<"$j" | tr -d '\r' | grep -oE '[^/[:space:]]+/[^#[:space:]]+#[0-9]+' || true; } | sort -u)
         for f in ${cand[@]+"${cand[@]}"}; do
           [ -n "$f" ] || continue
           printf '%s\n' "${ret_refs[@]}" | grep -qxF -- "$f" && continue
           fr="${f%%#*}" fn="${f#*#}"
-          fb="$(ghs api "repos/$fr/issues/$fn" --jq 'select(.state == "open") | .body // ""' 2>/dev/null | tr -d '\r')" || fb=""
-          [ -n "$fb" ] || continue
+          if ! fj="$(ghs api "repos/$fr/issues/$fn" --jq '{state, body: (.body // "")}' 2>&1)"; then
+            echo "attention $f could not be read to look for a link to a returned ticket: $(tr -d '\r' <<<"$fj" | tail -n1)"
+            link_list+="${link_list:+, }$f (needs your attention: could not be read)"; err=1; continue
+          fi
+          [ "$(jqr .state <<<"$fj")" = open ] || continue
+          fb="$(jqr .body <<<"$fj" | tr -d '\r')"
           for r in "${ret_refs[@]}"; do
             rr="${r%%#*}" rn="${r#*#}"
             if grep -qE "$rr#$rn([^0-9]|\$)" <<<"$fb" || { [ "$rr" = "$fr" ] && grep -qE "(^|[^0-9A-Za-z/_.-])#$rn([^0-9]|\$)" <<<"$fb"; }; then
-              if bash "$link_sh" -C "$dir" blocked-by "$f" "$r" >/dev/null 2>&1; then
+              if lo="$(bash "$link_sh" -C "$dir" blocked-by "$f" "$r" 2>&1)"; then
                 echo "linked $f blocked-by $r"; link_list+="${link_list:+, }$f (blocked by $r)"
               else
-                echo "attention $f names $r, which was returned: link it as blocked by $r by hand"; link_list+="${link_list:+, }$f (needs your attention: not linked to $r)"
+                why="$(tr -d '\r' <<<"$lo" | tail -n1)"
+                echo "attention $f names $r, which was returned: could not link it as blocked by $r (${why:-no output}); link it by hand"
+                link_list+="${link_list:+, }$f (needs your attention: not linked to $r: ${why:-no output})"; err=1
               fi
             fi
           done
