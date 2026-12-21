@@ -77,8 +77,8 @@ scalar() {
 }
 
 # A scanner step outside comments: the SonarScanner CLI, the .NET scanner, the Gradle or Maven task, the scan actions,
-# or a repo's own sonar-scan action or run-sonar script.
-scan_re='sonar[-_]?scan|sonarcloud-github-action|sonarqube-scan-action|run-sonar|gradlew[^#]*[[:space:]]sonar([[:space:]]|$)|sonar:sonar'
+# or a repo's own sonar-scan action or run-sonar script, or a `gh optivem sonar -c <config>` step (optivem/claude-skills#842).
+scan_re='sonar[-_]?scan|sonarcloud-github-action|sonarqube-scan-action|run-sonar|gradlew[^#]*[[:space:]]sonar([[:space:]]|$)|sonar:sonar|gh[[:space:]]+optivem[[:space:]]+sonar([[:space:]]|$)'
 
 # The repo's scan workflow names, as a sorted JSON list.
 names=()
@@ -102,6 +102,16 @@ keys="$(git -C "$top" grep -h -I -o --untracked -E 'sonar\.projectKey["'"'"'>]?[
   | tr -d '\r' | sed -E 's#^/k:["'"'"']?##; s#^sonar\.projectKey["'"'"'>]?[[:space:]]*[=:,>][[:space:]]*["'"'"']?##' \
   | grep -v -E '[$%{}]' | grep -E '^[A-Za-z0-9_.:-]+$' | jq -R . | jq -sc 'unique')"
 [ -n "$keys" ] || keys='[]'
+# A `gh optivem sonar -c <config>` step scans the projects its gh-optivem config names: their `sonar-project:` keys, read
+# from each config a workflow step (outside comments) passes with -c or --config, relative to the clone (optivem/claude-skills#842).
+cfgs="$(for f in "$top"/.github/workflows/*.yml "$top"/.github/workflows/*.yaml; do
+    [ -f "$f" ] && tr -d '\r' <"$f" | sed -E '/^[[:space:]]*#/d' | grep -o -E 'gh[[:space:]]+optivem[[:space:]]+sonar[^#|&;]*' \
+      | grep -o -E '(-c|--config)[[:space:]=]+[^[:space:]]+' | sed -E 's/^(-c|--config)[[:space:]=]+//; s/^["'"'"']//; s/["'"'"']$//'
+  done | sort -u)"
+if [ -n "$cfgs" ]; then
+  ckeys="$(while IFS= read -r c; do [ -f "$top/$c" ] && tr -d '\r' <"$top/$c" | sed -nE 's/^[[:space:]]*sonar-project:[[:space:]]*["'"'"']?([A-Za-z0-9_.:-]+)["'"'"']?[[:space:]]*(#.*)?$/\1/p'; done <<<"$cfgs" | jq -R . | jq -sc 'unique')"
+  [ -z "$ckeys" ] || keys="$(jq -nc --argjson a "$keys" --argjson b "$ckeys" '$a + $b | unique')"
+fi
 
 if [ "$mode" = check ]; then
   [ "$(bash "$here/config.sh" --get sonar.enabled "$top" 2>/dev/null | tr -d '\r')" = true ] || { echo off; exit 0; }

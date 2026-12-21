@@ -72,5 +72,18 @@ rm -rf "$repo/app" "$repo/tests" "$repo/sonar-project.properties" "$w"/*
 out="$(bash "$sfw" "$repo" 2>&1)"
 check "render: no scan workflow and no key keep the placeholders, with warns" 'grep -q "^warn workflows:" <<<"$out" && grep -q "^warn keys:" <<<"$out" && grep -q "commit-stage" <<<"$out" && grep -qx "            <organization>_<project>" <<<"$out"'
 
+# A `gh optivem sonar -c <config>` step is a scan; its keys come from the config it names (optivem/claude-skills#842).
+rm -rf "$repo/app" "$repo/tests" "$repo/sonar-project.properties" "$w"/*
+printf 'name: monolith-java-commit-stage\non: push\njobs:\n  b:\n    steps:\n      # gh optivem sonar -c gh-optivem-commented.yaml\n      - run: gh optivem sonar -c gh-optivem-java.yaml --project system/java\n' > "$w/java.yml"
+printf 'name: frontend-commit-stage\non: push\njobs:\n  b:\n    steps:\n      - run: gh optivem sonar --config gh-optivem-multi.yaml --project web\n' > "$w/web.yml"
+printf 'sonar:\n    organization: o\nsystem:\n    sonar-project: o_app-java\nsystem-test:\n    sonar-project: o_tests-java\n' > "$repo/gh-optivem-java.yaml"
+printf 'system:\n    components:\n        sonar-project: o_backend\n        sonar-project: o_frontend # web\n' > "$repo/gh-optivem-multi.yaml"
+printf '    sonar-project: o_commented\n' > "$repo/gh-optivem-commented.yaml"
+out="$(bash "$sfw" "$repo" 2>&1)"
+check "render: gh optivem sonar steps are scans, keys read from their -c / --config files" 'grep -q "^workflows: \[\"frontend-commit-stage\",\"monolith-java-commit-stage\"\]" <<<"$out" && grep -q "^keys: \[\"o_app-java\",\"o_backend\",\"o_frontend\",\"o_tests-java\"\]" <<<"$out"'
+bash "$sfw" --write "$repo" 2>/dev/null
+out="$(bash "$sfw" --check "$repo" 2>&1)"
+check "check: the generated caller is up to date" '[ "$out" = ok ]'
+
 echo "sonar-findings-workflow.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
