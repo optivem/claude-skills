@@ -281,6 +281,27 @@ has "$tmp/ws1/index.html" 'last ran 19 d ago: not watched'
 jq '.repos[0].watchers[0].at = "2026-12-08T08:00:00Z"' "$tmp/saved.stale.json" > "$tmp/saved.fresh.json"
 bash "$scripts/dashboard.sh" --from "$tmp/saved.fresh.json" -o "$tmp/ws2/index.html" >/dev/null 2>&1; ok $? "--from: a recent watcher exits 0"
 has "$tmp/ws2/index.html" 'All 1 watchers passing'; hasnt "$tmp/ws2/index.html" 'not watched'
+# The chain, parked and unread blockers (optivem/claude-skills#885): api#11 waits on api#10 (Backlog, itself blocked by the
+# human api#9): needs you, not unrefined; api#13 waits on the deferred api#12: parked, a grey line, not Blocked; api#14
+# waits on o/other#1 in a repo not read: unknown; api#16 and api#15 block each other: the cycle stays unrefined.
+mkdir -p "$tmp/ch"
+jq '.repos[0].issues = ([
+  {n: 9, title: "Make the secret", status: "Backlog", labels: ["human"], human: true},
+  {n: 10, title: "Middle", status: "Backlog", blocked: true, blockers: [{ref: "o/api#9", labels: ["human"]}]},
+  {n: 11, title: "Behind human", status: "Backlog", blocked: true, blockers: [{ref: "o/api#10", labels: []}]},
+  {n: 12, title: "Later", status: "Backlog", labels: ["deferred"], deferred: true},
+  {n: 13, title: "Behind deferred", status: "Backlog", blocked: true, blockers: [{ref: "o/api#12", labels: ["deferred"]}]},
+  {n: 14, title: "Behind other repo", status: "Backlog", blocked: true, blockers: [{ref: "o/other#1", labels: []}]},
+  {n: 15, title: "Cycle A", status: "Backlog", blocked: true, blockers: [{ref: "o/api#16", labels: []}]},
+  {n: 16, title: "Cycle B", status: "Backlog", blocked: true, blockers: [{ref: "o/api#15", labels: []}]}]
+  | map({updated: "2026-12-09T05:00:00Z", labels: [], run: false, deferred: false, decision: false, human: false, stuck: false,
+         blocked: false, notBefore: null, pipelineRed: false} + .))' "$tmp/saved.json" > "$tmp/saved.ch.json"
+bash "$scripts/dashboard.sh" --from "$tmp/saved.ch.json" -o "$tmp/ch/index.html" >/dev/null 2>"$tmp/ch.err"; ok $? "--from: the chain build exits 0 ($(cat "$tmp/ch.err"))"
+has "$tmp/ch/index.html" 'on another ticket 5 (2 waiting on a ticket that needs you, 2 waiting on an unrefined ticket, 1 waiting on a ticket in a repo not read)'
+has "$tmp/ch/index.html" 'waiting on a ticket that needs you (api#10)'
+has "$tmp/ch/index.html" 'waiting on a ticket in a repo not read (status unknown) (other#1)'
+has "$tmp/ch/index.html" '1 ticket parked behind deferred work: nothing to do until you un-defer it'
+has "$tmp/ch/index.html" 'behind deferred work (api#12)'
 # A P0 that waits on the user turns Blocked red (optivem/claude-skills#766); a P2 one stays yellow.
 mkdir -p "$tmp/p0" "$tmp/p2"
 for pr in p0 p2; do

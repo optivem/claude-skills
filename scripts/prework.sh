@@ -31,8 +31,8 @@
 #    trusted, so outside false, and refined true, optivem/claude-skills#596),
 #    "blockers":["owner/repo#M",...] (open blocked-by links),
 #    "blocker_kinds":[{"ref","kind"}] and "blocked_kind" (optivem/claude-skills#812): each open link's kind and the ticket's,
-#    from the shared rule (blocker-kind.sh: needs-you, needs-refining, queue-wait, live-check; the ticket's also none);
-#    only needs-you and needs-refining block, a live check never does,
+#    from the shared rule (blocker-kind.sh: needs-you, needs-refining, parked, queue-wait, live-check; the ticket's also
+#    none); needs-you, needs-refining and parked block, a live check never does,
 #    "not_before":{"version":null|"x.y.z","repo":null|"owner/repo" (a `Not before: <owner/repo> <version>` line: that repo's
 #    release, optivem/claude-skills#595),"verdict":"none"|"released"|"waiting"|"unknown"},
 #    "done_when":bool (a `## Done when` heading or a bold `**Done when**` line whose section has a non-blank line, or text

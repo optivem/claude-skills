@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/blocker-kind.sh (optivem/claude-skills#811): one kind per open blocked-by link (needs-refining,
-# needs-you, queue-wait, live-check), a ticket's kind from its links, and the jq definitions callers embed. No network.
+# needs-you, unknown, parked, queue-wait, live-check), a ticket's kind from its links, and the jq definitions callers embed. No network.
 # Run: bash scripts/tests/blocker-kind.test.sh
 set -uo pipefail
 bk="$(cd "$(dirname "$0")/.." && pwd)/blocker-kind.sh"
@@ -31,6 +31,18 @@ eq "$(link '{"status":"Backlog","labels":["live-check"],"state":"CLOSED"}')" clo
 # An array gives one line per link.
 eq "$(link '[{"status":"Todo","labels":[]},{"status":"Backlog","labels":[]}]' | tr '\n' ' ')" "queue-wait needs-refining " "one kind per link"
 
+# parked, unknown and the chain (optivem/claude-skills#885).
+eq "$(link '{"status":"Backlog","labels":["deferred","human"]}')" parked "a deferred blocker is parked, even a human one"
+eq "$(link '{"status":"Backlog","labels":["parked"]}')" parked "the old parked label is parked too"
+eq "$(link '{"status":null,"labels":[],"unread":true}')" unknown "a blocker in a repo not read is unknown"
+eq "$(link '{"status":"Backlog","labels":[],"inherited":"needs-you"}')" needs-you "a Backlog blocker held by a human ticket: needs you"
+eq "$(link '{"status":"Backlog","labels":[],"inherited":"parked"}')" parked "a Backlog blocker held by deferred work: parked"
+eq "$(link '{"status":"Backlog","labels":[],"inherited":"queue-wait"}')" needs-refining "a Backlog blocker that only waits on the queue still needs refining"
+eq "$(link '{"status":"Todo","labels":[],"inherited":"needs-you"}')" queue-wait "a Ready blocker is a queue wait, whatever it inherits"
+eq "$(ticket '[{"status":"Todo","labels":[]},{"labels":["deferred"]}]')" parked "parked over a queue wait"
+eq "$(ticket '[{"labels":["deferred"]},{"labels":[],"unread":true}]')" unknown "unknown over parked"
+eq "$(ticket '[{"labels":[],"unread":true},{"status":"Backlog","labels":[]}]')" needs-refining "needs-refining over unknown"
+
 # A ticket's kind: needs-you over needs-refining over queue-wait over live-check; none without an open link.
 eq "$(ticket '[{"status":"Todo","labels":[]},{"status":"Backlog","labels":["human"]},{"status":"Backlog","labels":[]}]')" needs-you "needs-you wins"
 eq "$(ticket '[{"status":"Todo","labels":[]},{"status":"Backlog","labels":[]}]')" needs-refining "needs-refining over a queue wait"
@@ -41,8 +53,8 @@ eq "$(echo '[{"status":"Backlog","labels":[]}]' | bash "$bk" ticket | tr -d '\r'
 
 # The jq definitions: blocks_kind holds only needs-you and needs-refining.
 defs="$(bash "$bk" jq)"
-eq "$(jq -r -n "$defs"' ["needs-you","needs-refining","queue-wait","live-check","none"] | map(blocks_kind) | map(tostring) | join(",")' | tr -d '\r')" \
-  "true,true,false,false,false" "only needs-you and needs-refining block"
+eq "$(jq -r -n "$defs"' ["needs-you","needs-refining","unknown","parked","queue-wait","live-check","none"] | map(blocks_kind) | map(tostring) | join(",")' | tr -d '\r')" \
+  "true,true,true,true,false,false,false" "needs-you, needs-refining, unknown and parked block"
 bash "$bk" link 'not json' >/dev/null 2>&1; eq "$?" 2 "bad JSON exits 2"
 bash "$bk" >/dev/null 2>&1; eq "$?" 2 "no subcommand exits 2"
 

@@ -7,33 +7,43 @@
 # A blocker is an object: status (the blocker's status name, "Backlog", "Todo"/"Ready", "In progress", ...; null or
 #   missing: no status or outside the repos read), labels (names or {name} objects), optional stuck (bool), outside
 #   (bool: in a repo outside the caller's run scope), state (a closed one is "closed" and never counts) and title (a
-#   "Decide:" title is a decision).
+#   "Decide:" title is a decision), unread (bool: in a repo the caller did not read, so its status is unknown; set only
+#   by a caller that reads whole repos, the dashboard, optivem/claude-skills#885) and inherited (the blocker's own ticket
+#   kind when it is itself blocked, resolved by the caller down the chain, optivem/claude-skills#885).
 # The kinds of one link, first match wins:
 #   live-check      a `live-check` blocker: the code shipped, only a person's check is left; it never blocks
+#   parked          a `deferred` (or `parked`) blocker: the work waits on purpose until the user un-defers it
 #   needs-you       a `human` or `decision` blocker, or a stuck one: the user acts next (/optivem:unblock)
+#   needs-refining  a `spike` blocker (its findings refine the ticket it blocks, whatever its status), or one outside
+#                   the run's scope (outside): /optivem:refine
+#   unknown         a blocker in a repo not read (unread): its status can't be told
 #   queue-wait      a blocker that is Ready or In progress (or In review): nobody acts, implement clears it; not blocked
-#   needs-refining  a blocker in Backlog, with no status, outside the repos read or the run's scope, or a `spike` (its
-#                   findings refine the ticket it blocks, whatever its status): /optivem:refine
-# A ticket's kind: needs-you if any link is, else needs-refining, else queue-wait, else live-check; none with no open
-# link. Only needs-you and needs-refining block (hold a ticket out of Ready, count as Blocked).
+#   <inherited>     a blocker in Backlog or with no status that is itself held (its inherited kind blocks): the kind at
+#                   the root of the chain, so a ticket behind a human ticket needs you, behind deferred work is parked
+#   needs-refining  any other blocker in Backlog or with no status: /optivem:refine
+# A ticket's kind, first found among its links: needs-you, needs-refining, unknown, parked, queue-wait, live-check; none
+# with no open link. needs-you, needs-refining, unknown and parked block (hold a ticket out of Ready); the dashboard
+# counts only the first three as Blocked: a parked ticket waits on the user's own deferral.
 # Exit codes: 0 printed, 2 bad arguments or JSON.
 set -uo pipefail
 
 defs='
+def blocks_kind: IN("needs-you", "needs-refining", "unknown", "parked");
 def blocker_kind:
   ((.labels // []) | map(if type == "object" then (.name // "") else . end | ascii_downcase)) as $l
   | ((.status // "") | if type == "object" then (.name // "") else . end | ascii_downcase) as $s
   | if ((.state // "open") | ascii_downcase) == "closed" then "closed"
     elif $l | index("live-check") then "live-check"
+    elif any($l[]; IN("deferred", "parked")) then "parked"
     elif any($l[]; IN("human", "decision", "discussion", "stuck")) or (.stuck // false) or ((.title // "") | test("^Decide:"; "i")) then "needs-you"
     elif any($l[]; . == "spike") or (.outside // false) then "needs-refining"
+    elif .unread // false then "unknown"
     elif $s | IN("todo", "ready", "in progress", "in review") then "queue-wait"
+    elif (.inherited // null) != null and (.inherited | blocks_kind) then .inherited
     else "needs-refining" end;
 def ticket_block_kind:
   [.[] | blocker_kind] as $k
-  | if $k | index("needs-you") then "needs-you" elif $k | index("needs-refining") then "needs-refining"
-    elif $k | index("queue-wait") then "queue-wait" elif $k | index("live-check") then "live-check" else "none" end;
-def blocks_kind: IN("needs-you", "needs-refining");
+  | first(("needs-you", "needs-refining", "unknown", "parked", "queue-wait", "live-check") as $x | select($k | index($x)) | $x) // "none";
 '
 
 usage() { sed -n '4,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
