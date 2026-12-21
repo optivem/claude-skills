@@ -53,6 +53,15 @@ bash "$scripts/each-repo.sh" --dir "$tmp/a" >/dev/null 2>&1; ok "no command: exi
 bash "$scripts/each-repo.sh" --dir "$tmp/none" -- true >/dev/null 2>&1; ok "a missing folder: exit 2" "$([ $? = 2 ] && echo 0 || echo 1)"
 bash "$scripts/each-repo.sh" --dir "$tmp/a" --jobs x -- true >/dev/null 2>&1; ok "a bad --jobs: exit 2" "$([ $? = 2 ] && echo 0 || echo 1)"
 
+# --timeout S (optivem/claude-skills#862): a repo over S seconds is stopped and named; the others still pass.
+printf '#!/usr/bin/env bash\ncase "$1" in */a) exec sleep 30 ;; esac\necho "in ${1##*/} as $2"\n' > "$tmp/stall.sh"
+s=$(date +%s); out="$(er --timeout 2 -- bash "$tmp/stall.sh" {dir} {repo} 2>"$tmp/err" | tr -d '\r')"; rc=$?; e=$(date +%s)
+ok "--timeout: exit 1 when one repo ran over" "$([ "$rc" = 1 ] && echo 0 || echo 1)"
+ok "--timeout: the slow repo is named on stderr (got: $(cat "$tmp/err"))" "$(grep -q '^each-repo: a timed out after 2 s$' "$tmp/err" && echo 0 || echo 1)"
+eq "--timeout: the others' output kept" "$(printf 'b\tin b as b\nc\tin c as c')" "$out"
+ok "--timeout: stopped within the limit, not after 30 s (took $((e - s)) s)" "$([ $((e - s)) -lt 15 ] && echo 0 || echo 1)"
+bash "$scripts/each-repo.sh" --dir "$tmp/a" --timeout x -- true >/dev/null 2>&1; ok "a bad --timeout: exit 2" "$([ $? = 2 ] && echo 0 || echo 1)"
+
 # no --dir: the repos come from scope.sh (a single clone: the current repo)
 export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
 git init -q "$tmp/ws/one" && git -C "$tmp/ws/one" remote add origin https://github.com/o/one.git

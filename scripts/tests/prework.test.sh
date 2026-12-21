@@ -290,6 +290,13 @@ w="$(bash "$scripts/prework.sh" --wait "$res" "$tmp/st/bad")"; rc=$?
 ok "--wait: a failed sync is exit 1 with its line" "$([ "$rc" -eq 1 ] && grep -q 'rebase conflict' <<<"$w"; echo $?)"
 bash "$scripts/prework.sh" --start "$res" --no-lists "$tmp/st/fast" >/dev/null 2>&1; rc=$?
 ok "--start --no-lists: only the sync" "$([ "$rc" -eq 0 ] && [ "$(jq -s 'map(select(.clone)) | map(.step)' -c "$res")" = '["sync"]' ]; echo $?)"
+# No clone dirs (optivem/claude-skills#862): the current directory's scope (scope.sh: its scope.json's repos), one call.
+printf '#!/usr/bin/env bash\nprintf "scope scope.json 3 /x/repos.json\\no/fast %%s\\no/slow %%s\\no/gone %%s\\n" "%s" "%s" "%s"\n' "$tmp/st/fast" "$tmp/st/slow" "$tmp/st/gone" > "$tmp/bin/stub-scope.sh"
+OPTIVEM_SCOPE_SH="$tmp/bin/stub-scope.sh" bash "$scripts/prework.sh" --start "$res" --no-lists >/dev/null 2>&1; rc=$?
+ok "--start, no clone dirs: the scope.json repos with a clone are synced (got $rc: $(jq -sc 'map(select(.clone)) | map(.clone)' "$res"))" "$([ "$rc" -eq 0 ] && jq -se --arg f "$tmp/st/fast" --arg s "$tmp/st/slow" 'map(select(.step == "sync") | .clone) | sort == ([$f, $s] | sort)' "$res" >/dev/null; echo $?)"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/stub-scope-bad.sh"
+OPTIVEM_SCOPE_SH="$tmp/bin/stub-scope-bad.sh" bash "$scripts/prework.sh" --start "$res" --no-lists >/dev/null 2>"$tmp/err"; rc=$?
+ok "--start, no clone dirs, scope unresolved: exit 1 with why" "$([ "$rc" -eq 1 ] && grep -q 'scope.sh failed' "$tmp/err"; echo $?)"
 PREWORK_WAIT_TRIES=2 bash "$scripts/prework.sh" --wait "$tmp/st/none.jsonl" "$tmp/st/fast" >/dev/null 2>&1; rc=$?
 ok "--wait: a result file that never comes times out, exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
 

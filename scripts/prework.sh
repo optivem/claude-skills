@@ -2,7 +2,7 @@
 # The deterministic part of implement's pre-work checks, in one call per run (optivem/claude-skills#345): read-only, REST only.
 #
 # Usage: prework.sh [-C <clone dir>] <ref>...
-#        prework.sh --start <result file> [--no-lists] <clone dir>...
+#        prework.sh --start <result file> [--no-lists] [<clone dir>...]
 #        prework.sh --wait <result file> <clone dir>
 #   <ref>        owner/repo#N, an issue URL, or #N / N (the repo of -C, default: the current directory)
 #   -C <dir>     the clone of the current repo; other repos' clones come from workspace.sh (not-before needs one)
@@ -15,6 +15,8 @@
 #                {"clone","step":"sync"|"pipelines"|"board","rc":N,"out":"<its output>"} to the result file (its first
 #                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is sync.sh's: aborted, never resolved, that clone's
 #                rc not 0. Exit 0 every sync passed, 1 one failed (the other clones go on). Run it in the background.
+#                No clone dir: the repos `scope.sh` gives in the current directory (its own scope.json's repos with a
+#                clone, else the current repo; optivem/claude-skills#862), so one call covers a scope.json run.
 #                A stale plugin copy stops it first (optivem/claude-skills#707): `version.sh --check` runs before anything
 #                else and, on exit 3, its line is printed and written to the result file as {"step":"stale","rc":3,"out"}
 #                then {"step":"end"}; nothing is synced and it exits 3 (a --wait then exits 1).
@@ -75,6 +77,9 @@
 # What stays judgment (the caller's): already done, size, lanes, whether the Done when is testable. Comments are read here only for
 # `restuck`/`unstuck` (own people, one call, only for a ticket with comments), events for `unstuck`/`removed_labels` (one call); anything else is comments.sh. A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
 #
+# Refs of several repos go in one call: the tickets are read in parallel, every gh call capped by OPTIVEM_GH_TIMEOUT
+# (default 60 s, optivem/claude-skills#862); a ticket whose read timed out prints {"ref","error"} like an unreadable one.
+#
 # Exit codes: 0 ok, 1 a ticket could not be read, 2 bad arguments, 5 a repo isn't attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -87,6 +92,8 @@ usage() { sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 sync_sh="${OPTIVEM_SYNC_SH:-$here/sync.sh}" pbugs_sh="${OPTIVEM_PIPELINE_BUGS_SH:-$here/pipeline-bugs.sh}" board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"
 version_sh="${OPTIVEM_VERSION_SH:-$here/version.sh}"
 run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"
+scope_sh="${OPTIVEM_SCOPE_SH:-$here/scope.sh}"
+gh_time_limit
 append() {  # append one line to the result file under a mkdir lock, so parallel steps never interleave
   local f="$1" line="$2" n=0
   until mkdir "$f.lock" 2>/dev/null; do n=$((n + 1)); [ "$n" -lt 600 ] || break; sleep 0.1; done
@@ -109,7 +116,11 @@ do_sync() {
 if [ "${1:-}" = --start ]; then
   shift; f="${1:-}"; [ -n "$f" ] || usage; shift; lists=true
   [ "${1:-}" = --no-lists ] && { lists=false; shift; }
-  [ $# -gt 0 ] || usage
+  if [ $# -eq 0 ]; then  # no clone dirs: the current directory's scope (its scope.json's repos), optivem/claude-skills#862
+    sc="$(bash "$scope_sh" | tr -d '\r')" || die "could not resolve the scope of the current directory (scope.sh failed)"
+    set --; while read -r _ p; do [ -n "${p:-}" ] && [ -d "$p" ] && set -- "$@" "$p"; done < <(tail -n +2 <<<"$sc")
+    [ $# -gt 0 ] || die "the scope of the current directory has no clone"
+  fi
   for c in "$@"; do [ -d "$c" ] || die "no such clone: $c"; done
   vrc=0; vout="$(bash "$version_sh" --check 2>&1)" || vrc=$?
   if [ "$vrc" -eq 3 ]; then  # a stale plugin copy: version-first, before any sync (optivem/claude-skills#707)
@@ -392,6 +403,8 @@ rc_all=0
 for i in "${!refs[@]}"; do
   rc=0; wait "${pids[$i]}" || rc=$?
   cat "$work/$i.out"; cat "$work/$i.err" >&2
+  # A timed-out read (exit 124) still gets its line, never dropped silently (optivem/claude-skills#862).
+  [ "$rc" -ne 124 ] || [ -s "$work/$i.out" ] || jq -nc --arg r "${repos[$i]}#${nums[$i]}" '{ref: $r, error: "a gh call timed out"}'
   [ "$rc" -ne 5 ] || exit 5
   [ "$rc" -eq 0 ] || rc_all=1
 done
