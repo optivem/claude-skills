@@ -105,6 +105,15 @@
         }
       }
     },
+    "progressEstimates": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9]+,[0-9]+,[0-9]+$",
+      "default": null,
+      "description": "Minutes an implement run estimates per ticket size, as <small>,<medium>,<big> (scripts/progress-estimates.sh get, passed to progress.sh --estimates); null: learned from earlier runs' kept durations, else 10,30,90 (optivem/claude-skills#843)"
+    },
     "progressTailMinutes": {
       "type": "integer",
       "minimum": 0,
