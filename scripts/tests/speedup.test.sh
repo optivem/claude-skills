@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Tests for speedup.sh (optivem/claude-skills#857) on fixture state files: each move (second-clone, split-units,
+# split-long) with its saving, a blocked later lane left alone, and `speedup none` when nothing shortens the run.
+# Run: bash scripts/tests/speedup.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi; }
+row() { printf '%s\t%s\tt\tsonnet\t%s\tqueued\t-\t-\t-\t\t%s\n' "$1" "$2" "$3" "$4"; }
+run() { out="$(bash "$scripts/speedup.sh" "$tmp/state" --tickets "$tmp/tickets" "$@" 2>&1)"; rc=$?; }
+
+# second-clone: lane b (batch 2) waits on nothing and shares no file with batch 1; lane c is blocked by o/r#1.
+{ row a o/r#1 big 1; row b o/r#2 medium 2; row c o/r#3 small 2; } > "$tmp/state"
+printf 'o/r#1\tscripts/a.sh\t-\no/r#2\tscripts/b.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
+run
+ok "critical path: batch 1 then batch 2, ~2h ($out)" "$(grep -qx 'critical-path ~2h 0m: a (batch 1, ~1h 30m) -> b (batch 2, ~30m)' <<<"$out"; echo $?)"
+ok "second-clone: lane b starts now, saves ~20m ($out)" "$(grep -q '^speedup second-clone o/r#2: lane b (batch 2) .*saves ~20m$' <<<"$out"; echo $?)"
+ok "second-clone: the blocked lane c is not moved" "$(! grep -q 'second-clone o/r#3' <<<"$out"; echo $?)"
+
+# second-clone refused when the later lane shares a file with batch 1.
+printf 'o/r#1\tscripts/a.sh\t-\no/r#2\tscripts/a.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
+run; ok "second-clone: a shared file keeps it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
+
+# split-units: one lane over java, dotnet and ts (units from the top-level directories), two dependents of #10.
+{ row s o/r#10 small 1; row '' o/r#11 small ''; row '' o/r#12 small ''; row '' o/r#13 small ''; } > "$tmp/state"
+printf 'o/r#10\tjava/A.java\t-\no/r#11\tdotnet/B.cs\to/r#10\no/r#12\tts/c.ts\to/r#10\no/r#13\tjava/D.java\t-\n' > "$tmp/tickets"
+run
+ok "split-units: 3 units, ~40m to ~20m ($out)" "$(grep -q '^speedup split-units o/r#10,o/r#11,o/r#12,o/r#13: lane s spans 3 build units.*saves ~20m$' <<<"$out"; echo $?)"
+
+# split-long: lane l is 2x lane m and splits into {#20, #22} (x.sh) and {#21}: ~1h 10m to ~40m.
+{ row l o/r#20 medium 1; row '' o/r#21 medium ''; row '' o/r#22 small ''; row m o/r#30 small ''; } > "$tmp/state"
+printf 'o/r#20\tx.sh\t-\tu\no/r#21\ty.sh\t-\tu\no/r#22\tx.sh\t-\tu\no/r#30\tz.sh\t-\tu\n' > "$tmp/tickets"
+run
+ok "split-long: 2 groups, saves ~30m ($out)" "$(grep -q '^speedup split-long o/r#20,o/r#21,o/r#22: lane l is ~1h 10m, at least 2x .* 2 groups .*saves ~30m$' <<<"$out"; echo $?)"
+
+# none: one lane, one ticket; finished tickets do not count.
+{ row a o/r#1 medium 1; printf 'b\to/r#2\tt\tsonnet\tbig\tdone\t1\t2\t-\tabc\t2\n'; } > "$tmp/state"
+printf 'o/r#1\ta.sh\t-\no/r#2\tb.sh\t-\n' > "$tmp/tickets"
+run
+ok "none: nothing to gain ($out)" "$([ "$rc" -eq 0 ] && grep -q '^speedup none: ' <<<"$out" && [ "$(grep -c '^speedup' <<<"$out")" -eq 1 ]; echo $?)"
+run --estimates 5,15,45
+ok "--estimates: the critical path uses them ($out)" "$(grep -q '^critical-path ~15m: ' <<<"$out"; echo $?)"
+
+out="$(bash "$scripts/speedup.sh" "$tmp/state" 2>&1)"; rc=$?
+ok "no --tickets: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+printf 'x\ty\n' > "$tmp/bad"
+out="$(bash "$scripts/speedup.sh" "$tmp/bad" --tickets "$tmp/tickets" 2>&1)"; rc=$?
+ok "a malformed state file: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
+
+printf 'speedup.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
