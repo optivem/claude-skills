@@ -27,11 +27,13 @@
 #                                             `(partial, o/r#N)`), doesn't count
 #   stale <ref> <ready|backlog> - <reason> - <title>
 #                                             no running run holds it: back to ready (its body has a Done when) or to
-#                                             backlog (not refined). A tracking issue with no write of its own (its
+#                                             backlog (not refined, or labelled `deferred`: never ready, #838). A tracking issue with no write of its own (its
 #                                             creation or a comment, read over REST; never updatedAt, which a transfer,
 #                                             label or cross-reference bumps) for longer than the runStaleHours setting
 #                                             is a dead run: it holds nothing, the reason names it and its last write
 #                                             (optivem/claude-skills#650)
+#   epic <ref> - <reason> - <title>           an `epic` label: never judged, moved or unassigned (it follows its
+#                                             sub-issues, which have their own lines; optivem/claude-skills#838)
 #   other <ref> - assigned to <logins> - <title>
 #                                             someone else's ticket, updated in --recent: left alone
 #   flagged <ref> - assigned to <logins>, no update since <time> (more than <N> hours) - <title>
@@ -177,6 +179,12 @@ while IFS= read -r j; do
     else echo "other $ref - assigned to $who - $title"; fi
     continue
   fi
+  # An epic follows its sub-issues and is never worked itself, so no run ever holds it: never judged, moved or
+  # unassigned here (optivem/claude-skills#838); its sub-issues have their own lines.
+  labels="$(jqr '[.labels // [] | .[] | (if type == "object" then .name else . end) | ascii_downcase] | join(",")' <<<"$j")"
+  if [[ ",$labels," == *,epic,* ]]; then
+    echo "epic $ref - an epic follows its sub-issues, never returned itself: judged by their own lines - $title"; continue
+  fi
   n="${ref#*#}" reason=""
   # The ref as a whole token: owner/repo#N, or a bare #N for the clone's own repo.
   pat="${ref%%#*}#${n}([^0-9]|\$)"
@@ -214,6 +222,8 @@ while IFS= read -r j; do
   done
   body="$(ghs api "repos/${ref%%#*}/issues/$n" --jq '.body // ""')" || die "could not read $ref"
   if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(tr -d '\r' <<<"$body")"; then to=ready; else to=backlog; fi
+  # A deferred ticket is parked on purpose: never ready, whatever its body (optivem/claude-skills#838).
+  if [[ ",$labels," == *,deferred,* ]]; then to=backlog; reason="$reason; it is deferred"; fi
   echo "stale $ref $to - $reason - $title"
   [ -n "$apply" ] || continue
   if [ -n "$who" ]; then

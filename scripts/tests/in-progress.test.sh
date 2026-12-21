@@ -191,5 +191,18 @@ run
 ok "shipped through the upstream branch" "$(has "shipped o/r#16 $s16 - no running implement run holds it, but commit $s16 on origin/feat names it - T16")"
 ok "no literal n branch is tried" "$(! grep -q 'on n names' <<<"$out"; echo $?)"
 
+case="an epic is never returned, a deferred ticket goes to backlog (optivem/claude-skills#838)"
+{ printf '{"ref":"o/r#60","title":"T60","assignees":["me"],"updated_at":"%s","labels":["epic"]}\n' "$old"
+  printf '{"ref":"o/r#10","title":"T10","assignees":["me"],"updated_at":"%s","labels":["deferred"]}\n' "$old"
+  printf '{"ref":"o/r#62","title":"T62","assignees":["me"],"updated_at":"%s","labels":["Epic","deferred"]}\n' "$old"; } > "$STUB_DIR/list"
+rm -f "$STUB_DIR/moves" "$STUB_DIR/deletes"
+run --apply
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "an epic is skipped and says so" "$(has 'epic o/r#60 - an epic follows its sub-issues, never returned itself: judged by their own lines - T60')"
+ok "a deferred epic is still an epic" "$(has 'epic o/r#62 - an epic follows its sub-issues, never returned itself: judged by their own lines - T62')"
+ok "a stale deferred ticket goes to backlog, never ready" "$(has 'stale o/r#10 backlog - no running implement run holds it; it is deferred - T10')"
+ok "no epic line says stale" "$(! grep -qE '^stale o/r#(60|62) ' <<<"$out"; echo $?)"
+ok "only the deferred ticket moved and unassigned" "$([ "$(cat "$STUB_DIR/moves")" = 'o/r#10 backlog' ] && [ "$(cat "$STUB_DIR/deletes")" = 'repos/o/r/issues/10/assignees' ]; echo $?)"
+
 echo "in-progress: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
