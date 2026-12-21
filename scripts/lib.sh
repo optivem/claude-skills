@@ -68,7 +68,7 @@ repo_of() {
 # as not-before.sh reads it, without a leading v; a date or date-time value whole, optivem/claude-skills#851), else null; `not_before_repo` into that line's <owner/repo> (the
 # version is another repo's release, optivem/claude-skills#595), else null. Prepend "$nb_jq" to a jq program that uses it.
 nb_jq='def not_before_line: [(. // "") | gsub("\r"; "") | split("\n")[]
-  | capture("^[[:space:]]*(- )?([*][*])?[Nn]ot [Bb]efore:?([*][*])?:?[[:space:]]*`?((?<r>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)[[:space:]]+`?)?v?(?<v>[0-9]{4}-[0-9]{2}-[0-9]{2}([ T][0-9]{2}:[0-9]{2}(:[0-9]{2})?)?([[:space:]]*(UTC|Z|[+-][0-9]{2}:?[0-9]{2}|[A-Z]{2,5}))?|[0-9]+([.][0-9]+){0,2}(-[0-9A-Za-z.-]+)?)")]
+  | capture("^[[:space:]]*(- )?([*][*])?[Nn]ot [Bb]efore:?([*][*])?:?[[:space:]]*`?((?<r>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)[[:space:]]+`?)?v?(?<v>[0-9]{4}-[0-9]{2}-[0-9]{2}([ T][0-9]{2}:[0-9]{2}(:[0-9]{2})?)?([[:space:]]*((UTC|GMT)[+-][0-9]{1,2}(:?[0-9]{2})?|UTC|Z|[+-][0-9]{2}:?[0-9]{2}|[A-Z]{2,5}))?|[0-9]+([.][0-9]+){0,2}(-[0-9A-Za-z.-]+)?)")]
   | .[0];
   def not_before: not_before_line | if . == null then null else .v end;
   def not_before_repo: not_before_line | if . == null then null else .r end; '

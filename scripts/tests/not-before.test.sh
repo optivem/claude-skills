@@ -151,6 +151,8 @@ body $'Not before: 2026-12-17 16:00 -02:00'
 ok "an offset is applied: 16:00-02:00 is 18:00 UTC, waiting (got $rc: $out)" "$([ "$rc" -eq 1 ]; echo $?)"
 body $'Not before: 2026-12-17 16:00 CET'
 ok "a zone name it cannot read fails loudly: exit 2 naming it (got $rc: $out $(cat "$tmp/err"))" "$([ "$rc" -eq 2 ] && grep -q "zone 'CET'" "$tmp/err"; echo $?)"
+body $'Not before: 2026-12-17 16:00 UTC+1'
+ok "an offset after UTC is refused, never dropped: exit 2 naming it (got $rc: $out $(cat "$tmp/err"))" "$([ "$rc" -eq 2 ] && grep -q "zone 'UTC+1'" "$tmp/err"; echo $?)"
 unset NOT_BEFORE_NOW
 
 echo "not-before: $pass passed, $fail failed"
