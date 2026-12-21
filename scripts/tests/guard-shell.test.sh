@@ -254,5 +254,14 @@ if jq -e 'select(.kind == "refused" and .session == "s653" and .tool == "Bash")'
 jq -n '{hook_event_name:"PreToolUse",session_id:"s653b",tool_name:"Bash",tool_input:{command:"gh issue view 1"}}' | bash "$hook" >/dev/null 2>&1
 if grep -q s653b "$logdir/optivem-session.log"; then fail=$((fail + 1)); echo "FAIL: guard-shell allow was logged"; else pass=$((pass + 1)); fi
 
+# Helper-script calls written the way the skills tell the agent to write them (optivem/claude-skills#868): all allowed,
+# so a refused version.sh or run-log.sh call is never this guard's doing.
+expect allow 'S="/c/Users/me/.claude/plugins/cache/claude-skills/optivem/2.49.1/scripts"; bash "$S/version.sh" --check'
+expect allow 'S="${CLAUDE_PLUGIN_ROOT}/scripts"; bash "$S/version.sh" --check'
+expect allow "S=\"/p/scripts\"${nl}bash \"\$S/version.sh\" --check"
+expect allow 'S="/p/scripts"; bash "$S/run-log.sh" optivem/claude-skills 12345'
+expect allow 'S="/p/scripts"; bash "$S/run-log.sh" optivem/claude-skills 12345 2>&1 | tail -20'
+expect allow 'S="/p/scripts"; bash "$S/version.sh" --check --hook' agent-1
+
 echo "guard-shell: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
