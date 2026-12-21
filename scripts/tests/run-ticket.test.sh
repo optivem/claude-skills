@@ -329,6 +329,46 @@ run dead --repo o/hq --apply
 ok "runStaleHours 0 is refused, nothing declared dead (got rc $rc: $(cat "$tmp/err"))" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && grep -q 'runStaleHours setting' "$tmp/err"; echo $?)"
 rm -f "$HOME/.claude/optivem.json"
 
+case="a paused run is not dead by the timeout alone (optivem/claude-skills#850)"
+# o/hq#97 last wrote 5 hours ago with a pause comment and a push hold: its tickets stay held, nothing is returned or closed.
+jq -n '[{number:97,body:"Run kind: implement\nSession: s\nComputer: pc-9\n\n## Tickets\n- [ ] o/r#11 A"}]' > "$STUB_DIR/runs.json"
+printf '2026-12-09T07:00:00Z' > "$STUB_DIR/created-97"
+echo '[{"created_at":"2026-12-09T07:00:00Z","updated_at":"2026-12-09T07:00:00Z","body":"Paused for the night: 14 unpushed commits under a push hold"}]' > "$STUB_DIR/comments-97-1.json"
+rm -f "$STUB_DIR/moves"
+run dead --repo o/hq --apply
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "reported paused, with its computer (got: $out)" "$(grep -q '^paused o/hq#97 2026-12-09T07:00:00Z - .*computer pc-9' <<<"$out"; echo $?)"
+ok "not reported dead, nothing returned or closed" "$(! grep -qE '^(dead|return|closed) ' <<<"$out" && [ ! -f "$STUB_DIR/moves" ] && [ "$(field 'state=closed')" -ne 0 ]; echo $?)"
+echo '[{"created_at":"2026-12-09T07:00:00Z","updated_at":"2026-12-09T07:00:00Z","body":"Paused for the night"},{"created_at":"2026-12-09T07:30:00Z","updated_at":"2026-12-09T07:30:00Z","body":"Heartbeat 07:30"}]' > "$STUB_DIR/comments-97-1.json"
+run dead --repo o/hq
+ok "a later heartbeat does not hide the pause (got: $out)" "$(grep -q '^paused o/hq#97 2026-12-09T07:30:00Z' <<<"$out"; echo $?)"
+echo '[{"created_at":"2026-12-09T07:00:00Z","updated_at":"2026-12-09T07:00:00Z","body":"Paused for the night"}]' > "$STUB_DIR/comments-97-1.json"
+run dead --repo o/hq --run o/hq#97 --abandon
+ok "--abandon still ends a paused run (got: $out)" "$(grep -q '^dead o/hq#97 ' <<<"$out" && grep -q '^return o/hq#97 o/r#11 ready' <<<"$out"; echo $?)"
+
+case="follow-ups of a dead run are linked to the tickets it returns (optivem/claude-skills#849)"
+# o/hq#98 filed o/r#843 (names o/r#11), o/r#844 (names nothing returned) and o/r#846 (names o/r#11, the link fails).
+jq -n '[{number:98,body:"Run kind: implement\n\n## Tickets\n- [ ] o/r#11 A"}]' > "$STUB_DIR/runs.json"
+printf '2026-12-09T07:00:00Z' > "$STUB_DIR/created-98"
+echo '[{"created_at":"2026-12-09T07:00:00Z","updated_at":"2026-12-09T07:00:00Z","body":"Filed o/r#843, o/r#844 and o/r#846 as follow-ups"}]' > "$STUB_DIR/comments-98-1.json"
+printf '{"state":"open","body":"Builds on o/r#11","assignees":[]}' > "$STUB_DIR/issue-843.json"
+printf '{"state":"open","body":"unrelated","assignees":[]}' > "$STUB_DIR/issue-844.json"
+printf '{"state":"open","body":"Follows #11 in the same files","assignees":[]}' > "$STUB_DIR/issue-846.json"
+cat > "$tmp/bin/link.sh" <<'SH'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do case "$1" in -C) shift 2 ;; *) break ;; esac; done
+echo "$*" >> "$STUB_DIR/links"
+[ "$2" != o/r#846 ]
+SH
+chmod +x "$tmp/bin/link.sh"; export OPTIVEM_LINK_SH="$tmp/bin/link.sh"; rm -f "$STUB_DIR/links"
+run dead --repo o/hq --apply
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "the follow-up naming the returned ticket is linked (got: $out)" "$(has 'linked o/r#843 blocked-by o/r#11')"
+ok "a failed link goes to attention" "$(grep -q '^attention o/r#846 names o/r#11' <<<"$out"; echo $?)"
+ok "the unrelated one is not touched" "$(! grep -q '844' "$STUB_DIR/links" && ! grep -q '844' <<<"$out"; echo $?)"
+ok "the run note names the follow-ups" "$(called 'Follow-ups linked: o/r#843 (blocked by o/r#11), o/r#846 (needs your attention')"
+rm -f "$STUB_DIR/moves"
+
 case="heartbeat (optivem/claude-skills#816)"
 run heartbeat o/hq#96
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"

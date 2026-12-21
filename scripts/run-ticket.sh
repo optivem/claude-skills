@@ -47,6 +47,11 @@
 # without finishing; returned to <status>` (`returned <ticket> <status>`); then the run ticket gets a comment (cut off,
 # last write, the tickets returned and left) and is closed as not completed (`closed <run>`). A ticket that fails prints
 # `failed <ticket> <why>` (exit 1) and its run stays open for the next run to retry.
+# A run whose newest comment (not a heartbeat or `Started` line) says it is paused or under a push hold is not dead by
+# the timeout alone (optivem/claude-skills#850): its work may exist only in its clone. dead prints `paused <run> <last
+# write> - <why>` and leaves its tickets held; --finish and --abandon still end it. With --apply, tickets the run named
+# in its comments or checklist whose body names a returned ticket get a blocked-by link to it (optivem/claude-skills#849):
+# `linked <ticket> blocked-by <returned>`, or `attention <ticket> names <returned> ...` when the link failed.
 # alive (optivem/claude-skills#681): whether the run that holds a ticket (e.g. the run named by issue.sh claim's exit 4)
 # is still running, by the same own-write measure as dead: implement takes over a dead run's ticket instead of skipping it.
 # dead --run <ref> looks at that run only. --finish (`/optivem:implement --finish <ref>`, optivem/claude-skills#719): the
@@ -78,6 +83,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '3,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/run-ticket.test.sh
+link_sh="${OPTIVEM_LINK_SH:-$here/link.sh}"     # a stub in scripts/tests/run-ticket.test.sh
 
 dir=.
 if [ "${1:-}" = -C ]; then [ $# -ge 2 ] || usage; dir="$2"; shift 2; fi
@@ -106,6 +112,20 @@ last_write() {
   # Every page (optivem/claude-skills#719): a run with more than 100 comments has its newest write on a later page.
   c="$(ghs api --paginate "repos/$1/issues/$2/comments?per_page=100" --jq '.[] | .created_at, .updated_at')" || return 1
   printf '%s\n%s\n' "$i" "$c" | tr -d '\r' | grep -E '^[0-9]{4}-' | sort | tail -n1
+}
+
+# The newest comment of the run ticket that is not a heartbeat or a `Started` line, one line (optivem/claude-skills#850).
+last_note() {
+  local c
+  c="$(ghs api --paginate "repos/$1/issues/$2/comments?per_page=100" --jq '.[] | (.body // "") | gsub("\r?\n"; " ")')" || return 1
+  printf '%s\n' "$c" | tr -d '\r' | grep -vE '^(Heartbeat|Started) |^$' | tail -n1 || true
+}
+
+# Every ref named in the run ticket's comments (the follow-ups it filed are among them), one per line.
+comment_refs() {
+  local c
+  c="$(ghs api --paginate "repos/$1/issues/$2/comments?per_page=100" --jq '.[] | (.body // "")')" || return 1
+  printf '%s\n' "$c" | tr -d '\r' | grep -oE '[^/[:space:](]+/[^#[:space:])]+#[0-9]+' | sort -u || true
 }
 
 # The short SHA of the newest commit on the clone's upstream default branch (as last fetched) naming <ref>, or nothing.
@@ -447,8 +467,18 @@ case "$cmd" in
         fi
         continue
       fi
+      # A run that ended with a pause comment or a push hold holds work only in its clone (optivem/claude-skills#850): the
+      # staleness alone never takes it for dead. --finish and --abandon are the user's explicit end of it.
+      if [ "$finish" -eq 0 ]; then
+        note_="$(last_note "$repo" "$num")" || die "could not read the comments of the run $run"
+        if grep -qiE 'paused|push hold' <<<"$note_"; then
+          cmp_="$(jqr .body <<<"$j" | sed -n 's/^Computer: //p' | head -n1)"
+          echo "paused $run $last - its last comment says it is paused (computer ${cmp_:-not known}); its work may exist only in its clone, so its tickets stay held: resume it there, or /optivem:implement --abandon $run"
+          continue
+        fi
+      fi
       echo "dead $run $last"
-      done_list="" left_list="" bad=0
+      done_list="" left_list="" bad=0 ret_refs=() link_list=""
       mapfile -t open_refs < <(jqr .body <<<"$j" | sed -nE 's/^[[:space:]]*- \[ \] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/\1/p')
       for ref in ${open_refs[@]+"${open_refs[@]}"}; do
         [ -n "$ref" ] || continue
@@ -490,11 +520,34 @@ case "$cmd" in
         else cm="Run $run ended without finishing; returned to $to"; fi
         ghs api "repos/$ir/issues/$in/comments" -f "body=$cm" >/dev/null \
           || { echo "failed $ref could not comment"; err=1; bad=1; continue; }
-        echo "returned $ref $to"; done_list+="${done_list:+, }$ref ($to${sha:+, commit $sha})"
+        echo "returned $ref $to"; ret_refs+=("$ref"); done_list+="${done_list:+, }$ref ($to${sha:+, commit $sha})"
       done
       [ "$apply" -eq 1 ] && [ "$bad" -eq 0 ] || continue
+      # Follow-ups the run filed against tickets it did not ship (optivem/claude-skills#849): a ticket named in the run's
+      # comments or checklist whose body names a returned ticket is blocked by it, so no later run takes it first.
+      if [ ${#ret_refs[@]} -gt 0 ]; then
+        mapfile -t cand < <({ comment_refs "$repo" "$num"; jqr .body <<<"$j" | tr -d '\r' | grep -oE '[^/[:space:]]+/[^#[:space:]]+#[0-9]+' || true; } | sort -u)
+        for f in ${cand[@]+"${cand[@]}"}; do
+          [ -n "$f" ] || continue
+          printf '%s\n' "${ret_refs[@]}" | grep -qxF -- "$f" && continue
+          fr="${f%%#*}" fn="${f#*#}"
+          fb="$(ghs api "repos/$fr/issues/$fn" --jq 'select(.state == "open") | .body // ""' 2>/dev/null | tr -d '\r')" || fb=""
+          [ -n "$fb" ] || continue
+          for r in "${ret_refs[@]}"; do
+            rr="${r%%#*}" rn="${r#*#}"
+            if grep -qE "$rr#$rn([^0-9]|\$)" <<<"$fb" || { [ "$rr" = "$fr" ] && grep -qE "(^|[^0-9A-Za-z/_.-])#$rn([^0-9]|\$)" <<<"$fb"; }; then
+              if bash "$link_sh" -C "$dir" blocked-by "$f" "$r" >/dev/null 2>&1; then
+                echo "linked $f blocked-by $r"; link_list+="${link_list:+, }$f (blocked by $r)"
+              else
+                echo "attention $f names $r, which was returned: link it as blocked by $r by hand"; link_list+="${link_list:+, }$f (needs your attention: not linked to $r)"
+              fi
+            fi
+          done
+        done
+      fi
       if [ "$abandon" -eq 1 ]; then note="Run abandoned (last write $last), closed as not completed. Returned: ${done_list:-none}. Left: ${left_list:-none}."
       else note="Run cut off: no write since $last (more than $hours hours), closed as not completed. Returned: ${done_list:-none}. Left: ${left_list:-none}."; fi
+      [ -z "$link_list" ] || note+=" Follow-ups linked: $link_list."
       ghs api "repos/$repo/issues/$num/comments" -f "body=$note" >/dev/null || { echo "failed $run could not comment"; err=1; continue; }
       ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f state_reason=not_planned >/dev/null \
         || { echo "failed $run could not close"; err=1; continue; }
