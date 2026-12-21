@@ -254,7 +254,7 @@ resume() (
   if [ -z "$up" ]; then
     echo "optivem: resume: no unpushed commit"
   else
-    hold="$(git rev-parse --git-path optivem-push-hold 2>/dev/null)"
+    hold="$(git rev-parse --git-common-dir 2>/dev/null)"; [ -z "$hold" ] || hold="$hold/optivem-push-hold"  # the hold lives in the common git dir, also for a linked worktree (optivem/claude-skills#823)
     if [ -n "$hold" ] && [ -f "$hold" ]; then
       echo "optivem: resume: $(grep -c . <<<"$up") unpushed commit(s) not pushed: the clone's push hold is set ($(head -n1 "$hold" | tr -d '\r')), so they are not reviewed yet"
     elif sout="$(bash "$sync_sh" . 2>&1)"; then

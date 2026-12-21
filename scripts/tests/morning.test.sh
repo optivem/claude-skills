@@ -259,8 +259,15 @@ echo z2 > "$tmp/r2/more2.txt"; git -C "$tmp/r2" add more2.txt && git -C "$tmp/r2
 echo "implement run o/r#9" > "$tmp/r2/.git/optivem-push-hold"
 out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs2" --once 2>&1)"
 ok "push hold set: not pushed, says why" "$(grep -q 'not pushed: the clone.s push hold is set' <<<"$out" && [ ! -f "$STUB_DIR/sync-args" ]; echo $?)"
+# A linked worktree of the held clone (optivem/claude-skills#823): the hold lives in the common git dir, not the worktree's.
+git -C "$tmp/r2" worktree add -q "$tmp/wt" -b wt-823 2>/dev/null
+git -C "$tmp/wt" branch -q --set-upstream-to="$(git -C "$tmp/r2" rev-parse --abbrev-ref "@{u}")"
+rm -f "$tmp/logs2"/*; printf 'x\n' > "$tmp/logs2/implement-2026-12-09-030303-c1.log"; rm -f "$STUB_DIR/sync-args"
+out="$(bash "$scripts/morning.sh" -C "$tmp/wt" --log-dir "$tmp/logs2" --once 2>&1)"
+ok "linked worktree: the clone's push hold is read from the common git dir" "$(grep -q 'not pushed: the clone.s push hold is set' <<<"$out" && [ ! -f "$STUB_DIR/sync-args" ]; echo $?)"
 
 case="--after-release (optivem/claude-skills#829)"
+git -C "$tmp/r2" worktree remove --force "$tmp/wt" 2>/dev/null
 rm -f "$tmp/r2/.git/optivem-push-hold"
 cat > "$tmp/bin/nb" <<'SH'
 #!/usr/bin/env bash
