@@ -140,6 +140,8 @@ if [ "$mode" = check ]; then
   new="$(jq -nc --argjson w "$wl" --argjson c "$list" '$c - $w')"
   if [ "$gone" = '[]' ] && [ "$new" = '[]' ] && grep -q 'file-pipeline-bug' "$dest" && ! grep -q "git/ref/tags" "$dest"; then
     echo "stale outdated (no tag-push condition: a failed tag-push pipeline files no Bug; rewrite it)"   # optivem/claude-skills#768
+  elif [ "$gone" = '[]' ] && [ "$new" = '[]' ] && grep -q 'file-pipeline-bug' "$dest" && ! grep -q 'HTTP 404' "$dest"; then
+    echo "stale outdated (the tag lookup reads any failure as not a tag: only an HTTP 404 should; rewrite it)"   # optivem/claude-skills#841
   elif [ "$gone" = '[]' ] && [ "$new" = '[]' ]; then echo ok; else echo "stale missing=$gone unwatched=$new"; fi
   exit 0
 fi

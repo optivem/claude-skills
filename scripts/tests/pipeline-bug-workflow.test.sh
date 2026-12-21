@@ -38,6 +38,13 @@ grep -v 'git/ref/tags' "$w/pipeline-bug.yml" > "$tmp/old.yml" && cp "$tmp/old.ym
 out="$(bash "$pbw" --check "$repo" 2>&1)"
 check "check: a caller with no tag-push condition is stale outdated (#768)" 'grep -q "^stale outdated" <<<"$out"'
 bash "$pbw" --write "$repo" 2>/dev/null
+check "render: only an HTTP 404 is not a tag; any other lookup failure fails the job naming repo and ref (optivem/claude-skills#841)" 'grep -q "HTTP 404" <<<"$(cat "$w/pipeline-bug.yml")" && grep -q "::error::could not tell whether \$HEAD is a tag in \$REPO" "$w/pipeline-bug.yml" && ! grep -q -- "--silent 2>/dev/null" "$w/pipeline-bug.yml"'
+sed 's#^          if err=.*#          if gh api "repos/$REPO/git/ref/tags/$HEAD" --silent 2>/dev/null; then echo "file=true" >> "$GITHUB_OUTPUT"; fi#; /HTTP 404/d; /::error::/d' "$w/pipeline-bug.yml" > "$tmp/old.yml" && cp "$tmp/old.yml" "$w/pipeline-bug.yml"
+out="$(bash "$pbw" --check "$repo" 2>&1)"
+check "check: a caller that reads any tag-lookup failure as not a tag is stale outdated (#841)" 'grep -q "^stale outdated" <<<"$out" && grep -q "HTTP 404" <<<"$out"'
+bash "$pbw" --write "$repo" 2>/dev/null
+out="$(bash "$pbw" --check "$repo" 2>&1)"
+check "check: --write rewrites it, ok again (#841)" '[ "$out" = ok ]'
 printf 'name: Build and test\non: push\n' > "$w/ci.yml"
 out="$(bash "$pbw" --check "$repo" 2>&1)"
 check "check: a rename is stale" '[ "$out" = "stale missing=[\"Build\"] unwatched=[\"Build and test\"]" ]'
