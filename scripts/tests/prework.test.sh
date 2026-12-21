@@ -93,6 +93,12 @@ Waits on the optivem-testing 1.1.10 release.
 - Done when: it works (2026-12-09)
 ' open Feature '[]' '[]' ;;
   repos/o/r/issues/24) issue 24 $'## Why\nThe pre-work checks skip tickets that are blocked by an open issue, waiting on a `Not before` release, or whose clone another session is editing.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/50) issue 50 $'## Why\nBlocks o/other#254, which waits on the 3.0 release.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/51) issue 51 $'## Why\no/other#254 waits until this ticket ships, and a release follows.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/52) issue 52 $'## Why\nEdit the READMEs in o/old#1 and o/live#2, and o/r#3.\n\nTouches: https://github.com/o/gone\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
+  repos/o/old) echo '{"archived":true}' | jq -r "$filter" ;;
+  repos/o/gone) echo '{"archived":true}' | jq -r "$filter" ;;
+  repos/o/live) echo '{"archived":false}' | jq -r "$filter" ;;
   repos/o/r/issues/13) issue 13 $'## Done when
 - ok
 
@@ -179,6 +185,17 @@ run 12 13 2
 ok "#13 a Not before: line: no prose_wait" "$([ "$(field 2 '.prose_wait == null')" = true ]; echo $?)"
 ok "#2 no release wait in prose: null" "$([ "$(field 3 '.prose_wait == null')" = true ]; echo $?)"
 
+# optivem/claude-skills#853: a `Blocks <ref>` line, or a line whose subject is another ticket, is not this ticket waiting.
+run 50 51
+ok "#50 a Blocks <ref> line and a line about another ticket's wait: no prose_wait (#853) (got $(field 1 .prose_wait))" "$([ "$(field 1 '.prose_wait == null')" = true ]; echo $?)"
+ok "#51 another ticket waits until this one ships: no prose_wait (#853)" "$([ "$(field 2 '.prose_wait == null')" = true ]; echo $?)"
+
+# optivem/claude-skills#855: other_repos and archived_repos.
+run 52 1
+ok "#52 other_repos: the repos named outside o/r, own repo left out (got $(field 1 '.other_repos|join(",")'))" "$([ "$(field 1 '.other_repos|sort|join(",")')" = 'o/gone,o/live,o/old' ]; echo $?)"
+ok "#52 archived_repos: only the archived ones (got $(field 1 '.archived_repos|join(",")'))" "$([ "$(field 1 '.archived_repos|sort|join(",")')" = 'o/gone,o/old' ]; echo $?)"
+ok "#1 names no other repo: both empty" "$([ "$(field 2 '[.other_repos,.archived_repos]|tojson')" = '[[],[]]' ]; echo $?)"
+
 # Another repo's version (optivem/claude-skills#595): compared with that repo's release, not o/r's v2.0.0.
 run 14 15 2
 ok "#14 Not before: x/y 1.7.0: released by x/y (got $(field 1 .not_before))" "$([ "$(field 1 '[.not_before.version,.not_before.repo,.not_before.verdict]|join("|")')" = '1.7.0|x/y|released' ]; echo $?)"
@@ -248,6 +265,16 @@ run 3 2 5 14
 ok "#3 only the commit naming o/r#3 counts; a bare #3, REL #3, x/other#3 and xo/r#3 don't (optivem/claude-skills#756) (got $(field 1 '.shipped|tojson'))" "$([ "$(field 1 '.shipped|tojson')" = "$s3" ] && [ "$(field 1 '.shipped|length')" = 1 ]; echo $?)"
 ok "#2 only a WIP commit: none" "$([ "$(field 2 '.shipped|tojson')" = '[]' ]; echo $?)"
 ok "#5 a partial commit and an unpushed one: none (#30 is not #3 or #5)" "$([ "$(field 3 '.shipped|tojson')" = '[]' ]; echo $?)"
+
+# optivem/claude-skills#854: a commit that names the ticket but only parks it is shipped_uncertain.
+for m in "Park the jobs until the fix lands (o/r#14)" "Restore the jobs (o/r#14)"; do
+  git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$m"
+done
+git -C "$tmp/clone" update-ref refs/remotes/origin/main HEAD
+sp="$(git -C "$tmp/clone" log --format=%h --grep='Park the jobs' | tr -d '\r')"
+run 14 3
+ok "#14 a parking commit and a fix commit: both in shipped, only the parking one in shipped_uncertain (got $(field 1 '.shipped_uncertain|tojson'))" "$([ "$(field 1 '.shipped|length')" = 2 ] && [ "$(field 1 '.shipped_uncertain|tojson')" = "[\"$sp\"]" ]; echo $?)"
+ok "#3 a plain fix commit: shipped_uncertain empty" "$([ "$(field 2 '.shipped_uncertain|tojson')" = '[]' ]; echo $?)"
 
 run o/r#99
 ok "unreadable ticket: error line, exit 1 (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$(field 1 '.error|startswith("could not read")')" = true ]; echo $?)"

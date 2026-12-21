@@ -56,6 +56,12 @@
 #    upstream default branch of the ticket's clone, as last fetched (origin/HEAD, origin/main, origin/master), that name the
 #    full ref `owner/repo#N` (never a bare #N or another repo's #N, optivem/claude-skills#756);
 #    a WIP, `Bump to` or partial commit doesn't count; [] none; null: no clone of its repo to check)
+#    "shipped_uncertain":null|["<sha>",...] (optivem/claude-skills#854: the `shipped` commits whose subject says park, defer,
+#    comment out, disable, temporary or until: they name the ticket but may not be its fix; pre-work reads their diff before
+#    taking the shipped path; null with no clone)
+#    "other_repos":[...], "archived_repos":[...] (optivem/claude-skills#855: the repos other than the ticket's own that its `Touches:`
+#    line or body names as `owner/repo#N` or a github.com URL, at most 10, and which of them are archived: work outside the
+#    ticket's repo, so an unattended run treats it per prework.md)
 #    "stale_claim":null|"<run ref>" (optivem/claude-skills#703: an assigned ticket whose newest own-people `In run <ref>`
 #    claim comment names a run that `run-ticket.sh alive` reports closed or dead: nothing holds it, so unassign it and work
 #    it like any ready ticket; null when unassigned, no claim comment, or the run is live; an assignment with no run claim
@@ -202,11 +208,19 @@ done
 
 # The commits on <clone>'s upstream default branch naming <ref>, as a JSON array of short SHAs (optivem/claude-skills#637).
 shipped_shas() {
-  local c="$1" ref="$2" n="${2#*#}" pat up out=""
+  local c="$1" ref="$2" mode="${3:-fix}" n="${2#*#}" pat up out="" park
+  # A commit that names the ticket but only parks it (optivem/claude-skills#854): "park", "defer", "comment out", "disable", "until".
+  park='\b(park(ed|ing)?|defer(red|ring)?|comment(ed|ing)? out|disabl(e|ed|ing)|temporar(y|ily)|until)\b'
+
   # Only the full ref counts (optivem/claude-skills#756): a bare #N is often a plan item or another tracker's number.
   pat="(^|[^0-9A-Za-z/_.-])${ref%%#*}#${n}([^0-9]|\$)"
   for up in "$(git -C "$c" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master; do
     [ -n "$up" ] && git -C "$c" rev-parse -q --verify "$up^{commit}" >/dev/null 2>&1 || continue
+    if [ "$mode" = parked ]; then
+      out+="$(git -C "$c" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' \
+        | grep -viE '\([^)]*partial[^)]*\)' | grep -iE "^[0-9a-f]+ .*$park" | cut -d' ' -f1 || true)"$'\n'
+      continue
+    fi
     out+="$(git -C "$c" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' \
       | grep -viE '\([^)]*partial[^)]*\)' | cut -d' ' -f1 || true)"$'\n'
   done
@@ -315,6 +329,8 @@ one() {
             | select(test("[^[:space:]:]"))] | length > 0)) as $dw
     | (($dw | not) and ($dec | any(test("^done when[[:space:]]*:")))) as $dwdec
     | ([$l[] | select(test("not before"; "i") | not)
+        | select(test("^[[:space:]]*blocks\\b"; "i") | not)
+        | select(test("[^[:space:]/]+/[^[:space:]/]+#[0-9]+.{0,200}\\b(wait(s|ed|ing)?|blocked|hold(s|ing)?)\\b"; "i") | not)
         | select(test("\\b(wait(s|ed|ing)?|blocked|on hold|hold(s|ing)?)\\b.{0,40}\\b(on|for|until|by)\\b.{0,80}\\breleases?\\b|\\buntil\\b.{0,80}\\b(is|are|gets?) released\\b"; "i"))
         | sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "") | .[0:200]] | .[0]) as $pw
     | ([$l[] | select(test("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:"; "i"))
@@ -385,10 +401,24 @@ one() {
   sc="$(clone_of "$repo")"
   [ -z "$sc" ] || shipped="$(shipped_shas "$sc" "$ref")"
   [ -n "$shipped" ] || shipped=null
+  shipped_uncertain=null
+  [ -z "$sc" ] || shipped_uncertain="$(shipped_shas "$sc" "$ref" parked)"
+  [ -n "$shipped_uncertain" ] || shipped_uncertain=null
   # autonomous (optivem/claude-skills#839): in an `atdd: true` repo a Feature or Bug (a story or bug) belongs to `gh optivem orchestrate`
   atdd=false
   [ -z "$sc" ] || [ "$(bash "$here/config.sh" --get atdd "$sc" 2>/dev/null | tr -d '\r')" != true ] || atdd=true
-  jq -c --arg v "$verdict" --argjson sh "$shipped" --arg sc "$stale_claim" --argjson atdd "$atdd" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .shipped = $sh | .stale_claim = (if $sc == "" then null else $sc end)
+  # other_repos / archived_repos (optivem/claude-skills#855): the repos the `Touches:` line or the body names as `owner/repo#N` or
+  # a github.com URL, other than the ticket's own; archived ones by one `repos/<x>` read each (an unreadable one is not archived).
+  other_repos="$(jq -r '.body // ""' <<<"$issue" | tr -d '\r' \
+    | grep -oE '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)' | sed -E 's/^github\.com\///; s/#.*$//' \
+    | awk -v own="$repo" '$0 != own && !seen[$0]++' | head -n 10 || true)"
+  archived_repos=""
+  for orp in $other_repos; do
+    [ "$(ghs api "repos/$orp" --jq '.archived' 2>/dev/null | tr -d '\r')" != true ] || archived_repos+="$orp"$'\n'
+  done
+  orj="$(printf '%s' "$other_repos" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+  arj="$(printf '%s' "$archived_repos" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+  jq -c --argjson orj "$orj" --argjson arj "$arj" --arg v "$verdict" --argjson sh "$shipped" --argjson shu "$shipped_uncertain" --arg sc "$stale_claim" --argjson atdd "$atdd" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .other_repos = $orj | .archived_repos = $arj | .shipped = $sh | .shipped_uncertain = $shu | .stale_claim = (if $sc == "" then null else $sc end)
     | .autonomous = (if $atdd and (.kind == "Feature" or .kind == "Bug") then "handled by gh optivem orchestrate (ATDD repo): a story/bug" else null end)' <<<"$line"
   return 0
 }
