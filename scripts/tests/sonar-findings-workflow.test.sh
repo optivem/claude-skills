@@ -85,5 +85,21 @@ bash "$sfw" --write "$repo" 2>/dev/null
 out="$(bash "$sfw" --check "$repo" 2>&1)"
 check "check: the generated caller is up to date" '[ "$out" = ok ]'
 
+# A step with -c on a continuation line is read; a config that cannot be read is named in a warn line, never skipped silently.
+rm -f "$w"/*.yml "$repo"/gh-optivem-*.yaml
+printf 'name: cont-stage\non: push\njobs:\n  b:\n    steps:\n      - run: |\n          gh optivem sonar \\\n            -c gh-optivem-cont.yaml \\\n            --project app\n' > "$w/cont.yml"
+printf 'name: var-stage\non: push\njobs:\n  b:\n    steps:\n      - run: gh optivem sonar -c gh-optivem-${{ matrix.arch }}.yaml --project app\n' > "$w/var.yml"
+printf 'name: gone-stage\non: push\njobs:\n  b:\n    steps:\n      - run: gh optivem sonar -c gh-optivem-gone.yaml --project app\n' > "$w/gone.yml"
+printf 'name: nokey-stage\non: push\njobs:\n  b:\n    steps:\n      - run: gh optivem sonar -c gh-optivem-nokey.yaml --project app\n' > "$w/nokey.yml"
+printf 'name: noc-stage\non: push\njobs:\n  b:\n    steps:\n      - run: gh optivem sonar --project app\n' > "$w/noc.yml"
+printf 'system:\n    sonar-project: o_cont\n' > "$repo/gh-optivem-cont.yaml"
+printf 'system:\n    lang: java\n' > "$repo/gh-optivem-nokey.yaml"
+out="$(bash "$sfw" "$repo" 2>&1)"
+check "render: -c on a continuation line is read" 'grep -q "^keys: \[\"o_cont\"\]" <<<"$out"'
+check "warn: a variable config path names the workflow and config" 'grep -q "^warn config: .github/workflows/var.yml passes the config .gh-optivem-\${{" <<<"$out"'
+check "warn: a config missing in the clone" 'grep -q "^warn config: .github/workflows/gone.yml names the config .gh-optivem-gone.yaml., which is not in the clone" <<<"$out"'
+check "warn: a config with no sonar-project line" 'grep -q "^warn config: .github/workflows/nokey.yml names the config .gh-optivem-nokey.yaml., which has no sonar-project" <<<"$out"'
+check "warn: a step with no -c" 'grep -q "^warn config: .github/workflows/noc.yml runs gh optivem sonar without -c" <<<"$out"'
+
 echo "sonar-findings-workflow.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

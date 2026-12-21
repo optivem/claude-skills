@@ -104,14 +104,28 @@ keys="$(git -C "$top" grep -h -I -o --untracked -E 'sonar\.projectKey["'"'"'>]?[
 [ -n "$keys" ] || keys='[]'
 # A `gh optivem sonar -c <config>` step scans the projects its gh-optivem config names: their `sonar-project:` keys, read
 # from each config a workflow step (outside comments) passes with -c or --config, relative to the clone (optivem/claude-skills#842).
-cfgs="$(for f in "$top"/.github/workflows/*.yml "$top"/.github/workflows/*.yaml; do
-    [ -f "$f" ] && tr -d '\r' <"$f" | sed -E '/^[[:space:]]*#/d' | grep -o -E 'gh[[:space:]]+optivem[[:space:]]+sonar[^#|&;]*' \
-      | grep -o -E '(-c|--config)[[:space:]=]+[^[:space:]]+' | sed -E 's/^(-c|--config)[[:space:]=]+//; s/^["'"'"']//; s/["'"'"']$//'
-  done | sort -u)"
-if [ -n "$cfgs" ]; then
-  ckeys="$(while IFS= read -r c; do [ -f "$top/$c" ] && tr -d '\r' <"$top/$c" | sed -nE 's/^[[:space:]]*sonar-project:[[:space:]]*["'"'"']?([A-Za-z0-9_.:-]+)["'"'"']?[[:space:]]*(#.*)?$/\1/p'; done <<<"$cfgs" | jq -R . | jq -sc 'unique')"
-  [ -z "$ckeys" ] || keys="$(jq -nc --argjson a "$keys" --argjson b "$ckeys" '$a + $b | unique')"
-fi
+# A step's line continuations (`\` at the end of a line) are joined first, so `-c` may sit on the next line. A config
+# that cannot be read (a variable path, a file missing in the clone, no `sonar-project:` in it) is named in a `warn` line
+# on stderr, never skipped silently: the caller would be generated with fewer keys.
+ckeys='[]'
+for f in "$top"/.github/workflows/*.yml "$top"/.github/workflows/*.yaml; do
+  [ -f "$f" ] || continue
+  case "${f##*/}" in sonar-findings.yml|sonar-findings.yaml) continue ;; esac
+  steps="$(tr -d '\r' <"$f" | sed -E '/^[[:space:]]*#/d' | sed -e ':a' -e '/\\$/{N;s/\\\n[[:space:]]*/ /;ta' -e '}' | grep -o -E 'gh[[:space:]]+optivem[[:space:]]+sonar([[:space:]][^#|&;]*)?$|gh[[:space:]]+optivem[[:space:]]+sonar([[:space:]][^#|&;]*)?' || true)"
+  [ -n "$steps" ] || continue
+  wf="${f#"$top"/}"
+  while IFS= read -r st; do
+    [ -n "$st" ] || continue
+    c="$(grep -o -E '(-c|--config)[[:space:]=]+[^[:space:]]+' <<<"$st" | head -n1 | sed -E 's/^(-c|--config)[[:space:]=]+//; s/^["'"'"']//; s/["'"'"']$//')"
+    if [ -z "$c" ]; then echo "warn config: $wf runs gh optivem sonar without -c <config>: its project keys are not read" >&2; continue; fi
+    if [[ "$c" == *'$'* ]]; then echo "warn config: $wf passes the config '$c' through a variable: its project keys are not read (list them in a literal path)" >&2; continue; fi
+    if [ ! -f "$top/$c" ]; then echo "warn config: $wf names the config '$c', which is not in the clone: its project keys are not read" >&2; continue; fi
+    k="$(tr -d '\r' <"$top/$c" | sed -nE 's/^[[:space:]]*sonar-project:[[:space:]]*["'"'"']?([A-Za-z0-9_.:-]+)["'"'"']?[[:space:]]*(#.*)?$/\1/p' | jq -R . | jq -sc 'unique')"
+    if [ "$k" = '[]' ]; then echo "warn config: $wf names the config '$c', which has no sonar-project: line: its project keys are not read" >&2; continue; fi
+    ckeys="$(jq -nc --argjson a "$ckeys" --argjson b "$k" '$a + $b | unique')"
+  done <<<"$(printf '%s\n' "$steps" | sort -u)"
+done
+[ "$ckeys" = '[]' ] || keys="$(jq -nc --argjson a "$keys" --argjson b "$ckeys" '$a + $b | unique')"
 
 if [ "$mode" = check ]; then
   [ "$(bash "$here/config.sh" --get sonar.enabled "$top" 2>/dev/null | tr -d '\r')" = true ] || { echo off; exit 0; }
