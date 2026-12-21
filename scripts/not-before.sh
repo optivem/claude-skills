@@ -7,6 +7,10 @@
 # the clone (.claude-plugin/plugin.json, package.json or VERSION). The repo is <owner/repo> when given (a version of
 # another repo, e.g. `Not before: optivem/gh-optivem 1.7.0`, optivem/claude-skills#595; its version file is read
 # only when it is the clone's repo), else the clone's origin remote (-C, default: the current directory). REST only.
+# A date or date-time value (`Not before: 2026-12-17`, `2026-12-17 16:00 UTC`, `2026-12-17T16:00:00Z`; UTC when no zone
+# is written) is compared with the current time instead (optivem/claude-skills#851): `released <date> (now <now>)` once it
+# has passed, else `waiting until <date> (now <now>)`, exit 1; --wait sleeps until it passes. NOT_BEFORE_NOW (an epoch
+# second) fixes the clock for tests.
 # Prints one line: nothing (no marker), `released <version> (latest <current>)` or
 # `waiting on release <version> (latest <current|none>)`.
 #
@@ -41,9 +45,30 @@ done
 set -- ${pos[@]+"${pos[@]}"}
 [ $# -le 2 ] || usage
 
+date_re='[0-9]{4}-[0-9]{2}-[0-9]{2}([ T][0-9]{2}:[0-9]{2}(:[0-9]{2})?)?([[:space:]]*(UTC|Z))?'
 semver_re='v?[0-9]+(\.[0-9]+){0,2}(-[0-9A-Za-z.-]+)?'
 repo_re='[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
 other=""
+datewant=""
+if [ $# -eq 0 ]; then
+  # A date-style marker: the first `Not before: <date>` line; else the body goes on to the version parse below.
+  input="$(tr -d '\r')"
+  datewant="$(sed -nE "s#^[[:space:]]*(- )?(\*\*)?[Nn]ot [Bb]efore:?(\*\*)?:?[[:space:]]*\`?($date_re)\`?([^0-9A-Za-z].*)?\$#\4#p" <<<"$input" | head -n1)"
+elif [ $# -eq 1 ] && [[ "$1" =~ ^${date_re}$ ]]; then datewant="$1"; fi
+if [ -n "$datewant" ]; then
+  stamp="$(sed -E 's/^([0-9-]{10})T/\1 /; s/[[:space:]]*(UTC|Z)$//' <<<"$datewant") UTC"
+  at="$(date -d "$stamp" +%s 2>/dev/null)" || { echo "optivem: '$datewant' is not a date" >&2; exit 2; }
+  now_() { local n="${NOT_BEFORE_NOW:-0}"; [ "$n" != 0 ] || n="$(date +%s)"; echo "$n"; }
+  stamp_now() { date -u -d "@$(now_)" +%Y-%m-%dT%H:%M:%SZ; }
+  if $wait; then
+    t0="$(now_)"
+    while [ "$(now_)" -lt "$at" ] && [ $(( $(now_) - t0 + interval )) -le "$timeout" ]; do
+      ${OPTIVEM_SLEEP:-sleep} "$interval"; [ -z "${NOT_BEFORE_NOW:-}" ] || NOT_BEFORE_NOW=$(( NOT_BEFORE_NOW + interval ))
+    done
+  fi
+  if [ "$(now_)" -ge "$at" ]; then echo "released $datewant (now $(stamp_now))"; exit 0; fi
+  echo "waiting until $datewant (now $(stamp_now))"; exit 1
+fi
 if [ $# -eq 2 ]; then
   [[ "$1" =~ ^${repo_re}$ ]] || { echo "optivem: '$1' is not a repo (owner/repo)" >&2; exit 2; }
   other="$1"; want="$2"
@@ -51,7 +76,7 @@ elif [ $# -eq 1 ]; then
   want="$1"
 else
   # The first `Not before: [<owner/repo>] <version>` line (optional list dash, bold or v prefix; case-insensitive).
-  line="$(tr -d '\r' | sed -nE "s#^[[:space:]]*(- )?(\*\*)?[Nn]ot [Bb]efore:?(\*\*)?:?[[:space:]]*\`?(($repo_re)[[:space:]]+\`?)?($semver_re)\`?.*\$#\5 \6#p" | head -n1)"
+  line="$(sed -nE "s#^[[:space:]]*(- )?(\*\*)?[Nn]ot [Bb]efore:?(\*\*)?:?[[:space:]]*\`?(($repo_re)[[:space:]]+\`?)?($semver_re)\`?.*\$#\5 \6#p" <<<"${input:-}" | head -n1)"
   [ -n "$line" ] || exit 0
   other="${line%% *}"; want="${line#* }"
 fi
