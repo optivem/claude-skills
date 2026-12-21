@@ -31,7 +31,9 @@
 #                                            read-only: exit 0 `holds <ref> (run <id>)` only when this run's claim holds
 #                                            the ticket live: the earliest live claim comment is <id>'s, no other login is
 #                                            assigned, no later `In run <ref>` comment names another run, and (with -C)
-#                                            `claimed.sh` finds no uncommitted diff in <clone> naming it; else exit 4
+#                                            `claimed.sh` finds no uncommitted diff in <clone> naming it, unless the
+#                                            clone's owner marker is this run's (`implement run <id>` or OPTIVEM_OWNER:
+#                                            its own lane workers' diff, #858); else exit 4
 #                                            `claimed by <who> at <time>` (skip it, never stuck)
 #        issue.sh unclaim <ref>              remove the logged-in user from the assignees
 #        issue.sh label <ref> <label>...     add labels
@@ -60,7 +62,7 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,60p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,62p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 [ $# -ge 2 ] || usage
@@ -105,7 +107,7 @@ own_marker() {
 }
 # claim --verify: see the usage above. Read-only; exit 0 when this run's claim holds the ticket, else 4 (taken).
 verify() {
-  local run="$1" clone="$2" login j first cid ct cl cr others marker mt mr loc
+  local run="$1" clone="$2" login j first cid ct cl cr others marker mt mr loc own
   [ -n "$run" ] || { echo "optivem: claim --verify needs --run <id> (or OPTIVEM_RUN_ID)" >&2; exit 2; }
   login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
   first="$(live_claims t | head -n1)" || exit 1
@@ -125,7 +127,14 @@ verify() {
   fi
   if [ -n "$clone" ]; then
     loc="$(bash "$here/claimed.sh" "$repo#$num" -C "$clone" | tr -d '\r')" || die "could not check $clone for local work on $repo#$num"
-    case "$loc" in taken*) taken "claimed by another session at $(date -u +%Y-%m-%dT%H:%M:%SZ): ${loc#taken }" ;; esac
+    case "$loc" in taken*)
+      # The diff is this run's own work in progress when the clone's owner marker is this run's (`implement run <id>`,
+      # or OPTIVEM_OWNER): its lane workers wrote it (optivem/claude-skills#858).
+      own="$(bash "$here/claimed.sh" --owner -C "$clone" | tr -d '\r')" || die "could not read the owner of $clone"
+      case "$own" in owner\ *|stale\ *) own="${own#* }"; own="${own% (* min ago)}" ;; *) own="" ;; esac
+      [ -n "$own" ] && { [ "$own" = "implement run $run" ] || [ "$own" = "${OPTIVEM_OWNER:-}" ]; } \
+        || taken "claimed by another session at $(date -u +%Y-%m-%dT%H:%M:%SZ): ${loc#taken }" ;;
+    esac
   fi
   echo "holds $repo#$num (run $run)"
 }

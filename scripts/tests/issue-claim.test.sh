@@ -162,8 +162,27 @@ case="verify: another session's uncommitted diff names it"; reset; run --run r1
 git init -q "$tmp/clone" && git -C "$tmp/clone" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 echo "work on o/r#1" > "$tmp/clone/notes.md"; git -C "$tmp/clone" -c core.autocrlf=false add notes.md
 verify --run r1 -C "$tmp/clone"; ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another session at "* ]]; echo $?)"
+# optivem/claude-skills#858: the diff of this run's own lane workers (the clone's owner marker is this run's) is no claim.
+case="verify: this run's own uncommitted diff"
+bash "$scripts/claimed.sh" --own "implement run r1" -C "$tmp/clone" >/dev/null
+verify --run r1 -C "$tmp/clone"; ok "owner marker of this run: exit 0 (got $rc: $err)" "$rc"
+bash "$scripts/claimed.sh" --release "implement run r1" -C "$tmp/clone" >/dev/null
+bash "$scripts/claimed.sh" --own "my session" -C "$tmp/clone" >/dev/null
+OPTIVEM_OWNER="my session" verify --run r1 -C "$tmp/clone"; ok "owner marker is OPTIVEM_OWNER: exit 0 (got $rc: $err)" "$rc"
+bash "$scripts/claimed.sh" --release "my session" -C "$tmp/clone" >/dev/null
+bash "$scripts/claimed.sh" --own "implement run r2" -C "$tmp/clone" >/dev/null
+verify --run r1 -C "$tmp/clone"; ok "owner marker of another run: exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another session at "* ]]; echo $?)"
+bash "$scripts/claimed.sh" --release "implement run r2" -C "$tmp/clone" >/dev/null
+case="verify: own diff, but another run's claim holds it"; reset
+printf '[{"id":5,"body":"optivem-claim: run rX","created_at":"2026-01-01T00:00:00Z","user":{"login":"other"}}]\n' > "$STUB_DIR/comments"
+bash "$scripts/claimed.sh" --own "implement run r1" -C "$tmp/clone" >/dev/null
+verify --run r1 -C "$tmp/clone"; ok "exit 4, names the other run (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"run rX"* ]]; echo $?)"
+case="verify: own diff, but another run's later In run marker"; reset; run --run r1
+jq '. + [{"id":99,"body":"In run o/home#8","created_at":"2999-01-01T00:00:00Z","user":{"login":"me"}}]' "$STUB_DIR/comments" > "$tmp/c" && mv "$tmp/c" "$STUB_DIR/comments"
+verify --run r1 -C "$tmp/clone"; ok "exit 4, names the other run (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by run o/home#8"* ]]; echo $?)"
+bash "$scripts/claimed.sh" --release "implement run r1" -C "$tmp/clone" >/dev/null
 rm -f "$tmp/clone/notes.md"; git -C "$tmp/clone" rm -q --cached notes.md
-verify --run r1 -C "$tmp/clone"; ok "clean clone: exit 0 (got $rc: $err)" "$rc"
+case="verify: clean clone"; reset; run --run r1; verify --run r1 -C "$tmp/clone"; ok "clean clone: exit 0 (got $rc: $err)" "$rc"
 case="verify: no run id"; reset; OPTIVEM_RUN_ID="" verify; ok "exit 2 (got $rc)" "$([ "$rc" = 2 ]; echo $?)"
 
 case="bad flag"; reset; run --nope; ok "exit 2 (got $rc)" "$([ "$rc" = 2 ]; echo $?)"
