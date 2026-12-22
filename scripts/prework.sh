@@ -137,7 +137,8 @@ step() {  # step <result file> <clone> <name> <command...>
   t0="$(date +%s)"
   out="$("$@" 2>&1)" && rc=0 || rc=$?
   log_step "$c" "$name" "$rc" "$t0" "$(date +%s)"
-  append "$f" "$(jq -nc --arg c "$c" --arg s "$name" --argjson rc "$rc" --arg o "$(tr -d '\r' <<<"$out")" '{clone: $c, step: $s, rc: $rc, out: $o}')"
+  # The output goes to jq on stdin: a step's output is unbounded (Windows' ~32k command line, optivem/claude-skills#892).
+  append "$f" "$(printf '%s' "$out" | tr -d '\r' | jq -Rsc --arg c "$c" --arg s "$name" --argjson rc "$rc" '{clone: $c, step: $s, rc: $rc, out: .}')"
   return "$rc"
 }
 do_sync() {
@@ -297,8 +298,9 @@ shipped_shas() {
 
 # One ticket: prints its JSON line, returns 1 when it could not be read. Runs in its own subshell (own errf).
 one() {
-  local repo="$1" num="$2" ref="$1#$2" errf
-  errf="$(mktemp)"; trap 'rm -f "$errf"' EXIT
+  local repo="$1" num="$2" ref="$1#$2"  # errf and td stay global: the EXIT trap reads them after the return
+  # $td: unbounded JSON reaches jq as a file, never as an argument (optivem/claude-skills#892).
+  errf="$(mktemp)"; td="$(mktemp -d)"; trap 'rm -f "$errf"; rm -rf "$td"' EXIT
   if ! issue="$(ghs api "repos/$repo/issues/$num" 2>"$errf")"; then
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the issue: " + $e)}'
     return 1
@@ -354,7 +356,9 @@ one() {
   fi
   # removed_labels, without the migration's deferred removals (optivem/claude-skills#634): the plugin relabelled `deferred`
   # to `stuck` with a `Relabelled deferred ...` comment; that removal is not the user's decision.
-  removed="$(jq -c --argjson cur "$(jq -c '[.labels[].name]' <<<"$issue")" --argjson own "$own" '
+  printf '%s' "$own" >"$td/own"
+  removed="$(jq -c --argjson cur "$(jq -c '[.labels[].name]' <<<"$issue")" --slurpfile ownf "$td/own" '
+    ($ownf[0]) as $own |
     def epoch: capture("^(?<y>[0-9]+)-(?<m>[0-9]+)-(?<d>[0-9]+)T(?<H>[0-9]+):(?<M>[0-9]+):(?<S>[0-9]+)") | map_values(tonumber)
       | (if .m <= 2 then .y - 1 else .y end) as $y | (if .m <= 2 then .m + 9 else .m - 3 end) as $mp
       | (($y / 400) | floor) as $era | ($y - $era * 400) as $yoe
@@ -374,7 +378,8 @@ one() {
     return 1
   fi
   fi
-  line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson removed "$removed" --argjson blockers "$blockers" --argjson bobjs "$bobjs" "$bk_defs$nb_jq$pipeline_bug_jq"'
+  printf '%s' "$removed" >"$td/removed"; printf '%s' "$blockers" >"$td/blockers"; printf '%s' "$bobjs" >"$td/bobjs"
+  line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --slurpfile removedf "$td/removed" --slurpfile blockersf "$td/blockers" --slurpfile bobjsf "$td/bobjs" "$bk_defs$nb_jq$pipeline_bug_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     # The lines under heading t, up to the next heading.
@@ -385,7 +390,8 @@ one() {
           | (if $stop == null then $rest else $rest[:$stop] end) end;
     def bullet: "^[[:space:]]*[-*][[:space:]]+";
     def norm: ascii_downcase | gsub("[*`]"; "") | gsub("^[[:space:]]+|[[:space:]]+$"; "");
-    (lines) as $l
+    ($removedf[0]) as $removed | ($blockersf[0]) as $blockers | ($bobjsf[0]) as $bobjs
+    | (lines) as $l
     | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
     | (section($l; "open questions")
        | map(select(test(bullet + "\\[ \\]"))
@@ -514,9 +520,13 @@ rc_all=0; all=""
 for i in "${!refs[@]}"; do
   rc=0; wait "${pids[$i]}" || rc=$?
   all+="$(cat "$work/$i.out")"$'\n'; cat "$work/$i.err" >&2
-  # A timed-out read (exit 124) still gets its line, never dropped silently (optivem/claude-skills#862).
-  [ "$rc" -ne 124 ] || [ -s "$work/$i.out" ] || all+="$(jq -nc --arg r "${repos[$i]}#${nums[$i]}" '{ref: $r, error: "a gh call timed out"}')"$'\n'
   [ "$rc" -ne 5 ] || exit 5
+  # A ticket never vanishes (optivem/claude-skills#862, #892): one with no line, however it failed, gets an `error` line.
+  if [ ! -s "$work/$i.out" ]; then
+    why="$([ "$rc" -eq 124 ] && echo 'a gh call timed out' || tail -n 3 "$work/$i.err" | tr '\n' ' ' | head -c 300)"
+    all+="$(jq -nc --arg r "${repos[$i]}#${nums[$i]}" --arg e "${why:-exit $rc}" '{ref: $r, error: (if $e == "a gh call timed out" then $e else "could not read the ticket: " + $e end)}')"$'\n'
+    rc_all=1
+  fi
   [ "$rc" -eq 0 ] || rc_all=1
 done
 if $blockers_only; then printf '%s' "$all" | jq -c .; exit "$rc_all"; fi
