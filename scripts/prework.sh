@@ -45,6 +45,8 @@
 #    none); needs-you, needs-refining and parked block, a live check never does,
 #    "not_before":{"version":null|"x.y.z","repo":null|"owner/repo" (a `Not before: <owner/repo> <version>` line: that repo's
 #    release, optivem/claude-skills#595),"verdict":"none"|"released"|"waiting"|"unknown"},
+#    "bare":bool (optivem/claude-skills#891: the body is empty or only images: markdown or HTML images, image and
+#    user-attachment links, HTML comments; refine asks the user what is wrong before it reads any code),
 #    "done_when":bool (a `## Done when` heading or a bold `**Done when**` line whose section has a non-blank line, or text
 #    on the bold line itself, optivem/claude-skills#633), "done_when_in_decisions":bool (no such section, but a
 #    `- Done when: ...` line under `## Decisions`: not where implement looks; refine moves it into a `## Done when` section),
@@ -404,6 +406,12 @@ one() {
     | ([$l[] | select(test("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:"; "i"))
         | sub("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:([*][*])?[[:space:]]*"; ""; "i") | sub("[[:space:]]+$"; "")
         | select(length > 0)] | .[0]) as $touches
+    | ((.body // "") | gsub("\r"; "") | gsub("<!--[\\s\\S]*?-->"; "")
+       | gsub("!\\[[^\\]]*\\]\\([^)]*\\)"; "")
+       | gsub("\\[[^\\]]*\\]\\((https://github\\.com/user-attachments/[^)]*|[^)]*\\.(png|jpe?g|gif|webp|heic)(\\?[^)]*)?)\\)"; ""; "i")
+       | gsub("</?(img|p|div|br|picture|source|a)\\b[^>]*>"; ""; "i")
+       | gsub("https://github\\.com/user-attachments/[^[:space:])]+|https?://[^[:space:])]+\\.(png|jpe?g|gif|webp|heic)(\\?[^[:space:])]*)?"; ""; "i")
+       | test("[^[:space:]]") | not) as $bare
     | ($ref | sub("#[0-9]+$"; "")) as $own
     | ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not) as $ext
     | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | gsub("`"; "") | sub("[[:space:]]+$"; "")
@@ -433,7 +441,7 @@ one() {
        blockers: $blockers, blocker_kinds: [$bobjs[] | {ref, kind: blocker_kind}], blocked_kind: ($bobjs | ticket_block_kind), nb: (.body | not_before), nbr: (.body | not_before_repo),
        nbm: ([$l[] | gsub("`[^`]*`"; "") | select(test("\\bnot before\\b"; "i"))] | length > 0),
        dwt: (section($l; "done when") | map(norm | select(length >= 12))),
-       done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
+       bare: $bare, done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($pb or ($dw and $nq == 0)), restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
        touches: $touches,
        ignored: ([.labels[].name | select(ascii_downcase as $n | $il | index($n))] | .[0] // null),

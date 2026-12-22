@@ -57,6 +57,9 @@ case "$path" in
   repos/o/r/issues/9) issue 9 $'## Done when
 - ok
 ' open "" '[]' '[]' ;;
+  repos/o/r/issues/250) issue 250 $'<!-- from the app -->\r\n![Screenshot](https://github.com/user-attachments/assets/ab-12)\r\n<img width="400" alt="x" src="https://github.com/user-attachments/assets/cd-34" />\r\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/251) issue 251 '' open "" '[]' '[]' ;;
+  repos/o/r/issues/252) issue 252 $'https://github.com/user-attachments/assets/ab-12\nThe total is wrong here.' open "" '[]' '[]' ;;
   repos/o/r/issues/10|repos/o/r/issues/11) issue "${path##*/}" $'## Done when
 - ok
 ' open "" '[]' '[]' ;;
@@ -101,8 +104,8 @@ Waits on the optivem-testing 1.1.10 release.
   repos/o/r/issues/60|repos/o/r/issues/61) issue "${path##*/}" $'## Why\nx\n\nTouches: scripts/dup.sh\n\n## Done when\n- the export retries three times\n' open "" '[]' '[]' ;;
   repos/o/r/issues/62) issue 62 $'## Why\nx\n\nTouches: scripts/dup.sh\n\n## Done when\n- something else entirely different\n' open "" '[]' '[]' ;;
   repos/o/r/issues/63) issue 63 $'## Done when\n- ok\n\nNot before that release.\n' open "" '[]' '[]' ;;
-  repos/o/r/issues/50) issue 50 $'## Why\nBlocks o/other#254, which waits on the 3.0 release.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
-  repos/o/r/issues/51) issue 51 $'## Why\no/other#254 waits until this ticket ships, and a release follows.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/150) issue 150 $'## Why\nBlocks o/other#254, which waits on the 3.0 release.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/151) issue 151 $'## Why\no/other#254 waits until this ticket ships, and a release follows.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/r/issues/52) issue 52 $'## Why\nEdit the READMEs in o/old#1 and o/live#2, and o/r#3.\n\nTouches: https://github.com/o/gone\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/old) echo '{"archived":true}' | jq -r "$filter" ;;
   repos/o/gone) echo '{"archived":true}' | jq -r "$filter" ;;
@@ -168,6 +171,10 @@ run 5 6
 ok "bold headings: #5 done_when, 1 open question, decisions" "$([ "$(field 1 '[.done_when,.open_questions,.decisions,.refined]|join("|")')" = 'true|1|true|false' ]; echo $?)"
 ok "bold headings: #6 **Touches**: line" "$([ "$(field 2 .touches)" = 'lib/ (one Go package)' ]; echo $?)"
 ok "bold headings: #6 refined, Steps checkbox not counted" "$([ "$(field 2 '[.done_when,.open_questions,.refined]|join("|")')" = 'true|0|true' ]; echo $?)"
+
+# bare (optivem/claude-skills#891): empty or only images; text beside an image is not bare.
+run 250 251 252 3
+ok "bare: images only and empty are bare, text beside an image is not (got $(jq -r .bare <<<"$out" | tr '\n' ' '))" "$([ "$(jq -r .bare <<<"$out" | tr -d '\r' | paste -sd, -)" = true,true,false,false ]; echo $?)"
 
 run 7 8 9 1
 ok "restuck: #7 stuck comment, never edited" "$([ "$(field 1 .restuck)" = true ]; echo $?)"

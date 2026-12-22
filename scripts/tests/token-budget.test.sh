@@ -41,6 +41,13 @@ run refine 230k 29 --subagent; ok "the same with one subagent (budget 88k): over
 run refine 10k 5 --subagents; ok "--subagents without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run refine 10k 5 --subagents x; ok "--subagents with a bad count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 
+# --bare <N> (optivem/claude-skills#891): N of the units are bare reports, at their own 4k allowance.
+run refine 80k 21 --bare 6 --subagent; ok "21 tickets, 6 bare: budget 15x2k + 6x4k + 30k = 84k, 80k within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~84k"*"within budget" ]]; echo $?)"
+run refine 170k 21 --subagents 1 --bare 6; ok "170k is over 2x of 84k ($out)" "$([ $rc -eq 1 ]; echo $?)"
+run refine 10k 5 --bare 6; ok "more bare than tickets: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run triage 10k 5 --bare 1; ok "--bare is refine only: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run refine 10k 5 --bare; ok "--bare without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+
 # tokenBudgets setting (optivem/claude-skills#548): a changed budget changes the verdict
 echo '{"tokenBudgets":{"triage":4000,"subagent":10000}}' > "$tmp/repo/.claude/optivem.json"
 run triage 8k 5;           ok "triage budget 4000: 8k for 5 is within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"within budget" ]]; echo $?)"

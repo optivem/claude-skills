@@ -387,6 +387,11 @@
           "minimum": 1,
           "description": "Per ticket in the triage set"
         },
+        "bare": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per bare report (only an image) refine handles"
+        },
         "refine": {
           "type": "integer",
           "minimum": 1,

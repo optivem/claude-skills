@@ -40,7 +40,7 @@
   "inbox": { "readyBuffer": 3 },
   "implement": { "maxRetries": 2, "maxTickets": 30 },
   "largeContextTokens": 120000,
-  "tokenBudgets": { "triage": 1000, "refine": 2000, "implement": 100000, "subagent": 30000 },
+  "tokenBudgets": { "triage": 1000, "refine": 2000, "implement": 100000, "subagent": 30000, "bare": 4000 },
   "largeChange": {
     "lines": 300,
     "files": 10
