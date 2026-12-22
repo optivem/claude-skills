@@ -19,14 +19,18 @@ old="$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-30
 export RECENT="$recent" OLD="$old"
 
 # gh api <path> --jq <filter>. o/home: healthy; o/a: sonar on, no sonar-findings.yml; o/b: pipeline-bug disabled;
-# o/c: last run failed; o/d: last run 30 days ago. Issues: only o/home has any (STUB_BUGS=1).
+# o/c: last run failed; o/d: last run 30 days ago; o/e: a green pull request run newer than a red push run; o/f: only
+# pull request runs (optivem/claude-skills#918). Issues: only o/home has any (STUB_BUGS=1).
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 path=""; jqf=""
 while [ $# -gt 0 ]; do case "$1" in api|--paginate) shift ;; -H) shift 2 ;; --jq) jqf="$2"; shift 2 ;; *) path="$1"; shift ;; esac; done
 echo "$path" >> "$STUB_DIR/calls.log"
 run() { printf '{"workflow_runs":[{"conclusion":"%s","created_at":"%s","html_url":"https://github.com/%s/actions/runs/1"}]}' "$1" "$2" "$3"; }
+pr() { printf '{"event":"%s","conclusion":"success","created_at":"%s","html_url":"https://github.com/o/e/actions/runs/2"}' "$1" "$RECENT"; }
 case "$path" in
+  repos/o/e/actions/workflows/*/runs*) j="{\"workflow_runs\":[$(pr pull_request),$(pr pull_request_target),{\"event\":\"push\",\"conclusion\":\"failure\",\"created_at\":\"$RECENT\",\"html_url\":\"https://github.com/o/e/actions/runs/1\"}]}" ;;
+  repos/o/f/actions/workflows/*/runs*) j="{\"workflow_runs\":[$(pr pull_request),$(pr pull_request_target)]}" ;;
   repos/o/a/actions/workflows/sonar-findings.yml) echo '{"message":"Not Found"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   repos/o/b/actions/workflows/pipeline-bug.yml) j='{"state":"disabled_manually"}' ;;
   repos/*/actions/workflows/*/runs*)
@@ -48,7 +52,7 @@ chmod +x "$tmp/bin/gh" "$tmp/bin/claude"
 
 # A workspace: o/home holds scope.json; o/a has sonar.enabled on.
 ws="$tmp/ws"; mkdir -p "$ws"
-for r in home a b c d; do git -C "$ws" init -q "$r"; git -C "$ws/$r" remote add origin "https://github.com/o/$r.git"; done
+for r in home a b c d e f; do git -C "$ws" init -q "$r"; git -C "$ws/$r" remote add origin "https://github.com/o/$r.git"; done
 mkdir -p "$ws/a/.claude"; printf '{"sonar": {"enabled": true}}\n' > "$ws/a/.claude/optivem.json"
 printf '{"repos": ["home"]}\n' > "$ws/home/scope.json"
 
@@ -80,6 +84,15 @@ lacks "nothing"
 # --max-age-days widens the window: o/d is no longer stale.
 out="$(bash "$scripts/pipeline-watch.sh" -C "$ws/home" --max-age-days 60 2>&1)"
 has "ok${tab}o/d${tab}pipeline-bug.yml"
+
+# A pull request run says nothing about the trunk (optivem/claude-skills#918): a green one newer than a red push run
+# does not hide it, and only pull request runs is unknown, never green.
+printf '{"repos": ["home", "e", "f"]}\n' > "$ws/home/scope.json"
+out="$(bash "$scripts/pipeline-watch.sh" -C "$ws/home" 2>&1)"; rc=$?
+ok "$([ "$rc" -eq 3 ]; echo $?)" "pull request runs: exit 3 (got $rc)"
+has "fail${tab}o/e${tab}pipeline-bug.yml${tab}last run failure (https://github.com/o/e/actions/runs/1); fix:"
+has "fail${tab}o/f${tab}pipeline-bug.yml${tab}state unknown: its last 2 completed runs are all pull request runs"
+lacks "ok${tab}o/e"; lacks "ok${tab}o/f"
 
 # A scope.json repo with no clone is a failure, never left out silently.
 printf '{"repos": ["home", "gone"]}\n' > "$ws/home/scope.json"

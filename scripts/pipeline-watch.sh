@@ -64,12 +64,17 @@ watcher() {
   if [ "$state" != active ]; then
     fail "$r" "$wf" "not enabled ($state); fix: gh workflow enable $wf -R $r"; return
   fi
-  if ! runs="$(gh api "repos/$r/actions/workflows/$wf/runs?status=completed&exclude_pull_requests=true&per_page=1" \
-      --jq '.workflow_runs[0] // empty | "\(.conclusion)\t\(.created_at)\t\(.html_url)"' 2>&1)"; then
+  # GitHub has no filter for "not a pull request run" (exclude_pull_requests only empties each run's pull_requests
+  # list), and a green pull request run must not hide a red trunk run (optivem/claude-skills#918).
+  if ! runs="$(gh api "repos/$r/actions/workflows/$wf/runs?status=completed&exclude_pull_requests=true&per_page=100" \
+      --jq '.workflow_runs as $all | ([$all[] | select((.event // "") | startswith("pull_request") | not)][0]) as $run
+             | if $run then $run | "\(.conclusion)\t\(.created_at)\t\(.html_url)"
+               elif ($all | length) > 0 then "only-pr\t\($all | length)" else empty end' 2>&1)"; then
     fail "$r" "$wf" "unreadable runs: $(tr -d '\r' <<<"$runs" | tail -n1); fix: check gh auth status and the repo's Actions access"; return
   fi
   IFS=$'\t' read -r con at url <<<"$(tr -d '\r' <<<"$runs")"
-  if [ -z "$con" ]; then fail "$r" "$wf" "no completed run yet; fix: gh workflow run $wf -R $r, then check it passes"
+  if [ "$con" = only-pr ]; then fail "$r" "$wf" "state unknown: its last $at completed runs are all pull request runs; fix: gh workflow run $wf -R $r, then check it passes"
+  elif [ -z "$con" ]; then fail "$r" "$wf" "no completed run yet; fix: gh workflow run $wf -R $r, then check it passes"
   elif [ "$con" != success ] && [ "$con" != skipped ]; then fail "$r" "$wf" "last run $con ($url); fix: read that run's log and repair the workflow"
   elif [[ "$at" < "$cutoff" ]]; then fail "$r" "$wf" "stale: last run $at, over $max_days days ago ($url); fix: check its triggers, then gh workflow run $wf -R $r"
   else printf 'ok\t%s\t%s\n' "$r" "$wf"; fi
