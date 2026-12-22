@@ -72,9 +72,9 @@ case "$path" in
     esac; issue "$n" "$dw$b" open "" '[]' '[]' ;;
   repos/o/r/issues/251) issue 251 '' open "" '[]' '[]' ;;
   repos/o/r/issues/252) issue 252 $'https://github.com/user-attachments/assets/ab-12\nThe total is wrong here.' open "" '[]' '[]' ;;
-  repos/o/r/issues/260) echo '{"number":260,"title":"T260","state":"open","comments":1,"body":"## Done when\n- ok\n","assignees":[],"labels":[],"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER"}' ;;
-  repos/o/r/issues/260/comments) jq -nc '[{author_association:"OWNER",user:{login:"me"},created_at:"2026-01-02T00:00:00Z",body:("x" * 200000)}]' | jq -c "$filter" ;;
-  repos/o/r/issues/261) echo '{"number":261,"title":"T261","state":"open","comments":0,"body":"x","assignees":[],"labels":"broken","created_at":"2026-01-01T00:00:00Z"}' ;;
+  repos/o/r/issues/280) echo '{"number":280,"title":"T280","state":"open","comments":1,"body":"## Done when\n- ok\n","assignees":[],"labels":[],"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER"}' ;;
+  repos/o/r/issues/280/comments) jq -nc '[{author_association:"OWNER",user:{login:"me"},created_at:"2026-01-02T00:00:00Z",body:("x" * 200000)}]' | jq -c "$filter" ;;
+  repos/o/r/issues/281) echo '{"number":281,"title":"T281","state":"open","comments":0,"body":"x","assignees":[],"labels":"broken","created_at":"2026-01-01T00:00:00Z"}' ;;
   repos/o/r/issues/10|repos/o/r/issues/11) issue "${path##*/}" $'## Done when
 - ok
 ' open "" '[]' '[]' ;;
@@ -457,9 +457,9 @@ ok "--blockers: at most 4 tickets at once (peak $peak)" "$([ "$rc" -eq 0 ] && [ 
 
 # Long comments and a ticket that can't be read (optivem/claude-skills#892): nothing unbounded goes on a command line
 # (200 KB passes Linux's per-argument limit too), and no ticket ever vanishes.
-run o/r#260 o/r#261 o/r#3
-ok "200 KB of comments: the ticket still has its line (rc $rc: $(head -c 300 "$tmp/err"))" "$([ "$(jq -r 'select(.ref == "o/r#260") | .refined' <<<"$out" | tr -d '\r')" = true ]; echo $?)"
-ok "a ticket that can't be read: an error line, exit 1, the others still read" "$([ "$rc" -eq 1 ] && [ "$(jq -r 'select(.ref == "o/r#261") | has("error")' <<<"$out" | tr -d '\r')" = true ] && [ "$(wc -l <<<"$out")" -eq 3 ]; echo $?)"
+run o/r#280 o/r#281 o/r#3
+ok "200 KB of comments: the ticket still has its line (rc $rc: $(head -c 300 "$tmp/err"))" "$([ "$(jq -r 'select(.ref == "o/r#280") | .refined' <<<"$out" | tr -d '\r')" = true ]; echo $?)"
+ok "a ticket that can't be read: an error line, exit 1, the others still read" "$([ "$rc" -eq 1 ] && [ "$(jq -r 'select(.ref == "o/r#281") | has("error")' <<<"$out" | tr -d '\r')" = true ] && [ "$(wc -l <<<"$out")" -eq 3 ]; echo $?)"
 printf '#!/usr/bin/env bash\nprintf "%%200000s\\n" end\n' > "$tmp/bin/stub-sync-long.sh"
 mkdir -p "$tmp/long"; git -C "$tmp/long" init -q
 OPTIVEM_SYNC_SH="$tmp/bin/stub-sync-long.sh" bash "$scripts/prework.sh" --start "$tmp/long.res" --no-lists "$tmp/long" >/dev/null 2>"$tmp/err"
