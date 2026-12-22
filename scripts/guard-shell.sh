@@ -295,7 +295,7 @@ check() {
             block "deleting an issue (a \`gh api graphql\` \`deleteIssue\` mutation) is blocked, with no override: a deleted issue loses its history, comments and links. Close it instead: \`bash \"<plugin>/scripts/close.sh\" <ref> <comment-file> --reason not_planned\` (or \`duplicate\`, or \`completed\`) with an evidence comment."
           fi
           if printf '%s' "${w[$j]}" | grep -Eq '/contents([/?"'"'"']|$)'; then
-            block "\`gh api\` on a /contents/ path is blocked. Clone the repo locally (gh repo clone into a temp dir, with the user's permission), read the files there, then delete the clone."
+            block "\`gh api\` on a /contents/ path is blocked. Read the file from a synced clone of the repo (\`git -C <clone> show origin/<branch>:<path>\`) or from a release asset (\`gh release download\`); with no clone, clone the repo locally (gh repo clone into a temp dir, with the user's permission), read the files there, then delete the clone."
           fi
         done
         ;;

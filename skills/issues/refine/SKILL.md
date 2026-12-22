@@ -66,6 +66,8 @@ Before step 6 nothing is written except each answer's `## Decisions` line, an ap
 
 **A blocker that ships in a release** (optivem/claude-skills#920): closing the blocker does not publish it. When a candidate is blocked by a ticket whose work reaches the candidate only through a released binary or package (a CLI command, a plugin, a library version), step 6 writes `Not before: <owner/repo> <version>` on the candidate, beside the blocked-by link: the version that will hold the change when the blocker or its repo names one, else the patch after that repo's latest release (`bash "$S/not-before.sh" <owner/repo> 0.0.0` prints it as `latest <version>`). `close.sh --ready-dependents` then leaves the candidate waiting until that version is out. A blocker in the candidate's own tree (same repo, no release between them) gets no line.
 
+**A check that reads a repo file** (optivem/claude-skills#922): a Done when is never written as a `gh api .../contents/...` call: the plugin's own guard refuses it, so the ticket could not be verified as written. Write it against a synced clone (`git -C <clone> show origin/<branch>:<path>`) or a release asset (`gh release download`); a Done when already written that way is rewritten in step 6.
+
 ## Pre-flight (per candidate)
 
 **Read code narrowly** (optivem/claude-skills#891): `grep -n` or `grep -l`, then only the line range needed, never a whole large file or a whole doc. Two kinds of ticket get less than the full pre-flight:

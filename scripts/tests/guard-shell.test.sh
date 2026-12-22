@@ -97,6 +97,12 @@ if [[ "$msg" == *"subagent may not use OPTIVEM_ALLOW_RAW_GIT=1"* ]]; then pass=$
 
 # gh api /contents/ stays blocked, quoted or not, with or without the override.
 expect block 'gh api repos/o/r/contents/README.md'
+# optivem/claude-skills#922: the refusal names what to use instead.
+msg="$(printf '{"tool_name":"Bash","tool_input":{"command":"gh api repos/o/r/contents/README.md"}}' | bash "$hook" 2>&1)"
+case "$msg" in
+  *'show origin/<branch>:<path>'*'release asset'*) pass=$((pass + 1)) ;;
+  *) fail=$((fail + 1)); echo "FAIL: the contents refusal names no alternative: $msg" ;;
+esac
 expect block 'gh api "repos/o/r/contents/README.md"'
 expect block 'OPTIVEM_ALLOW_RAW_GIT=1 gh api repos/o/r/contents/x'
 expect allow 'gh api repos/o/r/issues/1'

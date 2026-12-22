@@ -93,6 +93,8 @@ Settings (docs/settings.md) for the target repo once it is picked: `bash "$S/con
      - [ ] <question> — Recommended: <answer>, because <why>
      ```
 
+     A Done when that reads a repo file is never a `gh api .../contents/...` call, which the plugin's guard refuses (optivem/claude-skills#922): write it against a synced clone (`git -C <clone> show origin/<branch>:<path>`) or a release asset (`gh release download`).
+
      Drop **Evidence** when there is no run or log, **Steps** when the work is one obvious change, **Open questions** when there are none (any type may carry them). Add a `Source:` line when the content came from somewhere (a plan, a run, a conversation link).
    - **References**: inside an issue, a bare `#N` means that repo's issue N. Always write other repos' issues as `owner/repo#N` (e.g. `my-org/api#12`).
    - **Blocked by**: if the user names a dependency ("after X", "needs X first", "waits on X"), or this is a follow-up handed off from `/optivem:implement`, record the blocking issue as `owner/repo#N`. It becomes a native "blocked by" link in Phase 4, not just prose. A wait on a release ("in 2.3.0", "after the next release") is either a blocked-by link to the ticket that tracks that release or, with no such ticket, a `Not before: <version>` line in the body (the next version when the user names none; `Not before: <owner/repo> <version>` when it is another repo's release, e.g. a gh-optivem version for a shop ticket, optivem/claude-skills#595), never prose only: `implement` pre-flight skips the ticket until that version is released.
