@@ -27,15 +27,30 @@
 #     (default 30) of the recorded tokens; the caller creates the ticket only on the user's yes
 #   workers: steps worker and inline; reviews: step review; pre-work: every other step with a count and the subagent
 #   steps. Tickets: --tickets, else the tickets the log's worker, inline and review steps name.
-#   Exit codes: 0 nothing to offer, 1 a ticket to offer, 2 bad arguments, a bad setting or no log.
+#   Exit codes: 0 nothing to offer, 1 a ticket to offer, 2 bad arguments, a bad setting, or a log that is
+#   missing, unreadable or malformed (its line is named; --run-tokens too, except that it exits 1 on a missing log).
 # Without --split or --run-tokens, prints one plain-terms line ending in `within budget`, `over budget` (up to 2x) or `OVER 2x: file a plugin gap`.
 # Exit codes: 0 within 2x, 1 over 2x (the caller proposes or files a plugin-gap ticket), 2 bad arguments.
 set -euo pipefail
 usage() { sed -n '3,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+# The rows of a run log, CR and blank lines dropped, in the format run-log.sh writes: <epoch> TAB start|end TAB <ticket>
+# TAB <step> TAB <result> TAB <tokens or empty>[ TAB <agent id>]. An unreadable log or any other row: exit 2, never skipped.
+rows() {
+  local raw
+  raw="$(tr -d '\r' < "$1")" || { echo "optivem: could not read the run log $1" >&2; exit 2; }
+  RUN_LOG_FILE="$1" awk -F'\t' '
+    /^[ \t]*$/ { next }
+    (NF != 6 && NF != 7) || $1 !~ /^[0-9]+$/ || ($2 != "start" && $2 != "end") || $6 !~ /^[0-9]*$/ {
+      print "optivem: " ENVIRON["RUN_LOG_FILE"] " line " NR " is not a run-log row (run-log.sh format: <epoch> TAB start|end TAB <ticket> TAB <step> TAB <result> TAB <tokens>[ TAB <agent id>]); fix or remove it: " substr($0, 1, 120) > "/dev/stderr"
+      exit 2
+    }
+    { print }' <<<"$raw" || exit 2
+}
 if [ "${1:-}" = --run-tokens ]; then
   [ $# -eq 2 ] || usage
   [ -f "$2" ] || { echo "optivem: no run log at $2" >&2; exit 1; }
-  awk -F'\t' '$2 == "end" && $6 ~ /^[0-9]+$/ { tot[$7 != "" ? $7 : "line " NR] = $6 } END { for (id in tot) t += tot[id]; print t + 0 }' "$2"; exit 0
+  log="$(rows "$2")" || exit 2
+  awk -F'\t' '$2 == "end" && $6 ~ /^[0-9]+$/ { tot[$7 != "" ? $7 : "line " NR] = $6 } END { for (id in tot) t += tot[id]; print t + 0 }' <<<"$log"; exit 0
 fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 setting() {  # a whole-number setting, read in the current repo
@@ -46,10 +61,11 @@ setting() {  # a whole-number setting, read in the current repo
 if [ "${1:-}" = --split ]; then
   [ $# -eq 2 ] || { [ $# -eq 4 ] && [ "$3" = --tickets ] && [[ "$4" =~ ^[1-9][0-9]*$ ]]; } || usage
   [ -f "$2" ] || { echo "optivem: no run log at $2" >&2; exit 2; }
+  log="$(rows "$2")" || exit 2
   per="$(setting tokenBudgets.implement)"; limit="$(setting reviewSharePercent)"
   [ "$per" -ge 1 ] || { echo "optivem: the tokenBudgets.implement setting must be 1 or more" >&2; exit 2; }
   [ "$limit" -le 100 ] || { echo "optivem: the reviewSharePercent setting '$limit' is over 100" >&2; exit 2; }
-  tr -d '\r' < "$2" | awk -F'\t' -v per="$per" -v limit="$limit" -v tickets="${4:-0}" '
+  awk -F'\t' -v per="$per" -v limit="$limit" -v tickets="${4:-0}" '
     function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t + 0 }
     function pct(t) { return sprintf("%.0f%%", t * 100 / sum) }
     function part(c, label) { return label " " k(t[c]) " (" pct(t[c]) ", " n[c] + 0 " agent" (n[c] == 1 ? "" : "s") ")" }
@@ -99,9 +115,10 @@ if [ "${1:-}" = --split ]; then
         used[b] = 1; cause = cause (j == 1 ? "; the most tokens: " : ", ") name[b] " " k(tot[b])
       }
       print "Main causes: " cause
-      print "Offer: a ticket to investigate the token usage, \"Token usage: implement run " (over ? "at " ratio " its budget" : "within budget") (high ? ", reviews " pct(t["r"]) " of it" : "") "\", with these figures (created only on your yes)"
+      fit = !tickets ? "with no ticket to budget against" : over ? "at " ratio " its budget" : miss ? "within budget on the recorded figures only" : "within budget"
+      print "Offer: a ticket to investigate the token usage, \"Token usage: implement run " fit (high ? ", reviews " pct(t["r"]) " of " (miss ? "the recorded tokens" : "it") : "") "\", with these figures (created only on your yes)"
       exit 1
-    }'
+    }' <<<"$log"
   exit $?
 fi
 [ $# -ge 3 ] || usage

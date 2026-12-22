@@ -97,4 +97,34 @@ has "no figure at all: the step is named" "No figure for 1 step: worker o/r#1"
 run --split "$tmp/none.tsv"; ok "--split with no log: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run --split "$s" --tickets 0; ok "--split --tickets 0: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 
+# A malformed row stops both readers with the file and line (review of optivem/claude-skills#924); start rows, rows
+# without the agent id, blank lines and CRLF endings stay accepted.
+err() { bash "$scripts/token-budget.sh" "$@" 2>&1 >/dev/null; }
+good="$(printf '1\tstart\to/r#1\tworker\t\t\n2\tend\to/r#1\tworker\tdone\t100')"
+printf '%s\n\n%s\r\n' "$good" "$(printf '3\tend\to/r#1\tgate\tpass\t')" > "$s"
+run --split "$s"; ok "start, id-less, blank and CRLF rows: exit 0" "$rc"
+has "they are read as before" "Token verdict: within budget"
+run --run-tokens "$s"; ok "--run-tokens reads them too ($out)" "$([ $rc -eq 0 ] && [ "$out" = 100 ]; echo $?)"
+bad() {  # <name> <row>: the row as line 3 of a good log
+  printf '%s\n%s\n' "$good" "$2" > "$s"
+  for m in --split --run-tokens; do
+    run "$m" "$s"; ok "$m, $1: exit 2, nothing on stdout ($rc, $out)" "$([ $rc -eq 2 ] && [ -z "$out" ]; echo $?)"
+    ok "$m, $1: names the file and line" "$(grep -qF "$s line 3" <<<"$(err "$m" "$s")"; echo $?)"
+  done
+}
+bad "a space-separated row" "3 end o/r#1 worker done 999999999"
+bad "a token count that is no number" "$(printf '3\tend\to/r#1\tworker\tdone\t12k')"
+bad "an unknown event" "$(printf '3\tstop\to/r#1\tworker\tdone\t12')"
+bad "a time that is no number" "$(printf 'x\tend\to/r#1\tworker\tdone\t12')"
+printf '%s\n' "$good" > "$s"; chmod 000 "$s"
+if [ -r "$s" ]; then echo "SKIP: an unreadable log (this platform or user can read a chmod 000 file)"
+else
+  run --split "$s"; ok "an unreadable log: --split exits 2, never 1" "$([ $rc -eq 2 ]; echo $?)"
+  run --run-tokens "$s"; ok "an unreadable log: --run-tokens exits 2" "$([ $rc -eq 2 ]; echo $?)"
+fi
+chmod 600 "$s"
+{ line o/r#1 worker 59000 w1; line o/r#1 review 41000 r1; line o/r#2 worker "" w2; } > "$s"
+run --split "$s"; ok "missing figures and high reviews: exit 1" "$([ $rc -eq 1 ]; echo $?)"
+has "the offer's title claims only the recorded figures" 'Offer: a ticket to investigate the token usage, "Token usage: implement run within budget on the recorded figures only, reviews 41% of the recorded tokens", with these figures (created only on your yes)'
+
 printf 'token-budget.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

@@ -190,6 +190,7 @@ function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
   if (st[n] == "queued" || st[n] == "running") left++
   if (st[n] == "running") { running++; if (est > maxrun) maxrun = est; if (el[n] != "" && el[n] > est) late = 1 }
   if ($9 ~ /^[0-9]+$/) toks += $9
+  else if (st[n] == "done" || st[n] == "committed" || st[n] == "rerun") nofig++   # finished, its own figure missing
   if (st[n] != "done" && st[n] != "committed" && st[n] != "rerun") notdone[lane[n]] = 1
   cnt[lane[n]]++
 }
@@ -331,7 +332,7 @@ END {
     exit 0
   }
   fyi = "FYI: " k(toks) " tokens so far"
-  if (dn < done) fyi = fyi ", no average per ticket: " done - dn " of " done " finished ticket(s) have no figure"
+  if (nofig > 0) fyi = fyi ", no average per ticket: " nofig " of " done " finished ticket(s) have no figure"
   else if (dn > 0) fyi = fyi ", ~" k(int(dtok / dn)) " per ticket"
   if (budget != "") fyi = fyi " (budget ~" k(budget) ")"
   fyi = fyi "."
