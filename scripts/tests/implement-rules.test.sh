@@ -47,7 +47,7 @@ has "create names refine for the design" "for its design*" "$src/skills/issues/c
 # optivem/claude-skills#937: create discusses a transcript before it files tickets.
 create="$src/skills/issues/create/SKILL.md"
 has "create: a transcript is discussed first" "## Transcript: discussion first" "$create"
-has "create: list, deferred and unattended runs skip the discussion" "A plain list, \`--defer-questions\` and \`--unattended\` skip this section" "$create"
+has "create: list, deferred and unattended runs skip the discussion" "A plain list, \`--defer-questions\`, a prompt that says it is called from \`/optivem:implement\` or \`/optivem:refine\`, and \`--unattended\` skip this section" "$create"
 has "create: a loosely described transcript" "take the newest file that matches it" "$create"
 has "create: garbled speech is read aloud and asked" "**Garbled speech-to-text**: say how you read an unclear passage" "$create"
 has "create: a built or ticketed point gets no new ticket" "is reported as such with its evidence, and gets no new ticket" "$create"

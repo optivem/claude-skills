@@ -38,7 +38,7 @@ For a list, or a transcript (a meeting, a voice note, a conversation) after its 
 
 ## Transcript: discussion first
 
-Speech is unfinished thinking, so in an interactive session a transcript is discussed before any ticket exists (a default, no flag; optivem/claude-skills#937). A plain list, `--defer-questions` and `--unattended` skip this section and go straight to [Batch mode](#batch-mode).
+Speech is unfinished thinking, so in an interactive session a transcript is discussed before any ticket exists (a default, no flag; optivem/claude-skills#937). A plain list, `--defer-questions`, a prompt that says it is called from `/optivem:implement` or `/optivem:refine`, and `--unattended` skip this section and go straight to [Batch mode](#batch-mode).
 
 1. **Find it**: pasted text, a path, or a loose description ("the Otter transcript in Downloads"): take the newest file that matches it (Downloads is `$HOME/Downloads`), and unpack a zip into a new, empty scratch folder, never beside the original. Name the file used and its date in chat. No match: stop and say where you looked, never take an unrelated file.
 2. **Split** it into points, in the speaker's order; drop chit-chat, and merge a point made twice (the later wording wins). **Garbled speech-to-text**: say how you read an unclear passage (*"heard: '<text>'; read as: <meaning>"*). When another reading would change a ticket, ask it in step 5; never guess silently.
