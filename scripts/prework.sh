@@ -80,7 +80,8 @@
 #    line or body names as `owner/repo#N` or a github.com URL, at most 10, and which of them are archived: work outside the
 #    ticket's repo, so an unattended run treats it per prework.md)
 #    "duplicate_of":null|"owner/repo#M" (optivem/claude-skills#877: another ticket in the same call with the same `Touches:` line
-#    and a Done-when line in common: probably the same work; work it in its twin's lane and close both on one commit)
+#    and a Done-when line in common: probably the same work; work it in its twin's lane and close both on one commit;
+#    never between sub-issues of the same parent, which share one template on purpose, optivem/claude-skills#921)
 #    "stale_claim":null|"<run ref>" (optivem/claude-skills#703: an assigned ticket whose newest own-people `In run <ref>`
 #    claim comment names a run that `run-ticket.sh alive` reports closed or dead: nothing holds it, so unassign it and work
 #    it like any ready ticket; null when unassigned, no claim comment, or the run is live; an assignment with no run claim
@@ -475,7 +476,7 @@ one() {
        outside: (($pb | not) and ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not)),
        blockers: $blockers, blocker_kinds: [$bobjs[] | {ref, kind: blocker_kind}], blocked_kind: ($bobjs | ticket_block_kind), nb: (.body | not_before), nbr: (.body | not_before_repo),
        nbm: ([$l[] | gsub("`[^`]*`"; "") | select(test("\\bnot before\\b"; "i"))] | length > 0),
-       dwt: (section($l; "done when") | map(norm | select(length >= 12))),
+       dwt: (section($l; "done when") | map(norm | select(length >= 12))), par: (.parent_issue_url // null),
        bare: $bare, done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($pb or ($dw and $nq == 0 and $design != "draft")), design: $design, restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
        touches: $touches,
@@ -563,9 +564,9 @@ if $blockers_only; then printf '%s' "$all" | jq -c .; exit "$rc_all"; fi
 # duplicate_of (optivem/claude-skills#877): the first other ticket of this call with the same Touches line and a Done-when line in common.
 printf '%s' "$all" | jq -c -s '. as $t | [range(0; length) as $i | $t[$i]
   | if has("error") then . else . as $x | ($x.dwt // []) as $xd | (($x.touches // "") | ascii_downcase | gsub("[[:space:]]+"; " ")) as $tc
-    | del(.dwt)
+    | del(.dwt, .par)
     | .duplicate_of = (if $tc == "" then null else
         ([$t | to_entries[] | select(.key != $i) | .value
-          | select((has("error") | not) and ((.touches // "") | ascii_downcase | gsub("[[:space:]]+"; " ")) == $tc
+          | select((has("error") | not) and ($x.par == null or .par != $x.par) and ((.touches // "") | ascii_downcase | gsub("[[:space:]]+"; " ")) == $tc
                    and any((.dwt // [])[]; . as $d | $xd | any(. == $d))) | .ref] | .[0]) end) end] | .[]'
 exit "$rc_all"

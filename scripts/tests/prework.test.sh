@@ -117,6 +117,8 @@ Waits on the optivem-testing 1.1.10 release.
 ' open Feature '[]' '[]' ;;
   repos/o/r/issues/24) issue 24 $'## Why\nThe pre-work checks skip tickets that are blocked by an open issue, waiting on a `Not before` release, or whose clone another session is editing.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/r/issues/60|repos/o/r/issues/61) issue "${path##*/}" $'## Why\nx\n\nTouches: scripts/dup.sh\n\n## Done when\n- the export retries three times\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/9[3-5]) n="${path##*/}"; p=https://api.github.com/repos/o/r/issues/900; [ "$n" != 95 ] || p=https://api.github.com/repos/o/r/issues/901
+    issue "$n" $'## Why\nx\n\nTouches: scripts/port.sh\n\n## Done when\n- the script is ported to the new command\n' open "" '[]' '[]' | jq -c --arg p "$p" '. + {parent_issue_url: $p}' ;;
   repos/o/r/issues/62) issue 62 $'## Why\nx\n\nTouches: scripts/dup.sh\n\n## Done when\n- something else entirely different\n' open "" '[]' '[]' ;;
   repos/o/r/issues/63) issue 63 $'## Done when\n- ok\n\nNot before that release.\n' open "" '[]' '[]' ;;
   repos/o/r/issues/50) issue 50 $'## Why\nBlocks o/other#254, which waits on the 3.0 release.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
@@ -440,6 +442,12 @@ run o/r#60 o/r#61 o/r#62
 ok "#60 names its twin #61 as duplicate_of" "$([ "$(field 1 '.duplicate_of')" = o/r#61 ]; echo $?)"
 ok "#61 names #60" "$([ "$(field 2 '.duplicate_of')" = o/r#60 ]; echo $?)"
 ok "#62 same Touches but another Done when: not a duplicate" "$([ "$(field 3 '.duplicate_of')" = null ]; echo $?)"
+# Sub-issues of one epic share their template: never duplicates of each other (optivem/claude-skills#921).
+run o/r#93 o/r#94
+ok "siblings of one parent: duplicate_of null" "$([ "$(field 1 '.duplicate_of')|$(field 2 '.duplicate_of')" = 'null|null' ]; echo $?)"
+ok "internal par field not printed" "$([ "$(field 1 'has("par")')" = false ]; echo $?)"
+run o/r#93 o/r#95
+ok "the same body under different parents is still a duplicate" "$([ "$(field 1 '.duplicate_of')" = o/r#95 ]; echo $?)"
 ok "internal dwt field not printed" "$([ "$(field 1 'has("dwt")')" = false ]; echo $?)"
 run o/r#60
 ok "a lone ticket: duplicate_of null" "$([ "$(field 1 '.duplicate_of')" = null ]; echo $?)"
