@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/gh-optivem.sh (optivem/claude-skills#896): the minimum version check, and the sync of one clone
-# (syncCommand or gh optivem sync, the push hold, one line, the command's own exit code). gh is a stub, no network.
+# (syncCommand or gh optivem sync, the push hold, one line, the command's own exit code), and the commit command
+# (optivem/claude-skills#897). gh is a stub, no network.
 # Run: bash scripts/tests/gh-optivem.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -55,6 +56,26 @@ STUB_GHO_VERSION=v1.0.0 run sync-check "$tmp/w"; check "sync-check: too old is e
 run sync "$tmp/home"; check "not a clone: exit 1" '[ "$rc" -eq 1 ] && [[ "$err" == *"not in a git repo"* ]]'
 run; check "no mode: exit 2" '[ "$rc" -eq 2 ]'
 run sync a b; check "two clones: exit 2" '[ "$rc" -eq 2 ]'
+
+# commit-cmd (optivem/claude-skills#897)
+top="$(git -C "$tmp/w" rev-parse --show-toplevel)"; ws="$top/.git/optivem-workspace"
+run commit-cmd "$tmp/w/sub"
+check "commit-cmd: gh optivem commit for this clone, --yes, absolute paths" '[ "$rc" -eq 0 ] && [ "$out" = "gh optivem commit --yes --repo $top --workspace=$ws" ]'
+check "commit-cmd: the workspace file names this clone alone" '[ "$(jq -r ".folders[].path" "$ws/clone.code-workspace" | tr -d "\r")" = "$top" ] && [ "$(ls "$ws")" = clone.code-workspace ]'
+run commit-cmd --no-push --files-only "$tmp/w"
+check "commit-cmd: the flags" '[ "$out" = "gh optivem commit --yes --no-push --files-only --repo $top --workspace=$ws" ]'
+settings '{"commitCommand": "my commit"}'
+STUB_GHO_VERSION=none run commit-cmd --no-push "$tmp/w"
+check "commit-cmd: a set commitCommand wins, no gh-optivem needed" '[ "$rc" -eq 0 ] && [ "$out" = "my commit --yes --no-push --repo $top" ]'
+run commit-cmd --default "$tmp/w"; check "commit-cmd --default: gh optivem commit all the same" '[[ "$out" == "gh optivem commit --yes --repo "* ]]'
+rm -rf "$tmp/w/.claude"
+STUB_GHO_VERSION=v1.15.1 run commit-cmd "$tmp/w"
+check "commit-cmd: too old is exit 1, nothing printed to run" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"gh extension upgrade optivem"* ]]'
+git init -q "$tmp/my repo"; run commit-cmd "$tmp/my repo"; rm -f "$tmp/log"; eval "$out --paths f m"
+check "commit-cmd: a path with a space survives the shell" 'grep -qx -- ".*/my repo" "$tmp/log" && grep -qx -- "--workspace=.*/my repo/.git/optivem-workspace" "$tmp/log"'
+git -C "$tmp/w" worktree add -q "$tmp/wt" 2>/dev/null; run commit-cmd "$tmp/wt"
+check "commit-cmd: a linked worktree is refused with what to run there" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"linked worktree"*"gh optivem commit --yes --all"* ]]'
+run commit-cmd --push "$tmp/w"; check "commit-cmd: an unknown flag is exit 2" '[ "$rc" -eq 2 ]'
 
 echo "gh-optivem: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

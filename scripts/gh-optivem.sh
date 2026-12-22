@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The plugin's one door to gh-optivem (`gh optivem`): the minimum version it needs, and the sync of one clone.
+# The plugin's one door to gh-optivem (`gh optivem`): the minimum version it needs, the sync of one clone and the command
+# that commits in one.
 #
 # Usage: gh-optivem.sh check
 #          Prints `gh-optivem <version> (<minimum> or newer is needed)`, exit 0; exit 1 with the fix (the install or upgrade
@@ -15,6 +16,14 @@
 #        gh-optivem.sh sync-check [<clone>]
 #          Whether `sync` can run there once no hold is set (the settings are readable, and gh-optivem is new enough when it
 #          is the one to run), without running it: exit 0, or 1 with the reason on stderr.
+#        gh-optivem.sh commit-cmd [--default] [--no-push] [--files-only] [<clone>]
+#          Prints the command that commits in the clone, to run with `--paths "<files>"` (or `--all`: every tracked change)
+#          and the message behind it: the `commitCommand` setting or, when it is null or with --default, `gh optivem commit`;
+#          with `--yes` (it runs with no terminal), the flags given here and `--repo <the clone's absolute path>`
+#          (optivem/claude-skills#242). `gh optivem commit --repo` only takes a clone that a *.code-workspace file names, so
+#          the command also carries `--workspace=<dir>`: a file naming this clone alone, kept in its git dir, so a clone in
+#          no workspace works too, from any directory. Exit 1 when gh-optivem is needed and `check` fails, or for a
+#          linked worktree, which `--repo` does not take.
 #
 # Exit codes besides those: 1 not a git clone or the settings can't be read, 2 bad arguments.
 set -uo pipefail
@@ -22,7 +31,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The oldest gh-optivem that has every command and flag the plugin calls: raise it with the first call that needs more.
 MIN_VERSION=1.15.2
 
-usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 check() {
   local out ver
@@ -70,10 +79,39 @@ sync() {
   return "$rc"
 }
 
+commit_cmd() {
+  local default=false flags="" custom="" gd wd f want
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --default) default=true; shift ;;
+      --no-push|--files-only) flags+=" $1"; shift ;;
+      -*) usage ;;
+      *) break ;;
+    esac
+  done
+  [ $# -le 1 ] || usage
+  top="$(git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: '${1:-.}' is not in a git repo" >&2; return 1; }
+  $default || custom="$(bash "$here/config.sh" --get commitCommand "$top")" || { echo "optivem: can't read the plugin settings of $top" >&2; return 1; }
+  if [ -n "$custom" ]; then printf '%s --yes%s --repo %q\n' "$custom" "$flags" "$top"; return; fi
+  check >/dev/null || return 1
+  if [ ! -d "$top/.git" ]; then
+    echo "optivem: $top is a linked worktree or a submodule, which gh optivem commit --repo does not take; commit inside it with: gh optivem commit --yes --all \"<message>\"" >&2
+    return 1
+  fi
+  gd="$(cd "$top/.git" && { pwd -W 2>/dev/null || pwd; })" || return 1
+  wd="$gd/optivem-workspace"; f="$wd/clone.code-workspace"
+  want="$(jq -nc --arg p "$top" '{folders: [{path: $p}]}' | tr -d '\r')" || return 1
+  if [ "$(cat "$f" 2>/dev/null)" != "$want" ]; then
+    mkdir -p "$wd" && printf '%s\n' "$want" > "$f.$$" && mv -f "$f.$$" "$f" || { echo "optivem: can't write $f" >&2; return 1; }
+  fi
+  printf 'gh optivem commit --yes%s --repo %q --workspace=%q\n' "$flags" "$top" "$wd"
+}
+
 mode="${1:-}"; [ $# -eq 0 ] || shift
 case "$mode" in
   check) [ $# -eq 0 ] || usage; check ;;
   sync) [ $# -le 1 ] || usage; sync "${1:-.}" ;;
   sync-check) [ $# -le 1 ] || usage; resolve "${1:-.}" ;;
+  commit-cmd) commit_cmd "$@" ;;
   *) usage ;;
 esac

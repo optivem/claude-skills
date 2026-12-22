@@ -10,16 +10,16 @@ gh_repo_stub
 
 # Allow rules (optivem/claude-skills#200, #234): missing ones are info (never asked), and --allow-rules lists them for setup,
 # including one per custom commitCommand/syncCommand.
-base='Bash(bash */scripts/commit.sh*)'$'\n''Bash(bash */scripts/sync.sh*)'$'\n''Bash(bash */scripts/gh-optivem.sh*)'$'\n''Bash(gh optivem sync*)'$'\n''Bash(bash */scripts/close.sh*)'$'\n''Bash(bash */scripts/issue.sh*)'
+base='Bash(gh optivem commit*)'$'\n''Bash(OPTIVEM_OWNER=* gh optivem commit*)'$'\n''Bash(bash */scripts/sync.sh*)'$'\n''Bash(bash */scripts/gh-optivem.sh*)'$'\n''Bash(gh optivem sync*)'$'\n''Bash(bash */scripts/close.sh*)'$'\n''Bash(bash */scripts/issue.sh*)'
 three="$base"$'\n''Bash(gh workflow run*)'$'\n''Bash(gh run rerun*)'
 rules() { out="$(bash "$plugin/scripts/preflight.sh" --allow-rules "$repo" 2>&1)"; }
 rm -f "$HOME/.claude/settings.json" "$repo/.claude/settings.json" "$repo/.claude/optivem.json" "$HOME/.claude/optivem.json"
 rules
-check "--allow-rules, none set: the script rules, gh optivem sync and the two workflow rules (optivem/claude-skills#607)" '[ "$out" = "$three" ]'
+check "--allow-rules, none set: the script rules, gh optivem commit and sync and the two workflow rules (optivem/claude-skills#607)" '[ "$out" = "$three" ]'
 STUB_LATEST=2.1.0 run
-check "missing rules: one info line, no warn" 'grep -q "^info allow rules a/b: missing Bash(bash \*/scripts/commit.sh\*), .*fix: /optivem:setup allow-rules adds them to ~/.claude/settings.json once per computer" <<<"$out" && ! grep -q "^warn allow rules" <<<"$out"'
+check "missing rules: one info line, no warn" 'grep -q "^info allow rules a/b: missing Bash(gh optivem commit\*), .*fix: /optivem:setup allow-rules adds them to ~/.claude/settings.json once per computer" <<<"$out" && ! grep -q "^warn allow rules" <<<"$out"'
 mkdir -p "$repo/.claude"; printf '{"commitCommand":"gh x commit","syncCommand":"gh x sync"}\n' > "$repo/.claude/optivem.json"
-printf '{"permissions":{"allow":["Bash(bash */scripts/commit.sh*)","Bash(bash */scripts/sync.sh*)","Bash(bash */scripts/gh-optivem.sh*)","Bash(gh optivem sync*)","Bash(bash */scripts/close.sh*)","Bash(bash */scripts/issue.sh*)","Bash(gh workflow run*)","Bash(gh run rerun*)"]},"model":"m"}\n' > "$HOME/.claude/settings.json"
+printf '{"permissions":{"allow":["Bash(gh optivem commit*)","Bash(OPTIVEM_OWNER=* gh optivem commit*)","Bash(bash */scripts/sync.sh*)","Bash(bash */scripts/gh-optivem.sh*)","Bash(gh optivem sync*)","Bash(bash */scripts/close.sh*)","Bash(bash */scripts/issue.sh*)","Bash(gh workflow run*)","Bash(gh run rerun*)"]},"model":"m"}\n' > "$HOME/.claude/settings.json"
 rules
 check "--allow-rules, custom commands: one rule each, the user file's rules not repeated" '[ "$out" = "Bash(gh x commit*)"$'"'"'\n'"'"'"Bash(gh x sync*)" ]'
 printf '{"syncCommand":"gh optivem sync"}\n' > "$repo/.claude/optivem.json"; mv "$HOME/.claude/settings.json" "$tmp/user.json"

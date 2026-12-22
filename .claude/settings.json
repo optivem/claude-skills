@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(bash */scripts/commit.sh*)",
+      "Bash(gh optivem commit*)",
+      "Bash(OPTIVEM_OWNER=* gh optivem commit*)",
       "Bash(bash */scripts/sync.sh*)",
       "Bash(bash */scripts/gh-optivem.sh*)",
       "Bash(gh optivem sync*)",

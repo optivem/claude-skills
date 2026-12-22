@@ -2,15 +2,15 @@
 # Resolves the fixed parts of implement's worker brief (optivem/claude-skills#452).
 # Usage: brief.sh commit-cmd -C <clone> --lanes <N> [--owner "<who>"]
 #   Prints the commit instruction for the brief, from the clone's effective settings (config.sh):
-#     commit: <command>   `commitCommand`, or `bash "<abs path of commit.sh>"`, plus
+#     commit: <command>   `commitCommand`, or `gh optivem commit` (gh-optivem.sh commit-cmd), always with --yes, plus
 #                          --no-push   when reviewGate isn't `none`, or 2+ lanes share the clone (also with a custom command)
 #                          --files-only   when 2+ lanes share the clone
 #                          --repo <clone top>   always, as an absolute path (never `.`): `--paths` is repo-scoped, and a
 #                          custom command has reported `0 committed` for a relative one (optivem/claude-skills#242)
-#                          (a custom command whose `--help` doesn't list a needed flag is replaced by commit.sh)
+#                          (a custom command whose `--help` doesn't list a needed flag is replaced by `gh optivem commit`)
 #                          OPTIVEM_OWNER='<who>' in front with --owner (the run that owns the clone, claimed.sh --own),
 #                          so the run's own lane workers never see the "this clone is owned by" note (#657)
-#     note: <sentence>     only when a custom command's --help lacks a needed flag: commit.sh is used instead, and why
+#     note: <sentence>     only when a custom command's --help lacks a needed flag: `gh optivem commit` is used instead, and why
 #     review: yes|no       `Review gate: yes` in the brief (reviewGate isn't `none`)
 #     local: <sentence>    the line to copy into the brief: the commit stays local (--no-push) or not
 #     lanes: <sentence>    only with 2+ lanes: tell the worker to list files, never a directory, in --paths, and to check
@@ -30,7 +30,7 @@
 #   groups are packed onto at most N workers, the longest first onto the least loaded, so the longest worker is as short
 #   as it can be. Prints `group <k> ~<min> min: <ref> <ref>...` per worker (refs in solve order), and first a
 #   `fallback:` line when a ticket names no files: then every ticket is one group, run in order.
-# Exit codes: 0 ok, 1 a setting couldn't be read, 2 bad arguments.
+# Exit codes: 0 ok, 1 a setting couldn't be read or gh-optivem is missing or too old, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '3,4p;23,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -104,29 +104,23 @@ custom="$(cfg commitCommand)" review="$(cfg reviewGate)" stack="$(cfg localStack
 units="$(cfg gateUnits | tr -d '\r[:space:]')"
 nopush=no; [ "$review" = none ] || nopush=yes
 [ "$lanes" -lt 2 ] || nopush=yes
-# A custom command must list every flag the brief needs in its `--help` (10 s probe), else commit.sh takes its place
+# A custom command must list every flag the brief needs in its `--help` (10 s probe), else `gh optivem commit` takes its place
 # (gh-optivem v1.7.1 rejected --no-push, optivem/claude-skills#573).
-note=""
+note="" flags=() default=()
+[ "$nopush" = no ] || flags+=(--no-push)
+[ "$lanes" -lt 2 ] || flags+=(--files-only)
 if [ -n "$custom" ]; then
-  need=(); [ "$nopush" = no ] || need+=(--no-push); [ "$lanes" -lt 2 ] || need+=(--files-only)
-  if [ ${#need[@]} -gt 0 ]; then
+  if [ ${#flags[@]} -gt 0 ]; then
     tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
     help="$(${tmo:+$tmo 10} bash -c "$custom --help" 2>&1 </dev/null)" || true
-    miss=(); for f in "${need[@]}"; do grep -q -- "$f" <<<"$help" || miss+=("$f"); done
+    miss=(); for f in "${flags[@]}"; do grep -q -- "$f" <<<"$help" || miss+=("$f"); done
     if [ ${#miss[@]} -gt 0 ]; then
-      note="commitCommand \`$custom\` doesn't list ${miss[*]} in its --help, so the brief uses the plugin's commit.sh instead"
-      custom=""
+      note="commitCommand \`$custom\` doesn't list ${miss[*]} in its --help, so the brief uses gh optivem commit instead"
+      default=(--default)
     fi
   fi
 fi
-if [ -n "$custom" ]; then cmd="$custom"; else cmd="bash \"$here/commit.sh\""; fi
-[ "$lanes" -lt 2 ] || cmd="$cmd --files-only"
-top="$(git -C "$clone" rev-parse --show-toplevel 2>/dev/null)" || top="$(cd "$clone" 2>/dev/null && pwd)" || top="$clone"
-cmd="$cmd --repo $top"
-# --no-push goes right after the base command, before --files-only
-if [ "$nopush" = yes ]; then
-  base="${custom:-bash \"$here/commit.sh\"}"; cmd="$base --no-push${cmd#"$base"}"
-fi
+cmd="$(bash "$here/gh-optivem.sh" commit-cmd ${default[@]+"${default[@]}"} ${flags[@]+"${flags[@]}"} "$clone")" || exit 1
 [ -z "$owner" ] || cmd="OPTIVEM_OWNER='$owner' $cmd"
 echo "commit: $cmd"
 [ -z "$note" ] || echo "note: $note"

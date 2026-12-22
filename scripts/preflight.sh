@@ -13,7 +13,7 @@
 #                toolchain:<name>|image:<image,...>` (each needed toolchain's download hosts, each image registry), `skip <image>`
 #                (an image named through a variable); exit 0
 #   --allow-rules  only print the allow rules these repos' commits, syncs and closes need that no settings file has yet, one
-#                per line (the plugin's commit, sync and close scripts, `gh optivem sync`, plus `Bash(<command>*)` for a custom commitCommand or
+#                per line (the plugin's sync and close scripts, `gh optivem commit` and `gh optivem sync`, plus `Bash(<command>*)` for a custom commitCommand or
 #                syncCommand), for /optivem:setup to write into ~/.claude/settings.json; nothing printed: all there; exit 0
 #   --drift      read-only setup drift check after a plugin update (optivem/claude-skills#582): one `drift <kind> <repo>: <what>` line per
 #                step the repos still need (`allow-rules`, `label-rename` parked -> deferred, `pipeline-bug` stale, `sonar-caller` missing or stale), nothing printed when
@@ -48,7 +48,7 @@
 # jq older than 1.7 or unable to parse a date (`warn jq` with the upgrade command, optivem/claude-skills#612),
 # the commands the repo's gate source names (`repo-rules.sh --check-gate`: a missing script or tool is `warn gate`, optivem/claude-skills#516),
 # that gh-optivem is installed and new enough (`gh-optivem.sh check`: missing or older is a `fail` naming the upgrade command,
-# optivem/claude-skills#896),
+# optivem/claude-skills#896, #897),
 # that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
 # that a custom commitCommand lists --no-push and --files-only in its `--help` (`warn commitCommand`, optivem/claude-skills#573),
 # where the run's tracking issue goes (`homeRepo`; null: the repo, or with several the first by `repoPriority` (with --scope the first of the repos file),
@@ -347,10 +347,11 @@ if $needs_mode; then
   exit 0
 fi
 
-# Allow rules (optivem/claude-skills#57, #234): the plugin's commit, sync and close scripts, gh optivem sync, a custom commitCommand or
+# Allow rules (optivem/claude-skills#57, #234): the plugin's sync and close scripts, gh optivem commit (also behind
+# the OPTIVEM_OWNER of a run's own workers, brief.sh) and gh optivem sync, a custom commitCommand or
 # syncCommand, which commits and syncs in their place, and gh workflow run / gh run rerun unless triggerWorkflows is false.
 need_rules() { # <clone top>: every allow rule its runs need, one per line
-  printf '%s\n' 'Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/gh-optivem.sh*)' 'Bash(gh optivem sync*)' 'Bash(bash */scripts/close.sh*)' 'Bash(bash */scripts/issue.sh*)'
+  printf '%s\n' 'Bash(gh optivem commit*)' 'Bash(OPTIVEM_OWNER=* gh optivem commit*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/gh-optivem.sh*)' 'Bash(gh optivem sync*)' 'Bash(bash */scripts/close.sh*)' 'Bash(bash */scripts/issue.sh*)'
   local k c
   for k in commitCommand syncCommand; do
     cfg c "$k" "$1"
@@ -555,7 +556,7 @@ check_repo() { # <dir> <state file>
     fi
   fi
 
-  # Commits the clone holds that were never pushed: the run's first push (commit.sh) sends them too (optivem/claude-skills#351).
+  # Commits the clone holds that were never pushed: the run's first push sends them too (optivem/claude-skills#351).
   # No upstream: nothing to compare with, no line.
   if up="$(git -C "$top" rev-parse -q --abbrev-ref '@{u}' 2>/dev/null)" && [ -n "$up" ]; then
     n="$(git -C "$top" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)"
@@ -824,7 +825,7 @@ for p in "${pins[@]+"${pins[@]}"}"; do
   warn "toolchain: $t $have is installed in this cloud session, but $repo pins $spec ($src), so its gate may not run; fix: $fix"
 done
 
-# The skills call `gh optivem` (sync, ...): without a new enough one the run can't pull or push (optivem/claude-skills#896).
+# The skills call `gh optivem` (commit, sync, ...): without a new enough one the run can't commit, pull or push (optivem/claude-skills#896).
 if gv="$(bash "$here/gh-optivem.sh" check 2>&1)"; then
   ok "gh-optivem: ${gv#gh-optivem }"
 else
@@ -858,7 +859,7 @@ if [ -n "$asc" ]; then
 fi
 
 # A custom commitCommand should take --no-push and --files-only (optivem/claude-skills#573): implement's brief needs them for a
-# review gate or 2+ lanes in one clone, and falls back on the plugin's commit.sh without them. The same `--help` probe (10 s).
+# review gate or 2+ lanes in one clone, and falls back on gh optivem commit without them. The same `--help` probe (10 s).
 cfg ccm commitCommand "${dirs[0]}"
 if [ -n "$ccm" ]; then
   tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
@@ -867,7 +868,7 @@ if [ -n "$ccm" ]; then
   if [ ${#miss[@]} -eq 0 ]; then
     ok "commitCommand: accepts --no-push and --files-only"
   else
-    warn "commitCommand: \`$ccm --help\` does not list ${miss[*]} (or failed), so /optivem:implement commits with the plugin's commit.sh instead whenever it needs them (a review gate, or 2+ lanes in one clone); fix: add the flags to that command (for gh-optivem: \`gh extension upgrade optivem\`), or set commitCommand to null"
+    warn "commitCommand: \`$ccm --help\` does not list ${miss[*]} (or failed), so /optivem:implement commits with gh optivem commit instead whenever it needs them (a review gate, or 2+ lanes in one clone); fix: add the flags to that command (for gh-optivem: \`gh extension upgrade optivem\`), or set commitCommand to null"
   fi
 fi
 

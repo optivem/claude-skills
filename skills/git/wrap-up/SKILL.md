@@ -32,7 +32,7 @@ Tick each finished step of the ticket's `## Steps` checklist (`bash "$S/issue-bo
 
 ## 4. Commit and push every dirty repo
 
-Per repo, run its verification gate (its `CLAUDE.md`) on the changes, then commit as the default mode of this skill does (the `commitCommand` setting, or `bash "$S/commit.sh"`) with `--repo <name> --yes --paths "<files>"` and a message `<summary> (<owner/repo>#N)` (`WIP: …` for unfinished work). Only commit changes this session made; list any others and leave them alone.
+Per repo, run its verification gate (its `CLAUDE.md`) on the changes, then commit with the command `bash "$S/gh-optivem.sh" commit-cmd <clone>` prints (the `commitCommand` setting, or `gh optivem commit`), run as printed with `--paths "<files>"` behind it and a message `<summary> (<owner/repo>#N)` (`WIP: …` for unfinished work). Only commit changes this session made; list any others and leave them alone.
 
 - **Gate fails**: ask the user **once**, for all such repos together: *commit anyway* (recommended only if the change is self-contained and the failure is known) or *leave it uncommitted*. Never commit red work to trunk silently. Left uncommitted: record the files and the branch in the Resume notes, and the verdict becomes "Not safe to /clear".
 - **PR strategy on `main`** (commit exit 7): switch to the issue's branch (`issue-<N>-<slug>` or `feature/<N>-<slug>`) and commit there; no PR is opened.

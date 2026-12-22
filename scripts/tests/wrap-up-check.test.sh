@@ -34,11 +34,19 @@ echo x > "$a/.git/CHERRY_PICK_HEAD"; run "$a"
 check "cherry-pick in progress: block" '[ $rc -eq 1 ] && grep -q "a cherry-pick is in progress" <<<"$out"'
 rm "$a/.git/CHERRY_PICK_HEAD"
 
-# The clone lock (lock.sh): a live pid blocks, a dead one does not.
+# The clone lock: a live pid blocks, a dead one does not; a blank pid file (gh-optivem on Windows) is judged by its go.<pid>
+# marker, and an unknown holder blocks.
 mkdir -p "$a/.git/optivem.lock"; echo "$$" > "$a/.git/optivem.lock/pid"; run "$a"
 check "lock held by a live process: block naming the pid" '[ $rc -eq 1 ] && grep -q "holds the clone.s lock (pid $$)" <<<"$out"'
 echo 999999 > "$a/.git/optivem.lock/pid"; run "$a"
 check "stale lock (process gone): no block" '[ $rc -eq 0 ]'
+echo > "$a/.git/optivem.lock/pid"; run "$a"
+check "blank pid file, no marker: the holder is unknown, block" '[ $rc -eq 1 ] && grep -q "holds the clone.s lock (holder unknown)" <<<"$out"'
+mkdir -p "$tmp/psbin"; printf '#!/usr/bin/env bash\nprintf "PID PPID PGID WINPID\\n1 1 1 4242\\n"\n' > "$tmp/psbin/ps"; chmod +x "$tmp/psbin/ps"
+touch "$a/.git/optivem.lock/go.4242.1"; PATH="$tmp/psbin:$PATH" run "$a"
+check "blank pid file, a live Windows process: block naming it" '[ $rc -eq 1 ] && grep -q "(Windows pid 4242)" <<<"$out"'
+mv "$a/.git/optivem.lock/go.4242.1" "$a/.git/optivem.lock/go.4243.1"; PATH="$tmp/psbin:$PATH" run "$a"
+check "blank pid file, its Windows process gone: no block" '[ $rc -eq 0 ]'
 rm -rf "$a/.git/optivem.lock"
 
 # Unpushed commits.

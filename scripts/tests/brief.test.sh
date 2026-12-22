@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # Tests for scripts/brief.sh commit-cmd (optivem/claude-skills#452) and groups (#579): the resolved commit command, --no-push, --files-only,
-# --repo <clone top> always (optivem/claude-skills#242), the fallback to commit.sh when a custom command lacks a needed flag, the review line, the localStackGate line and the gateTests line. No network.
+# --repo <clone top> always (optivem/claude-skills#242), the fallback to gh optivem commit when a custom command lacks a needed flag, the review line, the localStackGate line and the gateTests line. gh is a stub, no network.
 # Run: bash scripts/tests/brief.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+. "$scripts/tests/gh-optivem-stub.sh"; gh_optivem_stub "$tmp/bin"; export PATH="$tmp/bin:$PATH" STUB_GHO_LOG="$tmp/gho.log"
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
 mkdir -p "$tmp/clone/.claude"; git -C "$tmp/clone" init -q
 ctop="$(git -C "$tmp/clone" rev-parse --show-toplevel)"  # the absolute form git prints (C:/... on Windows Git Bash)
 HOME="$tmp/home"; export HOME; mkdir -p "$HOME"
+# The default commit command with these flags, as gh-optivem.sh commit-cmd prints it.
+gho() { echo "gh optivem commit --yes$1 --repo $ctop --workspace=$ctop/.git/optivem-workspace"; }
+is() { grep -qxF -- "commit: $1" <<<"$out" || { echo "$out"; false; }; }
 b() { out="$(bash "$scripts/brief.sh" commit-cmd -C "$tmp/clone" --lanes "$1" 2>"$tmp/err")"; rc=$?; }
 cfg() { printf '%s\n' "$1" >"$tmp/clone/.claude/optivem.json"; }
 
 cfg '{}'; b 1
-check "default: commit.sh with --no-push (reviewGate code)" 'grep -q "^commit: bash \".*commit.sh\" --no-push --repo $ctop$" <<<"$out" && grep -q "^review: yes" <<<"$out"'
+check "default: gh optivem commit with --no-push (reviewGate code)" 'is "$(gho " --no-push")" && grep -q "^review: yes" <<<"$out"'
 check "default: local stack skipped" 'grep -q "^gate: skip every local system-test stack" <<<"$out"'
 check "one lane: no lanes line" '! grep -q "^lanes:" <<<"$out"'
 check "triggerWorkflows default: no line (optivem/claude-skills#607)" '! grep -q "^triggerWorkflows" <<<"$out"'
@@ -26,17 +30,10 @@ check "triggerWorkflows false: the line" 'grep -qx "triggerWorkflows: false" <<<
 # "this clone is owned by" note that every other session's commit gets.
 cfg '{"reviewGate":"none"}'
 out="$(bash "$scripts/brief.sh" commit-cmd -C "$tmp/clone" --lanes 2 --owner "implement run o/home#1" 2>&1)"; rc=$?
-check "--owner: OPTIVEM_OWNER in front of the commit command" '[ $rc -eq 0 ] && grep -q "^commit: OPTIVEM_OWNER='"'"'implement run o/home#1'"'"' bash \".*commit.sh\" --no-push --files-only --repo $ctop$" <<<"$out" || { echo "$out"; false; }'
-ocmd="$(sed -n 's/^commit: //p' <<<"$out")"
-git -C "$tmp/clone" config user.email t@t; git -C "$tmp/clone" config user.name t
-printf 'implement run o/home#1\n%s\n' "$(date +%s)" > "$tmp/clone/.git/optivem-owner"
-echo a > "$tmp/clone/a.txt"
-err="$(eval "$ocmd --yes --include-untracked --paths a.txt 'a'" 2>&1 >/dev/null)"
-check "--owner: the owning run's worker commits without the owner note" '! grep -q "owned by" <<<"$err" && [ "$(git -C "$tmp/clone" log --format=%s -1)" = a ] || { echo "$err"; false; }'
-echo b > "$tmp/clone/b.txt"
-err="$(eval "${ocmd#*\' } --yes --include-untracked --paths b.txt 'b'" 2>&1 >/dev/null)"
-check "another session's commit there gets the owner note" 'grep -q "owned by implement run o/home#1" <<<"$err" || { echo "$err"; false; }'
-rm -f "$tmp/clone/.git/optivem-owner"
+check "--owner: OPTIVEM_OWNER in front of the commit command" '[ $rc -eq 0 ] && is "OPTIVEM_OWNER='"'"'implement run o/home#1'"'"' $(gho " --no-push --files-only")"'
+ocmd="$(sed -n 's/^commit: //p' <<<"$out")"; rm -f "$tmp/gho.log"
+eval "$ocmd --paths 'a.txt b.txt' 'msg (o/r#1)'" >/dev/null 2>&1
+check "--owner: the command runs as printed, OPTIVEM_OWNER in its environment" '[ "$(paste -sd "|" "$tmp/gho.log")" = "owner=implement run o/home#1|--yes|--no-push|--files-only|--repo|$ctop|--workspace=$ctop/.git/optivem-workspace|--paths|a.txt b.txt|msg (o/r#1)" ] || { cat "$tmp/gho.log"; false; }'
 bash "$scripts/brief.sh" commit-cmd -C "$tmp/clone" --lanes 1 --owner "it's" >/dev/null 2>&1
 check "--owner with a single quote: exit 2" '[ $? -eq 2 ]'
 
@@ -48,16 +45,16 @@ check "gateUnits []: no gate-units line" '! grep -q "^gate-units" <<<"$out"'
 cfg '{"gateUnits":[{"paths":["api/**"],"command":"make api"}]}'; b 2
 check "gateUnits set: gate-units: yes" '[ $rc -eq 0 ] && grep -qx "gate-units: yes" <<<"$out"'
 cfg '{"reviewGate":"none"}'; b 1
-check "reviewGate none, one lane: plain commit.sh, pushed" 'grep -q "^commit: bash \".*commit.sh\" --repo $ctop$" <<<"$out" && grep -q "^review: no" <<<"$out" && grep -q "^local: the commit is pushed" <<<"$out"'
+check "reviewGate none, one lane: gh optivem commit, pushed" 'is "$(gho "")" && grep -q "^review: no" <<<"$out" && grep -q "^local: the commit is pushed" <<<"$out"'
 b 2
-check "two lanes: --no-push --files-only even with reviewGate none" 'grep -q "commit.sh\" --no-push --files-only --repo $ctop$" <<<"$out" && grep -q "^lanes:" <<<"$out"'
+check "two lanes: --no-push --files-only even with reviewGate none" 'is "$(gho " --no-push --files-only")" && grep -q "^lanes:" <<<"$out"'
 check "two lanes: the lanes line tells the worker to check git diff -- <file> before each commit (optivem/claude-skills#817)" 'grep -q "^lanes: .*git diff -- <file>.*another lane" <<<"$out"'
 # Fake custom commit commands: one whose --help lists --no-push and --files-only, one that lists neither
 # (gh-optivem v1.7.1 rejected --no-push, optivem/claude-skills#573).
 printf '#!/usr/bin/env bash\necho "usage: full [--repo r] [--no-push] [--files-only] [--yes]"\n' >"$tmp/full.sh"
 printf '#!/usr/bin/env bash\necho "usage: bare [--repo r] [--yes]"\n' >"$tmp/bare.sh"
 cfg "{\"commitCommand\":\"bash $tmp/full.sh\",\"localStackGate\":\"run\"}"; b 1
-check "custom command gets --no-push, --repo <clone> with one lane too" '[ "$(grep ^commit: <<<"$out")" = "commit: bash $tmp/full.sh --no-push --repo $ctop" ] && ! grep -q "^note:" <<<"$out"'
+check "custom command gets --no-push, --repo <clone> with one lane too" '[ "$(grep ^commit: <<<"$out")" = "commit: bash $tmp/full.sh --yes --no-push --repo $ctop" ] && ! grep -q "^note:" <<<"$out"'
 check "localStackGate run" 'grep -q "^gate: run the full gate" <<<"$out"'
 # gateTests (optivem/claude-skills#793, #831): push (the default) runs the unit suite once per clone before each push; lane once per lane; ticket restores the full gate per ticket.
 check "gateTests push by default: per-ticket compile + lint + own tests, unit suite once before each push" 'grep -q "^tests: per ticket, gate on compile + lint + the ticket.s own new or changed tests only" <<<"$out" && grep -q "run once per clone, right before its push" <<<"$out" && grep -q "unit suite: push sweep" <<<"$out"'
@@ -67,13 +64,15 @@ cfg '{"gateTests":"ticket"}'; b 1
 check "gateTests ticket: the full gate before each ticket's commit" 'grep -q "^tests: run the full gate, unit suite included, before each ticket.s commit$" <<<"$out" && [ "$(grep -c "^tests:" <<<"$out")" -eq 1 ]'
 cfg "{\"commitCommand\":\"bash $tmp/full.sh\",\"localStackGate\":\"run\"}"  # back to the custom command for the checks below
 b 3
-check "custom command, 2+ lanes: --no-push --files-only --repo <clone>" '[ "$(grep ^commit: <<<"$out")" = "commit: bash $tmp/full.sh --no-push --files-only --repo $ctop" ]'
+check "custom command, 2+ lanes: --no-push --files-only --repo <clone>" '[ "$(grep ^commit: <<<"$out")" = "commit: bash $tmp/full.sh --yes --no-push --files-only --repo $ctop" ]'
 cfg "{\"commitCommand\":\"bash $tmp/bare.sh\"}"; b 1
-check "custom command without --no-push: falls back to commit.sh --no-push, says so" 'grep -q "^commit: bash \".*commit.sh\" --no-push --repo $ctop$" <<<"$out" && grep -q "^note: .*bare.sh.*--no-push" <<<"$out"'
+check "custom command without --no-push: falls back to gh optivem commit --no-push, says so" 'is "$(gho " --no-push")" && grep -q "^note: .*bare.sh.*--no-push" <<<"$out"'
 b 2
-check "custom command without --files-only, 2+ lanes: commit.sh --no-push --files-only" 'grep -q "^commit: bash \".*commit.sh\" --no-push --files-only --repo $ctop$" <<<"$out" && grep -q "^note: " <<<"$out"'
+check "custom command without --files-only, 2+ lanes: gh optivem commit --no-push --files-only" 'is "$(gho " --no-push --files-only")" && grep -q "^note: " <<<"$out"'
 cfg "{\"commitCommand\":\"bash $tmp/bare.sh\",\"reviewGate\":\"none\"}"; b 1
-check "custom command, no flag needed: kept as is, no probe note" '[ "$(grep ^commit: <<<"$out")" = "commit: bash $tmp/bare.sh --repo $ctop" ] && ! grep -q "^note:" <<<"$out"'
+check "custom command, no flag needed: kept as is, no probe note" '[ "$(grep ^commit: <<<"$out")" = "commit: bash $tmp/bare.sh --yes --repo $ctop" ] && ! grep -q "^note:" <<<"$out"'
+cfg '{}'; out="$(STUB_GHO_VERSION=v1.15.1 bash "$scripts/brief.sh" commit-cmd -C "$tmp/clone" --lanes 1 2>&1)"; rc=$?
+check "a too old gh-optivem: exit 1 with the upgrade command, no commit line" '[ $rc -eq 1 ] && grep -q "gh extension upgrade optivem" <<<"$out" && ! grep -q "^commit:" <<<"$out"'
 bash "$scripts/brief.sh" commit-cmd -C "$tmp/clone" --lanes x >/dev/null 2>&1
 check "bad --lanes: exit 2" '[ $? -eq 2 ]'
 bash "$scripts/brief.sh" nope >/dev/null 2>&1

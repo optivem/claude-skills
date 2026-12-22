@@ -34,14 +34,14 @@ if grep -qi 'bob\|private-repo' <<<"$e"; then no "the user name or a private rep
 [ "$(jq -r .version <<<"$e")" = "$(jq -r .version "$root/.claude-plugin/plugin.json")" ] && ok || no "plugin version: $e"
 
 # The skill convention: S="<plugin>/skills/<group>/<skill>/../../../scripts"; bash "$S/<script>.sh".
-feed "S=\"$root/skills/issues/implement/../../../scripts\"; bash \"\$S/commit.sh\" --repo $HOME/repo" $'Exit code 7
+feed "S=\"$root/skills/issues/implement/../../../scripts\"; bash \"\$S/sync.sh\" --release $HOME/repo" $'Exit code 7
 optivem: the push was refused'
 [ "$(lines)" = 2 ] && ok || no "a \$S/<script>.sh failure is logged"
 e="$(tail -n 1 "$log")"
 [ "$(jq -r .skill <<<"$e")" = implement ] && ok || no "skill is implement: $e"
-[ "$(jq -r .script <<<"$e")" = commit ] && ok || no "script is commit: $e"
+[ "$(jq -r .script <<<"$e")" = sync ] && ok || no "script is sync: $e"
 if grep -qF "$tmp" <<<"$e"; then no "the home path is kept: $e"; else ok; fi
-case "$(jq -r .command <<<"$e")" in *'<plugin>/skills/issues/implement'*'--repo <user>/<path>'*) ok ;; *) no "command cleaned: $e" ;; esac
+case "$(jq -r .command <<<"$e")" in *'<plugin>/skills/issues/implement'*'--release <user>/<path>'*) ok ;; *) no "command cleaned: $e" ;; esac
 
 # Unrelated failures are ignored: the user's build, an ad-hoc ls, an unknown $S script.
 feed 'npm test' $'Exit code 1\n3 failing'

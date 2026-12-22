@@ -10,7 +10,7 @@
 #   free             nothing local
 #
 # The clone's owner marker (optivem/claude-skills#587): an implement run whose lane workers own a clone marks it, so
-# another session is told which run owns it (lock.sh prints it on every commit.sh and sync.sh there) and waits or
+# another session is told which run owns it (every `gh optivem commit` and `gh optivem sync` there prints it) and waits or
 # works elsewhere. The marker is <git dir>/optivem-owner (next to optivem.lock): line 1 who, line 2 when (epoch).
 #        claimed.sh --own "<who>" [-C <clone>]       mark the clone owned by <who> (e.g. "implement run optivem/hq#110");
 #                                                    prints `owned <who>`; exit 3 `taken <other> (N min ago)` while another

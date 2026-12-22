@@ -83,7 +83,7 @@ case "$*" in
   *) exit 1 ;;
 esac
 SH
-printf '{"permissions":{"allow":["Bash(bash */scripts/commit.sh*)","Bash(bash */scripts/sync.sh*)","Bash(bash */scripts/gh-optivem.sh*)","Bash(gh optivem sync*)","Bash(bash */scripts/close.sh*)","Bash(bash */scripts/issue.sh*)","Bash(gh workflow run*)","Bash(gh run rerun*)"]}}
+printf '{"permissions":{"allow":["Bash(gh optivem commit*)","Bash(OPTIVEM_OWNER=* gh optivem commit*)","Bash(bash */scripts/sync.sh*)","Bash(bash */scripts/gh-optivem.sh*)","Bash(gh optivem sync*)","Bash(bash */scripts/close.sh*)","Bash(bash */scripts/issue.sh*)","Bash(gh workflow run*)","Bash(gh run rerun*)"]}}
 ' > "$HOME/.claude/settings.json"
 drift() { out="$(bash "$plugin/scripts/preflight.sh" --drift "$repo" 2>&1)"; }
 drift
@@ -92,7 +92,7 @@ STUB_PARKED=1 drift
 check "--drift, parked but no deferred: one label-rename line" '[ "$(wc -l <<<"$out")" -eq 1 ] && grep -q "^drift label-rename repo: the .parked. label should be .deferred." <<<"$out"'
 rm -f "$HOME/.claude/settings.json"
 drift
-check "--drift, allow rules missing: one allow-rules line" 'grep -q "^drift allow-rules repo: missing allow rules: Bash(bash \*/scripts/commit.sh\*)" <<<"$out"'
+check "--drift, allow rules missing: one allow-rules line" 'grep -q "^drift allow-rules repo: missing allow rules: Bash(gh optivem commit\*)" <<<"$out"'
 check "--drift writes nothing" '[ ! -e "$HOME/.claude/settings.json" ]'
 mkdir -p "$repo/.claude" "$repo/.github/workflows"; printf '{"sonar":{"enabled":true}}\n' > "$repo/.claude/optivem.json"
 drift

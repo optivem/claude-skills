@@ -87,7 +87,11 @@ expect block 'cd x && OPTIVEM_ALLOW_RAW_GIT=1 git commit -m x' agent-1
 expect block '$env:OPTIVEM_ALLOW_RAW_GIT=1; git push' agent-1
 expect block 'git push' agent-1
 expect allow 'git status && git log --oneline' agent-1
-expect allow 'bash scripts/commit.sh --no-push --paths f "msg"' agent-1
+expect allow 'gh optivem commit --yes --no-push --files-only --repo C:/r --workspace=C:/r/.git/optivem-workspace --paths "f g" "msg (o/r#1)"' agent-1
+expect allow "OPTIVEM_OWNER='implement run o/home#1' gh optivem commit --yes --no-push --repo /r --paths f 'git push later'" agent-1
+expect allow 'gh optivem sync' agent-1
+expect block 'gh optivem commit --yes --all "m" && git push' agent-1
+expect block 'gh optivem sync; git pull'
 msg="$(jq -n '{tool_name:"Bash",agent_id:"agent-1",tool_input:{command:"OPTIVEM_ALLOW_RAW_GIT=1 git push"}}' | bash "$hook" 2>&1 >/dev/null)"
 if [[ "$msg" == *"subagent may not use OPTIVEM_ALLOW_RAW_GIT=1"* ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: subagent block message: $msg"; fi
 

@@ -12,7 +12,7 @@
 #           unpushed commits; a non-zero exit is a red gate
 # One line per finding: `block <clone>: <reason>; fix: <what makes it safe>`, or `ok <clone>: ...` for a clone with
 # none. Exit 0: safe (no `block` line); exit 1: not safe.
-# Blocks: a rebase, merge or cherry-pick in progress; the per-clone lock (lock.sh) held by a live commit or sync;
+# Blocks: a rebase, merge or cherry-pick in progress; the per-clone lock (optivem.lock) held by a live commit or sync;
 # unpushed commits whose push would fail (the upstream moved and rebasing them conflicts); a red gate.
 # Not checked here (skill judgment): a worker mid-ticket, never a block here (wrap-up drains a running implement run
 # before this check, optivem/claude-skills#461); another session's uncommitted files do not block (wrap-up
@@ -34,6 +34,23 @@ gate=""
 if [ "${1:-}" = "--gate" ]; then gate="${2:?usage: wrap-up-check.sh [--gate \"<command>\"] <clone>...}"; shift 2; fi
 [ "$#" -gt 0 ] || { echo "usage: wrap-up-check.sh [--gate \"<command>\"] <clone>..." >&2; exit 1; }
 
+# Who holds the lock directory $1; fails when its holder is known to be gone. The pid file names the process, except on
+# Windows, where gh-optivem leaves it blank and names its Windows process in a file go.<pid>.<n> beside it. A holder that
+# can't be told counts as live.
+lock_holder() {
+  local pid m list
+  pid="$(tr -d '[:space:]' <"$1/pid" 2>/dev/null)" || pid=""
+  if [ -n "$pid" ]; then kill -0 "$pid" 2>/dev/null || return 1; echo "pid $pid"; return; fi
+  for m in "$1"/go.*; do
+    [ -e "$m" ] || break
+    pid="${m##*/go.}"; pid="${pid%%.*}"
+    list="$(ps -W 2>/dev/null | awk 'NR > 1 { print $4 }')"
+    { [ -n "$list" ] && ! grep -qx "$pid" <<<"$list"; } || { echo "Windows pid $pid"; return; }
+  done
+  [ -z "$pid" ] || return 1
+  echo "holder unknown"
+}
+
 rc=0
 for d in "$@"; do
   top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { echo "block $d: not a git clone; fix: pass a clone's path"; rc=1; continue; }
@@ -47,9 +64,8 @@ for d in "$@"; do
 
   gd="$(cd "$top" && cd "$(git rev-parse --git-common-dir)" && pwd)"
   if [ -f "$gd/optivem.lock/pid" ]; then
-    pid="$(cat "$gd/optivem.lock/pid" 2>/dev/null || true)"
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      note "a commit or sync holds the clone's lock (pid $pid)" "wait for it to finish (it releases the lock itself), then wrap up again"
+    if holder="$(lock_holder "$gd/optivem.lock")"; then
+      note "a commit or sync holds the clone's lock ($holder)" "wait for it to finish (it releases the lock itself; one left behind is taken over by the next \`gh optivem sync\`), then wrap up again"
     fi
   fi
 
