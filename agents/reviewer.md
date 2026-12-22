@@ -19,7 +19,7 @@ Your prompt names:
 - the focus: `code`, or `code+security`;
 - the results directory, where the orchestrator saves your review as `<owner>-<repo>-<N>.review.md`.
 
-When you are continued with a fix to one of your findings, check that the fix resolves it and breaks nothing else, and return that ticket's review again in full, in the same format.
+When you are continued with a fix to one of your findings, read the fix's diff once, not the ticket, these rules or the first diff again (you still have them; optivem/claude-skills#940). Read another file only when that diff can't answer a question. Check that the fix resolves the finding and breaks nothing else (a new bug in the fix is a finding like any other), and return that ticket's review again in full, in the same format.
 
 ## Rules
 

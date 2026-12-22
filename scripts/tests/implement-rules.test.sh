@@ -352,6 +352,8 @@ has "the large-change review uses it too" 'still gets the review above, by an `o
 has "opus only for a risky ticket" '`model: "opus"` only for a **risky** ticket' "$impl/review.md"
 has "the orchestrator saves the review" "**Save its review**" "$impl/review.md"
 has "the same reviewer re-reviews a fix" "**Who re-reviews a fix**: the same reviewer, continued" "$impl/review.md"
+has "a re-review gets only the fix (optivem/claude-skills#940)" "**Send only the fix** (optivem/claude-skills#940): the command that prints the fix's diff" "$impl/review.md"
+has "a continued reviewer reads only the fix (optivem/claude-skills#940)" "read the fix's diff once, not the ticket, these rules or the first diff again" "$src/agents/reviewer.md"
 has "reviewer returns the review, writes no file" "you write no file, the orchestrator saves it" "$reviewer"
 
 # optivem/claude-skills#925: the speed-up check runs when progress.sh says it is due; its moves and what never runs in parallel.
