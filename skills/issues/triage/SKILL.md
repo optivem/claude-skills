@@ -11,6 +11,12 @@ Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then c
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin stops this skill before any other work, with the line).
 
+## Input
+
+`$ARGUMENTS` (empty: none): the scope flags and **Named refs** (**Run** below), `--include-deferred`, `--unattended`, and:
+
+- **Ticket selectors** (optivem/claude-skills#888): `today`, `yesterday`, a date (`2026-12-21`), a date range (`2026-12-18..2026-12-21`, inclusive) or a number range (`#514..#528` or `514-528`, inclusive): the **open** issues of the repos in scope created on that day or in that range (days in the machine's local time zone), or with those numbers. They combine with refs and with `--repo`, `--scope`, `--workspace`, `--label` and `--top`. Never build your own `gh` query: run `bash "$S/select-tickets.sh" -C <clone dir> <scope flags> [--label <label>] [--top <N>] <refs and selectors>` once and take its lines as the **named refs** (**Named refs**, below). Exit 4 (nothing matched) or 2 (any other form, e.g. `last week`: it names the accepted ones): say its line and stop. Exit 1 or 5: say its line and stop, never read it as no match.
+
 ## Run
 
 **Scope first** ([shared-rules.md](../shared-rules.md) → **Scope**: resolve with `scope.sh --missing`, clone the missing repos (step 2), pull each clone, report the source, *N of M repos* and missing clones): no flag, the current repo, or the repos of its own scope.json when it has one (optivem/claude-skills#810, #833); `--scope`, the scope.json repos (several: **Workspace mode** below); `--repo <name>` (repeatable) or `--workspace`, as **Workspace mode** says.

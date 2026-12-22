@@ -23,6 +23,12 @@ The report: `Progress · Verdict: <N> tickets: <a count per flow stage>`, then *
 
 `/optivem:progress #E` (a ref) drills into one epic or ticket as above.
 
+## Input
+
+`$ARGUMENTS` (empty: none): refs, `--repo <owner/repo|path>`, and:
+
+- **Ticket selectors** (optivem/claude-skills#888): `today`, `yesterday`, a date (`2026-12-21`), a date range (`2026-12-18..2026-12-21`, inclusive) or a number range (`#514..#528` or `514-528`, inclusive): the **open** issues of the repos in scope created on that day or in that range (days in the machine's local time zone), or with those numbers. They combine with refs and with `--repo`, `--scope`, `--workspace`, `--label` and `--top`. Never build your own `gh` query: run `bash "$S/select-tickets.sh" -C <clone dir> <scope flags> [--label <label>] [--top <N>] <refs and selectors>` once and take its lines as the **named refs** (**Refs**, above). Exit 4 (nothing matched) or 2 (any other form, e.g. `last week`: it names the accepted ones): say its line and stop. Exit 1 or 5: say its line and stop, never read it as no match.
+
 ## 1. Find the source
 
 One source, the first that applies; the report's `Source:` line names it and how long ago it was updated.
