@@ -327,5 +327,17 @@ has "the orchestrator saves the review" "**Save its review**" "$impl/review.md"
 has "the same reviewer re-reviews a fix" "**Who re-reviews a fix**: the same reviewer, continued" "$impl/review.md"
 has "reviewer returns the review, writes no file" "you write no file, the orchestrator saves it" "$reviewer"
 
+# optivem/claude-skills#925: the speed-up check runs when progress.sh says it is due; its moves and what never runs in parallel.
+has "SKILL.md: run the check when it is due" 'prints `speed-up check due: ...`' "$impl/SKILL.md"
+has "schedule.md: the due line is acted on at once" "Run the check **now**, before anything else" "$impl/schedule.md"
+for m in review-now hand-over own-checkout split-seam early-sweep push-now prepare-release close-out; do
+  has "schedule.md: what to do for $m" "- \`$m <" "$impl/schedule.md"
+  has "speedup.sh prints $m" "say(\"$m\"" "$src/scripts/speedup.sh"
+done
+has "schedule.md: a split-seam starts with a contract" "the names, the signatures, and who owns which file" "$impl/schedule.md"
+has "schedule.md: a conflict is never resolved automatically" "never resolve it automatically" "$impl/schedule.md"
+has "schedule.md: the never-parallelize list" "**Never in parallel**: two workers on the same file in one checkout, or on the same function anywhere; a ticket whose blocker is not committed; a second run on a shared test stack" "$impl/schedule.md"
+has "schedule.md: reviews and tests are never thinned out" "Reviews and tests are never skipped or thinned out to save time" "$impl/schedule.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
