@@ -170,6 +170,7 @@ Day-to-day habits that keep a session cheap (from Anthropic's guidance):
 
 - **`/clear` between unrelated tasks**, since the whole conversation is re-sent with every message; **`/compact`** shrinks a long one you want to keep ([costs](https://code.claude.com/docs/en/costs.md)).
 - **`/context` and `/usage`** show where tokens go; `/usage` breaks it down per skill and subagent ([costs](https://code.claude.com/docs/en/costs.md)).
+- **`bash scripts/skill-timings.sh`** (in a clone of this repo) shows where time and tokens went per optivem skill over the last 14 days: runs, median and p90 active minutes, model and tool time, requests, cost share, the subagents apart, and the slowest commands. `--days <N>` changes the window, `--min-version <X.Y>` keeps runs of that plugin version or newer. It reads Claude Code's session logs on your computer, costs no tokens, and never prints a prompt, a message or a full command.
 - **A lower effort setting for simple tasks**: thinking bills as output, about 5x the price of input ([costs](https://code.claude.com/docs/en/costs.md)).
 - **Turn off unused MCP servers** (`/mcp`) and prefer CLI tools, since each server adds its tool list to every message ([costs](https://code.claude.com/docs/en/costs.md)).
 - **Keep `CLAUDE.md` under about 200 lines**, with workflow rules in skills, which load only when used ([costs](https://code.claude.com/docs/en/costs.md), [skills](https://code.claude.com/docs/en/skills.md)).
