@@ -8,7 +8,8 @@
 # Prints the work list, one ref per line, in the order given: a ref that is not a parent (no open sub-issue) comes
 # back unchanged; a parent is replaced by its open sub-issues in sub-issue order, recursively (a sub-issue that is a
 # parent itself is replaced by its own open sub-issues); closed sub-issues are left out; a ref seen twice is printed
-# once. One GraphQL query per level of the tree, every ref of that level in it (at most 100 sub-issues per parent).
+# once. A parent with no open sub-issue (closed or not) comes back unchanged: its rollup is ticket-progress.sh's
+# (optivem/claude-skills#928), and a closed sub-issue never enters these lines. One GraphQL query per level of the tree, every ref of that level in it (at most 100 sub-issues per parent).
 # --report: first, one line per named parent: `parent <ref>: <its expanded refs, comma-separated>`, so the skill's
 # report can say *<parent> is a parent: worked its sub-issues <refs>*.
 # --roots (optivem/claude-skills#835): then, before the ref lines, the root blockers of the work list: its open

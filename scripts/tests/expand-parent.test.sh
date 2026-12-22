@@ -62,6 +62,8 @@ eq "plain ticket: one query" 1 "$(wc -l < "$STUB/calls" | tr -d ' ')"
 
 out="$(run o/r#8)"
 eq "all sub-issues closed: not a parent" "o/r#8" "$out"
+out="$(run --report o/r#8)"
+eq "closed parent for a rollup: itself only, no note, no closed sub-issue" "o/r#8" "$out"
 
 rm -f "$STUB/calls"
 out="$(run o/r#1)"

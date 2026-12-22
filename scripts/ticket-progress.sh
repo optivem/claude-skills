@@ -4,8 +4,8 @@
 # Usage: ticket-progress.sh [-C <clone dir>] [<ref>...]
 #   <ref>: owner/repo#N, or #N / N for the clone's repo. No refs: the tickets in progress in the clone's repo
 #   (board.sh list inProgress); the skill runs it once per repo in scope.
-# Per ticket (REST, gh api; 4 calls, one more for CI when a commit names it), plus one `run-ticket.sh runs` query for
-# the whole call:
+# Per ticket (gh api: 3 REST calls, one more for CI when a commit names it, and one GraphQL query for its Projects v2
+# boards), plus one `run-ticket.sh runs` query for the whole call:
 #   <ref> <title>
 #     state: open | closed <completed|not planned> <YYYY-MM-DD> · status: <native status or status: label | none>
 #            · <P0-P3 | no priority> · assignee: <logins | none>[ · waiting: <human, decision, deferred, stuck>]
@@ -13,12 +13,20 @@
 #           | in review | in progress, no live run | ready | not refined (no Done when) | backlog
 #     commits: <sha> <subject>[; ...] (newest first, at most 3; CI on <sha>: <conclusion | running | no runs>) | none
 #     blockers: <ref>[, ...] (open blocked-by links) | none
-#     sub-issues: <open> open of <total>: <open refs> | none
+#     sub-issues: <closed> / <total> done, then one line per sub-issue: <ref> open | closed [not planned] | none
+#     checklist: <ticked> / <total> ticked[ (unticked, covered by the closed sub-issues)] | none
+#           (the body's checkboxes outside `## Open questions`; covered: the ticket and all its sub-issues are closed,
+#           at least one as completed)
 #     open questions: <N> unanswered: <first question> | none
+#     warning: <open | closed>, but board <title> [still] says <status> (one per open board whose Status doesn't match:
+#           closed and not Done, or open and Done; no line when every board matches or it is on none)
 #     Next: <what moves it on>
 # Commits come from the local clone (`git log --all --grep`, no gh call) when the clone is that ticket's repo; another
 # repo's ticket says `commits: not read (no clone of <repo> here)`. A pushed commit (on origin/HEAD as last fetched)
 # naming an open ticket makes it shipped, not verified. No logs are read.
+# A sub-issue or board read that fails says `sub-issues: could not be read: <why>` or `boards: could not be read:
+# <why>` in the block (GraphQL blocked in phone and web sessions, a token without the read:project scope), so it never
+# looks like no sub-issues or no mismatch.
 # A ref it cannot read (not found, no access) prints `<ref> cannot be read: <why>` and the exit is 1; the others are
 # still shown. Never writes.
 #
@@ -28,6 +36,19 @@ here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 gh_time_limit
 usage() { sed -n '4,6p' "$0" | sed 's/^# //' >&2; exit 2; }
+# One short line saying why the last captured gh call ($errf.why) failed with exit <rc>.
+why_failed() {
+  local rc="$1" w
+  if grep -qE 'required scopes|INSUFFICIENT_SCOPES|read:project' "$errf.why"; then
+    echo "the token lacks the project scope (read:project; gh auth refresh -s read:project)"; return
+  fi
+  if grep -q "isn't attached to this session" "$errf.why"; then echo "the repository isn't attached to this session"; return; fi
+  if [ "$rc" -eq 5 ]; then echo "GitHub GraphQL is blocked in this session"; return; fi
+  if [ "$rc" -eq 124 ]; then echo "gh timed out"; return; fi
+  w="$(grep -oE 'HTTP [0-9]+[^(]*' "$errf.why" | head -1)"
+  [ -n "$w" ] || w="$(grep -v '^$' "$errf.why" | head -1 | sed 's/^gh: //')"
+  echo "${w:-gh exit $rc}"
+}
 
 clone="." refs=()
 while [ $# -gt 0 ]; do
@@ -66,14 +87,32 @@ for raw in "${refs[@]}"; do
   fi
   if [ "$(jq -r 'has("pull_request")' <<<"$issue")" = true ]; then echo "$ref cannot be read: it is a pull request"; rc=1; continue; fi
   blockers="$(ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --jq '[.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)"] | join(", ")' 2>/dev/null)" || blockers="(not read)"
-  subs="$(ghs api "repos/$repo/issues/$num/sub_issues" --jq '[.[] | {r: "\(.repository_url | sub(".*/repos/"; ""))#\(.number)", o: (.state == "open")}] | "\(map(select(.o)) | length) \(length) \(map(select(.o) | .r) | join(", "))"' 2>/dev/null)" || subs="(not read)"
+  subo=0 subt=0 subdone=0 subrefs="" sublines="" subwhy="" src=0
+  subs="$(ghs api --paginate "repos/$repo/issues/$num/sub_issues?per_page=100" --jq '.[] | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\(.state)\t\(.state_reason // "-")"' 2>"$errf.why")" || src=$?
+  if [ "$src" -ne 0 ]; then subwhy="$(why_failed "$src")"
+  else
+    while IFS=$'\t' read -r sref sstate sreason; do
+      [ -n "$sref" ] || continue
+      subt=$((subt + 1))
+      if [ "$sstate" = open ]; then subo=$((subo + 1)); subrefs+="${subrefs:+, }$sref"
+      elif [ "$sreason" = not_planned ]; then sstate="closed not planned"
+      else subdone=$((subdone + 1)); fi
+      sublines+="    $sref $sstate"$'\n'
+    done <<<"$(tr -d '\r' <<<"$subs")"
+  fi
 
-  IFS=$'\t' read -r title state reason closed status prio assignees waiting refined questions firstq < <(jq -r '
+  IFS=$'\t' read -r title state reason closed status prio assignees waiting refined questions firstq ticked boxes < <(jq -r '
     (.body // "" | gsub("\r"; "")) as $b
     | ([.labels[].name]) as $l
     | ($b | split("\n")) as $lines
     | ([$lines | to_entries[] | select(.value | test("^## *Open questions"))] | .[0].key) as $oq
     | (if $oq == null then [] else [$lines[($oq + 1):][] ] | (.[0:((map(test("^## ")) | index(true)) // length)]) | map(select(test("^\\s*- \\[ \\]"))) end) as $open
+    | (reduce $lines[] as $x ({skip: false, fence: false, t: 0, n: 0};
+        if ($x | test("^\\s*(```|~~~)")) then .fence |= not
+        elif .fence then .
+        elif ($x | test("^## ")) then .skip = ($x | test("^## *Open questions"))
+        elif .skip or ($x | test("^\\s*[-*] \\[[ xX]\\]") | not) then .
+        else .n += 1 | .t += (if ($x | test("^\\s*[-*] \\[[xX]\\]")) then 1 else 0 end) end)) as $c
     | [ .title, .state, (.state_reason // ""), ((.closed_at // "")[0:10]),
         (.status.name // ([$l[] | select(startswith("status:")) | sub("^status: *"; "")] | .[0]) // "none"),
         (([$l[] | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0]) // "no priority"),
@@ -81,7 +120,8 @@ for raw in "${refs[@]}"; do
         ([$l[] | select(. == "human" or . == "decision" or . == "deferred" or . == "stuck")] | join(", ")),
         (if ($b | test("(?m)^#+ *Done when")) then "yes" else "no" end),
         ($open | length | tostring),
-        ($open[0] // "" | sub("^\\s*- \\[ \\] *"; "") | .[0:120])
+        ($open[0] // "" | sub("^\\s*- \\[ \\] *"; "") | .[0:120]),
+        ($c.t | tostring), ($c.n | tostring)
       ] | map(if . == "" then "-" else . end) | @tsv' <<<"$issue" | tr -d '\r')
   [ "$waiting" = - ] && waiting=""
 
@@ -110,7 +150,25 @@ for raw in "${refs[@]}"; do
   elif [ "$status" = Todo ] || [ "$status" = ready ]; then flow="ready"
   else flow="backlog"; fi
 
-  read -r subo subt subrefs <<<"$subs"
+  # Projects v2 boards whose Status doesn't match the issue's state (one GraphQL query).
+  warnings=() boardwhy="" brc=0 rows=""
+  q="query{repository(owner:\"${repo%%/*}\",name:\"${repo#*/}\"){issue(number:$num){projectItems(first:50,includeArchived:false){nodes{project{title closed} fieldValueByName(name:\"Status\"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}"
+  boards="$(ghs api graphql -f query="$q" 2>"$errf.why")" || brc=$?
+  if [ "$brc" -ne 0 ]; then boardwhy="$(why_failed "$brc")"
+  elif ! rows="$(set -o pipefail; jq -r '.data.repository.issue.projectItems.nodes
+        | if type != "array" or any(.[]; .project == null) then error("unreadable") else .[] end
+        | select(.project.closed != true) | "\(.project.title)\t\(.fieldValueByName.name // "-")"' <<<"$boards" 2>/dev/null | tr -d '\r')"; then
+    boardwhy="GitHub did not return every board (a token without access to it?)"
+  else
+    while IFS=$'\t' read -r board bstatus; do
+      [ -n "$board" ] || continue
+      if [ "$state" = closed ] && [ "${bstatus,,}" != done ]; then
+        if [ "$bstatus" = - ]; then warnings+=("closed, but board $board has no status")
+        else warnings+=("closed, but board $board still says $bstatus"); fi
+      elif [ "$state" != closed ] && [ "${bstatus,,}" = done ]; then warnings+=("open, but board $board says $bstatus"); fi
+    done <<<"$rows"
+  fi
+
   # Next: what moves it on.
   if [ "$state" = closed ]; then next="nothing, it is closed"
   elif [ -n "$blockers" ] && [ "$blockers" != "(not read)" ]; then next="wait for $blockers (or /optivem:unblock)"
@@ -119,7 +177,7 @@ for raw in "${refs[@]}"; do
   elif [[ "$flow" == "in progress in run"* ]]; then next="wait for run ${run_line%% *} (/optivem:progress shows it)"
   elif [[ "$flow" == shipped* ]]; then next="/optivem:implement $ref (verifies it and closes it)"
   elif [ "$flow" = "in progress, no live run" ]; then next="/optivem:implement (returns it to ready, then works it)"
-  elif [ "$flow" = ready ] && [ "${subo:-0}" != 0 ] && [ "$subs" != "(not read)" ]; then next="/optivem:implement $subrefs (its open sub-issues first)"
+  elif [ "$flow" = ready ] && [ "$subo" != 0 ]; then next="/optivem:implement $subrefs (its open sub-issues first)"
   elif [ "$flow" = ready ]; then next="/optivem:implement $ref"
   else next="/optivem:refine $ref"; fi
 
@@ -131,10 +189,15 @@ for raw in "${refs[@]}"; do
   elif [ -n "$commits" ]; then echo "  commits: $(paste -sd';' - <<<"$commits" | sed 's/;/; /g') (CI on ${commits%% *}: $ci)"
   else echo "  commits: none"; fi
   echo "  blockers: ${blockers:-none}"
-  if [ "$subs" = "(not read)" ]; then echo "  sub-issues: (not read)"
-  elif [ "${subt:-0}" = 0 ]; then echo "  sub-issues: none"
-  else echo "  sub-issues: $subo open of $subt${subrefs:+: $subrefs}"; fi
+  if [ -n "$subwhy" ]; then echo "  sub-issues: could not be read: $subwhy"
+  elif [ "$subt" = 0 ]; then echo "  sub-issues: none"
+  else echo "  sub-issues: $((subt - subo)) / $subt done"; printf '%s' "$sublines"; fi
+  covered=""
+  if [ "$state" = closed ] && [ "$ticked" != "$boxes" ] && [ "$subdone" != 0 ] && [ "$subo" = 0 ]; then covered=" (unticked, covered by the closed sub-issues)"; fi
+  if [ "$boxes" = 0 ]; then echo "  checklist: none"; else echo "  checklist: $ticked / $boxes ticked$covered"; fi
   if [ "${questions:-0}" = 0 ]; then echo "  open questions: none"; else echo "  open questions: $questions unanswered: $firstq"; fi
+  [ -z "$boardwhy" ] || echo "  boards: could not be read: $boardwhy"
+  [ ${#warnings[@]} -eq 0 ] || printf '  warning: %s\n' "${warnings[@]}"
   echo "  Next: $next"
 done
 rm -f "$errf.why"
