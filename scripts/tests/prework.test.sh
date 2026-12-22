@@ -394,6 +394,11 @@ printf '#!/usr/bin/env bash\necho "⚠ Warning: optivem plugin 1.0.0 is loaded"\
 out="$(OPTIVEM_RUN="" OPTIVEM_VERSION_SH="$tmp/bin/stub-version-warn.sh" OPTIVEM_SYNC_SH="$tmp/bin/stub-sync2.sh" bash "$scripts/prework.sh" --start "$res2" --no-lists "$tmp/st/fast" 2>&1)"; rc=$?
 ok "--start with a stale warning: printed once, synced, exit 0 (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$(grep -c 'Warning: optivem plugin' <<<"$out")" = 1 ] && [ -f "$tmp/st/synced" ]; echo $?)"
 rm -f "$tmp/st/synced"
+# The check itself failing is said, never read as current; the start-up goes on.
+printf '#!/usr/bin/env bash\necho "optivem: no version in plugin.json" >&2; exit 1\n' > "$tmp/bin/stub-version-fail.sh"
+out="$(OPTIVEM_VERSION_SH="$tmp/bin/stub-version-fail.sh" OPTIVEM_SYNC_SH="$tmp/bin/stub-sync2.sh" bash "$scripts/prework.sh" --start "$res2" --no-lists "$tmp/st/fast" 2>&1)"; rc=$?
+ok "--start when the version check fails: a warn line with its error, synced, exit 0 (got $rc: $out)" "$([ "$rc" -eq 0 ] && grep -q 'warn plugin: the version check failed.*exit 1.*no version in plugin.json' <<<"$out" && [ -f "$tmp/st/synced" ]; echo $?)"
+rm -f "$tmp/st/synced"
 
 # A held clone syncs with sync.sh, never with a custom syncCommand, which doesn't know the hold (optivem/claude-skills#818).
 mkdir -p "$tmp/st/held/.claude"; git -C "$tmp/st/held" init -q; printf '{"syncCommand": "touch %s/st/custom-ran"}\n' "$tmp" > "$tmp/st/held/.claude/optivem.json"

@@ -181,6 +181,8 @@ if [ "${1:-}" = --start ]; then
     append "$f" '{"step":"end"}'
     exit 3
   elif [ "$vrc" -eq 0 ] && [ -n "$vout" ] && [ "${OPTIVEM_RUN:-}" != script ]; then tr -d '\r' <<<"$vout"  # stale, interactive: a warning (optivem/claude-skills#916)
+  elif [ "$vrc" -ne 0 ]; then  # the check itself failed: said, never read as current; the start-up goes on
+    echo "warn plugin: the version check failed (version.sh --check, exit $vrc), so a stale copy can't be ruled out: $(tr -d '\r' <<<"$vout" | head -n 1)"
   fi
   rmdir "$f.lock" 2>/dev/null || true
   jq -nc --argjson l "$lists" '{step: "start", lists: $l}' > "$f" || die "can't write $f"
