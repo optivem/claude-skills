@@ -106,6 +106,25 @@ e="$(tail -n 1 "$log")"
 [ "$(jq -r .error <<<"$e")" = 'board.sh: no repo board' ] && ok || no "error is the script's own line: $e"
 [ "$(jq -r .script <<<"$e")" = board ] && ok || no "script is the one whose line it is: $e"
 
+# Not plugin errors (optivem/claude-skills#912): a test's own summary line, a claim refused because the ticket is
+# taken, GitHub answering 5xx, and a unit test run in the same command as a plugin script (its output, meant to fail).
+bash "$hook" --clear
+feed 'bash "$S/sync.sh" . && bash scripts/tests/sync.test.sh' $'Exit code 1\nsync: 19 passed, 0 failed'
+[ "$(lines)" = 0 ] && ok || no "a test summary line is not logged ($(lines) lines)"
+feed 'bash "$S/issue.sh" claim bob/repo#1 --run bob/repo#2 --verify' $'Exit code 4\noptivem: bob/repo#1 is taken: claimed by run bob/repo#3 at 2026-12-20; skip it'
+[ "$(lines)" = 0 ] && ok || no "a taken claim is not logged ($(lines) lines)"
+feed 'bash "$S/issue.sh" view bob/repo#1' $'Exit code 1\noptivem: could not read bob/repo#1\nHTTP 503: No server is currently available to service your request. (https://api.github.com/repos/bob/repo/issues/1)'
+feed 'bash "$S/issue.sh" view bob/repo#1' $'Exit code 1\noptivem: could not read bob/repo#1\ngh: Server Error (HTTP 502)'
+[ "$(lines)" = 0 ] && ok || no "a GitHub 5xx answer is not logged ($(lines) lines)"
+feed 'bash "$S/issue-body.sh" bob/repo#1 --append-section d.md && bash scripts/tests/record-error.test.sh' $'Exit code 1\noptivem: bob/repo#1: section appended\nFAIL: a taken claim is not logged (1 lines)\nrecord-error: 40 passed, 1 failed'
+feed 'bash "$S/issue-body.sh" bob/repo#1 --append-section d.md; npm test' $'Exit code 1\nrecord-error: 40 passed, 1 failed'
+[ "$(lines)" = 0 ] && ok || no "a unit test's output after a plugin script is not logged ($(lines) lines)"
+# A real plugin script error is still logged, also next to a test summary or a claim of its own.
+feed 'bash "$S/sync.sh" .' $'Exit code 1\nsync.sh: pull failed\nsync: 19 passed, 0 failed'
+[ "$(lines)" = 1 ] && [ "$(tail -n 1 "$log" | jq -r .error)" = 'sync.sh: pull failed' ] && ok || no "a real error beside a test summary is logged"
+feed 'bash "$S/issue.sh" claim bob/repo#1' $'Exit code 1\noptivem: could not read the comments of bob/repo#1'
+[ "$(lines)" = 2 ] && ok || no "a failed claim that is not 'taken' is logged ($(lines) lines)"
+
 bash "$hook" --clear
 [ "$(bash "$hook" --count)" = "0 0" ] && [ ! -s "$log" ] && ok || no "--clear empties the log"
 

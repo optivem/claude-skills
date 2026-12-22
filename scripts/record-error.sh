@@ -5,7 +5,9 @@
 # ad-hoc commands) is ignored, and so is a call whose failing part is not a plugin script (optivem/claude-skills#528):
 # its output has no error line of the plugin's own ("optivem: ..." or "<script>.sh: ..."; e.g. a `diff` or `git` that
 # failed in the same command), it exited 2 (a usage error: Claude gave a script bad arguments), or GitHub answered 404
-# or 422 (a wrong owner, repo or number Claude passed). Appends one JSON line to ~/.claude/optivem-errors.log (one log
+# or 422 (a wrong owner, repo or number Claude passed) or 5xx (GitHub is down). A gate run's `quiet-run: exit` line, a
+# test's `<name>: N passed, M failed` summary and a claim refused because the ticket is taken are not error lines
+# (optivem/claude-skills#750, optivem/claude-skills#912). Appends one JSON line to ~/.claude/optivem-errors.log (one log
 # per computer): time, plugin version, skill (from a skills/<group>/<name>/ path in the command, else null), script,
 # command, exit code, error (the script's own last error line) and the last 20 lines of the output, with home paths replaced by <user> and the plugin's path by <plugin>. Nothing is
 # logged when the improvementFiling setting is "off". Always exits 0.
@@ -21,7 +23,7 @@ root="$(cd "$here/.." && pwd)"
 log="$HOME/.claude/optivem-errors.log"
 
 case "${1:-}" in
-  -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
+  -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
   --log) echo "$log"; exit 0 ;;
   --clear) [ -f "$log" ] && : > "$log"; exit 0 ;;
 esac
@@ -68,9 +70,11 @@ is_plugin "$ncmd" && plugin=true
 err="$(jq -r '(.error // .tool_response.stderr // .tool_response // "") | if type == "string" then . else tojson end' \
   <<<"$input" 2>/dev/null | tr -d '\r')"
 own="^[[:space:]]*(optivem|${names:-optivem})(\.sh)?: "
-# A gate or test run through quiet-run.sh prints its own `quiet-run: exit <rc>; full log: ...` line whatever the wrapped
-# command did: that line is the wrapped command's result, not a plugin error (optivem/claude-skills#750).
-err="$(printf '%s\n' "$err" | grep -Ev '^[[:space:]]*quiet-run: exit [0-9]+; full log:')"
+# Lines that look like a plugin script's error but are not one (the same pattern works in grep -E and jq):
+# quiet-run.sh's `quiet-run: exit <rc>; full log: ...`, printed whatever the wrapped command did
+# (optivem/claude-skills#750); a test's own summary; and issue.sh claim refusing a taken ticket (#912).
+noise='^[[:space:]]*(quiet-run: exit [0-9]+; full log:|[A-Za-z0-9_.-]+: [0-9]+ passed, [0-9]+ failed[[:space:]]*$|optivem: [^ ]+#[0-9]+ is taken: .*; skip it[[:space:]]*$)'
+err="$(printf '%s\n' "$err" | grep -Ev "$noise")"
 printf '%s\n' "$err" | grep -Eq "$own" || exit 0
 # In a compound command the error belongs to the call that printed it: when the last call of the command is not a
 # plugin script and the last output line is not a plugin error line, a later call (gh, git, ...) is what failed.
@@ -79,6 +83,7 @@ last_out="$(printf '%s\n' "$err" | grep -Ev '^[[:space:]]*$' | grep -Eiv 'exit c
 if ! is_plugin "$last_seg" && ! printf '%s\n' "$last_out" | grep -Eq "$own"; then exit 0; fi
 printf '%s\n' "$err" | grep -Eiq 'exit code:? *2[[:space:]]*$' && exit 0
 printf '%s\n' "$err" | grep -Eq '\((HTTP )?(404|422)\)|HTTP (404|422)|Not Found|Could not resolve to an? (issue|Issue)' && exit 0
+printf '%s\n' "$err" | grep -Eq '\(HTTP 5[0-9]{2}\)|HTTP 5[0-9]{2}:|No server is currently available' && exit 0
 
 cwd="$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)"
 [ -d "${cwd:-}" ] || cwd=.
@@ -88,7 +93,7 @@ version="$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json" 2>/dev/n
 mkdir -p "$(dirname "$log")" 2>/dev/null
 # The two paths go in as one JSON array: Git Bash would turn a bare /c/... or /tmp/... argument into a Windows path.
 ctx="$(printf '%s\n%s' "$root" "$HOME" | jq -Rsc 'split("\n")')"
-jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg v "$version" --argjson ctx "$ctx" --arg own "$own" '
+jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg v "$version" --argjson ctx "$ctx" --arg own "$own" --arg noise "$noise" '
   # Backslashes become slashes; the plugin path (this copy, or any copy in the plugin cache) becomes <plugin> and a
   # home path <user>; what follows <user> (a clone, a file) becomes <path>, so no private repo or file name is kept.
   def esc: gsub("(?<c>[.^$*+?()\\[\\]{}|])"; "\\\(.c)");
@@ -104,7 +109,7 @@ jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg v "$version" --argjson ctx 
   ((.tool_input.command // "") | tostring) as $cmd
   | ((.error // .tool_response.stderr // .tool_response // "") | if type == "string" then . else tojson end) as $err
   | ($err | split("\n") | map(select(test("\\S"))) | .[-20:] | join("\n") | clean) as $tail
-  | ([$err | gsub("\r"; "") | split("\n")[] | select(test($own) and (test("^\\s*quiet-run: exit [0-9]+; full log:") | not))] | last) as $own_line
+  | ([$err | gsub("\r"; "") | split("\n")[] | select(test($own) and (test($noise) | not))] | last) as $own_line
   | {
       time: $t,
       version: $v,
