@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Tests for scripts/gh-optivem.sh (optivem/claude-skills#896): the minimum version check, and the sync of one clone
+# (syncCommand or gh optivem sync, the push hold, one line, the command's own exit code). gh is a stub, no network.
+# Run: bash scripts/tests/gh-optivem.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home"; mkdir -p "$HOME"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+. "$scripts/tests/gh-optivem-stub.sh"; gh_optivem_stub "$tmp/bin"; export PATH="$tmp/bin:$PATH" STUB_GHO_LOG="$tmp/log"
+pass=0; fail=0
+check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; printf '%s\n' "$out" | sed 's/^/  | /'; fi; }
+run() { out="$(bash "$scripts/gh-optivem.sh" "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
+
+min="$(sed -n 's/^MIN_VERSION=//p' "$scripts/gh-optivem.sh")"
+run check; check "the minimum version passes" '[ "$rc" -eq 0 ] && [[ "$out" == "gh-optivem 1.15.2 "* ]] && [ "$min" = 1.15.2 ]'
+for v in 1.15.3 v1.16.0 v2.0.0 v1.100.0 v1.16.0-rc.1; do STUB_GHO_VERSION=$v run check; check "$v is new enough" '[ "$rc" -eq 0 ]'; done
+for v in v1.15.1 1.9.9 v0.99.0 v1.15.2-rc.4; do
+  STUB_GHO_VERSION=$v run check
+  check "$v is too old: exit 1 with the upgrade command, nothing on stdout" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"${v#v} is installed, but $min"*"gh extension upgrade optivem"* ]]'
+done
+STUB_GHO_VERSION=none run check
+check "missing: exit 1 naming the install and the upgrade command" '[ "$rc" -eq 1 ] && [[ "$err" == *"gh extension install optivem/gh-optivem"* ]] && [[ "$err" == *"gh extension upgrade optivem"* ]]'
+STUB_GHO_VERSION=banana run check
+check "an unreadable version is never taken as current" '[ "$rc" -eq 1 ] && [[ "$err" == *"can'"'"'t read"*"gh extension upgrade optivem"* ]]'
+STUB_GHO_VERSION=dev-abc run check
+check "a local dev build passes and says it was not compared" '[ "$rc" -eq 0 ] && [[ "$out" == *"not compared"* ]]'
+
+git init -q --bare -b main "$tmp/origin.git"; git clone -q "$tmp/origin.git" "$tmp/w" 2>/dev/null
+( cd "$tmp/w" && git commit -q --allow-empty -m init && git push -q -u origin main && git commit -q --allow-empty -m work && mkdir -p sub ) 2>/dev/null
+ahead() { git -C "$tmp/w" rev-list --count '@{u}..HEAD'; }
+settings() { mkdir -p "$tmp/w/.claude"; printf '%s\n' "$1" > "$tmp/w/.claude/optivem.json"; }
+
+STUB_GHO_VERSION=v1.15.1 run sync "$tmp/w"
+check "sync with a too old gh-optivem: exit 1, not run" '[ "$rc" -eq 1 ] && [[ "$err" == *"gh extension upgrade optivem"* ]] && [ ! -e "$tmp/log" ] && [ "$(ahead)" = 1 ]'
+run sync "$tmp/w/sub"
+check "sync: gh optivem sync in the clone, one line" '[ "$rc" -eq 0 ] && [ "$out" = "w: pushed (trunk-based)" ] && [ "$(sed "s#.*/##" "$tmp/log")" = w ] && [ "$(ahead)" = 0 ]'
+for c in 1 6 7; do
+  STUB_SYNC_RC=$c STUB_SYNC_LINE="Not synced — why $c" run sync "$tmp/w"
+  check "sync: exit $c reaches the caller with its line" '[ "$rc" -eq "$c" ] && [ "$out" = "w: Not synced — why $c" ]'
+done
+settings '{"syncCommand": "echo custom; pwd > ../ran; exit 6"}'; rm -f "$tmp/log"
+STUB_GHO_VERSION=none run sync "$tmp/w"
+check "a set syncCommand wins, runs inside the clone, output and exit code as they are, no gh-optivem needed" '[ "$rc" -eq 6 ] && [ "$out" = custom ] && [ "$(sed "s#.*/##" "$tmp/ran")" = w ] && [ ! -e "$tmp/log" ]'
+echo "run R" > "$tmp/w/.git/optivem-push-hold"; rm -f "$tmp/ran"
+run sync "$tmp/w"
+check "a held clone: gh optivem sync, never the custom command (optivem/claude-skills#818)" '[ "$rc" -eq 0 ] && [ ! -e "$tmp/ran" ] && [[ "$out" == "w: not pulled or pushed: pull held by run R" ]]'
+STUB_GHO_VERSION=none run sync-check "$tmp/w"
+check "sync-check: the custom command needs no gh-optivem, also while held; nothing runs" '[ "$rc" -eq 0 ] && [ ! -e "$tmp/ran" ]'
+rm -f "$tmp/w/.git/optivem-push-hold"
+settings '{'; run sync "$tmp/w"
+check "unreadable settings: exit 1, never the default" '[ "$rc" -eq 1 ] && [[ "$err" == *"can'"'"'t read the plugin settings"* ]] && [ "$(wc -l < "$tmp/log")" -eq 1 ]'
+rm -rf "$tmp/w/.claude"
+STUB_GHO_VERSION=v1.0.0 run sync-check "$tmp/w"; check "sync-check: too old is exit 1" '[ "$rc" -eq 1 ]'
+run sync "$tmp/home"; check "not a clone: exit 1" '[ "$rc" -eq 1 ] && [[ "$err" == *"not in a git repo"* ]]'
+run; check "no mode: exit 2" '[ "$rc" -eq 2 ]'
+run sync a b; check "two clones: exit 2" '[ "$rc" -eq 2 ]'
+
+echo "gh-optivem: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

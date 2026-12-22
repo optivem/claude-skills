@@ -248,7 +248,7 @@ rm -f "$STUB_DIR/sync-args"; export STUB_OUTCOME=done
 echo z > "$tmp/r2/more.txt"; git -C "$tmp/r2" add more.txt && git -C "$tmp/r2" -c user.name=t -c user.email=t@t commit -qm "More (o/r#7)"; git -C "$tmp/r2" checkout -q -- . 2>/dev/null
 out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs2" --once 2>&1)"
 ok "says the last cycle was cut off" "$(grep -q 'ended with no outcome (cut off or crashed): resuming' <<<"$out"; echo $?)"
-ok "pushes the unpushed commit through sync.sh" "$(grep -q 'resume: pushed 1 reviewed commit' <<<"$out" && [ -s "$STUB_DIR/sync-args" ]; echo $?)"
+ok "pushes the unpushed commit through the sync" "$(grep -q 'resume: pushed 1 reviewed commit' <<<"$out" && [ -s "$STUB_DIR/sync-args" ]; echo $?)"
 ok "re-reads the in-progress tickets with --apply" "$(grep -q -- '--apply' "$STUB_DIR/inprog-args" && grep -q 'resume: in-progress tickets re-read: 1 returned' <<<"$out" && grep -q 'moved o/r#5 ready' <<<"$out"; echo $?)"
 ok "then runs its cycle" "$(grep -q "cycle 1 .* finished" <<<"$out"; echo $?)"
 out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs2" --once 2>&1)"

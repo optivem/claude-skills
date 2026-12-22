@@ -400,14 +400,10 @@ out="$(OPTIVEM_VERSION_SH="$tmp/bin/stub-version-fail.sh" OPTIVEM_SYNC_SH="$tmp/
 ok "--start when the version check fails: a warn line with its error, synced, exit 0 (got $rc: $out)" "$([ "$rc" -eq 0 ] && grep -q 'warn plugin: the version check failed.*exit 1.*no version in plugin.json' <<<"$out" && [ -f "$tmp/st/synced" ]; echo $?)"
 rm -f "$tmp/st/synced"
 
-# A held clone syncs with sync.sh, never with a custom syncCommand, which doesn't know the hold (optivem/claude-skills#818).
-mkdir -p "$tmp/st/held/.claude"; git -C "$tmp/st/held" init -q; printf '{"syncCommand": "touch %s/st/custom-ran"}\n' "$tmp" > "$tmp/st/held/.claude/optivem.json"
-res3="$tmp/st/held.jsonl"
-OPTIVEM_SYNC_SH="$tmp/bin/stub-sync2.sh" bash "$scripts/prework.sh" --start "$res3" --no-lists "$tmp/st/held" >/dev/null 2>&1
-ok "--start, no hold: the custom syncCommand runs" "$([ -f "$tmp/st/custom-ran" ] && [ ! -f "$tmp/st/synced" ]; echo $?)"
-rm -f "$tmp/st/custom-ran"; echo "implement run o/r#1" > "$tmp/st/held/.git/optivem-push-hold"
-OPTIVEM_SYNC_SH="$tmp/bin/stub-sync2.sh" bash "$scripts/prework.sh" --start "$res3" --no-lists "$tmp/st/held" >/dev/null 2>&1
-ok "--start, a push hold: sync.sh, not the custom syncCommand" "$([ ! -f "$tmp/st/custom-ran" ] && [ -f "$tmp/st/synced" ]; echo $?)"
+# With no stub the sync is gh-optivem.sh's: the syncCommand setting here (its hold and version rules: gh-optivem.test.sh).
+mkdir -p "$tmp/st/custom/.claude"; git -C "$tmp/st/custom" init -q; printf '{"syncCommand": "touch %s/st/custom-ran; exit 6"}\n' "$tmp" > "$tmp/st/custom/.claude/optivem.json"
+OPTIVEM_SYNC_SH="" bash "$scripts/prework.sh" --start "$tmp/st/custom.jsonl" --no-lists "$tmp/st/custom" >/dev/null 2>&1; rc=$?
+ok "--start: the custom syncCommand runs, its exit code is the sync line's rc" "$([ "$rc" -eq 1 ] && [ -f "$tmp/st/custom-ran" ] && [ "$(jq -r 'select(.step == "sync") | .rc' "$tmp/st/custom.jsonl" | tr -d '\r')" = 6 ]; echo $?)"
 
 # autonomous (optivem/claude-skills#839): an `atdd: true` repo hands its Feature and Bug tickets to `gh optivem orchestrate`.
 run o/r#22 o/r#23 o/r#3

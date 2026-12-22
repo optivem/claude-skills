@@ -11,14 +11,14 @@
 #                {"ref","stale_blockers","unclear_blockers","prose_wait"} (as below; {"ref","error"} when unreadable), from the
 #                ticket and its blocked-by links alone, at most 4 tickets read at once
 #   --start      implement's start-up (optivem/claude-skills#581), the one mode that writes (it pulls): for every clone at once,
-#                its sync (`sync.sh <clone>`, or the syncCommand setting run inside the clone) and its ready queue
+#                its sync (`gh-optivem.sh sync <clone>`: the syncCommand setting, or gh optivem sync) and its ready queue
 #                (`board.sh -C <clone> list ready --json`), and one pipeline-Bug list for every clone and every scope.json
 #                repo (`pipeline-bugs.sh --scope-default --red -C <clone>...`: the open pipeline Bugs and the untracked red
 #                pipelines, #784, the same list as /optivem:fix-pipelines, #826; its line has "clone":"*"), all in
 #                parallel; that list saves each repo's pipeline runs to <result file>.runs/ (--save-runs) for the setup gate
 #                (`setup-gate.sh --runs-dir`), so one start-up reads them once (optivem/claude-skills#903); --no-lists: the syncs only (a run with refs or --label). Each finished step appends one line
 #                {"clone","step":"sync"|"pipelines"|"board","rc":N,"out":"<its output>"} to the result file (its first
-#                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is sync.sh's: aborted, never resolved, that clone's
+#                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is aborted, never resolved, that clone's
 #                rc not 0. Exit 0 every sync passed, 1 one failed (the other clones go on). Run it in the background.
 #                No clone dir: the repos `scope.sh` gives in the current directory (its own scope.json's repos with a
 #                clone, else the current repo; optivem/claude-skills#862), so one call covers a scope.json run.
@@ -114,7 +114,7 @@ usage() { sed -n '3,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 . "$here/lib.sh"
 
 # --start / --wait (optivem/claude-skills#581): stubs in scripts/tests/prework.test.sh
-sync_sh="${OPTIVEM_SYNC_SH:-$here/sync.sh}" pbugs_sh="${OPTIVEM_PIPELINE_BUGS_SH:-$here/pipeline-bugs.sh}" board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"
+pbugs_sh="${OPTIVEM_PIPELINE_BUGS_SH:-$here/pipeline-bugs.sh}" board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"
 version_sh="${OPTIVEM_VERSION_SH:-$here/version.sh}"
 run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"
 scope_sh="${OPTIVEM_SCOPE_SH:-$here/scope.sh}"
@@ -146,13 +146,8 @@ step() {  # step <result file> <clone> <name> <command...>
   append "$f" "$(printf '%s' "$out" | tr -d '\r' | jq -Rsc --arg c "$c" --arg s "$name" --argjson rc "$rc" '{clone: $c, step: $s, rc: $rc, out: .}')"
   return "$rc"
 }
-do_sync() {
-  local c="$1" cmd gd; cmd="$(bash "$here/config.sh" --get syncCommand "$c" 2>/dev/null | tr -d '\r')" || cmd=""
-  # A held clone (sync.sh --hold) syncs with sync.sh, which reports the hold and neither pulls nor pushes: a custom
-  # syncCommand does not know the hold and would push its held commits (optivem/claude-skills#818).
-  gd="$(cd "$c" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd)" || gd=""
-  [ -z "$gd" ] || [ ! -f "$gd/optivem-push-hold" ] || cmd=""
-  if [ -n "$cmd" ]; then (cd "$c" && bash -c "$cmd"); else bash "$sync_sh" "$c"; fi
+do_sync() {  # the clone's sync: gh-optivem.sh runs the syncCommand setting or gh optivem sync, and knows a held clone
+  if [ -n "${OPTIVEM_SYNC_SH:-}" ]; then bash "$OPTIVEM_SYNC_SH" "$1"; else bash "$here/gh-optivem.sh" sync "$1"; fi
 }
 if [ "${1:-}" = --start ]; then
   shift; f="${1:-}"; [ -n "$f" ] || usage; shift; lists=true

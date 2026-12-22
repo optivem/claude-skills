@@ -5,7 +5,7 @@
 # Covers: scripts/migrate.sh scripts/migrations/
 . "$(dirname "$0")/preflight-harness.sh"
 
-fast board deny-rules version ruleset
+fast board deny-rules version ruleset gh-optivem
 gh_repo_stub
 
 # A leftover CI implement workflow (optivem/claude-skills#181, #781): preflight warns, naming the delete fix.
@@ -83,7 +83,7 @@ case "$*" in
   *) exit 1 ;;
 esac
 SH
-printf '{"permissions":{"allow":["Bash(bash */scripts/commit.sh*)","Bash(bash */scripts/sync.sh*)","Bash(bash */scripts/close.sh*)","Bash(bash */scripts/issue.sh*)","Bash(gh workflow run*)","Bash(gh run rerun*)"]}}
+printf '{"permissions":{"allow":["Bash(bash */scripts/commit.sh*)","Bash(bash */scripts/sync.sh*)","Bash(bash */scripts/gh-optivem.sh*)","Bash(gh optivem sync*)","Bash(bash */scripts/close.sh*)","Bash(bash */scripts/issue.sh*)","Bash(gh workflow run*)","Bash(gh run rerun*)"]}}
 ' > "$HOME/.claude/settings.json"
 drift() { out="$(bash "$plugin/scripts/preflight.sh" --drift "$repo" 2>&1)"; }
 drift

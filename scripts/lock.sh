@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Per-clone lock shared by commit.sh and sync.sh (optivem/claude-skills#187, #194); source it, don't run it:
+# Per-clone lock commit.sh takes, the same one `gh optivem sync` takes (optivem/claude-skills#187, #194); source it, don't run it:
 #   . "$here/lock.sh"      # needs $d (the clone) set before lock is called
-# Holds only lock/unlock, no EXIT trap (lib.sh sets its own): each script adds its own `trap unlock EXIT`.
+# Holds only lock/unlock, no EXIT trap (lib.sh sets its own): the script adds its own `trap unlock EXIT`.
 # A lock in the clone's git dir, so parallel lanes in one clone never commit, pull or push at once; a lock whose
 # process is gone, or still held after OPTIVEM_LOCK_STALE seconds (default 120) of waiting, is taken over.
 # The lock is the file optivem.lock/pid, created with bash's noclobber (an exclusive create done by bash itself),

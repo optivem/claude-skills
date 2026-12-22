@@ -51,7 +51,7 @@
 # loop and says what it left behind (unpushed commits, uncommitted files, tickets in progress), on screen and in the
 # stop notice.
 # Resume (optivem/claude-skills#675): when the newest log in --log-dir has no outcome line (the last cycle was cut off or
-# crashed), the next start first pushes the clone's unpushed commits (sync.sh; never while the clone's push hold is set:
+# crashed), the next start first pushes the clone's unpushed commits (gh-optivem.sh sync; never while the clone's push hold is set:
 # those commits are not reviewed yet), re-reads its in-progress tickets (in-progress.sh --apply: a ticket no run holds is
 # returned to ready or backlog and the current account unassigned) and says what it did.
 # At start it prints `optivem plugin: installed <v>, latest <v> on main` (version.sh --check --status) and a warning
@@ -240,7 +240,8 @@ update_plugin() {
 }
 gate_sh="${OPTIVEM_GATE_SH:-$here/gate.sh}"   # a stub in scripts/tests/morning.test.sh
 in_progress_sh="${OPTIVEM_IN_PROGRESS_SH:-$here/in-progress.sh}"
-sync_sh="${OPTIVEM_SYNC_SH:-$here/sync.sh}"      # a stub in scripts/tests/morning.test.sh
+# The clone's sync (the syncCommand setting, or gh optivem sync); a stub in scripts/tests/morning.test.sh.
+sync_clone() { if [ -n "${OPTIVEM_SYNC_SH:-}" ]; then bash "$OPTIVEM_SYNC_SH" .; else bash "$here/gh-optivem.sh" sync .; fi; }
 
 # After a cut-off cycle (the newest log has no outcome line), recover what it left (optivem/claude-skills#675): push the
 # reviewed commits, return the stale in-progress tickets, and say what was done. Never fails the run.
@@ -257,10 +258,10 @@ resume() (
     hold="$(git rev-parse --git-common-dir 2>/dev/null)"; [ -z "$hold" ] || hold="$hold/optivem-push-hold"  # the hold lives in the common git dir, also for a linked worktree (optivem/claude-skills#823)
     if [ -n "$hold" ] && [ -f "$hold" ]; then
       echo "optivem: resume: $(grep -c . <<<"$up") unpushed commit(s) not pushed: the clone's push hold is set ($(head -n1 "$hold" | tr -d '\r')), so they are not reviewed yet"
-    elif sout="$(bash "$sync_sh" . 2>&1)"; then
-      echo "optivem: resume: pushed $(grep -c . <<<"$up") reviewed commit(s) (sync.sh: $(tail -n1 <<<"$sout" | tr -d '\r'))"
+    elif sout="$(sync_clone 2>&1)"; then
+      echo "optivem: resume: pushed $(grep -c . <<<"$up") reviewed commit(s) (sync: $(tail -n1 <<<"$sout" | tr -d '\r'))"
     else
-      echo "optivem: resume: could not push $(grep -c . <<<"$up") unpushed commit(s) (sync.sh: $(tail -n1 <<<"$sout" | tr -d '\r')); push them yourself"
+      echo "optivem: resume: could not push $(grep -c . <<<"$up") unpushed commit(s) (sync: $(tail -n1 <<<"$sout" | tr -d '\r')); push them yourself"
     fi
   fi
   tout="$(bash "$in_progress_sh" -C . --apply 2>&1)"; trc=$?
@@ -285,7 +286,7 @@ leftovers() (
   if [ -z "$up$dirty$inprog" ]; then
     echo "left behind: nothing (no unpushed commit, no uncommitted file, no ticket in progress)"; exit 0
   fi
-  echo "left behind: $(grep -c . <<<"$up") unpushed commit(s), $(grep -c . <<<"$dirty") uncommitted file(s), $(grep -c . <<<"$inprog") ticket(s) in progress; check them, then push (sync.sh), commit or stash, and run morning.sh again (in-progress tickets: in-progress.sh --apply returns them to ready)"
+  echo "left behind: $(grep -c . <<<"$up") unpushed commit(s), $(grep -c . <<<"$dirty") uncommitted file(s), $(grep -c . <<<"$inprog") ticket(s) in progress; check them, then push (/optivem:sync), commit or stash, and run morning.sh again (in-progress tickets: in-progress.sh --apply returns them to ready)"
   [ -z "$up" ] || { echo "unpushed commits:"; head -n 20 <<<"$up" | sed 's/^/  /'; }
   [ -z "$dirty" ] || { echo "uncommitted files:"; head -n 30 <<<"$dirty" | sed 's/^/  /'; }
   [ -z "$inprog" ] || { echo "tickets in progress:"; head -n 30 <<<"$inprog" | sed 's/^/  /'; }

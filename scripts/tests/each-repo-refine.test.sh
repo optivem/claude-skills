@@ -56,12 +56,12 @@ ok "a failing repo is named" "$(grep -q 'each-repo: b exit 1' "$tmp/err"; echo $
 
 has() { ok "$1" "$(grep -qF -- "$2" "$src/$3"; echo $?)"; }
 refine=skills/issues/refine/SKILL.md triage=skills/issues/triage/SKILL.md
-has "refine syncs the scope in one call" '--jobs 4 --timeout 300 -- bash "$S/sync.sh" {dir}' "$refine"
+has "refine syncs the scope in one call" '--jobs 4 --timeout 300 -- bash "$S/gh-optivem.sh" sync {dir}' "$refine"
 has "refine lists candidates in one call" '--timeout 300 --no-prefix -- bash "$S/next-refine.sh" -C {dir}' "$refine"
 has "refine scans topics in one call" '--timeout 120 --no-prefix -- bash "$S/topics.sh" -C {dir}' "$refine"
 has "refine keeps the preflight output in a file" 'refine-preflight.txt' "$refine"
 has "refine: at most directBelow stays in the session" 'here when there are at most `directBelow` candidates' "$refine"
-has "triage syncs the scope in one call" '--jobs 4 --timeout 300 -- bash "$S/sync.sh" {dir}' "$triage"
+has "triage syncs the scope in one call" '--jobs 4 --timeout 300 -- bash "$S/gh-optivem.sh" sync {dir}' "$triage"
 has "triage: at most directBelow stays in the session" '**At most that many tickets in the triage set**' "$triage"
 
 echo "$pass passed, $fail failed"

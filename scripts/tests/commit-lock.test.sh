@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for the per-clone lock in scripts/commit.sh and scripts/sync.sh (optivem/claude-skills#187): two
+# Tests for the per-clone lock in scripts/commit.sh (optivem/claude-skills#187): two
 # commit.sh runs started at once in one clone take turns (a stubbed git logs and slows down every commit, pull
 # and push, so an overlap would show) and both get pushed; a lock left by a dead process is taken over; a stale
 # rebase state holding only an autostash already in HEAD is reported with the fix, not cleaned up.
@@ -48,14 +48,14 @@ check "lock released" '[ ! -e .git/optivem.lock ]'
 
 # A lock whose process is gone is taken over.
 mkdir .git/optivem.lock; sh -c 'echo $$' >.git/optivem.lock/pid
-out="$(bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" 2>&1)"; rc=$?
 check "dead lock taken over" '[ "$rc" -eq 0 ] && [[ "$out" == *"taking over the stale lock"* ]]'
 check "lock released after takeover" '[ ! -e .git/optivem.lock ]'
 
 # Stale rebase state holding only an autostash whose changes are already in HEAD: reported, not cleaned.
 echo more >>a.txt; s="$(git stash create)"; git commit -qam more
 mkdir .git/rebase-merge; echo "$s" >.git/rebase-merge/autostash
-out="$(cd / && bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
+out="$(cd / && bash "$scripts/commit.sh" --repo "$tmp/w" 2>&1)"; rc=$?
 check "stale autostash fails the repo" '[ "$rc" -eq 1 ]'
 check "stale autostash reports the fix" '[[ "$out" == *"stale rebase state"*"rebase --quit && git -C"*"stash drop"* ]]'
 check "stale autostash left in place" '[ -f .git/rebase-merge/autostash ]'

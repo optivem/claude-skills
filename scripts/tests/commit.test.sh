@@ -11,6 +11,7 @@ scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"; mkdir -p "$HOME"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+. "$scripts/tests/gh-optivem-stub.sh"; gh_optivem_stub "$tmp/ghbin"; export PATH="$tmp/ghbin:$PATH"  # a --release syncs with it
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
 
@@ -100,7 +101,7 @@ echo held >held.txt
 out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --paths held.txt "held" 2>&1)"; rc=$?
 check "held: a commit without --no-push exits 0" '[ "$rc" -eq 0 ] || { echo "$out"; false; }'
 check "held: committed, not pushed, says so" '[ "$(git log --format=%s -1)" = held ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ] && [[ "$out" == *"pull held by implement run test"* ]]'
-# Under a hold nothing is pulled either (optivem/claude-skills#660): origin moves, yet a commit and a plain sync leave
+# Under a hold nothing is pulled either (optivem/claude-skills#660): origin moves, yet a commit and a sync of the clean clone leave
 # HEAD's upstream untouched, so a lane's local commits are never rebased mid-run; only --release integrates.
 git clone -q "$tmp/origin.git" "$tmp/mover" 2>/dev/null
 ( cd "$tmp/mover" && echo moved >moved.txt && git add moved.txt && git commit -q -m moved && git push -q origin main )
@@ -108,8 +109,8 @@ up_before="$(git rev-parse @{u})"; base_before="$(git merge-base HEAD @{u})"
 echo held2 >held2.txt
 out="$(bash "$scripts/commit.sh" --repo "$tmp/w" --include-untracked --paths held2.txt "held2" 2>&1)"; rc=$?
 check "held: a commit while origin moved doesn't pull" '[ "$rc" -eq 0 ] && [ "$(git rev-parse @{u})" = "$up_before" ] && [ "$(git merge-base HEAD @{u})" = "$base_before" ] && [ ! -e moved.txt ] && [[ "$out" == *"pull held by implement run test"* ]] || { echo "$out"; false; }'
-out="$(bash "$scripts/sync.sh" "$tmp/w" 2>&1)"; rc=$?
-check "held: a plain sync neither pulls nor pushes" '[ "$rc" -eq 0 ] && [ "$(git rev-parse @{u})" = "$up_before" ] && [ ! -e moved.txt ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ] && [[ "$out" == *"pull held by"* ]] || { echo "$out"; false; }'
+out="$(bash "$scripts/commit.sh" --repo "$tmp/w" 2>&1)"; rc=$?
+check "held: a clean clone's sync neither pulls nor pushes" '[ "$rc" -eq 0 ] && [ "$(git rev-parse @{u})" = "$up_before" ] && [ ! -e moved.txt ] && [ "$(git rev-list --count @{u}..HEAD)" -gt 0 ] && [[ "$out" == *"pull held by"* ]] || { echo "$out"; false; }'
 out="$(bash "$scripts/sync.sh" --release "$tmp/w" 2>&1)"; rc=$?
 check "--release lifts the hold, pulls and pushes" '[ "$rc" -eq 0 ] && [ -e moved.txt ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] && [ ! -e .git/optivem-push-hold ] || { echo "$out"; false; }'
 
@@ -220,7 +221,7 @@ check "a local edit git merges cleanly, plus additions on both sides: resolved a
 # Only ahead of origin (nothing to pull): pushed without a rebase, so a merge commit made by hand is kept (optivem/claude-skills#813).
 ( cd "$tmp/a2" && git switch -q -c side && echo s >side.md && git add side.md && git commit -q -m side && git switch -q main \
   && echo m >main.md && git add main.md && git commit -q -m main-work && git merge -q --no-ff --no-edit side && git branch -q -D side )
-out="$(bash "$scripts/sync.sh" "$tmp/a2" 2>&1)"; rc=$?
+out="$(bash "$scripts/commit.sh" --repo "$tmp/a2" 2>&1)"; rc=$?
 check "only ahead: the hand-made merge commit is pushed as it is" '[ "$rc" -eq 0 ] && [ "$(git --git-dir="$tmp/o2.git" rev-list --merges --count main)" -eq 1 ] && [ "$(git -C "$tmp/a2" rev-list --count @{u}..HEAD)" -eq 0 ] || { echo "$out"; false; }'
 
 echo "$pass passed, $fail failed"

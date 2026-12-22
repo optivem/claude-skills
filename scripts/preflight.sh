@@ -13,7 +13,7 @@
 #                toolchain:<name>|image:<image,...>` (each needed toolchain's download hosts, each image registry), `skip <image>`
 #                (an image named through a variable); exit 0
 #   --allow-rules  only print the allow rules these repos' commits, syncs and closes need that no settings file has yet, one
-#                per line (the plugin's commit, sync and close scripts, plus `Bash(<command>*)` for a custom commitCommand or
+#                per line (the plugin's commit, sync and close scripts, `gh optivem sync`, plus `Bash(<command>*)` for a custom commitCommand or
 #                syncCommand), for /optivem:setup to write into ~/.claude/settings.json; nothing printed: all there; exit 0
 #   --drift      read-only setup drift check after a plugin update (optivem/claude-skills#582): one `drift <kind> <repo>: <what>` line per
 #                step the repos still need (`allow-rules`, `label-rename` parked -> deferred, `pipeline-bug` stale, `sonar-caller` missing or stale), nothing printed when
@@ -47,6 +47,8 @@
 # sync.sh --release fix; a live run's hold: `info`, optivem/claude-skills#606),
 # jq older than 1.7 or unable to parse a date (`warn jq` with the upgrade command, optivem/claude-skills#612),
 # the commands the repo's gate source names (`repo-rules.sh --check-gate`: a missing script or tool is `warn gate`, optivem/claude-skills#516),
+# that gh-optivem is installed and new enough (`gh-optivem.sh check`: missing or older is a `fail` naming the upgrade command,
+# optivem/claude-skills#896),
 # that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
 # that a custom commitCommand lists --no-push and --files-only in its `--help` (`warn commitCommand`, optivem/claude-skills#573),
 # where the run's tracking issue goes (`homeRepo`; null: the repo, or with several the first by `repoPriority` (with --scope the first of the repos file),
@@ -345,10 +347,10 @@ if $needs_mode; then
   exit 0
 fi
 
-# Allow rules (optivem/claude-skills#57, #234): the plugin's commit, sync and close scripts, a custom commitCommand or
+# Allow rules (optivem/claude-skills#57, #234): the plugin's commit, sync and close scripts, gh optivem sync, a custom commitCommand or
 # syncCommand, which commits and syncs in their place, and gh workflow run / gh run rerun unless triggerWorkflows is false.
 need_rules() { # <clone top>: every allow rule its runs need, one per line
-  printf '%s\n' 'Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/close.sh*)' 'Bash(bash */scripts/issue.sh*)'
+  printf '%s\n' 'Bash(bash */scripts/commit.sh*)' 'Bash(bash */scripts/sync.sh*)' 'Bash(bash */scripts/gh-optivem.sh*)' 'Bash(gh optivem sync*)' 'Bash(bash */scripts/close.sh*)' 'Bash(bash */scripts/issue.sh*)'
   local k c
   for k in commitCommand syncCommand; do
     cfg c "$k" "$1"
@@ -362,7 +364,7 @@ lacks_rules() { # <clone top>: the needed rules that none of ~/.claude/settings.
   local have r
   have="$(for f in "$HOME/.claude/settings.json" "$1/.claude/settings.json" "$1/.claude/settings.local.json"; do
     [ -f "$f" ] && jq -r '(.permissions.allow // [])[]' "$f" 2>/dev/null | tr -d '\r'; done)"
-  while IFS= read -r r; do grep -qxF -- "$r" <<<"$have" || echo "$r"; done < <(need_rules "$1")
+  while IFS= read -r r; do grep -qxF -- "$r" <<<"$have" || echo "$r"; done < <(need_rules "$1" | awk '!seen[$0]++')
 }
 
 # --allow-rules (optivem/claude-skills#234): the rules still missing, for /optivem:setup; no other check.
@@ -821,6 +823,15 @@ for p in "${pins[@]+"${pins[@]}"}"; do
   esac
   warn "toolchain: $t $have is installed in this cloud session, but $repo pins $spec ($src), so its gate may not run; fix: $fix"
 done
+
+# The skills call `gh optivem` (sync, ...): without a new enough one the run can't pull or push (optivem/claude-skills#896).
+if gv="$(bash "$here/gh-optivem.sh" check 2>&1)"; then
+  ok "gh-optivem: ${gv#gh-optivem }"
+else
+  # `gh extension install` can't run in a cloud session: cloud-setup.sh builds the release instead.
+  [ "${CLAUDE_CODE_REMOTE:-}" != true ] || gv="$gv; in this cloud session: bash $here/cloud-setup.sh gh-optivem"
+  fail "gh-optivem: ${gv#optivem: }"
+fi
 
 # The custom actionsStatusCommand must take --repo (optivem/claude-skills#378): actions-status.sh runs it as `<command> --repo <repo>`
 # in single-repo mode, so one that rejects the flag fails every dashboard pipeline view, which then falls back on actions.sh

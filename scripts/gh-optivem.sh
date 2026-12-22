@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# The plugin's one door to gh-optivem (`gh optivem`): the minimum version it needs, and the sync of one clone.
+#
+# Usage: gh-optivem.sh check
+#          Prints `gh-optivem <version> (<minimum> or newer is needed)`, exit 0; exit 1 with the fix (the install or upgrade
+#          command) on stderr when gh-optivem is missing, older than the minimum, or its version can't be read. A local dev
+#          build has no version to compare: exit 0, and the line says it was not compared.
+#        gh-optivem.sh sync [<clone>]
+#          Pull, then push the clone (default: the current directory's): the `syncCommand` setting, or `gh optivem sync` when
+#          it is null, run inside the clone. In a clone whose pushes and pulls are held (sync.sh --hold) always
+#          `gh optivem sync`, which knows the hold and does neither; a custom command would push the held commits
+#          (optivem/claude-skills#818). `gh optivem sync` prints one line, `<repo>: <what happened>`; a custom command's
+#          output is printed as it is. Exit code: the command's own; gh optivem sync's are 0 ok (a skipped clone
+#          included), 1 failed, 6 a conflict (aborted, nothing changed), 7 refused.
+#        gh-optivem.sh sync-check [<clone>]
+#          Whether `sync` can run there once no hold is set (the settings are readable, and gh-optivem is new enough when it
+#          is the one to run), without running it: exit 0, or 1 with the reason on stderr.
+#
+# Exit codes besides those: 1 not a git clone or the settings can't be read, 2 bad arguments.
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The oldest gh-optivem that has every command and flag the plugin calls: raise it with the first call that needs more.
+MIN_VERSION=1.15.2
+
+usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+check() {
+  local out ver
+  command -v gh >/dev/null 2>&1 || { echo "optivem: gh is not installed, so gh-optivem $MIN_VERSION can't run; fix: install the GitHub CLI, then gh extension install optivem/gh-optivem" >&2; return 1; }
+  if ! out="$(gh optivem --version 2>&1 </dev/null)"; then
+    echo "optivem: gh-optivem is missing or does not run ($(head -n1 <<<"$out" | tr -d '\r')); $MIN_VERSION or newer is needed; fix: gh extension install optivem/gh-optivem (already installed: gh extension upgrade optivem)" >&2
+    return 1
+  fi
+  ver="$(head -n1 <<<"$out" | tr -d '\r' | sed -nE 's/^gh-optivem v?([^ ]+)$/\1/p')"
+  case "$ver" in dev|dev-*) echo "gh-optivem $ver (a local dev build: its version was not compared with $MIN_VERSION)"; return 0 ;; esac
+  if ! [[ "$ver" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-.+)?$ ]]; then
+    echo "optivem: can't read gh-optivem's version from \`gh optivem --version\` ($(head -n1 <<<"$out" | tr -d '\r')); $MIN_VERSION or newer is needed; fix: gh extension upgrade optivem" >&2
+    return 1
+  fi
+  # A pre-release of the minimum itself is older than it.
+  if [ "$(printf '%s\n' "$MIN_VERSION" "${BASH_REMATCH[1]}" | sort -V | head -n1)" != "$MIN_VERSION" ] \
+    || { [ "${BASH_REMATCH[1]}" = "$MIN_VERSION" ] && [ -n "${BASH_REMATCH[2]}" ]; }; then
+    echo "optivem: gh-optivem $ver is installed, but $MIN_VERSION or newer is needed; fix: gh extension upgrade optivem" >&2
+    return 1
+  fi
+  echo "gh-optivem $ver ($MIN_VERSION or newer is needed)"
+}
+
+# Sets top (the clone) and cmd (its sync command; empty: gh optivem sync, whose version is then checked). $2 = held: a
+# hold on the clone counts.
+resolve() {
+  local gd
+  top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: '$1' is not in a git repo" >&2; return 1; }
+  gd="$(cd "$top" && cd "$(git rev-parse --git-common-dir)" && pwd)" || { echo "optivem: can't find the git dir of $top" >&2; return 1; }
+  cmd="$(bash "$here/config.sh" --get syncCommand "$top")" || { echo "optivem: can't read the plugin settings of $top" >&2; return 1; }
+  [ "${2:-}" != held ] || [ ! -e "$gd/optivem-push-hold" ] || cmd=""
+  [ -n "$cmd" ] || check >/dev/null
+}
+
+sync() {
+  local out rc=0 line
+  resolve "$1" held || return 1
+  cd "$top" || return 1
+  if [ -n "$cmd" ]; then bash -c "$cmd"; return; fi
+  out="$(gh optivem sync </dev/null)" || rc=$?
+  out="$(tr -d '\r' <<<"$out")"
+  line="$(sed -nE 's/^  (✓|⏭|⚠) //p' <<<"$out" | head -n1)"
+  # No outcome line: show all it printed, never a made-up result.
+  if [ -n "$line" ]; then echo "${top##*/}: $line"; else printf '%s\n' "$out"; fi
+  return "$rc"
+}
+
+mode="${1:-}"; [ $# -eq 0 ] || shift
+case "$mode" in
+  check) [ $# -eq 0 ] || usage; check ;;
+  sync) [ $# -le 1 ] || usage; sync "${1:-.}" ;;
+  sync-check) [ $# -le 1 ] || usage; resolve "${1:-.}" ;;
+  *) usage ;;
+esac

@@ -128,6 +128,24 @@ check "gh-optivem current: today's two fixes only" 'grep -q "fix: add --repo to 
 mv "$tmp/bin/gh.orig" "$tmp/bin/gh"
 rm -f "$repo/.claude/optivem.json"
 
+# gh-optivem missing or older than the plugin needs (optivem/claude-skills#896): a fail line with the upgrade command.
+real gh-optivem; mv "$tmp/bin/gh" "$tmp/bin/gh.orig"
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  "optivem --version") [ "$STUB_GHO" != none ] || { echo 'unknown command "optivem" for "gh"' >&2; exit 1; }; echo "gh-optivem $STUB_GHO" ;;
+  *) exec "$(dirname "$0")/gh.orig" "$@" ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"
+for v in none v1.15.1; do
+  STUB_GHO=$v STUB_LATEST=2.1.0 run
+  check "gh-optivem $v: one fail line naming the upgrade command" '[ "$(grep -c "^fail gh-optivem: .*gh extension upgrade optivem" <<<"$out")" -eq 1 ]'
+done
+STUB_GHO=v1.15.2 STUB_LATEST=2.1.0 run
+check "gh-optivem new enough: an ok line" 'grep -q "^ok gh-optivem: 1.15.2 " <<<"$out" && ! grep -q "^fail gh-optivem" <<<"$out"'
+mv "$tmp/bin/gh.orig" "$tmp/bin/gh"; fast gh-optivem
+
 # The repos are checked side by side (optivem/claude-skills#883): a/b's first call waits for a/c's, which a one-by-one loop
 # would never make; the lines keep the order of the arguments; a repo over the time limit is a named fail, its gh stopped.
 other="$tmp/other"; git init -q -b main "$other"; git -C "$other" remote add origin https://github.com/a/c.git

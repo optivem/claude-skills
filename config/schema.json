@@ -201,7 +201,7 @@
         "string",
         "null"
       ],
-      "description": "Custom pull + push command for the workspace. null = plain git."
+      "description": "Custom pull + push command for the repo it runs in (no argument). null = gh optivem sync."
     },
     "actionsStatusCommand": {
       "type": [

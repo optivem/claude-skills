@@ -35,7 +35,7 @@ Don't type `/plugin update optivem@claude-skills` in a session: `/plugin` has no
 
 ### gh-optivem
 
-Some skills call [gh-optivem](https://github.com/optivem/gh-optivem), a `gh` CLI extension, as `gh optivem` (e.g. the `actionsStatusCommand` setting). The plugin keeps it current on every computer: `/optivem:update` (and the self-update at session start) installs it when it is missing and upgrades it when a newer release is out, at most once an hour at session start, and prints one `gh-optivem: ...` line when something changed. `"pluginAutoUpdate": false` turns this off too. By hand, in a terminal:
+Some skills call [gh-optivem](https://github.com/optivem/gh-optivem), a `gh` CLI extension, as `gh optivem`: every pull and push is `gh optivem sync` (version 1.15.2 or newer; an older or missing one stops the sync and fails the preflight with the upgrade command). The plugin keeps it current on every computer: `/optivem:update` (and the self-update at session start) installs it when it is missing and upgrades it when a newer release is out, at most once an hour at session start, and prints one `gh-optivem: ...` line when something changed. `"pluginAutoUpdate": false` turns this off too. By hand, in a terminal:
 
 ```bash
 gh extension install optivem/gh-optivem   # first time on a computer
