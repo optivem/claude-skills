@@ -10,6 +10,10 @@ export PATH="$tmp/bin:$PATH" HOME="$tmp/home"; mkdir -p "$HOME"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
+if [[ "$*" == "api graphql"* ]]; then
+  [ -f "$STUB_DIR/graphql.json" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+  cat "$STUB_DIR/graphql.json"; exit
+fi
 if [ -n "${STUB_SEARCH:-}" ] && [[ "$*" == *search/issues* ]]; then
   while [ $# -gt 0 ]; do [ "$1" = --jq ] && { jq -r "$2" "$STUB_SEARCH"; exit; }; shift; done
 fi
@@ -135,4 +139,29 @@ case="list timed out"; items closed 0 0 true; lrun o/r kw; ok "exit 1 (got $rc)"
 case="list unreadable repo"; items open 1 1; items closed 0 0; lrun o/r,o/gone kw; ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; ok "names it" "$(erred 'could not read o/gone')"; ok "no search" "$(! grep -q search/issues "$STUB_DIR/calls"; echo $?)"
 case="list no words"; lrun o/r --open " "; ok "exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"; ok "no call" "$([ ! -f "$STUB_DIR/calls" ]; echo $?)"
 case="list 10 repos"; LIST_REPOS="$(printf 'o/r%s ' 0 1 2 3 4 5 6 7 8 9)"; lrun o/r0,o/r1,o/r2,o/r3,o/r4,o/r5,o/r6,o/r7,o/r8,o/r9 kw; ok "rc0 (got $rc)" "$rc"; ok "each read once" "$([ "$(grep -c '^api repos/' "$STUB_DIR/calls")" -eq 10 ]; echo $?)"; ok "all in the query" "$([ "$(grep search/issues "$STUB_DIR/calls" | head -n1 | grep -o 'repo:o/r[0-9]' | wc -l)" -eq 10 ]; echo $?)"
+# search --fold-groups (optivem/claude-skills#911): #1 and the listed parent #2 group, #3's parent has a non-human open
+# sub-issue, #4's parent is closed, #5 sits under a parent in another repo, #6 has no parent.
+item() { printf '{"number":%s,"title":"t%s","body":"b","labels":[{"name":"human"}],"author_association":"MEMBER"}' "$1" "$1"; }
+printf '{"items":[%s,%s,%s,%s,%s,%s]}' "$(item 1)" "$(item 2)" "$(item 3)" "$(item 4)" "$(item 5)" "$(item 6)" >"$tmp/humans.json"
+sub() { local l=""; [ -z "${4:-}" ] || l="{\"name\":\"$4\"}"; printf '{"number":%s,"state":"%s","repository":{"nameWithOwner":"%s"},"labels":{"nodes":[%s]}}' "$1" "$2" "$3" "$l"; }
+issue() { # <n> <state> <repo> <parent json|null> <sub>...
+  local n="$1" st="$2" r="$3" p="$4" IFS=,; shift 4
+  printf '{"number":%s,"state":"%s","repository":{"nameWithOwner":"%s"},"subIssues":{"totalCount":%s,"nodes":[%s]},"parent":%s}' "$n" "$st" "$r" "$#" "$*" "$p"; }
+h() { sub "$1" OPEN "${2:-o/r}" human; }
+g="$(issue 10 OPEN o/r null "$(h 1)" "$(h 8 x/y)" "$(sub 9 CLOSED o/r)")"
+links() { printf '{"data":{'; local n=1 i; for i in "$@"; do printf '"i%s":{"issue":%s},' "$n" "$i"; n=$((n + 1)); done; printf '"z":null}}'; }
+links "$(issue 1 OPEN o/r "$g")" "$(issue 2 OPEN o/r null "$(h 21)" "$(h 22)")" \
+  "$(issue 3 OPEN o/r "$(issue 30 OPEN o/r null "$(h 3)" "$(sub 31 OPEN o/r bug)")")" \
+  "$(issue 4 OPEN o/r "$(issue 40 CLOSED o/r null "$(h 4)")")" \
+  "$(issue 5 OPEN o/r "$(issue 50 OPEN hq/main null "$(h 5)" "$(h 51 hq/main)")")" \
+  "$(issue 6 OPEN o/r null)" >"$STUB_DIR/graphql.json"
+fold() { STUB_SEARCH="$tmp/humans.json" run search o/r --open --label human --full --fold-groups; }
+case="fold"; fold; ok "rc0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "kept: not all human, closed parent, no parent (got $out)" "$([ "$(jq -r 'select(.number) | .number' <<<"$out" | tr -d '\r' | tr '\n' ' ')" = '3 4 6 ' ]; echo $?)"
+groups="$(jq -r 'select(.group) | "\(.group) \(.count) \(.tickets | join(","))"' <<<"$out" | tr -d '\r' | sort)"
+ok "groups (got $groups)" "$([ "$groups" = "$(printf 'hq/main#50 2 o/r#5\no/r#10 2 o/r#1\no/r#2 2 o/r#2')" ]; echo $?)"
+ok "one links query" "$([ "$(grep -c '^api graphql' "$STUB_DIR/calls")" -eq 1 ]; echo $?)"
+case="fold truncated"; sed -i 's/"totalCount":3/"totalCount":101/' "$STUB_DIR/graphql.json"; fold; ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; ok "nothing printed" "$([ -z "$out" ]; echo $?)"
+case="fold missing link"; echo '{"data":{}}' >"$STUB_DIR/graphql.json"; fold; ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+case="fold unreadable"; rm "$STUB_DIR/graphql.json"; fold; ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; ok "nothing printed" "$([ -z "$out" ]; echo $?)"; ok "says why" "$(grep -q 'grouping parents are unknown' "$tmp/err"; echo $?)"
 printf '%d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

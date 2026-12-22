@@ -44,6 +44,13 @@
 #        issue.sh search <owner/repo> [--open] [--label <l>] [--full] <keywords>...
 #                                            issues matching: `#N state title` lines (--full: JSON {number,title,body,labels,outside},
 #                                            body null when outside)
+#        issue.sh search <owner/repo> --open --label human --full --fold-groups
+#                                            a plain /optivem:unblock's list (optivem/claude-skills#911): the tickets under a
+#                                            grouping parent (an open parent whose open sub-issues are all `human`, read from
+#                                            the sub-issue links) are left out, one line each group after the others:
+#                                            {group: <parent ref>, count: <its open sub-issues>, tickets: [<refs left out>]}.
+#                                            A listed ticket that is such a parent is folded into its own group. Exit 1 when
+#                                            the links can't be read whole, never read as not grouped
 #        issue.sh search --list <owner/repo>[,<owner/repo>...] [--open] <words>...
 #                                            the /optivem:search output (optivem/claude-skills#837), over all the repos in one
 #                                            search: `open|closed <owner/repo#N> <title> <url>` lines, open ones first, at most
@@ -64,7 +71,7 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,62p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,71p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
@@ -232,6 +239,40 @@ search_list() {
   printf '%s\n' "$lines"; shown="$(grep -c . <<<"$lines")"
   [ "$shown" -ge "$total" ] || echo "$shown of $total matches shown, $((total - shown)) left out"
 }
+# fold_groups <owner/repo> <the human tickets as JSON>: search --fold-groups (optivem/claude-skills#911). One GraphQL
+# query per 30 tickets reads each one's own and its parent's sub-issues; the answers go through files, as they can be
+# larger than a command line.
+fold_groups() {
+  local repo="$1" d q n i nums sub
+  d="$(mktemp -d)"; trap 'rm -rf "$errf" "'"$d"'"' EXIT
+  if command -v cygpath >/dev/null 2>&1; then d="$(cygpath -m "$d")"; fi
+  printf '%s\n' "$2" >"$d/tickets"
+  mapfile -t nums < <(jq -r .number "$d/tickets" | tr -d '\r')
+  [ "${#nums[@]}" -gt 0 ] || return 0
+  sub='subIssues(first:100){totalCount nodes{number state repository{nameWithOwner} labels(first:20){nodes{name}}}}'
+  for ((i = 0; i < ${#nums[@]}; i += 30)); do
+    q="query{"
+    for n in "${nums[@]:i:30}"; do
+      q+="i$n:repository(owner:\"${repo%%/*}\",name:\"${repo#*/}\"){issue(number:$n){number state repository{nameWithOwner} $sub parent{number state repository{nameWithOwner} $sub}}} "
+    done
+    ghs api graphql -f query="$q}" >>"$d/links" || die "could not read the sub-issue links of $repo, so its grouping parents are unknown"
+  done
+  jq -rn -c --slurpfile t "$d/tickets" --slurpfile a "$d/links" --arg repo "$repo" '
+    def ref: "\(.repository.nameWithOwner)#\(.number)";
+    def whole: if (.subIssues.nodes | type) == "array" and .subIssues.totalCount == (.subIssues.nodes | map(select(. != null)) | length)
+      then . else error("not every sub-issue of \(ref) could be read") end;
+    def open_subs: [whole | .subIssues.nodes[] | select(.state == "OPEN")];
+    def grouping: .state == "OPEN" and (open_subs | length > 0 and all(.[]; any(.labels.nodes[]; .name == "human")));
+    (reduce $a[] as $x ({}; . + ($x.data // {}))) as $links
+    | [$t[] | . as $ticket | ($links["i\(.number)"].issue // error("no links for \($repo)#\($ticket.number)")) as $i
+        | {$ticket, ref: "\($repo)#\($ticket.number)",
+           group: (if ($i | grouping) then $i elif ($i.parent != null and ($i.parent | grouping)) then $i.parent else null end)}]
+    | (.[] | select(.group == null) | .ticket),
+      (map(select(.group != null)) | group_by(.group | ref) | .[]
+        | {group: (.[0].group | ref), count: (.[0].group | open_subs | length), tickets: map(.ref)})' >"$d/out" 2>"$d/err" \
+    || die "could not read the grouping parents of $repo: $(tr -d '\r' <"$d/err" | head -n1)"
+  tr -d '\r' <"$d/out"
+}
 need_file() { [ -s "$1" ] || { echo "optivem: file '$1' is missing or empty" >&2; exit 2; }; }
 case "$cmd" in
   body|view) ref_parse "$1"
@@ -268,14 +309,18 @@ case "$cmd" in
   open-blocking) ref_parse "$1"
     ghs api "repos/$repo/issues/$num/dependencies/blocking" --jq '.[] | select(.state=="open") | "\(.repository_url | split("/") | .[-2:] | join("/"))#\(.number)"' ;;
   search) if [ "$1" = --list ]; then shift; search_list "$@"; exit 0; fi
-    repo="$1"; shift; q="repo:$repo is:issue"; full=0
+    repo="$1"; shift; q="repo:$repo is:issue"; full=0; fold=0
     while [ $# -gt 0 ]; do case "$1" in
-      --open) q="$q is:open"; shift ;; --full) full=1; shift ;;
+      --open) q="$q is:open"; shift ;; --full) full=1; shift ;; --fold-groups) fold=1; shift ;;
       --label) [ -n "${2:-}" ] || usage; q="$q label:$2"; shift 2 ;;
       *) q="$q $1"; shift ;; esac; done
     if [ "$full" = 1 ]; then jqp="$outside_jq"'.items[] | (.author_association | outside) as $o | {number,title,body: (if $o then null else .body end),labels:[.labels[].name],outside: $o}'; pp=100
     else jqp='.items[] | "#\(.number) \(.state) \(.title)"'; pp=10; fi
-    ghs api -X GET search/issues -f "q=$q" -f "per_page=$pp" --jq "$jqp" ;;
+    if [ "$fold" = 1 ]; then
+      [ "$full" = 1 ] || usage
+      found="$(ghs api -X GET search/issues -f "q=$q" -f "per_page=$pp" --jq "$jqp")" || die "could not search $repo"
+      fold_groups "$repo" "$found"
+    else ghs api -X GET search/issues -f "q=$q" -f "per_page=$pp" --jq "$jqp"; fi ;;
   last-audit) ghs api -X GET search/issues -f "q=repo:$1 is:issue in:title \"Implement run\"" -f sort=created -f order=desc -f per_page=10     --jq '[.items[].body // "" | capture("(?m)^Last audit: (?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}|never)") | .d][0] // "never"' ;;
   was-unlabeled) [ $# -eq 2 ] || usage; ref_parse "$1"
     n="$(ghs api --paginate "repos/$repo/issues/$num/events" --jq ".[] | select(.event == \"unlabeled\" and .label.name == \"$2\") | .created_at")" || die "could not read events of $repo#$num"
