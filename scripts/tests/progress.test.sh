@@ -11,6 +11,8 @@ pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
 T=$'\t'
 row() { local IFS="$T"; echo "$*"; }
+# Drops the due line, which is there for every state file speedup.sh did not check (tested at the end).
+nodue() { sed '/^speed-up check due: /d'; }
 
 { row "docs" o/r#1 "First" sonnet small done 1000 1600 5000 abc1234
   row "" o/r#2 "Second" sonnet medium running 1600 "" - ""
@@ -28,7 +30,7 @@ check "lane written on first row only" 'grep -q "^| docs | o/r#1 " <<<"$out" && 
 check "finished row: elapsed 10m, tokens in k, sha" 'grep -qx "| docs | o/r#1 | First | done | 10m | 5k | abc1234 |" <<<"$out"'
 check "running row: elapsed to now, no tokens yet" 'grep -qx "|  | o/r#2 | Second | running | 1m |  |  |" <<<"$out"'
 check "FYI: tokens, per ticket, budget and tracking ref" 'grep -qx "FYI: 5k tokens so far, ~5k per ticket (budget ~40k). Tracking: o/h#9" <<<"$out"'
-out="$(bash "$scripts/progress.sh" "$tmp/s1" --now 1700 --summary)"
+out="$(bash "$scripts/progress.sh" "$tmp/s1" --now 1700 --summary | nodue)"
 check "--summary: only the Verdict line (optivem/claude-skills#544)" '[ "$out" = "Progress · Verdict: running, 1 of 4 done (25%), ~2h 13m left, on pace" ]'
 
 out="$(bash "$scripts/progress.sh" "$tmp/s1" --now 9000)"
@@ -42,7 +44,7 @@ check "running past its estimate: slower than estimated" 'head -1 <<<"$out" | gr
   row "a" o/r#3 "Three" sonnet medium stuck "" "" - ""; } >"$tmp/s2"
 out="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5)"
 check "nothing finished: estimates (10m + 90m + 15m tail = 1h 55m)" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 0 of 3 done (0%), ~1h 55m left, on pace"'
-out2="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5 --tail 0 --summary)"
+out2="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5 --tail 0 --summary | nodue)"
 check "--tail 0: no tail (1h 40m)" '[ "$out2" = "Progress · Verdict: running, 0 of 3 done (0%), ~1h 40m left, on pace" ]'
 
 # Lane-aware time left (optivem/claude-skills#651): two lanes of one batch run in parallel (the longest counts);
@@ -50,10 +52,10 @@ check "--tail 0: no tail (1h 40m)" '[ "$out2" = "Progress · Verdict: running, 0
 { row "a" o/r#1 "One" sonnet small queued "" "" - "" 1
   row "" o/r#2 "Two" sonnet small queued "" "" - ""
   row "b" o/r#3 "Three" sonnet big queued "" "" - "" 1; } >"$tmp/par"
-out="$(bash "$scripts/progress.sh" "$tmp/par" --now 5 --tail 0 --summary)"
+out="$(bash "$scripts/progress.sh" "$tmp/par" --now 5 --tail 0 --summary | nodue)"
 check "parallel lanes: the longest lane (90m), not the sum" '[ "$out" = "Progress · Verdict: running, 0 of 3 done (0%), ~1h 30m left, on pace" ]'
 sed 's/\t1$/\t2/' "$tmp/par" | awk -F'\t' -v OFS='\t' 'NR == 1 { $11 = 1 } 1' >"$tmp/seq"
-out="$(bash "$scripts/progress.sh" "$tmp/seq" --now 5 --tail 0 --summary)"
+out="$(bash "$scripts/progress.sh" "$tmp/seq" --now 5 --tail 0 --summary | nodue)"
 check "sequential batches of one clone: lane times add up (20m + 90m)" '[ "$out" = "Progress · Verdict: running, 0 of 3 done (0%), ~1h 50m left, on pace" ]'
 
 # Per-ticket start: a lane's start stamped on every ticket; each one's elapsed time starts when the one before ended.
@@ -71,7 +73,7 @@ out="$(bash "$scripts/progress.sh" "$tmp/com" --now 1700 --tail 0)"
 check "committed: counts as finished (1 of 2 done, 10m left)" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 1 of 2 done (50%), ~10m left, on pace"'
 check "committed: shown as committed in the table" 'grep -qx "| a | o/r#1 | One | committed | 10m | 2k | c1 |" <<<"$out"'
 sed 's/queued/committed/' "$tmp/com" >"$tmp/com2"
-out="$(bash "$scripts/progress.sh" "$tmp/com2" --now 1700 --summary)"
+out="$(bash "$scripts/progress.sh" "$tmp/com2" --now 1700 --summary | nodue)"
 check "all committed: finished verdict" '[ "$out" = "Progress · Verdict: finished, 2 of 2 done (100%)" ]'
 out="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5)"
 check "stuck ticket listed under Needs your attention" 'grep -qx -- "- o/r#3 Three: stuck" <<<"$out"'
@@ -85,7 +87,7 @@ check "above 15 tickets: a finished lane collapses to one row" 'grep -qx "| docs
 check "above 15 tickets: an unfinished lane keeps its rows" 'grep -q "^| code | o/r#13 " <<<"$out"'
 
 { row "a" o/r#1 "One" sonnet small done 100 200 - x; } >"$tmp/s4"
-out="$(bash "$scripts/progress.sh" "$tmp/s4" --summary --now 300)"
+out="$(bash "$scripts/progress.sh" "$tmp/s4" --summary --now 300 | nodue)"
 check "all done: finished verdict" '[ "$out" = "Progress · Verdict: finished, 1 of 1 done (100%)" ]'
 printf '# lane\tref\n' >"$tmp/empty"
 out="$(bash "$scripts/progress.sh" "$tmp/empty")"
@@ -142,7 +144,7 @@ check "no start (-): no elapsed time shown" 'grep -qx "|  | o/r#2 | Two | runnin
   row "" o/r#3 "Three" sonnet small rerun 1700 1800 - ""; } >"$tmp/r1"
 out="$(bash "$scripts/progress.sh" "$tmp/r1" --counts)"
 check "counts: a rerun row is re-run and still open, not implemented and closed" '[ "$out" = "Status: 3 processed · 1 implemented and closed · 2 re-run, still open" ]'
-out="$(bash "$scripts/progress.sh" "$tmp/r1" --now 2000 --summary)"
+out="$(bash "$scripts/progress.sh" "$tmp/r1" --now 2000 --summary | nodue)"
 check "rerun rows are finished for the Verdict" '[ "$out" = "Progress · Verdict: finished, 3 of 3 done (100%)" ]'
 
 # --workers (optivem/claude-skills#827): one row per worker (lane) with model, tickets, size, estimate, elapsed, status.
@@ -154,7 +156,7 @@ check "rerun rows are finished for the Verdict" '[ "$out" = "Progress · Verdict
   row "st" o/r#6 "Six" sonnet small committed 1000 1100 - y 1
   row "" o/r#7 "Seven" sonnet small stuck "" "" - ""
   row "fin" o/r#8 "Eight" sonnet small done 1000 1300 - z 1; } >"$tmp/w1"
-out="$(bash "$scripts/progress.sh" "$tmp/w1" --workers --now 1700)"
+out="$(bash "$scripts/progress.sh" "$tmp/w1" --workers --now 1700 | nodue)"
 check "workers: header" 'head -1 <<<"$out" | grep -qx "| Worker (lane) | Model | Tickets | Size | Estimate | Elapsed | Status |"'
 check "workers: a running lane, sizes counted, estimate from the measured means" 'grep -qx "| docs | sonnet | o/r#1, o/r#2 | 1 small, 1 medium | ~11m | 11m | running |" <<<"$out"'
 check "workers: a lane in review" 'grep -qx "| code | opus | o/r#3 | 1 big | ~8m | 8m | reviewing |" <<<"$out"'
@@ -163,7 +165,7 @@ check "workers: the wait field names the blocker" 'grep -qx "| later2 | sonnet |
 check "workers: committed N of M with the stuck count" 'grep -qx "| st | sonnet | o/r#6, o/r#7 | 2 small | ~11m | 1m | committed 1 of 2, 1 stuck |" <<<"$out"'
 check "workers: a finished lane is done" 'grep -qx "| fin | sonnet | o/r#8 | 1 small | ~5m | 5m | done |" <<<"$out"'
 check "workers: a reviewing ticket shows in the full table and counts as finished" 'bash "$scripts/progress.sh" "$tmp/w1" --now 1700 | grep -qx "| code | o/r#3 | Three | reviewing | 8m |  | x |"'
-out="$(bash "$scripts/progress.sh" "$tmp/empty" --workers)"
+out="$(bash "$scripts/progress.sh" "$tmp/empty" --workers | nodue)"
 check "workers: no tickets" '[ "$out" = "Progress · Workers: no run in progress" ]'
 grep -qF 'progress.sh" <state file> --workers' "$skills/implement/SKILL.md" && grep -qF 'progress.sh" <state file> --workers' "$skills/implement/work.md"
 check "implement SKILL.md and work.md name the workers table" '[ $? -eq 0 ]'
@@ -176,7 +178,7 @@ check "implement SKILL.md and work.md name the workers table" '[ $? -eq 0 ]'
   row "" o/r#4 "Four" sonnet small stuck "" "" - ""
   row "later" o/r#5 "Five" sonnet small queued "" "" - "" 2
   row "later2" o/r#6 "Six" sonnet small queued "" "" - "" 2 "after o/r#3 review"; } >"$tmp/sch"
-out="$(bash "$scripts/progress.sh" "$tmp/sch" --schedule --now 1000)"
+out="$(bash "$scripts/progress.sh" "$tmp/sch" --schedule --now 1000 | nodue)"
 check "schedule: header" 'head -1 <<<"$out" | grep -qx "| # | Ticket | Title | Lane | Size | Estimate | Status |"'
 check "schedule: a running ticket, a pipe in the title escaped" 'grep -qxF "| 1 | o/r#1 | One \| first | docs | small | ~10m | running |" <<<"$out"'
 check "schedule: a ticket waits for the one before it in its lane" 'grep -qx "| 2 | o/r#2 | Two | docs | medium | ~30m | waiting (after #1) |" <<<"$out"'
@@ -186,12 +188,12 @@ check "schedule: the wait field names the blocker" 'grep -qx "| 6 | o/r#6 | Six 
 # Batch 1: the longest of docs (40m) and code (90m, the stuck one left out); batch 2: 10m; plus the 15m tail.
 check "schedule: the Total row is last, parallel lanes counted once" '[ "$(tail -1 <<<"$out")" = "|  | **Total** |  |  |  | ~1h 55m |  |" ]'
 check "schedule: one row per ticket plus header, rule and Total" '[ "$(wc -l <<<"$out")" -eq 9 ]'
-out="$(bash "$scripts/progress.sh" "$tmp/sch" --schedule --now 1000 --tail 0 --estimates 5,15,45)"
+out="$(bash "$scripts/progress.sh" "$tmp/sch" --schedule --now 1000 --tail 0 --estimates 5,15,45 | nodue)"
 check "schedule: --estimates and --tail reach the rows and the Total" 'grep -q "| medium | ~15m |" <<<"$out" && [ "$(tail -1 <<<"$out")" = "|  | **Total** |  |  |  | ~50m |  |" ]'
-out="$(bash "$scripts/progress.sh" "$tmp/empty" --schedule)"
+out="$(bash "$scripts/progress.sh" "$tmp/empty" --schedule | nodue)"
 check "schedule: no tickets" '[ "$out" = "Progress · Schedule: no run in progress" ]'
 # The workers table ends with the same Total row (estimate, elapsed).
-out="$(bash "$scripts/progress.sh" "$tmp/sch" --workers --now 1300)"
+out="$(bash "$scripts/progress.sh" "$tmp/sch" --workers --now 1300 | nodue)"
 check "workers: the Total row with estimate and elapsed" '[ "$(tail -1 <<<"$out")" = "| **Total** |  |  |  | ~1h 55m | 5m |  |" ]'
 
 # Calibrated estimates (optivem/claude-skills#828): a size with no finished ticket of its own takes its estimate times
@@ -203,9 +205,9 @@ out="$(bash "$scripts/progress.sh" "$tmp/cal" --now 1160 --tail 0)"
 check "calibration: a big ticket at 0.2 of 90m (18m), the longest lane" 'head -1 <<<"$out" | grep -qx "Progress · Verdict: running, 1 of 3 done (33%), ~18m left, on pace"'
 check "calibration: the Now line shows the calibrated estimate (6m of 30m)" 'grep -qx -- "- o/r#3 Three (lane: c, sonnet), running 1m of ~6m" <<<"$out"'
 sed 's/\t1120\t/\t1001\t/' "$tmp/cal" >"$tmp/cal2"
-out="$(bash "$scripts/progress.sh" "$tmp/cal2" --now 1160 --tail 0 --summary)"
+out="$(bash "$scripts/progress.sh" "$tmp/cal2" --now 1160 --tail 0 --summary | nodue)"
 check "calibration: the ratio is kept at 0.1 or more (big: 9m)" '[ "$out" = "Progress · Verdict: running, 1 of 3 done (33%), ~9m left, on pace" ]'
-out="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5 --tail 0 --estimates 5,15,45 --summary)"
+out="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5 --tail 0 --estimates 5,15,45 --summary | nodue)"
 check "--estimates: the size estimates in minutes (5m + 45m)" '[ "$out" = "Progress · Verdict: running, 0 of 3 done (0%), ~50m left, on pace" ]'
 bash "$scripts/progress.sh" "$tmp/s2" --estimates 5,15 >/dev/null 2>&1
 check "bad --estimates: exit 2" '[ $? -eq 2 ]'
@@ -226,7 +228,27 @@ check "--run-log: the main causes and the tracking ref" 'grep -q "^- Main causes
 check "--run-log: the offer is under Needs your attention, once" '[ "$(sed -n "/^Needs your attention:/,/^Now/p" <<<"$out" | grep -c "^- Token usage is high: a ticket to investigate")" -eq 1 ] && [ "$(grep -c "a ticket to investigate" <<<"$out")" -eq 1 ]'
 mkdir "$tmp/run924"; cp "$tmp/s924" "$tmp/run924/state"; cp "$tmp/log924" "$tmp/run924/run-log.tsv"
 check "the run log beside the state file is found" 'bash "$scripts/progress.sh" "$tmp/run924/state" --now 2100 | grep -q "^- Tokens by kind: "'
-check "--summary stays one line with a run log" '[ "$(bash "$scripts/progress.sh" "$tmp/run924/state" --now 2100 --summary | wc -l)" -eq 1 ]'
+check "--summary stays one line with a run log" '[ "$(bash "$scripts/progress.sh" "$tmp/run924/state" --now 2100 --summary | nodue | wc -l)" -eq 1 ]'
 bash "$scripts/progress.sh" "$tmp/s924" --run-log "$tmp/none" >/dev/null 2>&1; check "--run-log with no file: exit 2" '[ $? -eq 2 ]'
+
+# The speed-up check due line (optivem/claude-skills#925): there until speedup.sh ran on the current state.
+{ row "a" o/r#1 "First" sonnet small running 1000 "" - ""
+  row "" o/r#2 "Second" sonnet small queued "" "" - ""; } >"$tmp/due"
+printf 'o/r#1\ta.sh\t-\no/r#2\ta.sh\t-\no/r#3\tb.sh\t-\n' >"$tmp/due.tickets"
+due() { bash "$scripts/progress.sh" "$tmp/due" --now 1100 "${1:---summary}" | sed -n 's/^speed-up check due: //p'; }
+checked() { bash "$scripts/speedup.sh" "$tmp/due" --tickets "$tmp/due.tickets" >/dev/null; }
+check "due: speedup.sh never ran" '[ "$(due)" = "speedup.sh has not run on this state file" ]'
+checked; check "due: gone after speedup.sh ran on the state" '[ -z "$(due)$(due --workers)$(due --schedule)" ]'
+sed -i 's/\trunning\t1000\t\t-\t/\tcommitted\t1000\t1050\t-\tabc1234/' "$tmp/due"
+check "due: a changed status and commit are named" '[ "$(due)" = "o/r#1 running -> committed, o/r#1 commit none -> abc1234" ]'
+check "due: --workers and --schedule print it too" '[ -n "$(due --workers)" ] && [ "$(due --workers)" = "$(due)" ] && [ "$(due --schedule)" = "$(due)" ]'
+check "due: not in the full report" '! bash "$scripts/progress.sh" "$tmp/due" --now 1100 | grep -q "speed-up check due"'
+printf 'o/r#1\ta.sh\t-\n' >"$tmp/due.short"; bash "$scripts/speedup.sh" "$tmp/due" --tickets "$tmp/due.short" >/dev/null 2>&1
+check "due: a failed speedup.sh run does not clear it" '[ -n "$(due)" ]'
+checked; check "due: gone again after the check" '[ -z "$(due)" ]'
+sed -i 's/^\to\/r#2/b\to\/r#2/' "$tmp/due"; check "due: a changed lane" '[ "$(due)" = "o/r#2 lane a -> b" ]'
+checked; row "" o/r#3 "Third" sonnet small queued "" "" - "" >>"$tmp/due"; check "due: a ticket that joined" '[ "$(due)" = "o/r#3 joined" ]'
+checked; sed -i '/o\/r#3/d' "$tmp/due"; check "due: a ticket that left" '[ "$(due)" = "o/r#3 left" ]'
+sed -i 's/\t\(queued\|committed\)\t/\tdone\t/' "$tmp/due"; check "due: nothing left to schedule, no line" '[ -z "$(due)" ]'
 
 echo "progress.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

@@ -52,8 +52,13 @@
 #   the Total: the run's estimated wall time, computed as the time left is (per batch the longest lane, so parallel lanes
 #   count once; the batches summed; plus the tail, which covers the reviews and pushes), over every ticket but the
 #   blocked and stuck ones, with no elapsed time taken off.
-# --summary prints only the Verdict line: the session shows that line, the tracking issue the full report
+# --summary prints only the Verdict line (and the due line below): the session shows that line, the tracking issue the full report
 # (optivem/claude-skills#544). An empty state file prints `Progress · Verdict: no run in progress`.
+# --summary, --workers and --schedule end with one more line while a ticket of the state file is not finished (queued,
+# running, reviewing or committed) and its state is not the one speedup.sh last checked (<state-file>.speedup, which a
+# successful speedup.sh run writes; optivem/claude-skills#925):
+#   speed-up check due: <what changed>   the tickets whose status, commit or lane changed, joined or left (the first 5),
+#                                        or `speedup.sh has not run on this state file`
 # --counts (optivem/claude-skills#728): the hand-back's status line, the run's counts in one line, a count of 0 left out:
 #   Status: <N> processed · <I> implemented and closed · <U> re-run, still open · <A> already done · <S> split-closed · <K> skipped · <B> blocked
 #           · <T> stuck · <R> left in the ready queue
@@ -117,6 +122,34 @@ if [ "$counts" -eq 1 ]; then
   echo "Status: $line"
   exit 0
 fi
+# What changed since speedup.sh last checked this state (empty: nothing, or no ticket left to schedule).
+due=""
+if [ "$summary$workers$schedule" != 000 ]; then
+  due="$(tr -d '\r' <"$f" | SPEEDUP_STATE="$f.speedup" awk -F'\t' '
+    function v(x) { return x == "" ? "none" : x }
+    function add(t) { if (++c <= 5) out = out (out == "" ? "" : ", ") t }
+    BEGIN {
+      snap = ENVIRON["SPEEDUP_STATE"]
+      while ((got = (getline line < snap)) > 0) { any = 1; if (split(line, p, "\t") != 4) broken = 1; ost[p[1]] = p[2]; osha[p[1]] = p[3]; olane[p[1]] = p[4] }
+    }
+    /^#/ || /^[ \t]*$/ { next }
+    {
+      n++; l = ($1 != "" || n == 1) ? $1 : l; here[$2] = 1
+      if ($6 == "queued" || $6 == "running" || $6 == "reviewing" || $6 == "committed") left = 1
+      if (!($2 in ost)) { add($2 " joined"); next }
+      if ($6 != ost[$2]) add($2 " " ost[$2] " -> " $6)
+      if ($10 != osha[$2]) add($2 " commit " v(osha[$2]) " -> " v($10))
+      if (l != olane[$2]) add($2 " lane " olane[$2] " -> " l)
+    }
+    END {
+      if (!left) exit 0
+      if (!any) { print "speedup.sh has not run on this state file"; exit 0 }
+      if (broken) { print "the stored state " snap " is malformed"; exit 0 }
+      for (r in ost) if (!(r in here)) add(r " left")
+      if (c > 5) out = out " and " c - 5 " more"
+      if (c > 0) print out
+    }')"
+fi
 # The tokens per kind, as token-budget.sh words them (full report only); a failure is shown in the report, never dropped.
 split=""
 if [ "$summary$workers$schedule" = 000 ]; then
@@ -126,7 +159,7 @@ if [ "$summary$workers$schedule" = 000 ]; then
     [ "$src" -le 1 ] || split="Tokens by kind: could not be read (${split//$'\n'/ })"
   fi
 fi
-tr -d '\r' <"$f" | TOKEN_SPLIT="$split" awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v schedule="$schedule" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
+tr -d '\r' <"$f" | TOKEN_SPLIT="$split" SPEEDUP_DUE="$due" awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v schedule="$schedule" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
 function dur(s) { s = int(s); if (s < 0) s = 0; return s >= 3600 ? int(s / 3600) "h " int((s % 3600) / 60) "m" : int(s / 60) "m" }
 function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
 /^#/ || /^[ \t]*$/ { next }
@@ -247,10 +280,11 @@ function workertable(   i, j, l, nl, ln, home, s, tk, mo, msee, scnt, e, fs, fe,
   el = rs == "" ? "" : dur((ropen > 0 ? now : (re != "" ? re : now)) - rs)
   printf "| **Total** |  |  |  | ~%s | %s |  |\n", dur(wall(0)), el
 }
+function duelines(gap) { if (ENVIRON["SPEEDUP_DUE"] != "") print gap "speed-up check due: " ENVIRON["SPEEDUP_DUE"] }
 END {
   if (bad) exit 1
-  if (schedule) { if (n == 0) print "Progress · Schedule: no run in progress"; else scheduletable(); exit 0 }
-  if (workers) { if (n == 0) print "Progress · Workers: no run in progress"; else workertable(); exit 0 }
+  if (schedule) { if (n == 0) print "Progress · Schedule: no run in progress"; else { scheduletable(); duelines("\n") } exit 0 }
+  if (workers) { if (n == 0) print "Progress · Workers: no run in progress"; else { workertable(); duelines("\n") } exit 0 }
   if (n == 0) { print "Progress · Verdict: no run in progress"; exit 0 }
   pct = int(done * 100 / n)
   stalled = running > 0 && last > 0 && now - last > 2 * maxrun
@@ -261,7 +295,7 @@ END {
     verdict = sprintf("running, %d of %d done (%d%%), ~%s left, %s", done, n, pct, dur(pace), speed)
   }
   print "Progress · Verdict: " verdict
-  if (summary) exit 0
+  if (summary) { duelines(""); exit 0 }
   print "Source: " source (last > 0 ? " · updated " dur(now - last) " ago" : "")
   print ""
   att = ""
