@@ -42,6 +42,8 @@ has "refine files and links a spike a decision names" "**A decision that names a
 has "refine writes Not before for a released blocker" "**A blocker that ships in a release**" "$refine/SKILL.md"
 has "refine: no Done when on a gh api contents call" "**A check that reads a repo file**" "$refine/SKILL.md"
 has "create: no Done when on a gh api contents call" "A Done when that reads a repo file is never" "$src/skills/issues/create/SKILL.md"
+has "create: a boundary ticket waits in Backlog for its design" "**Design gate before Ready**" "$src/skills/issues/create/SKILL.md"
+has "create names refine for the design" "for its design*" "$src/skills/issues/create/SKILL.md"
 has "implement skips a ticket with an unlinked spike" "**Unlinked spike**" "$impl/prework.md"
 has "hand-back: a P0 the run could not work comes first" "first every \`P0\` ticket the run could not work" "$impl/end-of-run.md"
 # No skill, agent or script writes the deferred label on its own: no label call or "add the `deferred` label" text,
