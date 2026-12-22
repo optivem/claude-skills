@@ -31,6 +31,9 @@ bash "$scripts/run-log.sh" --file "$log" end review "ok" 12000 --ticket o/r#1
 bash "$scripts/run-log.sh" --file "$log" end gate "pass" --ticket o/r#1
 run --run-tokens "$log";   ok "--run-tokens sums the logged tokens ($out)" "$([ $rc -eq 0 ] && [ "$out" = 96000 ]; echo $?)"
 run implement "$out" 1;    ok "the measured count drives the budget check ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"~96k tokens for 1 ticket"* ]]; echo $?)"
+# A resumed agent (optivem/claude-skills#874) counts once, by its last total, not by the sum of both.
+printf '1\tend\to/r#1\tworker\tdone\t100000\tw1\n2\tend\to/r#1\tworker\tfixed\t140000\tw1\n3\tend\to/r#1\treview\tok\t12000\n' > "$tmp/resumed.tsv"
+run --run-tokens "$tmp/resumed.tsv"; ok "--run-tokens counts a resumed agent once, by its last total ($out)" "$([ $rc -eq 0 ] && [ "$out" = 152000 ]; echo $?)"
 : > "$tmp/empty.tsv"
 run --run-tokens "$tmp/empty.tsv"; ok "--run-tokens with nothing logged: 0" "$([ $rc -eq 0 ] && [ "$out" = 0 ]; echo $?)"
 run --run-tokens "$tmp/none.tsv";  ok "--run-tokens with no log: exit 1" "$([ $rc -eq 1 ]; echo $?)"

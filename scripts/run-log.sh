@@ -6,14 +6,14 @@
 # section of the run ticket's body, each ticket's own part as a comment on that ticket.
 #
 # Usage: run-log.sh --file <log> start <step> [--ticket <owner/repo#N>]
-#        run-log.sh --file <log> end <step> <result> [<tokens>] [--ticket <owner/repo#N>]
+#        run-log.sh --file <log> end <step> <result> [<tokens>] [--ticket <owner/repo#N>] [--agent <id>]
 #        run-log.sh --file <log> render [--ticket <owner/repo#N>]
 #        run-log.sh --file <log> post <run ref>        write the full log as the run ticket's `## Run log` section
 #        run-log.sh --file <log> post-ticket <ticket>  comment the ticket's own part on the ticket
 #        run-log.sh --file <log> summary [--top <N>]   one FYI line: the total time and the N slowest steps
 #        run-log.sh --file <log> tokens [--total <tokens>] [--cost <usd>]   one line: tokens per kind of step
 # --file defaults to $OPTIVEM_RUN_LOG. Each line of the file: <epoch> TAB start|end TAB <ticket or -> TAB <step>
-# TAB <result> TAB <tokens>. An `end` closes the newest open `start` of the same step and ticket; an end with no start
+# TAB <result> TAB <tokens>[ TAB <agent id>]. An `end` closes the newest open `start` of the same step and ticket; an end with no start
 # counts from the line before it. render prints markdown: a `## Run log` heading, the total, and a `<details>` table
 # `Time (UTC) | Ticket | Step | Took | Result | Tokens` (with --ticket: only that ticket's rows, no Ticket column, its
 # heading `Run log for <ticket>`); a step still open shows `running` and no duration. post replaces the section on
@@ -24,7 +24,9 @@
 # line, then the --top slowest finished steps, default 3, with their ticket in brackets when they have one).
 # tokens sums the logged token counts per kind (optivem/claude-skills#674): `workers` (steps worker, inline),
 # `review agents` (review), `read-only subagents` (every other step with a count, e.g. `subagent research`), each with
-# its agent count; with --total (the session's total, e.g. claude -p's JSON) the `orchestrator` is the rest, else
+# its agent count. A resumed agent's total already includes its earlier work, so end every agent step with
+# --agent <its id>: an agent logged more than once counts once, by its last total (optivem/claude-skills#874; a line
+# with no id counts on its own). With --total (the session's total, e.g. claude -p's JSON) the `orchestrator` is the rest, else
 # `orchestrator not measured`; --cost adds the session's cost. render prints the same line under the total.
 # Tests set RUN_LOG_NOW to an epoch second to fix the clock, RUN_LOG_ISSUE_BODY to stand in for issue-body.sh.
 #
@@ -34,13 +36,14 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 usage() { sed -n '8,14p' "$0" | sed 's/^# //' >&2; exit 2; }
 
-file="${OPTIVEM_RUN_LOG:-}" ticket="-" top=3 total="" cost="" args=()
+file="${OPTIVEM_RUN_LOG:-}" ticket="-" top=3 total="" cost="" agent="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --top) [ $# -ge 2 ] || usage; top="$2"; shift 2
       case "$top" in ''|*[!0-9]*) echo "run-log: --top must be a number: $top" >&2; exit 2 ;; esac ;;
     --file) [ $# -ge 2 ] || usage; file="$2"; shift 2 ;;
     --ticket) [ $# -ge 2 ] || usage; ticket="$2"; shift 2 ;;
+    --agent) [ $# -ge 2 ] && [ -n "$2" ] || usage; agent="$2"; shift 2 ;;
     --total) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; total="$2"; shift 2 ;;
     --cost) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+(\.[0-9]+)?$ ]] || usage; cost="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -59,9 +62,11 @@ kinds() {
     function k(n) { return n >= 1000 ? sprintf("%dk", int(n / 1000 + 0.5)) : n "" }
     $2 == "end" && $6 ~ /^[0-9]+$/ {
       c = ($4 == "worker" || $4 == "inline") ? "w" : ($4 == "review") ? "r" : "s"
-      t[c] += $6; n[c]++; sum += $6
+      id = $7 != "" ? $7 : "line " NR   # an agent id: only its last total counts
+      kind[id] = c; tot[id] = $6
     }
     END {
+      for (id in tot) { t[kind[id]] += tot[id]; n[kind[id]]++; sum += tot[id] }
       line = "Tokens by kind: workers " k(t["w"] + 0) " (" n["w"] + 0 "), review agents " k(t["r"] + 0) " (" n["r"] + 0 "), read-only subagents " k(t["s"] + 0) " (" n["s"] + 0 ")"
       if (total != "") line = line ", orchestrator " k(total > sum ? total - sum : 0) " (the session total " k(total) " minus the agents)"
       else line = line ", orchestrator not measured"
@@ -148,7 +153,8 @@ case "$cmd" in
     tokens="${args[3]:-}"
     case "$tokens" in ''|*[!0-9]*) [ -z "$tokens" ] || { echo "run-log: tokens must be a number: $tokens" >&2; exit 2; } ;; esac
     mkdir -p "$(dirname "$file")"
-    printf '%s\tend\t%s\t%s\t%s\t%s\n' "$(now)" "$(clean "$ticket")" "$(clean "${args[1]}")" "$(clean "${args[2]}")" "$tokens" >> "$file" ;;
+    printf '%s\tend\t%s\t%s\t%s\t%s%s\n' "$(now)" "$(clean "$ticket")" "$(clean "${args[1]}")" "$(clean "${args[2]}")" "$tokens" \
+      "${agent:+$'\t'$(clean "$agent")}" >> "$file" ;;
   render)
     [ ${#args[@]} -eq 1 ] || usage
     render "$ticket" ;;

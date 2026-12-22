@@ -113,5 +113,19 @@ has "render shows the kinds line" "Tokens by kind: workers 130k (3)" "$(kl rende
 hasnt "a ticket's part has no kinds line" "Tokens by kind" "$(kl render --ticket o/r#1)"
 kl tokens --total x >/dev/null 2>&1; ok "tokens --total must be a number (exit 2)" "$([ $? -eq 2 ] && echo 0 || echo 1)"
 
+# A resumed agent (optivem/claude-skills#874): its result's total already includes its earlier work, so an agent logged
+# twice counts once, by its last total. The raw line shows the file format: the agent id is the 7th field.
+alog="$tmp/agents.tsv"
+al() { bash "$scripts/run-log.sh" --file "$alog" "$@"; }
+printf '%s\tend\to/r#1\tworker\tdone\t100000\tw1\n%s\tend\to/r#1\tworker\tfixed\t140000\tw1\n' "$t0" $((t0 + 60)) > "$alog"
+has "a resumed agent counts once, by its last total" "workers 140k (1)," "$(al tokens)"
+al end worker "done" 30000 --ticket o/r#2 --agent w2; ok "end --agent exits 0" $?
+al end review "ok" 9000 --ticket o/r#1 --agent r1; al end review "ok after the fix" 15000 --ticket o/r#1 --agent r1
+al end worker "restarted fresh" 20000 --ticket o/r#1 --agent w3
+has "each agent once: a fresh restart is its own agent" "workers 190k (3), review agents 15k (1)" "$(al tokens)"
+has "--total takes the agents once too" "orchestrator 95k (the session total 300k" "$(al tokens --total 300000)"
+has "the table keeps both of the agent's rows" "| fixed | 140000 |" "$(al render)"
+al end gate pass --agent >/dev/null 2>&1; ok "--agent without an id: exit 2" "$([ $? -eq 2 ] && echo 0 || echo 1)"
+
 echo "run-log: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -12,7 +12,8 @@
 #   100k per ticket (an initial estimate, to calibrate once cycle spend is recorded, optivem/claude-skills#412),
 #   subagent 30k), read in the current directory's repo.
 # --run-tokens sums the tokens column of implement's run log (run-log.sh: every `end` line's token count, the `Agent`
-#   results' actual totals) and prints that one number (0 when none is logged yet; exit 1 when the log is missing), so
+#   results' actual totals; an agent logged more than once, because it was resumed, counts once by its last total, by its
+#   id in the line's 7th field, optivem/claude-skills#874) and prints that one number (0 when none is logged yet; exit 1 when the log is missing), so
 #   the loop's budget stop (await-ready.sh --tokens) reads a measured per-run count, not an estimate.
 # Prints one plain-terms line ending in `within budget`, `over budget` (up to 2x) or `OVER 2x: file a plugin gap`.
 # Exit codes: 0 within 2x, 1 over 2x (the caller proposes or files a plugin-gap ticket), 2 bad arguments.
@@ -21,7 +22,7 @@ usage() { sed -n '3,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 if [ "${1:-}" = --run-tokens ]; then
   [ $# -eq 2 ] || usage
   [ -f "$2" ] || { echo "optivem: no run log at $2" >&2; exit 1; }
-  awk -F'\t' '$2 == "end" && $6 ~ /^[0-9]+$/ { t += $6 } END { print t + 0 }' "$2"; exit 0
+  awk -F'\t' '$2 == "end" && $6 ~ /^[0-9]+$/ { tot[$7 != "" ? $7 : "line " NR] = $6 } END { for (id in tot) t += tot[id]; print t + 0 }' "$2"; exit 0
 fi
 [ $# -ge 3 ] || usage
 stage="$1"; tok="$2"; units="$3"; shift 3
