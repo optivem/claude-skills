@@ -171,7 +171,11 @@ files 'o/r#1|x.sh|-' 'o/r#2|x.sh::print|-'; run; no "own-checkout: not with an u
 files 'o/r#1|x.sh::parse a.sh|-' 'o/r#2|x.sh::print a.sh|-'; run; no "own-checkout: not when another file is shared too" 'speedup (own-checkout|hand-over|split-seam)'
 { st a o/r#1 running; st '' o/r#2 queued; st '' o/r#3 queued; } > "$tmp/state"
 files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::print|-' 'o/r#3|x.sh::print|-'
-run; yes "own-checkout: the first of two on one part" 'own-checkout o/r#2'; no "own-checkout: not the second one too" 'own-checkout o/r#3'
+run; no "own-checkout: not when a later ticket of the lane changes the same part" 'speedup (own-checkout|hand-over|split-seam)'
+files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::print|-' 'o/r#3|x.sh::help|-'
+run; yes "own-checkout: a later ticket of the lane on another part does not hold it" '^speedup own-checkout o/r#2: '
+files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::print|-' 'o/r#3|-|-'
+run; no "own-checkout: not with a later ticket whose files are unknown" 'speedup (own-checkout|hand-over|split-seam)'
 
 # split-seam: the running ticket made the shared part in a file of its own.
 { st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"
@@ -180,6 +184,61 @@ act 'made|o/r#1|lib.sh' 'open|o/r#1|x.sh'; run; yes "split-seam: a separate file
 act 'made|o/r#1|lib.sh' 'open|o/r#1|x.sh lib.sh'; run; no "split-seam: not while that file is still open" 'split-seam'
 act 'made|o/r#1|x.sh' 'open|o/r#1|x.sh'; run; no "split-seam: a shared file is no separate file" 'split-seam'
 act; run; no "split-seam: not with nothing made" 'split-seam'
+
+{ st a o/r#1 running; st '' o/r#2 queued; st '' o/r#3 queued; size=big st d o/s#9 running; } > "$tmp/state"
+files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-' 'o/r#3|x.sh|-' 'o/s#9|d.sh|-'
+act 'made|o/r#1|lib.sh' 'open|o/r#1|x.sh'; run; no "split-seam: not when a later ticket of the lane shares its file" 'split-seam'
+files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-' 'o/r#3|z.sh|-' 'o/s#9|d.sh|-'
+run; yes "split-seam: a later ticket on other files does not hold it" '^speedup split-seam o/r#2: '
+
+# `after <refs>`: an order set by a Decision holds every move like a blocked-by link, until that ticket is committed.
+{ st a o/r#1 running; st '' o/r#2 queued; st b o/r#3 done abc; size=big st d o/s#9 running; } > "$tmp/state"; act
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after o/r#1' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'; run; no "after: no hand-over" 'hand-over'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after o/r#3' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'; run; yes "after: a committed ticket no longer holds it" '^speedup hand-over o/r#2: '
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|u|after o/r#1' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'; run; no "after: also behind the build unit column" 'hand-over'
+{ st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"
+files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::print|-|after o/r#1'; run; no "after: no own-checkout" 'speedup .*o/r#2'
+files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-|after o/r#1'; act 'made|o/r#1|lib.sh' 'open|o/r#1|x.sh'; run; no "after: no split-seam" 'speedup .*o/r#2'
+act
+{ st a o/r#1 running '' 1; st b o/r#2 queued '' 2; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-'; run; yes "after: without it, second-clone" 'second-clone o/r#2'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after o/r#1'; run; no "after: no second-clone" 'second-clone'
+{ st a o/r#1 queued; st '' o/r#2 queued; } > "$tmp/state"
+files 'o/r#1|a.sh|-|u' 'o/r#2|b.sh|-|v'; run; yes "after: without it, split-units" 'split-units o/r#1,o/r#2'
+files 'o/r#1|a.sh|-|u' 'o/r#2|b.sh|-|v|after o/r#1'; run; no "after: no split-units" 'speedup split'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-'; run; yes "after: without it, split-long" 'split-long o/r#1,o/r#2'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after o/r#1'; run; no "after: no split-long" 'speedup split'
+{ st a o/r#1 queued; st '' o/r#2 queued; size=small st b o/r#3 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after o/r#3' 'o/r#3|c.sh|-'; run; no "after: no split-long that starts a ticket waiting on another lane" 'speedup split'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after o/r#99' 'o/r#3|c.sh|-'; run
+ok "after: an unknown ref fails ($rc $out)" "$([ "$rc" -eq 1 ] && grep -q 'o/r#2 is after o/r#99, which is not in the state file' <<<"$out"; echo $?)"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after' 'o/r#3|c.sh|-'; run
+ok "after: with no ref it fails ($rc $out)" "$([ "$rc" -eq 1 ] && grep -q 'o/r#2: .*needs refs' <<<"$out"; echo $?)"
+
+# review fixing: a fix being worked is never moved, and holds its files.
+{ st a o/r#1 committed abc; st '' o/r#2 running; st '' o/r#4 queued; st b o/r#3 done abc; size=big st d o/s#9 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#4|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+act 'review|o/r#1|passed'; run; yes "fixing: without it, the queued ticket on its file moves" '^speedup hand-over o/r#4: '
+act 'review|o/r#1|fixing'; run; no "fixing: no move for it, nor for a queued ticket on its file" 'speedup .*o/r#(1|4)'
+files 'o/r#1|x.sh::parse|-' 'o/r#2|b.sh|-' 'o/r#4|x.sh::print|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+run; yes "fixing: another part of its file can go to its own checkout" '^speedup own-checkout o/r#4: .*same file as o/r#1 '
+files 'o/r#2|b.sh|-' 'o/r#4|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'; run
+ok "fixing: a ticket with no line in --tickets fails ($rc $out)" "$([ "$rc" -eq 1 ] && grep -q 'o/r#1 .*no line in the tickets file' <<<"$out"; echo $?)"
+{ st a o/r#1 committed abc; st b o/r#2 running; st '' o/r#4 queued; size=big st d o/s#9 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#4|e.sh|-' 'o/s#9|d.sh|-'
+act 'review|o/r#1|fixing'; run; no "fixing: its worker is not idle" 'hand-over'
+{ st c o/r#1 committed abc 1; st a o/r#2 running '' 1; st b o/r#4 queued '' 2; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#4|a.sh|-'
+act 'review|o/r#1|passed'; run; yes "fixing: without it, second-clone" 'second-clone o/r#4'
+act 'review|o/r#1|fixing'; run; no "fixing: no second-clone on its file" 'second-clone'
+{ st c o/r#1 committed abc; st a o/r#2 queued; st '' o/r#4 queued; } > "$tmp/state"
+act 'review|o/r#1|passed'; run; yes "fixing: without it, split-long" 'split-long o/r#2,o/r#4'
+act 'review|o/r#1|fixing'; run; no "fixing: no split-long on its file" 'speedup split'
+files 'o/r#1|a.sh|-|u' 'o/r#2|b.sh|-|u' 'o/r#4|a.sh|-|v'; run; no "fixing: no split-units on its file" 'speedup split'
+
+# a files field of only spaces is unknown files, like `-`.
+{ st a o/r#1 running; st '' o/r#2 queued; st b o/r#3 done abc; size=big st d o/s#9 running; } > "$tmp/state"; act
+files 'o/r#1|a.sh|-' 'o/r#2|  |-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'; run; no "blank files: no move" 'hand-over'
 
 # the activity file is checked, and a successful check stores the state it saw.
 act 'reveiw|o/r#1|started'; run; ok "an unknown activity kind fails ($rc $out)" "$([ "$rc" -eq 1 ] && grep -q 'line 1: unknown kind reveiw' <<<"$out"; echo $?)"

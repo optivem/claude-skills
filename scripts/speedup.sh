@@ -6,19 +6,24 @@
 #   <state-file>  progress.sh's state file (its header has the fields); only queued and running tickets count, each at
 #                 its size's estimate (--estimates minutes, default 10,30,90: pass progress-estimates.sh get's line)
 #   --tickets     one tab-separated line per ticket: `<ref>  <files, space-separated>  <blocked-by refs, space-separated>
-#                 [<build unit>]` (files: the ticket's Touches, repo-relative, globs allowed; `-` for none)
+#                 [<build unit>]  [after <refs>]` (files: the ticket's Touches, repo-relative, globs allowed; `-` for none)
 #                 (a glob or a directory covers the files under it; a ticket with no known files, `-`, is never moved
 #                 to a second clone). Every queued or running ticket of the state file needs a line: a missing one fails.
 #                 A file may name the part the ticket changes, `<file>::<part>` (e.g. `scripts/x.sh::parse`): the file
 #                 counts as shared, the part only says that own-checkout is possible
+#                 `after <refs>` (with or without the build unit column before it): tickets of the state file this one must
+#                 follow by a decision, with no blocked-by link; it holds every move as a blocked-by link does. A ref not in
+#                 the state file fails
 #   -C <clone>    a ticket without a build unit column gets it from the clone's gateUnits setting (gate.sh units: the
 #                 units its files belong to; a file outside every unit: the full gate). No gateUnits, or no -C: the
 #                 whole repo is one build unit, so split-units only comes from the unit column
 #   <state-file>.activity  (optional, read when it exists; optivem/claude-skills#925) what the state file can't say, one
 #                 tab-separated line each, `<ref>` a ticket of the state file; an unknown kind or ref fails:
-#                   review <ref> started|passed|fixes   its review (no line: not started; fixes: its fix is not worked yet)
+#                   review <ref> started|passed|fixes|fixing   its review (no line: not started; fixes: its fix is not
+#                                                       worked yet; fixing: a worker is on it, so the ticket is never moved
+#                                                       and holds its files as a running one does). The last line counts
 #                   review <owner/repo> none            the repo has no review gate: its commits need no review
-#                   open <ref> <files>                  the files a running ticket still has open or will still change
+#                   open <ref> <files>                  the files a running (or fixing) ticket still has open or will still change
 #                                                       (no line: all its files in --tickets)
 #                   made <ref> <files>                  files a running ticket has committed or created and is done with
 #                   swept <ref> <sha>                   a full test run covering this commit was started or passed
@@ -50,8 +55,9 @@
 #   prepare-release  a repo with only running tickets left next to its committed ones: start its closing work
 #   close-out     a repo whose tickets are all pushed: run its end-of-run checks now
 # A queued ticket is moved only when nothing blocks it (a blocker committed in this run no longer does), its files are
-# known, and it shares no file with a running ticket, a ticket before it in the state file, or one just moved (own-checkout
-# and split-seam: only as described). Never printed for a ticket that shares an open file otherwise.
+# known, and it shares no file with a running or fixing ticket, a ticket before it in the state file, or one just moved
+# (own-checkout and split-seam: only as described), and no later ticket of its lane, which that lane's worker would start
+# next, shares a file with it (own-checkout and split-seam: the same part of a file, or an unnamed one). Never printed for a ticket that shares an open file otherwise.
 # Exit codes: 0 ok, 1 a malformed input, a ticket missing from --tickets or a gate.sh error, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -76,10 +82,16 @@ filled="$(mktemp)"; rows="$(mktemp)"; act="$(mktemp)"; snap=""; trap 'rm -f "$fi
 # One copy of the state for the whole check, so the state stored at the end is the one that was checked.
 tr -d '\r' <"$state" >"$rows"
 if [ -e "$state.activity" ]; then tr -d '\r' <"$state.activity" >"$act"; fi
-while IFS=$'\t' read -r ref files blockers unit || [ -n "$ref" ]; do
-  ref="${ref%$'\r'}"; files="${files%$'\r'}"; blockers="${blockers%$'\r'}"; unit="${unit%$'\r'}"
+while IFS=$'\t' read -r ref files blockers unit after || [ -n "$ref" ]; do
+  ref="${ref%$'\r'}"; files="${files%$'\r'}"; blockers="${blockers%$'\r'}"; unit="${unit%$'\r'}"; after="${after%$'\r'}"
   [ -n "$ref" ] && [ "${ref:0:1}" != "#" ] || continue
-  [ "$files" != "-" ] || files=""
+  if [[ "$unit" =~ ^[Aa]fter([[:space:]]|$) ]] && [ -z "$after" ]; then after="$unit"; unit=""; fi
+  if [ -n "$after" ]; then
+    [[ "$after" =~ ^[Aa]fter(\ +[^[:space:]\#]+\#[0-9]+)+\ *$ ]] || { echo "optivem: speedup.sh: $ref: \`$after\` in the tickets file needs refs: after <owner/repo#N> ..." >&2; exit 1; }
+    after="${after#?fter }"
+  fi
+  # Only spaces is unknown too (and would leave an empty array below, an unbound variable on bash 3.2).
+  [ "$files" != "-" ] && [[ "$files" =~ [^[:space:]] ]] || files=""
   [ "$blockers" != "-" ] || blockers=""
   if [ -z "$unit" ] && [ -n "$files" ]; then
     read -ra fa <<<"$files"; fa=("${fa[@]%%::*}")
@@ -93,7 +105,7 @@ while IFS=$'\t' read -r ref files blockers unit || [ -n "$ref" ]; do
       fi
     fi
   fi
-  printf '%s\t%s\t%s\t%s\n' "$ref" "$files" "$blockers" "$unit"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$ref" "$files" "$blockers" "$unit" "$after"
 done <"$tickets" >"$filled"
 
 awk -F'\t' -v estimates="$estimates" -v actname="$state.activity" '
@@ -140,8 +152,22 @@ function meet(x, y,   fx, fy, nx, ny, a, b, px, py, hit) {
   }
   return hit
 }
-# the files a ticket holds: what a running one still has open when that is known, else all its files
-function held(p) { return (st[p] == "running" && (ref[p] in aopen)) ? aopen[ref[p]] : tf[ref[p]] }
+# a committed ticket whose review fix is being worked, and a ticket a worker is on now: it runs, or its fix is being worked
+function fixing(p) { return (st[p] == "committed" || st[p] == "reviewing") && (ref[p] in review) && review[ref[p]] == "fixing" }
+function active(p) { return st[p] == "running" || fixing(p) }
+# the files a ticket holds: what an active one still has open when that is known, else all its files
+function held(p) { return (active(p) && (ref[p] in aopen)) ? aopen[ref[p]] : tf[ref[p]] }
+# ticket p shares a file with a review fix being worked, or may (unknown files)
+function onfix(p,   q) {
+  for (q = 1; q <= n; q++) if (q != p && fixing(q) && repo(ref[q]) == repo(ref[p]) && (tf[ref[p]] == "" || (held(q) == "" && !(ref[q] in aopen)) || meet(tf[ref[p]], held(q)))) return 1
+  return 0
+}
+# ticket p waits for a ticket outside its lane that is not finished
+function waits(p,   bl, q, c) {
+  c = split(tb[ref[p]], bl, " ")
+  for (q = 1; q <= c; q++) if (!(bl[q] in idx) || (lane[idx[bl[q]]] != lane[p] && !finished(idx[bl[q]]))) return 1
+  return 0
+}
 function finished(p) { return st[p] == "committed" || st[p] == "reviewing" || st[p] == "done" || st[p] == "rerun" }
 # a blocker that is not finished in this run (one outside the run is open: the tickets file lists open blockers only)
 function blocked(p,   bl, q, c) {
@@ -165,7 +191,7 @@ function say(move, who, why, saves, adds) {
 }
 function mark(refs,   a, c, q) { c = split(refs, a, ","); for (q = 1; q <= c; q++) moved[idx[a[q]]] = 1 }
 FILENAME == ARGV[1] {   # the tickets file
-  known[$1] = 1; tf[$1] = $2; tb[$1] = $3; tu[$1] = $4; next
+  known[$1] = 1; tf[$1] = $2; tb[$1] = $3 ($5 == "" ? "" : " " $5); tu[$1] = $4; ta[$1] = $5; next
 }
 /^#/ || /^[ \t]*$/ { next }
 FILENAME == ARGV[3] {   # the activity file: checked against the state in END
@@ -185,6 +211,10 @@ FILENAME == ARGV[3] {   # the activity file: checked against the state in END
 BEGIN { split(estimates, ev, ",") }
 END {
   if (bad) exit 1
+  for (w in ta) {   # an order is only worth something when the ticket it names is there
+    c = split(ta[w], bl, " ")
+    for (q = 1; q <= c; q++) if (!(bl[q] in idx) || bl[q] == w) { printf "optivem: speedup.sh: tickets file: %s is after %s, which is %s\n", w, bl[q], bl[q] == w ? "itself" : "not in the state file" > "/dev/stderr"; exit 1 }
+  }
   idle = -1
   for (i = 1; i <= na; i++) {
     a = ak[i]; w = aw[i]; v = av[i]; e = ""
@@ -195,12 +225,13 @@ END {
     else if (a != "review" && a != "open" && a != "made" && a != "swept") e = "unknown kind " a
     else if (!(w in idx)) e = "ticket " w " is not in the state file"
     else if (v == "") e = a " " w " has no value"
-    else if (a == "review") { if (v == "started" || v == "passed" || v == "fixes") review[w] = v; else e = "review is started, passed, fixes or (for a repo) none" }
+    else if (a == "review") { if (v == "started" || v == "passed" || v == "fixes" || v == "fixing") review[w] = v; else e = "review is started, passed, fixes, fixing or (for a repo) none" }
     else if (a == "open") aopen[w] = (v == "-") ? "" : v
     else if (a == "made") made[w] = (v == "-") ? "" : v
     else swept[w] = v
     if (e != "") { printf "optivem: speedup.sh: %s line %d: %s\n", actname, al[i], e > "/dev/stderr"; exit 1 }
   }
+  for (p = 1; p <= n; p++) if (fixing(p) && !(ref[p] in known)) { printf "optivem: speedup.sh: %s (its review fix is being worked) has no line in the tickets file\n", ref[p] > "/dev/stderr"; exit 1 }
   for (l in ll) if (ll[l] > 0) any = 1
   if (!any) print "critical-path ~0m: nothing open"
   moves = 0
@@ -217,12 +248,16 @@ END {
   for (j = 1; j <= nl; j++) {
     l = order[j]; if (ll[l] <= 0) continue
     m = split(lopen[l], ti, " "); refs = ""; for (i = 1; i <= m; i++) refs = refs (i > 1 ? "," : "") ref[ti[i]]
+    # a queued ticket on the files of a review fix being worked stays where it is, and so does its lane
+    fixheld = 0; outside = 0
+    for (i = 1; i <= m; i++) if (st[ti[i]] == "queued") { if (onfix(ti[i])) fixheld = 1; if (waits(ti[i])) outside = 1 }
+    if (fixheld) continue
     # move 1: a later-batch lane with no blocker outside it and no shared file with the earlier open lanes
     if (lb[l] > first) {
       free = 1; why = ""
       for (i = 1; i <= m && free; i++) {
         nb2 = split(tb[ref[ti[i]]], bl, " ")
-        for (q = 1; q <= nb2; q++) { o = bl[q]; if (!(o in idx) || lane[idx[o]] != l) { free = 0; why = ref[ti[i]] " is blocked by " o } }
+        for (q = 1; q <= nb2; q++) { o = bl[q]; if (!(o in idx) || (lane[idx[o]] != l && !finished(idx[o]))) { free = 0; why = ref[ti[i]] " is blocked by " o } }
       }
       for (i = 1; i <= m && free; i++) {
         nf = split(tf[ref[ti[i]]], fa, " ")
@@ -255,8 +290,9 @@ END {
       if (s > 0) { printf "speedup split-units %s: lane %s spans %d build units, one lane per unit, a dependent starting when its blocker is committed, saves ~%s\n", refs, l, nu, fmt(s); moves++; mark(refs); continue }
     }
     # move 3: a lane at least 2x the next-longest of its batch, split into groups sharing no file and no blocked-by link
+    # (not with a ticket that waits on another lane: a group of its own would start it at once)
     next2 = 0; for (k in ll) if (k != l && lb[k] == lb[l] && ll[k] > next2) next2 = ll[k]
-    if (m >= 2 && ll[l] >= 2 * next2) {
+    if (m >= 2 && !outside && ll[l] >= 2 * next2) {
       split("", grp); for (i = 1; i <= m; i++) grp[i] = i
       do {
         changed = 0
@@ -282,7 +318,8 @@ END {
   # Moves on committed work and on tickets held in a busy lane (optivem/claude-skills#925).
   for (p = 1; p <= n; p++) {
     if (st[p] == "running") busy[lane[p]] = ref[p]
-    if (st[p] == "running" || st[p] == "queued") lact[lane[p]] = 1
+    if (fixing(p) && !(lane[p] in busy)) busy[lane[p]] = ref[p]
+    if (active(p) || st[p] == "queued") lact[lane[p]] = 1
     if (finished(p)) lfin[lane[p]] = 1
   }
   if (idle < 0) { idle = 0; for (l in lfin) if (!(l in lact)) idle++ }
@@ -291,14 +328,16 @@ END {
   for (p = 1; p <= n; p++) {
     fixes = (st[p] == "committed" || st[p] == "reviewing") && review[ref[p]] == "fixes"
     if (moved[p] || tf[ref[p]] == "" || !(st[p] == "queued" || fixes) || blocked(p)) continue
-    worst = 0; seam = ""; behind = ""; noseam = 0; later = 0
+    worst = 0; seam = ""; behind = ""; noseam = 0; later = 0; laterpart = 0
     for (q = 1; q <= n; q++) {
       if (q == p || repo(ref[q]) != repo(ref[p])) continue
       # a later ticket of the same lane sharing a file: the busy worker would start it next, on the same file
-      if (st[q] == "queued" && (q > p || fixes) && lane[q] == lane[p] && (tf[ref[q]] == "" || meet(tf[ref[p]], tf[ref[q]]))) later = 1
-      # held by: a running ticket, one just moved, and (for a queued one) an open ticket before it
-      if (!(st[q] == "running" || moved[q] || (st[q] == "queued" && q < p && !fixes))) continue
-      if (held(q) == "" && !(st[q] == "running" && (ref[q] in aopen))) { worst = 1; noseam = 1; continue }   # unknown files: it may share one
+      if (st[q] == "queued" && (q > p || fixes) && lane[q] == lane[p] && (tf[ref[q]] == "" || meet(tf[ref[p]], tf[ref[q]]))) {
+        later = 1; if (tf[ref[q]] == "" || meet(tf[ref[p]], tf[ref[q]]) == 1) laterpart = 1
+      }
+      # held by: a running or fixing ticket, one just moved, and (for a queued one) an open ticket before it
+      if (!(active(q) || moved[q] || (st[q] == "queued" && q < p && !fixes))) continue
+      if (held(q) == "" && !(active(q) && (ref[q] in aopen))) { worst = 1; noseam = 1; continue }   # unknown files: it may share one
       m = meet(tf[ref[p]], held(q))
       if (m == 0) continue
       behind = behind (behind == "" ? "" : ", ") ref[q]
@@ -310,7 +349,7 @@ END {
         for (i = 1; i <= c && g == ""; i++) {
           if (meet(fm[i], tf[ref[p]])) continue
           taken = 0
-          for (k = 1; k <= n; k++) if (st[k] == "running" && repo(ref[k]) == repo(ref[p]) && (k != q || (ref[k] in aopen)) && meet(fm[i], held(k))) taken = 1
+          for (k = 1; k <= n; k++) if (active(k) && repo(ref[k]) == repo(ref[p]) && (k != q || (ref[k] in aopen)) && meet(fm[i], held(k))) taken = 1
           if (!taken) g = fm[i]
         }
       }
@@ -321,9 +360,9 @@ END {
         say("hand-over", ref[p], (fixes ? "its review fixes wait" : "it waits") " in lane " lane[p] " behind " busy[lane[p]] " but shares no open file, give it to an idle worker" where(p), own(p), 1)
         idle--; moved[p] = 1
       }
-    } else if (!fixes && worst == 2) {
+    } else if (!fixes && worst == 2 && !laterpart) {
       say("own-checkout", ref[p], "it touches the same file as " behind " in a different part, start it in its own checkout, its change there small and separate", own(p), 1); moved[p] = 1
-    } else if (!fixes && !noseam && seam != "") {
+    } else if (!fixes && worst == 1 && !noseam && seam != "" && !laterpart) {
       say("split-seam", ref[p], "only shared files hold it behind " behind ", which has already made " seam ": fix a short contract, then start it in new files", own(p), 1); moved[p] = 1
     }
   }
@@ -337,7 +376,7 @@ END {
       else if (st[q] == "committed" || st[q] == "reviewing") {
         com++; cl = cl (cl == "" ? "" : ",") ref[q]
         if (!(r in noreview) && review[ref[q]] != "passed") unrev++
-        if (!(ref[q] in swept) || swept[ref[q]] != sha[q]) sl = sl (sl == "" ? "" : ",") ref[q]
+        if (!fixing(q) && (!(ref[q] in swept) || swept[ref[q]] != sha[q])) sl = sl (sl == "" ? "" : ",") ref[q]
       }
       else if (st[q] == "done" || st[q] == "rerun") push++
       else if (st[q] != "stuck") other++

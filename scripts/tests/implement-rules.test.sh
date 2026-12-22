@@ -338,6 +338,11 @@ for m in review-now hand-over own-checkout split-seam early-sweep push-now prepa
   has "schedule.md: what to do for $m" "- \`$m <" "$impl/schedule.md"
   has "speedup.sh prints $m" "say(\"$m\"" "$src/scripts/speedup.sh"
 done
+has "schedule.md: a moved ticket leaves its lane first" "**First, take the ticket out of its lane** (\`hand-over\`, \`own-checkout\`, \`split-seam\`" "$impl/schedule.md"
+has "schedule.md: own-checkout takes it out of its lane" "\`own-checkout <ref>\`: out of its lane first (above)" "$impl/schedule.md"
+has "schedule.md: split-seam takes it out of its lane" "Then take it out of its lane (above)" "$impl/schedule.md"
+has "schedule.md: an order from ## Decisions goes in the tickets file" "one more column, \`after <refs>\`, on the ticket that must wait" "$impl/schedule.md"
+has "schedule.md: a review fix being worked is written down" "\`review <ref> fixing\` right before a worker (or this session) starts on those fixes" "$impl/schedule.md"
 has "schedule.md: a split-seam starts with a contract" "the names, the signatures, and who owns which file" "$impl/schedule.md"
 has "schedule.md: a conflict is never resolved automatically" "never resolve it automatically" "$impl/schedule.md"
 has "schedule.md: the never-parallelize list" "**Never in parallel**: two workers on the same file in one checkout, or on the same function anywhere; a ticket whose blocker is not committed; a second run on a shared test stack" "$impl/schedule.md"
