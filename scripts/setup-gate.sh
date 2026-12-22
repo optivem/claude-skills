@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-# Is each repo set up, so that its red pipelines and findings reach a ticket? The one place that decides it, shared by the
-# Optivem Flow page's Setup check (dashboard.sh) and implement's setup gate, so the two can't disagree
+# Is each repo set up, so that its red pipelines and findings reach a ticket? Implement's setup gate
 # (optivem/claude-skills#881).
 #
 # Usage: setup-gate.sh [--now <iso>] [--runs-dir <dir>] [<clone dir>...]
-#        setup-gate.sh --collect <owner/repo> <clone dir> [--runs <file>] [--calls <file>]
-#        setup-gate.sh --jq
-#   (default)    the gate for these clones; no clone: the current directory's scope (scope.sh --missing). Prints per repo that is
+#   <clone dir>  the gate for these clones; none: the current directory's scope (scope.sh --missing). Prints per repo that is
 #                not set up `setup <owner/repo> <problem>; <problem>...`, `watcher <owner/repo> <problem>; fix: <its own fix>` (setup
 #                can't repair a watcher that is there), `unread <owner/repo> <what>` (a read failed) or `missing <owner/repo> no clone
 #                at <path>`, then one `fix: /optivem:setup ...` line for the `setup` lines (`--repo <name>` for one repo); every repo
@@ -15,9 +12,6 @@
 #                read instead of its runs (a failed read saved there stays `unread`); a repo without one is read here
 #                (optivem/claude-skills#903)
 #   --now <iso>  the time a watcher's silence is counted from (tests; default: now)
-#   --collect    one repo's facts as JSON, the page's input: {repo, setup: {watcher, unwatched, sonar, missingLabels}, watchers,
-#                errors}. --runs: a saved pipeline-runs.sh output, else it is run; --calls: append one line per GitHub call.
-#   --jq         the jq functions that judge those facts (watcher_problem($now), setup_problems($now)), for a renderer
 # A repo needs setup when: its pipeline-bug caller is missing, can't be read or leaves an active pipeline unwatched; it has
 # `sonar.enabled` and no sonar-findings workflow; it lacks a label the skills use; or a watcher (pipeline-bug,
 # sonar-findings) is disabled, failed its last run or completed none for 7 days, so a red pipeline may have filed nothing.
@@ -30,9 +24,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 gh_time_limit
 
-usage() { sed -n '6,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-# The verdict, over one repo's facts. A repo with no such fields (old saved page data) has no problem of that kind.
+# The verdict, over one repo's facts.
 rules='
 def watcher_problem($now):
   if (.enabled | not) then "disabled" elif .state == "fail" then "failed"
@@ -48,23 +42,17 @@ def config_problems: [
   (if .setup.watcher == "bad" then "no pipeline-bug.yml watcher" elif .setup.watcher == "unreadable" then "its pipeline-bug.yml watcher can not be read" else empty end),
   (if ((.setup.unwatched // []) | length) > 0 then "pipeline-bug.yml does not watch \(.setup.unwatched | join(", "))" else empty end),
   (if .setup.sonar == "bad" then "no sonar-findings.yml watcher" else empty end),
-  (if ((.setup.missingLabels // []) | length) > 0 then "missing labels \(.setup.missingLabels | join(", "))" else empty end) ];
-def setup_problems($now): config_problems + [.watchers[]? | watcher_problem($now) as $p | select($p != null) | watcher_text($p)];'
+  (if ((.setup.missingLabels // []) | length) > 0 then "missing labels \(.setup.missingLabels | join(", "))" else empty end) ];'
 
-mode=gate now="" runs_file="" runs_dir="" calls="" args=()
+now="" runs_dir="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --jq) mode=jq; shift ;;
-    --collect) mode=collect; shift ;;
     --now) [ $# -ge 2 ] || usage; now="$2"; shift 2 ;;
-    --runs) [ $# -ge 2 ] || usage; runs_file="$2"; shift 2 ;;
     --runs-dir) [ $# -ge 2 ] || usage; runs_dir="$2"; shift 2 ;;
-    --calls) [ $# -ge 2 ] || usage; calls="$2"; shift 2 ;;
     -*) usage ;;
     *) args+=("$1"); shift ;;
   esac
 done
-[ "$mode" != jq ] || { printf '%s\n' "$rules"; exit 0; }
 [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 work="$(mktemp -d)"; trap 'rm -rf "$work" "$errf"' EXIT
@@ -75,7 +63,6 @@ labels_of() { # <owner/repo> <work prefix>: its label names, lowercase, as a JSO
   while :; do
     url="repos/$1/labels?per_page=100"; [ "$page" -eq 1 ] || url+="&page=$page"
     rc=0; body="$(gh_t api -H "X-GitHub-Api-Version: 2026-03-10" "$url" 2>/dev/null)" || rc=$?
-    [ -z "$calls" ] || printf '%s\t%s\t%s\n' "$(date -u +%H:%M:%S)" "$([ "$rc" -eq 0 ] && echo ok || echo fail)" "$url" >>"$calls"
     [ "$rc" -eq 0 ] || return 1
     printf '%s' "$body" >"$2.labels"
     have="$(jq -c --slurpfile b "$2.labels" '. + [$b[0][].name | ascii_downcase]' <<<"$have")" || return 1
@@ -88,15 +75,13 @@ labels_of() { # <owner/repo> <work prefix>: its label names, lowercase, as a JSO
 collect() { # <owner/repo> <clone dir> <work prefix> [<runs file>]
   local repo="$1" path="$2" tag="$3" runs="${4:-}" errs=() labels check sonar off=false on
   # The gate skips the watcher checks of a repo with Actions turned off (optivem/claude-skills#890); labels still count.
-  if [ "$mode" = gate ]; then
-    if on="$(bash "$here/pipeline-runs.sh" "$repo" --enabled ${calls:+--calls "$calls"} 2>"$tag.en")"; then
-      [ "$on" != false ] || { off=true; : >"$tag.off"; runs="$tag.none"; echo '{"runs":[],"errors":[]}' >"$runs"; }
-    else
-      errs+=("could not read actions/permissions: $(head -n1 "$tag.en")")
-    fi
+  if on="$(bash "$here/pipeline-runs.sh" "$repo" --enabled 2>"$tag.en")"; then
+    [ "$on" != false ] || { off=true; : >"$tag.off"; runs="$tag.none"; echo '{"runs":[],"errors":[]}' >"$runs"; }
+  else
+    errs+=("could not read actions/permissions: $(head -n1 "$tag.en")")
   fi
   if [ -z "$runs" ]; then
-    runs="$tag.pr"; bash "$here/pipeline-runs.sh" "$repo" "$path" ${calls:+--calls "$calls"} >"$runs" 2>/dev/null
+    runs="$tag.pr"; bash "$here/pipeline-runs.sh" "$repo" "$path" >"$runs" 2>/dev/null
   fi
   if ! { [ -s "$runs" ] && jq -e '(.runs | type) == "array"' "$runs" >/dev/null 2>&1; }; then
     runs="$tag.none"; echo '{"runs":[],"errors":["could not read the pipeline runs"]}' >"$runs"
@@ -121,13 +106,6 @@ collect() { # <owner/repo> <clone dir> <work prefix> [<runs file>]
           missingLabels: (if $labels == null then null else [$need[] | select(. as $x | $labels | index([$x]) | not)] end) } }'
 }
 
-if [ "$mode" = collect ]; then
-  [ ${#args[@]} -eq 2 ] && [[ "${args[0]}" == */* ]] || usage
-  collect "${args[0]}" "${args[1]}" "$work/one" "$runs_file"
-  exit
-fi
-
-# The gate.
 repos=() paths=() bad=0
 if [ ${#args[@]} -gt 0 ]; then
   for d in "${args[@]}"; do

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # The latest completed run of each pipeline and watcher workflow of one repo: the one place that decides which pipelines
-# are red, shared by the Optivem Flow page (dashboard.sh) and the red trunk gate (pipeline-bugs.sh --red), so a skill's
-# status and the page can't disagree (optivem/claude-skills#791).
+# are red, for the red trunk gate (pipeline-bugs.sh --red) and the setup gate (optivem/claude-skills#791).
 #
 # Usage: pipeline-runs.sh <owner/repo> [<clone dir>] [--calls <file>]
 #        pipeline-runs.sh <owner/repo> --enabled [--calls <file>]
@@ -10,7 +9,7 @@
 #                  (optivem/claude-skills#890)
 #   <clone dir>    the repo's clone: its default branch (origin/HEAD, else main) and its workflow files, whose triggers
 #                  say which workflows run on tag pushes. Without it: main, and every workflow is read on main.
-#   --calls <file> append one line per GitHub call (time, ok|fail, path), as dashboard.sh's calls.log
+#   --calls <file> append one line per GitHub call (time, ok|fail, path)
 # Which workflows: every active workflow (state `active`) except reusable ones (`_*`) and, with a clone, called ones (whose
 # file's only triggers are workflow_call, perhaps with workflow_dispatch: the caller's run is read) is a pipeline; pipeline-bug and
 # sonar-findings are watchers, read whatever their state. (The old dashboard.readList setting is retired: every pipeline

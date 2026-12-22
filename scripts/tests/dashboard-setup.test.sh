@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/dashboard-setup.sh (optivem/claude-skills#638): the home copy, the clones of scope.json's repos (a gh stub),
-# the owner, --repo, the printed paths, and the failure paths; then dashboard.sh on the set-up workspace (gh api stubbed).
+# the owner, --repo, the printed paths, and the failure paths.
 # No network: jq is on PATH, gh is a stub. Run: bash scripts/tests/dashboard-setup.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,16 +17,6 @@ mkdir -p "$tmp/stub"
 cat > "$tmp/stub/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
-# dashboard.sh's reads (gh api <path>): nothing open, no workflows, every label, a rate limit.
-if [ "$1" = api ]; then
-  case "$*" in
-    *rate_limit*) echo "4900 5000 1796940000" ;;
-    */labels*) echo '[{"name":"P0"},{"name":"P1"},{"name":"P2"},{"name":"P3"},{"name":"decision"},{"name":"spike"},{"name":"human"},{"name":"deferred"},{"name":"live-check"},{"name":"setup"},{"name":"stuck"},{"name":"run"}]' ;;
-    *actions/workflows*) echo '{"workflows":[]}' ;;
-    *) echo '[]' ;;
-  esac
-  exit 0
-fi
 [ "$1 $2" = "repo clone" ] || exit 9
 case "$3" in *bad*) echo "not found" >&2; exit 1 ;; esac
 git init -q "$4" && git -C "$4" remote add origin "https://github.com/$3.git"
@@ -47,10 +37,9 @@ has "$tmp/gh.log" "repo clone x/b $ws/root/b"
 hasnt "$tmp/gh.log" "clone o/home"
 hasnt "$tmp/err" "installing"   # jq and gh are on PATH: nothing is downloaded
 
-# The set-up workspace is what dashboard.sh needs: every scope.json repo read, exit 0.
-bash "$scripts/dashboard.sh" -C "$tmp/w/root/home" -o "$tmp/d.html" >/dev/null 2>"$tmp/derr"
-ok $? "dashboard.sh on the set-up workspace exits 0"
-has "$tmp/d.html" "3 repos from scope.json"; hasnt "$tmp/d.html" "not cloned"
+# The set-up workspace holds every scope.json repo beside the home copy, each with its origin.
+[ "$(for d in "$tmp/w/root"/*; do git -C "$d" remote get-url origin; done | sort | tr '\n' ' ')" = "https://github.com/o/a.git https://github.com/o/home.git https://github.com/x/b.git " ]
+ok $? "every scope.json repo is a clone in the workspace, with its origin"
 
 # --repo: only the named repos; --owner: the owner of bare names.
 : > "$tmp/gh.log"

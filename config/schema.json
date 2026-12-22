@@ -68,12 +68,12 @@
     "dashboard": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The Optivem Flow page (scripts/dashboard.sh, optivem/claude-skills#676), read from the clone it runs in (the tracking repo on the hosted build).",
+      "description": "The Optivem Flow page (`gh optivem dashboard`, optivem/gh-optivem), whose settings gh-optivem reads itself, read from the clone it runs in (the tracking repo on the hosted build).",
       "properties": {
         "readList": {
           "type": "object",
           "additionalProperties": { "type": "array", "items": { "type": "string" } },
-          "description": "Retired (optivem/claude-skills#791): accepted and ignored. Every active workflow except reusable _* ones is read (scripts/pipeline-runs.sh), by the page and by the red trunk gate alike."
+          "description": "Retired (optivem/claude-skills#791): accepted and ignored. Every active workflow except reusable _* ones is read, by the page and by the red trunk gate alike."
         },
         "readyLow": {
           "type": "integer",

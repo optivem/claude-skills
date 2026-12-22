@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Set up a fresh workspace for a headless dashboard build (optivem/claude-skills#638): the tools and the scope.json repos
-# side by side, as on a developer machine, so dashboard.sh works on a build server (e.g. Cloudflare Pages) or any new machine.
+# side by side, as on a developer machine, so `gh optivem dashboard` works on a build server (e.g. Cloudflare Pages) or any new machine.
 # Usage: dashboard-setup.sh --into <dir> [-C <home repo>] [--owner <owner>] [--repo <name>]...
 #   --into <dir>   the workspace to set up (created): <dir>/bin gets missing tools, <dir>/root the repos
 #   -C <dir>       the home repo, the one with scope.json (default: the current repo)
@@ -14,7 +14,8 @@
 # Repos: the home repo is copied with its .git (its settings and scope.json come along); every other repo is cloned with gh,
 #   shallow and blob-less (the plugin reads only .claude/ settings and the origin remote). GH_TOKEN, or gh's own login,
 #   must read every repo.
-# Prints `bin <dir>/bin` and `home <dir>/root/<home>`: put bin first on PATH, then run dashboard.sh -C <home>.
+# Prints `bin <dir>/bin` and `home <dir>/root/<home>`: put bin first on PATH, then run `gh optivem dashboard` in <home>. gh-optivem itself is the
+#   caller's to install (gh extension install optivem/gh-optivem), so it picks the version and the folder.
 # Exit codes: 0 ready, 1 a tool, scope.json, the copy or a clone failed (message on stderr), 2 bad arguments.
 set -uo pipefail
 usage() { sed -n '4,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
