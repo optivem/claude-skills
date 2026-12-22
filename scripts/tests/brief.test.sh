@@ -92,5 +92,20 @@ g 'a#1\tsmall\tf1,f2\na#2\tsmall\tf3\na#3\tsmall\tf2 f4\n' 3
 check "groups: a comma-separated file list is split like a space-separated one" 'grep -q "^group [0-9] ~20 min: a#1 a#3$" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -eq 2 ]'
 printf 'a#1\tsmall\tf1\n' | bash "$scripts/brief.sh" groups >/dev/null 2>&1
 check "groups without --workers: exit 2" '[ $? -eq 2 ]'
+# --workers auto (optivem/claude-skills#944): the cap of worker-cap.sh, on stubbed /proc files: 6 idle cores
+mkdir -p "$tmp/capbin" "$tmp/proc"
+printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/capbin/uname"
+printf '#!/usr/bin/env bash\ncp "%s/stat2" "%s/stat"\n' "$tmp/proc" "$tmp/proc" > "$tmp/capbin/sleep"; chmod +x "$tmp/capbin/"*
+echo 'MemAvailable: 33554432 kB' > "$tmp/proc/meminfo"
+ga() { local c='cpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\ncpu4 1\ncpu5 1\n' in="$1"; shift
+  printf "cpu 0 0 0 0\n$c" > "$tmp/proc/stat"; printf "cpu 0 0 0 100\n$c" > "$tmp/proc/stat2"
+  out="$(printf "$in" | PATH="$tmp/capbin:$PATH" WORKER_CAP_PROC="$tmp/proc" bash "$scripts/brief.sh" groups --workers auto "$@" 2>&1)"; rc=$?; }
+six='a#1\tmedium\tf1\na#2\tmedium\tf2\na#3\tmedium\tf3\na#4\tmedium\tf4\na#5\tmedium\tf5\na#6\tmedium\tf6\n'
+ga "$six"; check "groups auto: the cap line first, then more than 4 workers" '[ $rc -eq 0 ] && head -1 <<<"$out" | grep -q "^workers 6: 0 running " && [ "$(grep -c "^group" <<<"$out")" -eq 6 ]'
+ga 'a#1\tbig\tf1\na#2\tsmall\tf2\na#3\tsmall\tf3\na#4\tsmall\tf4\n'
+check "groups auto: no worker that shortens nothing" '[ "$(grep -c "^group" <<<"$out")" -eq 2 ] && grep -q "^group 2 ~30 min: a#2 a#3 a#4$" <<<"$out"'
+ga "$six" --used 5; check "groups auto: --used leaves the rest of the cap of 8" '[ "$(grep -c "^group" <<<"$out")" -eq 3 ]'
+rm "$tmp/proc/meminfo"; ga "$six"; check "groups auto: an unreadable load is said, 4 is used" 'grep -q "^workers 4: .*cannot be read" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -le 4 ]'
+g "$six" 4x; check "groups: a bad --workers: exit 2" '[ $rc -eq 2 ]'
 
 echo "brief.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

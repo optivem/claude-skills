@@ -243,14 +243,14 @@ bash "$scripts/progress.sh" "$tmp/s924" --run-log "$tmp/none" >/dev/null 2>&1; c
   row "" o/r#2 "Second" sonnet small queued "" "" - ""; } >"$tmp/due"
 printf 'o/r#1\ta.sh\t-\no/r#2\ta.sh\t-\no/r#3\tb.sh\t-\n' >"$tmp/due.tickets"
 due() { bash "$scripts/progress.sh" "$tmp/due" --now 1100 "${1:---summary}" | sed -n 's/^speed-up check due: //p'; }
-checked() { bash "$scripts/speedup.sh" "$tmp/due" --tickets "$tmp/due.tickets" >/dev/null; }
+checked() { bash "$scripts/speedup.sh" "$tmp/due" --tickets "$tmp/due.tickets" --workers 4 >/dev/null; }
 check "due: speedup.sh never ran" '[ "$(due)" = "speedup.sh has not run on this state file" ]'
 checked; check "due: gone after speedup.sh ran on the state" '[ -z "$(due)$(due --workers)$(due --schedule)" ]'
 sed -i 's/\trunning\t1000\t\t-\t/\tcommitted\t1000\t1050\t-\tabc1234/' "$tmp/due"
 check "due: a changed status and commit are named" '[ "$(due)" = "o/r#1 running -> committed, o/r#1 commit none -> abc1234" ]'
 check "due: --workers and --schedule print it too" '[ -n "$(due --workers)" ] && [ "$(due --workers)" = "$(due)" ] && [ "$(due --schedule)" = "$(due)" ]'
 check "due: not in the full report" '! bash "$scripts/progress.sh" "$tmp/due" --now 1100 | grep -q "speed-up check due"'
-printf 'o/r#1\ta.sh\t-\n' >"$tmp/due.short"; bash "$scripts/speedup.sh" "$tmp/due" --tickets "$tmp/due.short" >/dev/null 2>&1
+printf 'o/r#1\ta.sh\t-\n' >"$tmp/due.short"; bash "$scripts/speedup.sh" "$tmp/due" --tickets "$tmp/due.short" --workers 4 >/dev/null 2>&1
 check "due: a failed speedup.sh run does not clear it" '[ -n "$(due)" ]'
 checked; check "due: gone again after the check" '[ -z "$(due)" ]'
 sed -i 's/^\to\/r#2/b\to\/r#2/' "$tmp/due"; check "due: a changed lane" '[ "$(due)" = "o/r#2 lane a -> b" ]'

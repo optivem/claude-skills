@@ -373,5 +373,15 @@ has "schedule.md: a conflict is never resolved automatically" "never resolve it 
 has "schedule.md: the never-parallelize list" "**Never in parallel**: two workers on the same file in one checkout, or on the same function anywhere; a ticket whose blocker is not committed; a second run on a shared test stack" "$impl/schedule.md"
 has "schedule.md: reviews and tests are never thinned out" "Reviews and tests are never skipped or thinned out to save time" "$impl/schedule.md"
 
+# optivem/claude-skills#944: queued file-disjoint tickets go to new workers without the user asking, up to the computer's cap.
+has "work.md: the worker count comes from the computer" "groups --workers auto" "$impl/work.md"
+has "schedule.md: the check never waits for the user" "always by yourself, never waiting for the user to ask" "$impl/schedule.md"
+has "schedule.md: again at each worker return" "again each time a worker returns" "$impl/schedule.md"
+has "SKILL.md: again at each worker return" "again each time a worker returns" "$impl/SKILL.md"
+has "schedule.md: what to do for split-queued" '- `split-queued <refs>`: out of their lanes first' "$impl/schedule.md"
+has "speedup.sh prints split-queued" 'say("split-queued"' "$src/scripts/speedup.sh"
+has "schedule.md: the result line is always printed" 'as `Speed-up result: ...`' "$impl/schedule.md"
+has "SKILL.md: the result line" '`Speed-up result: <what was split' "$impl/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

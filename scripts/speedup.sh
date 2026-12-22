@@ -2,7 +2,7 @@
 # Finds the faster schedule for an implement run, before its first estimate and again on every change
 # (optivem/claude-skills#857, #925): reads the progress state file (lanes, refs, sizes, batch) and each ticket's files and
 # blocked-by links, and prints the critical path and every safe move, so the speed-up check is a script, not a judgment.
-# Usage: speedup.sh <state-file> --tickets <file> [-C <clone>] [--estimates <small>,<medium>,<big>]
+# Usage: speedup.sh <state-file> --tickets <file> [-C <clone>] [--estimates <small>,<medium>,<big>] [--start | --workers <N>]
 #   <state-file>  progress.sh's state file (its header has the fields); only queued and running tickets count, each at
 #                 its size's estimate (--estimates minutes, default 10,30,90: pass progress-estimates.sh get's line)
 #   --tickets     one tab-separated line per ticket: `<ref>  <files, space-separated>  <blocked-by refs, space-separated>
@@ -17,6 +17,9 @@
 #   -C <clone>    a ticket without a build unit column gets it from the clone's gateUnits setting (gate.sh units: the
 #                 units its files belong to; a file outside every unit: the full gate). No gateUnits, or no -C: the
 #                 whole repo is one build unit, so split-units only comes from the unit column
+#   --start       no worker runs yet (the check before the first one starts): the tickets the state file already has
+#                 `running` are not part of the measured load
+#   --workers     the worker cap, instead of the one worker-cap.sh reads from the computer (free memory, CPU load, at most 8)
 #   <state-file>.activity  (optional, read when it exists; optivem/claude-skills#925) what the state file can't say, one
 #                 tab-separated line each, `<ref>` a ticket of the state file; an unknown kind or ref fails:
 #                   review <ref> started|passed|fixes|fixing   its review (no line: not started; fixes: its fix is not
@@ -33,16 +36,24 @@
 #                   closeout <owner/repo>               its end-of-run checks were started
 # A successful run stores the state it checked (each ticket's status, commit and lane) in <state-file>.speedup, which
 # progress.sh compares to print `speed-up check due`.
-# Prints `critical-path ~<total>: <lane> (batch <b>, ~<min>) -> ...` (the longest lane of each batch, batches in order),
-# then one `speedup <move> <refs>: <why>[, saves ~<min>]` line per move (the first three only when they shorten the total;
+# Prints `critical-path ~<total>: <lane> (batch <b>, ~<min>) -> ...` (the longest lane of each batch, batches in order)
+# and `workers <cap>: <why>` (worker-cap.sh's line, also when the load cannot be read and 4 is used), then one `speedup <move> <refs>: <why>[, saves ~<min>]` line per move (the first three only when they shorten the total;
 # the others say `saves` when they do), `held <move> <refs>: <why>` for a move the computer has no room for now, or one
-# `speedup none: <why>` line. Moves:
+# `speedup none: <why>` line, and last, while a ticket is open, one result line (optivem/claude-skills#944):
+#   split-result: split <what>; saves ~<min> (~<before> -> ~<after>); the critical path (or the worker cap) limits the gain: <its tickets>
+#   split-result: nothing split: <no file-disjoint ticket is queued | the computer is full or has room for too few more | the critical path, its tickets>
+# The three split moves are printed only when they save at least 5 minutes, and never add workers above the cap. Moves:
 #   second-clone  a lane of a later batch none of whose tickets is blocked by a ticket outside it, sharing no file with
 #                 the open lanes of the earlier batches: start it now in a second clone
 #   split-units   a lane whose open tickets span several build units: one lane per unit, a dependent starting when its
 #                 blocker is committed
 #   split-long    a lane at least 2x the next-longest lane of its batch that split-units does not shorten, whose tickets fall into
 #                 groups sharing no file and no blocked-by link: one worker per group
+#   split-queued  queued tickets of any lane that share no file and no blocked-by link with the open tickets ahead of them
+#                 there, nor with another lane of their batch: a new worker takes them, with the later tickets that share
+#                 files only with them. Judged together over all lanes (four equal lanes only get shorter together), with
+#                 the fewest new workers. `<ref> then waits for <refs>`: a ticket that stays shares a file or a link with a
+#                 moved one, and starts only after that one's commit
 #   review-now    a committed ticket with no review started, whatever its lane is still doing
 #   hand-over     a queued ticket, or a committed one waiting for its review fixes, in a busy lane, sharing no file with a
 #                 running ticket's open files nor with a later ticket of its lane, while a worker is idle: that worker takes it
@@ -62,12 +73,14 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '5,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-state=""; tickets=""; dir=""; estimates="10,30,90"
+state=""; tickets=""; dir=""; estimates="10,30,90"; start=false; workers=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --tickets) [ $# -ge 2 ] || usage; tickets="$2"; shift 2 ;;
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
     --estimates) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+,[0-9]+,[0-9]+$ ]] || usage; estimates="$2"; shift 2 ;;
+    --start) start=true; shift ;;
+    --workers) [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]{0,2}$ ]] || usage; workers="$2"; shift 2 ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) [ -z "$state" ] || usage; state="$1"; shift ;;
@@ -108,7 +121,22 @@ while IFS=$'\t' read -r ref files blockers unit after || [ -n "$ref" ]; do
   printf '%s\t%s\t%s\t%s\t%s\n' "$ref" "$files" "$blockers" "$unit" "$after"
 done <"$tickets" >"$filled"
 
-awk -F'\t' -v estimates="$estimates" -v actname="$state.activity" '
+# The worker cap: what runs now (a lane with a running ticket or a review fix being worked) plus the room the computer has.
+if [ -n "$workers" ]; then capline="workers $workers: given with --workers"
+else
+  running=0
+  if ! $start; then
+    running="$(awk -F'\t' 'FILENAME == ARGV[1] { if ($1 == "review") fix[$2] = ($3 == "fixing"); next }
+      /^#/ || /^[ \t]*$/ { next }
+      { n++; l = ($1 != "" || n == 1) ? $1 : l; if (($6 == "running" || (($6 == "committed" || $6 == "reviewing") && fix[$2])) && !(l in seen)) { seen[l] = 1; c++ } }
+      END { print c + 0 }' "$act" "$rows")"
+  fi
+  capline="$(bash "$here/worker-cap.sh" --running "$running")" || { echo "optivem: speedup.sh: worker-cap.sh failed (see above)" >&2; exit 1; }
+  workers="${capline#workers }"; workers="${workers%%:*}"
+  [[ "$workers" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: speedup.sh: worker-cap.sh printed no cap: $capline" >&2; exit 1; }
+fi
+
+CAPLINE="$capline" awk -F'\t' -v cap="$workers" -v estimates="$estimates" -v actname="$state.activity" '
 function fmt(m) { m = int(m + 0.5); return m >= 60 ? int(m / 60) "h " (m % 60) "m" : m "m" }
 function repo(r) { return substr(r, 1, index(r, "#") - 1) }
 # total of a schedule: per batch the longest lane, batches summed; lb[] the lane batches, ll[] the lane lengths
@@ -189,6 +217,127 @@ function say(move, who, why, saves, adds) {
   if (adds && noroom) { printf "held %s %s: %s; the computer has no room for more jobs now\n", move, who, why; nheld++; return }
   printf "speedup %s %s: %s%s\n", move, who, why, (saves > 0 ? ", saves ~" fmt(saves) : ""); moves++
 }
+# --- split-queued (optivem/claude-skills#944) ---
+# two tickets that may not run at the same time: a blocked-by or `after` link, or a shared (or unknown) file in one repo
+function conflict(a, b) {
+  if (index(" " tb[ref[a]] " ", " " ref[b] " ") || index(" " tb[ref[b]] " ", " " ref[a] " ")) return 1
+  if (repo(ref[a]) != repo(ref[b])) return 0
+  return tf[ref[a]] == "" || tf[ref[b]] == "" || meet(tf[ref[a]], tf[ref[b]]) > 0
+}
+# ticket p of batch b stays in its lane whatever is ahead of it
+function stays(p, b,   bl, c, q, o) {
+  if (st[p] != "queued" || moved[p] || tf[ref[p]] == "" || onfix(p)) return 1
+  c = split(tb[ref[p]], bl, " ")
+  for (q = 1; q <= c; q++) {
+    if (!(bl[q] in idx)) return 1
+    o = idx[bl[q]]; if (!finished(o) && lane[o] != lane[p] && nowb[lane[o]] >= b) return 1
+  }
+  for (q = 1; q <= n; q++) if (open[q] && lane[q] != lane[p] && nowb[lane[q]] == b && conflict(p, q)) return 1
+  return 0
+}
+# the length of lane l with the tickets of on[] taken out; sets chain[l], the tickets that make it that long
+function lanelen(l,   i, k, p, q, t, c) {
+  if (l in fixlen) { chain[l] = fixchain[l]; return fixlen[l] }
+  t = 0; c = ""
+  for (i = 1; i <= sm[l]; i++) {
+    p = seq[l, i]; if (grp[p] && on[grp[p]]) continue
+    for (k = 1; k < i; k++) { q = seq[l, k]; if (grp[q] && on[grp[q]] && conflict(p, q) && fin[q] > t) { t = fin[q]; c = fchain[q] } }
+    t += est[p]; c = c (c == "" ? "" : " -> ") ref[p]
+  }
+  chain[l] = c; return t
+}
+function put(g, w,   i, p) {
+  on[g] = w
+  for (i = 1; i <= gm[g]; i++) { p = gt[g, i]; load[w] += est[p]; wchain[w] = wchain[w] (wchain[w] == "" ? "" : " -> ") ref[p]; fin[p] = load[w]; fchain[p] = wchain[w] }
+}
+# the length of the batch: its longest lane or new worker; sets top (that lane, "" for a new worker) and topchain
+function span(K,   i, w, m) {
+  m = 0; top = ""; topchain = ""
+  for (i = 1; i <= xl; i++) if (len[xn[i]] > m) { m = len[xn[i]]; top = xn[i]; topchain = chain[top] }
+  for (w = 1; w <= K; w++) if (load[w] > m) { m = load[w]; top = ""; topchain = wchain[w] }
+  return m
+}
+# hand groups to at most K new workers, always from the longest lane, while that makes the batch shorter
+function pack(K,   i, g, w, m, best, keep, nm, mg, mw, tried, pick, got, l, old, oc) {
+  split("", on); split("", load); split("", wchain); split("", fin); split("", fchain); split("", len)
+  for (w = 1; w <= K; w++) load[w] = 0
+  for (i = 1; i <= xl; i++) len[xn[i]] = lanelen(xn[i])
+  best = span(K); nm = 0; keep = 0
+  while (K > 0) {
+    m = span(K); l = top; if (l == "" || (l in fixlen)) break
+    split("", tried); got = 0
+    while (!got) {
+      pick = 0; for (g = 1; g <= ng3; g++) if (gl3[g] == l && !on[g] && !(g in tried) && gm[g] && (!pick || ge3[g] > ge3[pick])) pick = g
+      if (!pick) break
+      tried[pick] = 1
+      w = 1; for (i = 2; i <= K; i++) if (load[i] < load[w]) w = i
+      if (load[w] + ge3[pick] >= m) continue
+      old = load[w]; oc = wchain[w]; put(pick, w); i = lanelen(l)
+      if (i < m) { len[l] = i; got = 1; mg[++nm] = pick; mw[nm] = w }
+      else { on[pick] = 0; load[w] = old; wchain[w] = oc; lanelen(l) }
+    }
+    if (!got) break
+    i = span(K); if (i < best) { best = i; keep = nm }
+  }
+  # drop the hand-overs that made nothing shorter
+  split("", on); split("", load); split("", wchain); split("", fin); split("", fchain)
+  for (w = 1; w <= K; w++) load[w] = 0
+  for (i = 1; i <= keep; i++) put(mg[i], mw[i])
+  for (i = 1; i <= xl; i++) len[xn[i]] = lanelen(xn[i])
+  return span(K)
+}
+# split-queued for batch b: prints its moves, returns the length of the batch after them
+function splitbatch(b,   i, j, k, l, p, q, g, c, w, v, K, bestk, bv, ub, refs, second, lanes, wt, who, h) {
+  xl = 0; ng3 = 0; split("", grp); split("", gm); split("", gt); split("", ge3); split("", gl3); split("", sm); split("", seq)
+  for (j = 1; j <= nl; j++) { l = order[j]; if (ll[l] > 0 && nowb[l] == b) xn[++xl] = l }
+  for (j = 1; j <= xl; j++) {
+    l = xn[j]; c = split(lopen[l], ti2, " ")
+    for (i = 1; i <= c; i++) if (st[ti2[i]] == "running") seq[l, ++sm[l]] = ti2[i]
+    for (i = 1; i <= c; i++) if (st[ti2[i]] != "running") seq[l, ++sm[l]] = ti2[i]
+    if (l in fixlen) continue
+    for (i = 1; i <= sm[l]; i++) {
+      p = seq[l, i]; grp[p] = 0
+      if (i == 1 || stays(p, b)) continue
+      # with a ticket that stays: it stays too; with several groups: they become one; with none: a group of its own
+      g = 0; k = 0
+      for (q = 1; q < i; q++) if (!grp[seq[l, q]] && conflict(p, seq[l, q])) k = 1
+      if (k) continue
+      for (q = 1; q < i; q++) {
+        if (!conflict(p, seq[l, q])) continue
+        h = grp[seq[l, q]]
+        if (!g) g = h; else if (g != h) for (c = 1; c < i; c++) if (grp[seq[l, c]] == h) grp[seq[l, c]] = g
+      }
+      if (!g) { g = ++ng3; gl3[g] = l }
+      grp[p] = g
+    }
+    for (i = 1; i <= sm[l]; i++) { p = seq[l, i]; if (g = grp[p]) { gt[g, ++gm[g]] = p; ge3[g] += est[p]; free3++ } }
+  }
+  bv = pack(0); bestk = 0
+  for (K = 1; K <= ng3 && K <= room[b]; K++) { v = pack(K); if (v <= bv - minsave) { bv = v; bestk = K } }
+  ub = bv; for (; K <= ng3; K++) { v = pack(K); if (v <= ub - minsave) { ub = v; capped = 1; if (room[b] > 0) tight = room[b] } }
+  bv = pack(bestk)
+  for (j = 1; j <= xl; j++) if ((xn[j] in unitlen) && len[xn[j]] > unitlen[xn[j]]) capped = 1
+  for (w = 1; w <= bestk; w++) {
+    refs = ""; lanes = ""; second = ""; wt = ""
+    for (j = 1; j <= xl; j++) for (i = 1; i <= sm[xn[j]]; i++) {
+      p = seq[xn[j], i]
+      if (grp[p] && on[grp[p]] == w) {
+        if (index(", " lanes ", ", ", " xn[j] ", ") == 0) lanes = lanes (lanes == "" ? "" : ", ") xn[j]
+        if (second == "") second = where(p)
+      } else if (!(grp[p] && on[grp[p]])) {
+        who = ""; for (k = 1; k < i; k++) { q = seq[xn[j], k]; if (grp[q] && on[grp[q]] == w && conflict(p, q)) who = who (who == "" ? "" : ",") ref[q] }
+        if (who != "") wt = wt "; " ref[p] " then waits for " who
+      }
+    }
+    refs = wchain[w]; gsub(/ -> /, ",", refs)
+    if (refs == "") continue
+    say("split-queued", refs, "queued in lane " lanes " but sharing no file and no blocked-by link with the tickets ahead, start a new worker on them in this order" second wt, 0, 0)
+    did = did (did == "" ? "" : ", ") refs " to a new worker"; mark(refs); addworkers(b, 1)
+  }
+  crit = crit (crit == "" || topchain == "" ? "" : " -> ") topchain
+  return bv
+}
+function addworkers(b, k) { room[b] -= k; if (b == first) newlanes += k }
 function mark(refs,   a, c, q) { c = split(refs, a, ","); for (q = 1; q <= c; q++) moved[idx[a[q]]] = 1 }
 FILENAME == ARGV[1] {   # the tickets file
   known[$1] = 1; tf[$1] = $2; tb[$1] = $3 ($5 == "" ? "" : " " $5); tu[$1] = $4; ta[$1] = $5; next
@@ -244,7 +393,12 @@ END {
   for (i = 2; i <= nb; i++) { t = bs[i]; for (k = i - 1; k >= 1 && bs[k] > t; k--) bs[k + 1] = bs[k]; bs[k + 1] = t }
   cp = ""; for (i = 1; i <= nb; i++) cp = cp (i > 1 ? " -> " : "") ml[bs[i]] " (batch " bs[i] ", ~" fmt(mx[bs[i]]) ")"
   print "critical-path ~" fmt(base) ": " cp
-  first = bs[1]
+  print ENVIRON["CAPLINE"]
+  first = bs[1]; minsave = 5; copy(lb, nowb)
+  # the room for new workers per batch: the cap less its lanes at work or waiting to start
+  for (l in ll) if (ll[l] > 0) used[lb[l]]++
+  for (p = 1; p <= n; p++) if (fixing(p) && !(ll[lane[p]] > 0) && !(lane[p] in fixlane)) { fixlane[lane[p]] = 1; used[first]++ }
+  for (i = 1; i <= nb; i++) { room[bs[i]] = noroom ? 0 : cap - used[bs[i]]; if (room[bs[i]] < 0) room[bs[i]] = 0 }
   for (j = 1; j <= nl; j++) {
     l = order[j]; if (ll[l] <= 0) continue
     m = split(lopen[l], ti, " "); refs = ""; for (i = 1; i <= m; i++) refs = refs (i > 1 ? "," : "") ref[ti[i]]
@@ -270,24 +424,28 @@ END {
       }
       if (free) {
         copy(lb, nlb); nlb[l] = first; s = base - total(nlb, ll)
-        if (s > 0) { printf "speedup second-clone %s: lane %s (batch %d) waits on no blocked-by link and shares no file with the earlier batches, start it now in a second clone, saves ~%s\n", refs, l, lb[l], fmt(s); moves++; mark(refs) }
+        if (s > 0 && room[first] < 1) { printf "held second-clone %s: lane %s (batch %d) is free to start now; the computer has no room for more workers now\n", refs, l, lb[l]; nheld++; capped = 1 }
+        else if (s > 0) { addworkers(first, 1); room[lb[l]]++; nowb[l] = first; did = did (did == "" ? "" : ", ") "lane " l " started now"; printf "speedup second-clone %s: lane %s (batch %d) waits on no blocked-by link and shares no file with the earlier batches, start it now in a second clone, saves ~%s\n", refs, l, lb[l], fmt(s); moves++; mark(refs) }
       }
     }
     # move 2: a lane spanning several build units; its longest chain is the same-unit order plus its blocked-by links
     split("", us); nu = 0
     for (i = 1; i <= m; i++) { u = tu[ref[ti[i]]]; if (u != "" && u != "full" && !(u in us)) { us[u] = 1; nu++ } }
     if (nu >= 2) {
-      split("", fin); split("", lastu); longest = 0; barrier = 0
+      split("", fin); split("", lastu); longest = 0; barrier = 0; split("", uc); ulong = ""
       for (i = 1; i <= m; i++) {
         # a ticket on the full gate (or with no unit) waits for the lane so far, and the rest wait for it
         p = ti[i]; u = tu[ref[p]]; s0 = (u == "" || u == "full") ? longest : (u in lastu) ? fin[lastu[u]] : 0
-        if (barrier > s0) s0 = barrier
+        c0 = (u == "" || u == "full") ? ulong : (u in lastu) ? uc[lastu[u]] : ""
+        if (barrier > s0) { s0 = barrier; c0 = uc[bp] }
         nb2 = split(tb[ref[p]], bl, " ")
-        for (q = 1; q <= nb2; q++) if ((bl[q] in idx) && (idx[bl[q]] in fin) && fin[idx[bl[q]]] > s0) s0 = fin[idx[bl[q]]]
-        fin[p] = s0 + est[p]; if (u == "" || u == "full") barrier = fin[p]; else lastu[u] = p; if (fin[p] > longest) longest = fin[p]
+        for (q = 1; q <= nb2; q++) if ((bl[q] in idx) && (idx[bl[q]] in fin) && fin[idx[bl[q]]] > s0) { s0 = fin[idx[bl[q]]]; c0 = uc[idx[bl[q]]] }
+        uc[p] = c0 (c0 == "" ? "" : " -> ") ref[p]
+        fin[p] = s0 + est[p]; if (u == "" || u == "full") { barrier = fin[p]; bp = p } else lastu[u] = p; if (fin[p] > longest) { longest = fin[p]; ulong = uc[p] }
       }
       copy(ll, nll); nll[l] = longest; s = base - total(lb, nll)
-      if (s > 0) { printf "speedup split-units %s: lane %s spans %d build units, one lane per unit, a dependent starting when its blocker is committed, saves ~%s\n", refs, l, nu, fmt(s); moves++; mark(refs); continue }
+      if (s >= minsave && nu - 1 > room[lb[l]]) unitlen[l] = longest   # no room: split-queued below may still help
+      else if (s >= minsave) { addworkers(lb[l], nu - 1); fixlen[l] = longest; fixchain[l] = ulong; did = did (did == "" ? "" : ", ") "lane " l " into " nu " build units"; printf "speedup split-units %s: lane %s spans %d build units, one lane per unit, a dependent starting when its blocker is committed, saves ~%s\n", refs, l, nu, fmt(s); moves++; mark(refs); continue }
     }
     # move 3: a lane at least 2x the next-longest of its batch, split into groups sharing no file and no blocked-by link
     # (not with a ticket that waits on another lane: a group of its own would start it at once)
@@ -310,10 +468,16 @@ END {
       for (i = 1; i <= m; i++) { if (!(grp[i] in gl)) ng2++; gl[grp[i]] += est[ti[i]]; if (gl[grp[i]] > longest) longest = gl[grp[i]] }
       if (ng2 >= 2) {
         copy(ll, nll); nll[l] = longest; s = base - total(lb, nll)
-        if (s > 0) { printf "speedup split-long %s: lane %s is ~%s, at least 2x the next-longest of batch %d (~%s), and splits into %d groups sharing no file, one worker per group, saves ~%s\n", refs, l, fmt(ll[l]), lb[l], fmt(next2), ng2, fmt(s); moves++; mark(refs) }
+        # more groups than there is room for: split-queued below packs them onto fewer workers
+        if (s >= minsave && ng2 - 1 <= room[lb[l]]) {
+          fixchain[l] = ""; for (g in gl) if (gl[g] == longest) break
+          for (i = 1; i <= m; i++) if (grp[i] == g) fixchain[l] = fixchain[l] (fixchain[l] == "" ? "" : " -> ") ref[ti[i]]
+          addworkers(lb[l], ng2 - 1); fixlen[l] = longest; did = did (did == "" ? "" : ", ") "lane " l " into " ng2 " groups"
+          printf "speedup split-long %s: lane %s is ~%s, at least 2x the next-longest of batch %d (~%s), and splits into %d groups sharing no file, one worker per group, saves ~%s\n", refs, l, fmt(ll[l]), lb[l], fmt(next2), ng2, fmt(s); moves++; mark(refs) }
       }
     }
   }
+  after3 = 0; crit = ""; for (i = 1; i <= nb; i++) after3 += splitbatch(bs[i])
   }
   # Moves on committed work and on tickets held in a busy lane (optivem/claude-skills#925).
   for (p = 1; p <= n; p++) {
@@ -323,6 +487,7 @@ END {
     if (finished(p)) lfin[lane[p]] = 1
   }
   if (idle < 0) { idle = 0; for (l in lfin) if (!(l in lact)) idle++ }
+  idle -= newlanes; if (idle < 0) idle = 0   # the new workers above are the idle ones first
   for (p = 1; p <= n; p++) if (st[p] == "committed" && !(ref[p] in review) && !(repo(ref[p]) in noreview))
     say("review-now", ref[p], "committed" ((lane[p] in busy) ? " while lane " lane[p] " is still on " busy[lane[p]] : "") " with no review started, start it now", 0, 0)
   for (p = 1; p <= n; p++) {
@@ -388,7 +553,14 @@ END {
     if (push > 0 && run + que + com + other == 0 && !(r in closed)) say("close-out", r, "all its tickets are pushed, run its end-of-run checks now", 0, 0)
   }
   if (moves + nheld == 0 && !any) print "speedup none: no queued or running ticket"
-  else if (moves + nheld == 0) print "speedup none: no later-batch lane is free to start now, no lane spans build units, no lane at least 2x the next-longest splits into file-disjoint groups (or a move would not shorten the critical path), and no committed, queued or pushed work can move on now"
+  else if (moves + nheld == 0) print "speedup none: no later-batch lane is free to start now, no lane spans build units, no queued ticket goes to a new worker (or a move would not shorten the critical path), and no committed, queued or pushed work can move on now"
+  if (any) {
+    if (did != "") print "split-result: split " did "; saves ~" fmt(base - after3) " (~" fmt(base) " -> ~" fmt(after3) "); " (capped ? "the worker cap limits the gain (" ENVIRON["CAPLINE"] "), the critical path is now " crit : "the critical path limits the gain: " crit)
+    else if (capped && !tight) print "split-result: nothing split: the computer is full, no room for another worker (" (noroom ? "room no in the activity file" : ENVIRON["CAPLINE"]) ")"
+    else if (tight) print "split-result: nothing split: the room for " tight " more would not save " minsave " minutes (" ENVIRON["CAPLINE"] "), the critical path is " crit
+    else if (!free3) print "split-result: nothing split: no file-disjoint ticket is queued behind another"
+    else print "split-result: nothing split: the critical path cannot get at least " minsave " minutes shorter: " crit " (~" fmt(after3) ")"
+  }
 }' "$filled" "$rows" "$act"
 
 # The state just checked, for progress.sh (written last, so a failed check never counts as one).

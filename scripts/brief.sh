@@ -23,29 +23,51 @@
 #     tests: <sentence>    the gateTests line (optivem/claude-skills#793, #831): `push` (default) a ticket gates on compile
 #                          + lint + its own tests, the unit suite runs once per clone right before each push; `lane` the
 #                          same, once per lane at its end; `ticket` the full gate per ticket
-# Usage: brief.sh groups --workers <N>   (optivem/claude-skills#579)
+# Usage: brief.sh groups --workers <N>|auto [--used <N>]   (optivem/claude-skills#579)
 #   Splits one clone's tickets into parallel worker groups. Stdin: one ticket per line in solve order,
 #   `<ref><TAB><size><TAB><file> <file>...` (size small|medium|big, ~10/30/90 min, or minutes; the files it will edit,
 #   without the small edits deferred to the final pass). Tickets that share a file stay in one group, in order; the
 #   groups are packed onto at most N workers, the longest first onto the least loaded, so the longest worker is as short
 #   as it can be. Prints `group <k> ~<min> min: <ref> <ref>...` per worker (refs in solve order), and first a
 #   `fallback:` line when a ticket names no files: then every ticket is one group, run in order.
+#   `--workers auto` (optivem/claude-skills#944): N is what the computer can carry (worker-cap.sh, at most 8; its
+#   `workers <N>: <why>` line is printed first) less the workers this run already has (`--used`, e.g. in other clones; at
+#   least 1), and a larger number of workers is only used when it makes the longest one at least 5 minutes shorter.
 # Exit codes: 0 ok, 1 a setting couldn't be read or gh-optivem is missing or too old, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,4p;23,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-groups() { # brief.sh groups --workers <N>: stdin `<ref><TAB><size><TAB><file> <file>...`, one ticket per line, solve order
-  local workers="" line
+usage() { sed -n '3,4p;26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+groups() { # brief.sh groups --workers <N>|auto [--used <N>]: stdin `<ref><TAB><size><TAB><file> <file>...`, one ticket per line, solve order
+  local workers="" used=0 auto=0 line
   while [ $# -gt 0 ]; do
     case "$1" in
       --workers) [ $# -ge 2 ] || usage; workers="$2"; shift 2 ;;
+      --used) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; used=$((10#$2)); shift 2 ;;
       *) usage ;;
     esac
   done
+  if [ "$workers" = auto ]; then
+    auto=1; line="$(bash "$here/worker-cap.sh" --running "$used")" || { echo "optivem: brief.sh: worker-cap.sh failed (see above)" >&2; exit 1; }
+    echo "$line"; workers="${line#workers }"; workers="${workers%%:*}"
+    [[ "$workers" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: brief.sh: worker-cap.sh printed no cap: $line" >&2; exit 1; }
+    workers=$((workers - used)); [ "$workers" -ge 1 ] || workers=1
+  fi
   [[ "$workers" =~ ^[1-9][0-9]*$ ]] || usage
-  awk -F'\t' -v W="$workers" '
+  awk -F'\t' -v W="$workers" -v auto="$auto" '
     function find(x) { while (p[x] != x) x = p[x]; return x }
     function est(s) { return s == "big" ? 90 : s == "medium" ? 30 : s ~ /^[0-9]+$/ ? s + 0 : 10 }
+    # packs the components onto w workers (ge, gn, gm); returns the longest one
+    function pack(w,   g, i, k, best, m) {
+      split("", ge); split("", gn); split("", gm); m = 0
+      for (g = 1; g <= w; g++) ge[g] = 0
+      for (i = 1; i <= c; i++) {
+        k = ord[i]; best = 1
+        for (g = 2; g <= w; g++) if (ge[g] < ge[best]) best = g
+        ge[best] += ce[k]; gm[best, ++gn[best]] = k
+        if (ge[best] > m) m = ge[best]
+      }
+      return m
+    }
     { sub(/\r$/, "") }
     NF == 0 || $1 == "" { next }
     {
@@ -70,12 +92,12 @@ groups() { # brief.sh groups --workers <N>: stdin `<ref><TAB><size><TAB><file> <
       # longest component first onto the lightest group (ties: the lower group number)
       for (k = 1; k <= c; k++) ord[k] = k
       for (i = 2; i <= c; i++) { v = ord[i]; j = i - 1; while (j >= 1 && (ce[ord[j]] < ce[v] || (ce[ord[j]] == ce[v] && ord[j] > v))) { ord[j + 1] = ord[j]; j-- } ord[j + 1] = v }
-      for (g = 1; g <= W; g++) ge[g] = 0
-      for (i = 1; i <= c; i++) {
-        k = ord[i]; best = 1
-        for (g = 2; g <= W; g++) if (ge[g] < ge[best]) best = g
-        ge[best] += ce[k]; gm[best, ++gn[best]] = k
+      if (auto) {   # the fewest workers no larger number beats by 5 minutes
+        top = pack(1); w1 = 1
+        for (w = 2; w <= W; w++) { t = pack(w); if (t <= top - 5) { top = t; w1 = w } }
+        W = w1
       }
+      pack(W)
       # each group lists its components in solve order (component number order)
       for (g = 1; g <= W; g++) {
         for (i = 2; i <= gn[g]; i++) { v = gm[g, i]; j = i - 1; while (j >= 1 && gm[g, j] > v) { gm[g, j + 1] = gm[g, j]; j-- } gm[g, j + 1] = v }

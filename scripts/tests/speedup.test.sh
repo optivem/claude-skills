@@ -10,7 +10,8 @@ pass=0; fail=0
 export HOME="$tmp/home"; mkdir -p "$HOME"
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi; }
 row() { printf '%s\t%s\tt\tsonnet\t%s\tqueued\t-\t-\t-\t\t%s\n' "$1" "$2" "$3" "$4"; }
-run() { out="$(bash "$scripts/speedup.sh" "$tmp/state" --tickets "$tmp/tickets" "$@" 2>&1)"; rc=$?; }
+# --workers: never the load of this computer (cap: what the run may use)
+run() { out="$(bash "$scripts/speedup.sh" "$tmp/state" --tickets "$tmp/tickets" --workers "${cap:-8}" "$@" 2>&1)"; rc=$?; }
 
 # second-clone: lane b (batch 2) waits on nothing and shares no file with batch 1; lane c is blocked by o/r#1.
 { row a o/r#1 big 1; row b o/r#2 medium 2; row c o/r#3 small 2; } > "$tmp/state"
@@ -248,5 +249,53 @@ act; rm -f "$tmp/state.speedup"
 run; ok "the checked state is stored: ref, status, sha, lane" "$([ "$(cat "$tmp/state.speedup")" = "$(printf 'o/r#1\trunning\t\ta\no/r#2\tqueued\t\ta')" ]; echo $?)"
 { st a o/r#1 committed abc; st '' o/r#7 queued; } > "$tmp/state"
 run; ok "a failed check stores nothing ($rc)" "$([ "$rc" -eq 1 ] && grep -q '^o/r#1.running' "$tmp/state.speedup"; echo $?)"
+
+# --- split-queued and the worker cap (optivem/claude-skills#944) ---
+# Four equal lanes of three small tickets, every ticket on a file of its own: none is 2x another, all four split.
+four() { local l i; for l in 1 2 3 4; do size=small st "l$l" "o/r#${l}1" running; for i in 2 3; do size=small st '' "o/r#$l$i" queued; done; done; }
+four > "$tmp/state"; act
+for l in 1 2 3 4; do for i in 1 2 3; do printf 'o/r#%s%s\tf%s%s.sh\t-\n' "$l" "$i" "$l" "$i"; done; done > "$tmp/tickets"
+cap=8; run
+yes "four equal lanes: two new workers take one queued ticket of each" '^speedup split-queued o/r#12,o/r#32: queued in lane l1, l3 but sharing no file and no blocked-by link with the tickets ahead, start a new worker .*in a second clone'
+ok "four equal lanes: no more workers than needed ($out)" "$([ "$(grep -c '^speedup split-queued' <<<"$out")" -eq 2 ]; echo $?)"
+yes "the result: what was split and the saving" '^split-result: split o/r#12,o/r#32 to a new worker, o/r#22,o/r#42 to a new worker; saves ~10m \(~30m -> ~20m\); '
+yes "the cap is printed" '^workers 8: '
+cap=20; run; yes "room for all: down to the running tickets, which are the critical path" '^split-result: .*; saves ~20m \(~30m -> ~10m\); the critical path limits the gain: o/r#11$'
+cap=4; run; no "no room under the cap: no split" 'speedup split'
+yes "no room: the result says the computer is full" '^split-result: nothing split: the computer is full, no room for another worker \(workers 4: '
+cap=5; run; no "1 more worker does not shorten 4 equal lanes: no split" 'speedup split'
+yes "1 more worker is too few: the result says so" '^split-result: nothing split: the room for 1 more would not save 5 minutes \(workers 5: .*, the critical path is o/r#11 -> o/r#12 -> o/r#13$'
+cap=8; act 'room|no'; run; yes "room no: no split, and why" '^split-result: nothing split: the computer is full, .*room no in the activity file'
+act; run --estimates 2,30,90; no "a saving under 5 minutes: no split" 'speedup split'
+yes "a saving under 5 minutes: the result names the critical path" '^split-result: nothing split: the critical path cannot get at least 5 minutes shorter: o/r#11 -> o/r#12 -> o/r#13 \(~6m\)$'
+sed 's/^o\/r#\(.\).\tf[^\t]*/&/; s/\tf\(.\).\.sh/\tf\1.sh/' "$tmp/tickets" > "$tmp/t2"; mv "$tmp/t2" "$tmp/tickets"
+run; no "each lane on one file: no split" 'speedup split'
+yes "each lane on one file: the result says so" '^split-result: nothing split: no file-disjoint ticket is queued'
+
+# Two lanes near each other: a chain of tickets sharing files moves whole; the fewest workers are used.
+{ st a o/r#1 running; st '' o/r#2 queued; st '' o/r#3 queued; st b o/r#4 running; st '' o/r#5 queued; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|b.sh|-' 'o/r#4|c.sh|-' 'o/r#5|c.sh|-'
+run; yes "tickets sharing a file go together, in order" '^speedup split-queued o/r#2,o/r#3: '
+yes "one new worker, another lane is now the longest" '^split-result: split o/r#2,o/r#3 to a new worker; saves ~30m \(~1h 30m -> ~1h 0m\); the critical path limits the gain: o/r#4 -> o/r#5$'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|o/r#1' 'o/r#3|b.sh|-' 'o/r#4|c.sh|-' 'o/r#5|c.sh|-'
+run; no "a blocked-by link to the ticket ahead: no split" 'speedup split'
+files 'o/r#1|a.sh|-' 'o/r#2|c.sh|-' 'o/r#3|c.sh|-' 'o/r#4|c.sh|-' 'o/r#5|c.sh|-'
+run; no "a file of another lane: no split" 'speedup split'
+files 'o/r#1|a.sh|-' 'o/r#2|-|-' 'o/r#3|b.sh|-' 'o/r#4|c.sh|-' 'o/r#5|c.sh|-'
+run; no "unknown files: no split" 'speedup split'
+# #3 shares a file with the running ticket and with the moved one: it stays and waits for the moved one.
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|a.sh b.sh|-' 'o/r#4|c.sh|-' 'o/r#5|c.sh|-'
+run; yes "a ticket sharing files with both stays, and waits" '^speedup split-queued o/r#2: .*; o/r#3 then waits for o/r#2$'
+
+# The cap comes from worker-cap.sh: running lanes plus the measured room, none running with --start; unreadable: 4.
+mkdir -p "$tmp/bin" "$tmp/proc"
+printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/bin/uname"; printf '#!/usr/bin/env bash\ncp "%s/stat2" "%s/stat"\n' "$tmp/proc" "$tmp/proc" > "$tmp/bin/sleep"; chmod +x "$tmp/bin/"*
+probe() { printf 'cpu 0 0 0 0\ncpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\n' > "$tmp/proc/stat"; printf 'cpu 50 0 0 50\ncpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\n' > "$tmp/proc/stat2"
+  out="$(PATH="$tmp/bin:$PATH" WORKER_CAP_PROC="$tmp/proc" bash "$scripts/speedup.sh" "$tmp/state" --tickets "$tmp/tickets" "$@" 2>&1)"; rc=$?; }
+echo 'MemAvailable: 33554432 kB' > "$tmp/proc/meminfo"
+probe; yes "the cap: 2 lanes at work plus room for 2" '^workers 4: 2 running and room for 2 more '
+probe --start; yes "the cap with --start: nobody works yet" '^workers 2: 0 running and room for 2 more '
+rm "$tmp/proc/meminfo"; probe; yes "an unreadable load is said, and 4 is used" "^workers 4: the computer's load cannot be read"
+run --workers 0; ok "a bad --workers: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 
 printf 'speedup.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
