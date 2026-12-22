@@ -305,5 +305,10 @@ has "pre-work: a draft design is not refined" '`design: "draft"`' "$impl/prework
 has "the Gate checks the ADR" "**Approved design**" "$impl/work.md"
 has "implementer commits the approved design as an ADR" 'docs/adr/<N>-<title>.md' "$src/agents/implementer.md"
 
+# optivem/claude-skills#939: implement and refine on an epic end with the one epic-next.sh line, so one ref drives the epic.
+has "implement on an epic ends with the epic-next line" 'bash "$S/epic-next.sh" -C <clone dir> <epic>' "$impl/end-of-run.md"
+has "the epic line is the one allowed /clear in implement's Next" "the epic line above" "$impl/end-of-run.md"
+has "refine on an epic ends with the same line" 'bash "$S/epic-next.sh" -C <clone dir> <epic>' "$refine/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
