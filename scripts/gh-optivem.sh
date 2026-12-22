@@ -22,8 +22,9 @@
 #          with `--yes` (it runs with no terminal), the flags given here and `--repo <the clone's absolute path>`
 #          (optivem/claude-skills#242). `gh optivem commit --repo` only takes a clone that a *.code-workspace file names, so
 #          the command also carries `--workspace=<dir>`: a file naming this clone alone, kept in its git dir, so a clone in
-#          no workspace works too, from any directory. Exit 1 when gh-optivem is needed and `check` fails, or for a
-#          linked worktree, which `--repo` does not take.
+#          no workspace works too, from any directory. Exit 1 when gh-optivem is needed and `check` fails, on a
+#          detached HEAD (also a stopped rebase; the commit would be lost at the next checkout), or for a linked
+#          worktree, which `--repo` does not take.
 #
 # Exit codes besides those: 1 not a git clone or the settings can't be read, 2 bad arguments.
 set -uo pipefail
@@ -31,7 +32,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The oldest gh-optivem that has every command and flag the plugin calls: raise it with the first call that needs more.
 MIN_VERSION=1.15.2
 
-usage() { sed -n '5,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 check() {
   local out ver
@@ -94,8 +95,12 @@ commit_cmd() {
   $default || custom="$(bash "$here/config.sh" --get commitCommand "$top")" || { echo "optivem: can't read the plugin settings of $top" >&2; return 1; }
   if [ -n "$custom" ]; then printf '%s --yes%s --repo %q\n' "$custom" "$flags" "$top"; return; fi
   check >/dev/null || return 1
+  if ! git -C "$top" symbolic-ref -q HEAD >/dev/null; then
+    echo "optivem: $top is on a detached HEAD, so a commit there would be on no branch; fix: finish or abort a stopped rebase (git status names it), or check out a branch, then commit" >&2
+    return 1
+  fi
   if [ ! -d "$top/.git" ]; then
-    echo "optivem: $top is a linked worktree or a submodule, which gh optivem commit --repo does not take; commit inside it with: gh optivem commit --yes --all \"<message>\"" >&2
+    echo "optivem: $top is a linked worktree or a submodule, which gh optivem commit --repo does not take; commit from inside it with: gh optivem commit --yes$flags --paths \"<files>\" \"<message>\"" >&2
     return 1
   fi
   gd="$(cd "$top/.git" && { pwd -W 2>/dev/null || pwd; })" || return 1

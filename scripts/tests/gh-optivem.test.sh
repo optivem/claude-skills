@@ -74,7 +74,20 @@ check "commit-cmd: too old is exit 1, nothing printed to run" '[ "$rc" -eq 1 ] &
 git init -q "$tmp/my repo"; run commit-cmd "$tmp/my repo"; rm -f "$tmp/log"; eval "$out --paths f m"
 check "commit-cmd: a path with a space survives the shell" 'grep -qx -- ".*/my repo" "$tmp/log" && grep -qx -- "--workspace=.*/my repo/.git/optivem-workspace" "$tmp/log"'
 git -C "$tmp/w" worktree add -q "$tmp/wt" 2>/dev/null; run commit-cmd "$tmp/wt"
-check "commit-cmd: a linked worktree is refused with what to run there" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"linked worktree"*"gh optivem commit --yes --all"* ]]'
+check "commit-cmd: a linked worktree is refused with what to run there" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"linked worktree"* ]] && [[ "$err" != *"--all"* ]]'
+run commit-cmd --no-push --files-only "$tmp/wt"
+check "commit-cmd: the command named for a worktree keeps the flags and lists the files" '[ "$rc" -eq 1 ] && [[ "$err" == *"gh optivem commit --yes --no-push --files-only --paths "* ]]'
+git -C "$tmp/w" checkout -q --detach; run commit-cmd "$tmp/w"
+check "commit-cmd: a detached HEAD is refused, nothing printed to run" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"detached HEAD"*"check out a branch"* ]]'
+settings '{"commitCommand": "my commit"}'; run commit-cmd "$tmp/w"
+check "commit-cmd: a set commitCommand decides itself on a detached HEAD" '[ "$rc" -eq 0 ] && [[ "$out" == "my commit "* ]]'
+rm -rf "$tmp/w/.claude"; git -C "$tmp/w" checkout -q main
+g() { git -C "$tmp/w" "$@" >/dev/null 2>&1; }
+echo a > "$tmp/w/r"; g add r; g commit -m a; g checkout -b side HEAD~1; echo b > "$tmp/w/r"; g add r; g commit -m b; g rebase main
+check "the fixture's rebase stopped" '[ -d "$tmp/w/.git/rebase-merge" ]'
+run commit-cmd "$tmp/w"
+check "commit-cmd: a stopped rebase is refused" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"stopped rebase"* ]]'
+g rebase --abort; g checkout main
 run commit-cmd --push "$tmp/w"; check "commit-cmd: an unknown flag is exit 2" '[ "$rc" -eq 2 ]'
 
 echo "gh-optivem: $pass passed, $fail failed"

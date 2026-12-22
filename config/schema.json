@@ -194,7 +194,7 @@
         "string",
         "null"
       ],
-      "description": "Custom commit + pull + push command accepting --repo, --paths (always with --repo), --yes, --all and a positional message. null = plain git."
+      "description": "Custom commit + pull + push command accepting --repo, --paths (always with --repo), --yes, --all and a positional message. null = gh optivem commit."
     },
     "syncCommand": {
       "type": [
@@ -242,7 +242,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Globs (** and * cross /) of a repo's product code. gh optivem commit refuses a Claude-made commit with a generic message (Sync changes, Update, WIP, ...) that touches one (optivem/claude-skills#399). Default [\"src/**\", \"system/**\", \"system-test/**\"]."
+      "description": "Globs (** and * cross /) of a repo's product code. No command reads this setting today: gh optivem commit (1.15.2) always uses the default list, and a custom commitCommand applies its own rules. With that list it refuses a Claude-made commit with a generic message (Sync changes, Update, WIP, ...) that touches one (optivem/claude-skills#399). Default [\"src/**\", \"system/**\", \"system-test/**\"]."
     },
     "protectedPaths": {
       "type": "array",
