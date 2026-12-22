@@ -42,7 +42,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|PowerShell|Read|Grep|Glob|WebFetch|Agent",
+        "matcher": "Bash|PowerShell|Read|Grep|Glob|WebFetch|Agent|Skill",
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-log.sh\"" }
         ]

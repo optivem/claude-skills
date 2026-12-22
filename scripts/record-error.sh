@@ -13,6 +13,8 @@
 # logged when the improvementFiling setting is "off". Always exits 0.
 #
 # Usage: record-error.sh < hook-input.json   (registered in hooks/hooks.json)
+#        record-error.sh --entry < hook-input.json   print the entry this call would log (nothing when it is not a
+#                                             plugin error), whatever improvementFiling says; session-log.sh reads it
 #        record-error.sh --log                print the log path
 #        record-error.sh --count              print "<entries> <groups>" (0 0 when there is no log)
 #        record-error.sh --report             the entries grouped by error, as a JSON array (count, skill, script,
@@ -23,10 +25,11 @@ root="$(cd "$here/.." && pwd)"
 log="$HOME/.claude/optivem-errors.log"
 
 case "${1:-}" in
-  -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
+  -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
   --log) echo "$log"; exit 0 ;;
   --clear) [ -f "$log" ] && : > "$log"; exit 0 ;;
 esac
+entry=false
 command -v jq >/dev/null 2>&1 || { [ -z "${1:-}" ] && exit 0; echo "record-error.sh: jq is needed" >&2; exit 1; }
 
 # Groups the log's lines: same skill, script, exit code and first error line.
@@ -42,6 +45,7 @@ case "${1:-}" in
   --report)
     if [ -s "$log" ]; then jq -s "$report" "$log"; else echo "[]"; fi
     exit 0 ;;
+  --entry) entry=true ;;
   '') ;;
   *) echo "record-error.sh: unknown argument: $1" >&2; exit 2 ;;
 esac
@@ -87,10 +91,13 @@ printf '%s\n' "$err" | grep -Eq '\(HTTP 5[0-9]{2}\)|HTTP 5[0-9]{2}:|No server is
 
 cwd="$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)"
 [ -d "${cwd:-}" ] || cwd=.
-[ "$(bash "$here/config.sh" --get improvementFiling "$cwd" 2>/dev/null)" = off ] && exit 0
+if "$entry"; then log=/dev/stdout
+else
+  [ "$(bash "$here/config.sh" --get improvementFiling "$cwd" 2>/dev/null)" = off ] && exit 0
+  mkdir -p "$(dirname "$log")" 2>/dev/null
+fi
 
 version="$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json" 2>/dev/null)"
-mkdir -p "$(dirname "$log")" 2>/dev/null
 # The two paths go in as one JSON array: Git Bash would turn a bare /c/... or /tmp/... argument into a Windows path.
 ctx="$(printf '%s\n%s' "$root" "$HOME" | jq -Rsc 'split("\n")')"
 jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg v "$version" --argjson ctx "$ctx" --arg own "$own" --arg noise "$noise" '

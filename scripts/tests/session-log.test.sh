@@ -28,6 +28,7 @@ pc="bash \"$HOME/.claude/plugins/cache/claude-skills/optivem/2.25.1/scripts/boar
 ev PostToolUseFailure s1 "{tool_name: \"Bash\", tool_input: {command: $(jq -Rn --arg c "$pc" '$c')}, error: \"Exit code 1\nboard.sh: no board\"}"
 check "failed plugin command: fail logged" '[ "$(n fail)" = 1 ] && [ "$(n retry)" = 0 ]'
 check "home paths cleaned" '! grep -q "secret-repo\|$HOME" "$log" && grep -q "<plugin>" "$log" && grep -q "<user>/<path>" "$log"'
+check "fail: the script and its own error line are logged (optivem/claude-skills#913)" 'jq -e "select(.kind == \"fail\") | .script == \"board\" and .error == \"board.sh: no board\"" "$log" >/dev/null'
 # A failed non-plugin command is not a fail.
 ev PostToolUseFailure s1 '{tool_name: "Bash", tool_input: {command: "npm test"}, error: "Exit code 1"}'
 check "failed non-plugin command: not a fail" '[ "$(n fail)" = 1 ]'
@@ -62,6 +63,22 @@ ev PostToolUse s1 "{tool_name: \"Read\", tool_input: {file_path: \"/x/small\"}, 
 check "heavy: one result logged with its tokens" '[ "$(n heavy)" = 1 ] && [ "$(jq -s "map(select(.kind == \"heavy\"))[0].tokens" "$log")" -ge 10000 ]'
 OPTIVEM_HEAVY_TOKENS=100 ev PostToolUse s1 "{tool_name: \"Read\", tool_input: {file_path: \"/x/small\"}, tool_response: \"${big:0:1000}\"}"
 check "heavy: OPTIVEM_HEAVY_TOKENS lowers the threshold" '[ "$(n heavy)" = 2 ]'
+
+# A heavy result carries the plugin skill that was running (optivem/claude-skills#913): set by a /optivem:<skill> prompt
+# or the Skill tool, cleared by another slash command; a name that is not a plugin skill is never logged.
+hv() { OPTIVEM_HEAVY_TOKENS=100 ev PostToolUse "$1" "{tool_name: \"Read\", tool_input: {file_path: \"/x/small\"}, tool_response: \"${big:0:1000}\"}"; }
+skill_of() { jq -rs --arg s "$1" 'map(select(.session == $s and .kind == "heavy")) | last.skill // "none"' "$log" | tr -d '\r'; }
+ev UserPromptSubmit k1 '{prompt: "/optivem:implement 12 13"}'; hv k1
+check "heavy: the skill of the slash command" '[ "$(skill_of k1)" = implement ]'
+ev UserPromptSubmit k1 '{prompt: "also add the tests"}'; hv k1
+check "heavy: a follow-up prompt keeps the skill" '[ "$(skill_of k1)" = implement ]'
+ev PostToolUse k1 '{tool_name: "Skill", tool_input: {skill: "optivem:commit"}, tool_response: "ok"}'; hv k1
+check "heavy: the Skill tool sets the skill" '[ "$(skill_of k1)" = commit ]'
+ev UserPromptSubmit k1 '{prompt: "/my-secret-skill go"}'; hv k1
+check "heavy: another slash command clears the skill" '[ "$(skill_of k1)" = none ] && ! grep -q "\"skill\":\"my-secret" "$log"'
+ev UserPromptSubmit k2 '{prompt: "/optivem:not-a-skill"}'; hv k2
+check "heavy: an unknown skill name is not logged" '[ "$(skill_of k2)" = none ]'
+check "hooks.json sends Skill calls to the logger" 'jq -e "[.hooks.PostToolUse[] | select(any(.hooks[]; .command | contains(\"session-log.sh\"))) | .matcher][0] | test(\"(^|[|])Skill([|]|$)\")" "$root/hooks/hooks.json" >/dev/null'
 
 # --session filters one session; bad input never fails the hook.
 check "--session: only that session" '[ "$(bash "$hook" --session s2 | grep -c .)" = 0 ] && [ "$(bash "$hook" --session s1 | grep -c .)" -ge 10 ]'

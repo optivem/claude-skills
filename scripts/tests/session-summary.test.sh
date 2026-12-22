@@ -15,13 +15,17 @@ t() { date -u -d "@$(( $(date -u +%s) - $1 * 86400 ))" +%Y-%m-%dT%H:%M:%SZ 2>/de
 line() { # <days ago> <session> <kind> <tool|null> <summary>
   jq -nc --arg t "$(t "$1")" --arg s "$2" --arg k "$3" --arg tool "$4" --arg m "$5" \
     '{time: $t, session: $s, kind: $k, tool: (if $tool == "null" then null else $tool end), summary: $m}' >>"$log"; }
+failed() { # <days ago> <session> <script> <error> <summary>: a fail line with the script and its error
+  line "$1" "$2" fail Bash "$5"
+  tail -n 1 "$log" | jq -c --arg n "$3" --arg e "$4" '. + {script: $n, error: $e}' >"$tmp/l"
+  sed -i '$d' "$log"; cat "$tmp/l" >>"$log"; }
 
 out="$(bash "$sum")"
 check "no log: no proposals" '[ "$(jq -c "[.entries, (.proposals | length)]" <<<"$out")" = "[0,0]" ] && [ "$(bash "$sum" --count)" = "0 0" ]'
 check "no log: not due" '[ "$(bash "$sum" --due)" = no ]'
 
-line 10 a fail Bash 'bash "<plugin>/scripts/board.sh" -C <user>/<path>'
-line 3 b fail Bash 'bash "$S/issue.sh" view secret-org/secret-repo#1'
+failed 10 a board 'board.sh: no board' 'bash "<plugin>/scripts/board.sh" -C <user>/<path>'
+failed 3 b issue 'optivem: could not read secret-org/secret-repo#1' 'bash "$S/issue.sh" view secret-org/secret-repo#1'
 line 3 b retry Bash 'npm test'
 line 2 c retry Bash 'CI=1 npm test --grep secret'
 line 2 c retry Bash './deploy-secret.sh'
@@ -57,9 +61,37 @@ check "a week since the last summary and new entries: due" '[ "$(bash "$sum" --d
 check "--due 30: not due yet" '[ "$(bash "$sum" --due 30)" = no ]'
 bash "$sum" --since x 2>/dev/null; rc=$?
 check "bad --since: exit 2" '[ $rc -eq 2 ]'
-printf "%s\n" "$(t 1)" >"$HOME/.claude/optivem-session-summary.last"; line 0 d fail Bash 'bash "$S/board.sh"'
+printf "%s\n" "$(t 1)" >"$HOME/.claude/optivem-session-summary.last"; failed 0 d board 'board.sh: no board' 'bash "$S/board.sh"'
 check "after --done: only the new entry" '[ "$(bash "$sum" --count)" = "1 1" ]'
 check "never writes the log" '[ "$(grep -c . "$log")" = 10 ]'
+
+# What a proposal may name (optivem/claude-skills#913).
+rm -f "$HOME/.claude/optivem-session-summary.last"; : >"$log"
+failed 1 a '' 'optivem: brief: no commit command set' 'cd <user>/<path> && bash "$S/brief.sh" commit-cmd .'
+failed 1 a build 'optivem: nope' 'bash scripts/build.sh'
+line 1 a fail Bash 'cd <user>/<path> && git rev-parse HEAD'
+line 1 a fail Bash 'bash "$S/board.sh"'
+line 1 b fail Bash 'run bash "$S/sync.sh"'
+out="$(bash "$sum")"
+check "fail: only a plugin script with its error line; a leading cd is skipped; old lines parse" \
+  '[ "$(kinds)" = "fail:brief.sh:1" ] && [ "$(jq .entries <<<"$out")" = 5 ]'
+check "fail: the body carries the error line" 'jq -e ".proposals[0].body | contains(\"optivem: brief: no commit command set\")" <<<"$out" >/dev/null'
+: >"$log"
+line 1 a refused Bash 'cd <user>/<path> && rm -rf build'
+line 1 b refused Bash 'cd "<user>/<path>"; rm -rf dist'
+line 1 a retry Bash 'cd <user>/<path>'
+line 1 a retry Bash 'cd <user>/<path>'
+out="$(bash "$sum")"
+check "cd is never named: skipped to the next command" '[ "$(kinds)" = "refused:rm:2 retry:Bash:2" ]'
+: >"$log"
+for s in a b; do
+  line 1 "$s" heavy Read '<user>/<path>'
+  tail -n 1 "$log" | jq -c '. + {skill: "implement"}' >"$tmp/l"; sed -i '$d' "$log"; cat "$tmp/l" >>"$log"
+done
+line 1 c heavy Read '<user>/<path>'; line 1 c heavy Read '<user>/<path>'
+out="$(bash "$sum")"
+check "heavy: grouped and named by skill, when the log has it" \
+  '[ "$(jq -r "[.proposals[].title] | sort | join(\"; \")" <<<"$out" | tr -d "\r")" = "Token-heavy Read results (2 times); Token-heavy Read results in /optivem:implement (2 times)" ]'
 
 echo "session-summary: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
