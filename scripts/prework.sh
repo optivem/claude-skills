@@ -96,6 +96,9 @@
 #    owner/repo#M, or its URL): remove the link with `gh-optivem.sh tickets unlink`, commenting that line),
 #    "unclear_blockers":[{"blocker","line"}] (a Decisions line that names an open blocker without saying so: ask, never
 #    remove); both [] for an outside account's ticket
+#    "unlinked_spike":null|"<line>" (optivem/claude-skills#919: a `## Decisions` line says a spike comes first and no
+#    blocked-by link, open or closed, is to a `spike` ticket: file it and link it, never work the ticket as it is; null
+#    for a spike ticket itself and an outside account's ticket)
 #    "autonomous":null|"handled by gh optivem orchestrate (ATDD repo): a story/bug" (optivem/claude-skills#839: the repo's `atdd`
 #    setting is true and the kind is Feature or Bug: skip it with that reason; a Task and a non-ATDD repo: null)
 # A ticket with open_questions > 0 and decisions true needs the judgment of whether its Decisions answer them in other words.
@@ -312,13 +315,17 @@ one() {
   # A blocker read that fails is an error, never "no blockers" (an unread blocker must not look workable).
   local errb; errb="$(mktemp)"  # ghs writes $errf itself
   if ! bobjs="$(ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --paginate \
-    --jq '[.[] | select(.state == "open") | {ref: ((.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)), status: (.status.name // null), labels: [.labels[]?.name]}]' 2>"$errb")" \
+    --jq '[.[] | {ref: ((.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)), state, status: (.status.name // null), labels: [.labels[]?.name]}]' 2>"$errb")" \
     || ! bobjs="$(jq -sc 'add // []' <<<"$bobjs" 2>>"$errb")"; then
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errb" | tr '\n' ' ')" '{ref: $ref, error: ("could not read its blockers: " + $e)}'
     rm -f "$errb"; return 1
   fi
   rm -f "$errb"
   [ -n "$bobjs" ] || bobjs='[]'
+  # A closed spike still counts as linked (optivem/claude-skills#919); everything else reads the open blockers only.
+  local spiked
+  spiked="$(jq -c 'any(.[]; any((.labels // [])[]; ascii_downcase == "spike"))' <<<"$bobjs" | tr -d '\r')" || spiked=false
+  bobjs="$(jq -c 'map(select(.state == "open") | del(.state))' <<<"$bobjs" | tr -d '\r')" || bobjs='[]'
   blockers="$(jq -c 'map(.ref)' <<<"$bobjs")" || blockers='[]'
 
   restuck=false; unstuck=false; own='[]'; removed='[]'; il='[]'
@@ -383,7 +390,7 @@ one() {
   fi
   fi
   printf '%s' "$removed" >"$td/removed"; printf '%s' "$blockers" >"$td/blockers"; printf '%s' "$bobjs" >"$td/bobjs"
-  line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --slurpfile removedf "$td/removed" --slurpfile blockersf "$td/blockers" --slurpfile bobjsf "$td/bobjs" "$bk_defs$nb_jq$pipeline_bug_jq"'
+  line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson spiked "$spiked" --slurpfile removedf "$td/removed" --slurpfile blockersf "$td/blockers" --slurpfile bobjsf "$td/bobjs" "$bk_defs$nb_jq$pipeline_bug_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     # The lines under heading t, up to the next heading.
@@ -446,6 +453,17 @@ one() {
         | ([$dl[] | select(test($re; "i")) | select(confirms | not)] | .[0]) as $m
         | if $s != null then {k: "stale", blocker: $b, line: ($s | .[0:300])}
           elif $m != null then {k: "unclear", blocker: $b, line: ($m | .[0:300])} else empty end]) as $bl
+    # A decision that sends a spike first (optivem/claude-skills#919): read from the answer, after the `?` of the question;
+    # a plain "yes" answers the question itself, a "no" never files one.
+    | def files_spike:
+        (ascii_downcase | gsub("[*`]"; "")) as $x
+        | (if ($x | test("[?]")) then ($x | sub("^[^?]*[?][[:space:]]*:?[[:space:]]*"; "")) else $x end) as $a
+        | (if ($a | test("^yes\\b")) then $x else $a end)
+        | (test("^no\\b") | not)
+          and test("\\bspike\\b[^.;?]{0,60}\\b(first|before)\\b|\\b(file|run|write|create|do|needs?|start with)\\b[^.;?:]{0,30}\\bspike\\b|\\bspike (it|this)\\b")
+          and (test("(\\b(no|without|not|skip|skipping)\\b|n.t\\b)[^.;:?]{0,20}\\bspike\\b") | not);
+      (if $spiked or $ext or any(.labels[]; .name | ascii_downcase == "spike") then null
+       else ([$dl[] | select(files_spike)] | .[0] | if . == null then null else .[0:300] end) end) as $us
     | pipeline_bug as $pb
     | {ref: $ref, title: (.title // ""), state: .state, assignees: [.assignees[].login], labels: [.labels[].name],
        type: (.type.name // ""), pipeline_bug: $pb,
@@ -464,6 +482,7 @@ one() {
        ignored: ([.labels[].name | select(ascii_downcase as $n | $il | index($n))] | .[0] // null),
        open_sub_issues: ((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)),
        parent: (((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)) > 0),
+       unlinked_spike: $us,
        stale_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "stale") | del(.k)] end),
        unclear_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "unclear") | del(.k)] end),
        prose_wait: (if (.body | not_before) == null then $pw else null end)}' <<<"$issue")"

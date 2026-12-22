@@ -38,6 +38,8 @@ has "stuck.md: an unproven cause is no reason to be stuck" '"The cause isn'"'"'t
 has "shared rules: only the user defers" "**Only the user defers**" "$src/skills/issues/shared-rules.md"
 has "create: deferred only when the user says so" "Add \`deferred\` only when the user says so in that same request" "$src/skills/issues/create/SKILL.md"
 has "refine takes stuck tickets" "**Stuck tickets**" "$refine/SKILL.md"
+has "refine files and links a spike a decision names" "**A decision that names a spike**" "$refine/SKILL.md"
+has "implement skips a ticket with an unlinked spike" "**Unlinked spike**" "$impl/prework.md"
 has "hand-back: a P0 the run could not work comes first" "first every \`P0\` ticket the run could not work" "$impl/end-of-run.md"
 # No skill, agent or script writes the deferred label on its own: no label call or "add the `deferred` label" text,
 # except where the user's own answer asks for it (create: the request says so; unblock: the user picks **Defer**).

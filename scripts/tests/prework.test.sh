@@ -136,6 +136,14 @@ Not before: 2.1.0
   repos/o/r/issues/18) issue 18 $'## Done when\n- ok\n\n## Decisions\n- No longer waits on #254 (the user, 2026-12-09)\n- Not blocked by `o/other#7`; still blocked by #300\n- See o/r#3010 for the history\n- (draft) no longer waits on #301\n' open "" '[]' '[]' ;;
   repos/o/r/issues/40) issue 40 $'## Done when\n- ok\n\n## Decisions\n- #14 blocks this (the user, 2026-12-09)\n- This waits on #15\n- Still blocked by #16\n- See #17 too\n' open "" '[]' '[]' ;;
   repos/o/r/issues/40/dependencies/blocked_by) echo '[14,15,16,17]' | jq -c '[.[] | {state:"open",number:.,repository_url:"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/7[5-9]) n="${path##*/}"; l='[]'
+    case "$n" in
+      75|76) d='- which store?: file a spike first (2026-12-22)' ;;
+      77) d='- spike first?: no, no spike needed' ;;
+      78) d='- spike first?: yes (2026-12-22)' ;;
+      79) d='- file a spike first'; l='["spike"]' ;;
+    esac; issue "$n" $'## Done when\n- ok\n\n## Decisions\n'"$d" open "" '[]' "$l" ;;
+  repos/o/r/issues/76/dependencies/blocked_by) echo '[{"state":"closed","number":9,"repository_url":"https://api.github.com/repos/o/r","labels":[{"name":"spike"}]}]' | jq -c "$filter" ;;
   repos/o/r/issues/41) issue 41 $'## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/r/issues/41/dependencies/blocked_by) echo '[{"state":"open","number":60,"repository_url":"https://api.github.com/repos/o/r","status":{"name":"Backlog"},"labels":[{"name":"human"},{"name":"live-check"}]}]' | jq -c "$filter" ;;
   repos/o/r/issues/43) issue 43 $'## Done when\n- ok\n' open "" '[]' '[]' ;;
@@ -244,6 +252,14 @@ ok "#18 unclear_blockers: #300 named without saying so; #301 only in a draft lin
 ok "#1 no Decisions: both empty" "$([ "$(field 2 '[(.stale_blockers|length),(.unclear_blockers|length)]|join("|")')" = '0|0' ]; echo $?)"
 run 40
 ok "#40 a 'blocks this' / 'waits on' / 'still blocked by' line confirms the wait: only #17 is unclear (got $(field 1 -c .unclear_blockers))" "$([ "$(field 1 '[.unclear_blockers[].blocker]|join(",")')" = 'o/r#17' ]; echo $?)"
+# A spike a decision names but nothing links (optivem/claude-skills#919).
+run 75 76 77 78 79
+ok "#75 'file a spike first' with no link is flagged (got $(field 1 .unlinked_spike))" "$([ "$(field 1 '.unlinked_spike')" = 'which store?: file a spike first (2026-12-22)' ]; echo $?)"
+ok "#76 a closed linked spike: not flagged, no open blocker" "$([ "$(field 2 '[.unlinked_spike, (.blockers|length)]|tojson')" = '[null,0]' ]; echo $?)"
+ok "#77 a 'no spike' answer: not flagged" "$([ "$(field 3 '.unlinked_spike')" = null ]; echo $?)"
+ok "#78 a 'yes' to 'spike first?' is flagged" "$([ "$(field 4 '.unlinked_spike != null')" = true ]; echo $?)"
+ok "#79 a spike ticket itself: not flagged" "$([ "$(field 5 '.unlinked_spike')" = null ]; echo $?)"
+
 # Blocker kinds (optivem/claude-skills#812, the shared blocker-kind rule): #41's only open blocker is a live check, so it is
 # workable (blocked_kind live-check, which never blocks); #42 waits on a live check, a Ready ticket and a decision: needs you.
 run 41 42

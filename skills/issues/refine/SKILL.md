@@ -62,6 +62,8 @@ Each decision is its own standalone `AskUserQuestion` (a dialog hides the chat b
 
 Before step 6 nothing is written except each answer's `## Decisions` line, an approved or cleared `## Design` section (and the run ticket with its `In run` comments, **Run ticket** below).
 
+**A decision that names a spike** (optivem/claude-skills#919): when an answer of step 5, or a `## Decisions` line already on a candidate (`prework.sh` `unlinked_spike`), says a spike comes first, recording it is not enough: step 6 files the spike (`/optivem:create --defer-questions`: a `spike` Task whose **Done when** names the question; an open spike for the same question is reused), links the ticket blocked-by it (`bash "$S/gh-optivem.sh" tickets link <owner/repo>#<N> --blocked-by <spike>`) and leaves the ticket in the backlog, never in the ready queue. Never ask about it again; the report names the spike under FYI.
+
 ## Pre-flight (per candidate)
 
 **Read code narrowly** (optivem/claude-skills#891): `grep -n` or `grep -l`, then only the line range needed, never a whole large file or a whole doc. Two kinds of ticket get less than the full pre-flight:
