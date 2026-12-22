@@ -42,7 +42,8 @@
 # `speedup none: <why>` line, and last, while a ticket is open, one result line (optivem/claude-skills#944):
 #   split-result: split <what>; saves ~<min> (~<before> -> ~<after>); the critical path (or the worker cap) limits the gain: <its tickets>
 #   split-result: nothing split: <no file-disjoint ticket is queued | the computer is full or has room for too few more | the critical path, its tickets>
-# The three split moves are printed only when they save at least 5 minutes, and never add workers above the cap. Moves:
+# The three split moves are printed only when they save at least 5 minutes, and never add workers above the
+# cap, counted over all batches. Moves:
 #   second-clone  a lane of a later batch none of whose tickets is blocked by a ticket outside it, sharing no file with
 #                 the open lanes of the earlier batches: start it now in a second clone
 #   split-units   a lane whose open tickets span several build units: one lane per unit, a dependent starting when its
@@ -50,7 +51,7 @@
 #   split-long    a lane at least 2x the next-longest lane of its batch that split-units does not shorten, whose tickets fall into
 #                 groups sharing no file and no blocked-by link: one worker per group
 #   split-queued  queued tickets of any lane that share no file and no blocked-by link with the open tickets ahead of them
-#                 there, nor with another lane of their batch: a new worker takes them, with the later tickets that share
+#                 there, share none with any other lane, and wait for no unfinished ticket elsewhere, in any batch: a new worker takes them, with the later tickets that share
 #                 files only with them. Judged together over all lanes (four equal lanes only get shorter together), with
 #                 the fewest new workers. `<ref> then waits for <refs>`: a ticket that stays shares a file or a link with a
 #                 moved one, and starts only after that one's commit
@@ -190,10 +191,10 @@ function onfix(p,   q) {
   for (q = 1; q <= n; q++) if (q != p && fixing(q) && repo(ref[q]) == repo(ref[p]) && (tf[ref[p]] == "" || (held(q) == "" && !(ref[q] in aopen)) || meet(tf[ref[p]], held(q)))) return 1
   return 0
 }
-# ticket p waits for a ticket outside its lane that is not finished
+# ticket p waits for a ticket outside its lane that is not finished, or for one of its lane nobody will work on (stuck)
 function waits(p,   bl, q, c) {
   c = split(tb[ref[p]], bl, " ")
-  for (q = 1; q <= c; q++) if (!(bl[q] in idx) || (lane[idx[bl[q]]] != lane[p] && !finished(idx[bl[q]]))) return 1
+  for (q = 1; q <= c; q++) if (!(bl[q] in idx) || (!finished(idx[bl[q]]) && (lane[idx[bl[q]]] != lane[p] || !open[idx[bl[q]]]))) return 1
   return 0
 }
 function finished(p) { return st[p] == "committed" || st[p] == "reviewing" || st[p] == "done" || st[p] == "rerun" }
@@ -218,23 +219,17 @@ function say(move, who, why, saves, adds) {
   printf "speedup %s %s: %s%s\n", move, who, why, (saves > 0 ? ", saves ~" fmt(saves) : ""); moves++
 }
 # --- split-queued (optivem/claude-skills#944) ---
-# two tickets that may not run at the same time: a blocked-by or `after` link, or a shared (or unknown) file in one repo
+# two tickets of one repo share a file, or may (unknown files)
+function samefile(a, b) { return repo(ref[a]) == repo(ref[b]) && (tf[ref[a]] == "" || tf[ref[b]] == "" || meet(tf[ref[a]], tf[ref[b]]) > 0) }
+# ticket p shares a file with an open ticket of another lane, whatever its batch: a new worker would start p beside it
+function elsewhere(p,   q) { for (q = 1; q <= n; q++) if (open[q] && lane[q] != lane[p] && samefile(p, q)) return 1; return 0 }
+# two tickets that may not run at the same time: a blocked-by or `after` link, or a shared file
 function conflict(a, b) {
   if (index(" " tb[ref[a]] " ", " " ref[b] " ") || index(" " tb[ref[b]] " ", " " ref[a] " ")) return 1
-  if (repo(ref[a]) != repo(ref[b])) return 0
-  return tf[ref[a]] == "" || tf[ref[b]] == "" || meet(tf[ref[a]], tf[ref[b]]) > 0
+  return samefile(a, b)
 }
-# ticket p of batch b stays in its lane whatever is ahead of it
-function stays(p, b,   bl, c, q, o) {
-  if (st[p] != "queued" || moved[p] || tf[ref[p]] == "" || onfix(p)) return 1
-  c = split(tb[ref[p]], bl, " ")
-  for (q = 1; q <= c; q++) {
-    if (!(bl[q] in idx)) return 1
-    o = idx[bl[q]]; if (!finished(o) && lane[o] != lane[p] && nowb[lane[o]] >= b) return 1
-  }
-  for (q = 1; q <= n; q++) if (open[q] && lane[q] != lane[p] && nowb[lane[q]] == b && conflict(p, q)) return 1
-  return 0
-}
+# ticket p stays in its lane whatever is ahead of it there: a new worker starts now, also on a ticket of a later batch
+function stays(p) { return st[p] != "queued" || moved[p] || tf[ref[p]] == "" || onfix(p) || waits(p) || elsewhere(p) }
 # the length of lane l with the tickets of on[] taken out; sets chain[l], the tickets that make it that long
 function lanelen(l,   i, k, p, q, t, c) {
   if (l in fixlen) { chain[l] = fixchain[l]; return fixlen[l] }
@@ -287,7 +282,7 @@ function pack(K,   i, g, w, m, best, keep, nm, mg, mw, tried, pick, got, l, old,
   return span(K)
 }
 # split-queued for batch b: prints its moves, returns the length of the batch after them
-function splitbatch(b,   i, j, k, l, p, q, g, c, w, v, K, bestk, bv, ub, refs, second, lanes, wt, who, h) {
+function splitbatch(b,   i, j, k, l, p, q, g, c, w, v, K, bestk, bv, ub, refs, second, lanes, wt, who, h, free) {
   xl = 0; ng3 = 0; split("", grp); split("", gm); split("", gt); split("", ge3); split("", gl3); split("", sm); split("", seq)
   for (j = 1; j <= nl; j++) { l = order[j]; if (ll[l] > 0 && nowb[l] == b) xn[++xl] = l }
   for (j = 1; j <= xl; j++) {
@@ -297,7 +292,7 @@ function splitbatch(b,   i, j, k, l, p, q, g, c, w, v, K, bestk, bv, ub, refs, s
     if (l in fixlen) continue
     for (i = 1; i <= sm[l]; i++) {
       p = seq[l, i]; grp[p] = 0
-      if (i == 1 || stays(p, b)) continue
+      if (i == 1 || stays(p)) continue
       # with a ticket that stays: it stays too; with several groups: they become one; with none: a group of its own
       g = 0; k = 0
       for (q = 1; q < i; q++) if (!grp[seq[l, q]] && conflict(p, seq[l, q])) k = 1
@@ -312,11 +307,11 @@ function splitbatch(b,   i, j, k, l, p, q, g, c, w, v, K, bestk, bv, ub, refs, s
     }
     for (i = 1; i <= sm[l]; i++) { p = seq[l, i]; if (g = grp[p]) { gt[g, ++gm[g]] = p; ge3[g] += est[p]; free3++ } }
   }
-  bv = pack(0); bestk = 0
-  for (K = 1; K <= ng3 && K <= room[b]; K++) { v = pack(K); if (v <= bv - minsave) { bv = v; bestk = K } }
-  ub = bv; for (; K <= ng3; K++) { v = pack(K); if (v <= ub - minsave) { ub = v; capped = 1; if (room[b] > 0) tight = room[b] } }
+  bv = pack(0); bestk = 0; free = avail(b)
+  for (K = 1; K <= ng3 && K <= free; K++) { v = pack(K); if (v <= bv - minsave) { bv = v; bestk = K } }
+  ub = bv; for (; K <= ng3; K++) { v = pack(K); if (v <= ub - minsave) { ub = v; capped = 1; if (free > 0) tight = free } }
   bv = pack(bestk)
-  for (j = 1; j <= xl; j++) if ((xn[j] in unitlen) && len[xn[j]] > unitlen[xn[j]]) capped = 1
+  for (j = 1; j <= xl; j++) if ((xn[j] in unitlen) && len[xn[j]] > unitlen[xn[j]]) { capped = 1; if (free > 0) tight = free }
   for (w = 1; w <= bestk; w++) {
     refs = ""; lanes = ""; second = ""; wt = ""
     for (j = 1; j <= xl; j++) for (i = 1; i <= sm[xn[j]]; i++) {
@@ -337,7 +332,9 @@ function splitbatch(b,   i, j, k, l, p, q, g, c, w, v, K, bestk, bv, ub, refs, s
   crit = crit (crit == "" || topchain == "" ? "" : " -> ") topchain
   return bv
 }
-function addworkers(b, k) { room[b] -= k; if (b == first) newlanes += k }
+# the new workers of any batch start now, beside the lanes of the first one, so they all count against its room too
+function addworkers(b, k) { room[b] -= k; if (b != first) room[first] -= k; newlanes += k }
+function avail(b) { return room[b] < room[first] ? room[b] : room[first] }
 function mark(refs,   a, c, q) { c = split(refs, a, ","); for (q = 1; q <= c; q++) moved[idx[a[q]]] = 1 }
 FILENAME == ARGV[1] {   # the tickets file
   known[$1] = 1; tf[$1] = $2; tb[$1] = $3 ($5 == "" ? "" : " " $5); tu[$1] = $4; ta[$1] = $5; next
@@ -397,21 +394,22 @@ END {
   first = bs[1]; minsave = 5; copy(lb, nowb)
   # the room for new workers per batch: the cap less its lanes at work or waiting to start
   for (l in ll) if (ll[l] > 0) used[lb[l]]++
+  for (p = 1; p <= n; p++) if (active(p) && ll[lane[p]] > 0 && lb[lane[p]] != first && !(lane[p] in fixlane)) { fixlane[lane[p]] = 1; used[first]++ }
   for (p = 1; p <= n; p++) if (fixing(p) && !(ll[lane[p]] > 0) && !(lane[p] in fixlane)) { fixlane[lane[p]] = 1; used[first]++ }
   for (i = 1; i <= nb; i++) { room[bs[i]] = noroom ? 0 : cap - used[bs[i]]; if (room[bs[i]] < 0) room[bs[i]] = 0 }
   for (j = 1; j <= nl; j++) {
     l = order[j]; if (ll[l] <= 0) continue
     m = split(lopen[l], ti, " "); refs = ""; for (i = 1; i <= m; i++) refs = refs (i > 1 ? "," : "") ref[ti[i]]
     # a queued ticket on the files of a review fix being worked stays where it is, and so does its lane
-    fixheld = 0; outside = 0
-    for (i = 1; i <= m; i++) if (st[ti[i]] == "queued") { if (onfix(ti[i])) fixheld = 1; if (waits(ti[i])) outside = 1 }
+    fixheld = 0; outside = 0; shared = 0
+    for (i = 1; i <= m; i++) if (st[ti[i]] == "queued") { if (onfix(ti[i])) fixheld = 1; if (waits(ti[i])) outside = 1; if (elsewhere(ti[i])) shared = 1 }
     if (fixheld) continue
     # move 1: a later-batch lane with no blocker outside it and no shared file with the earlier open lanes
     if (lb[l] > first) {
       free = 1; why = ""
       for (i = 1; i <= m && free; i++) {
         nb2 = split(tb[ref[ti[i]]], bl, " ")
-        for (q = 1; q <= nb2; q++) { o = bl[q]; if (!(o in idx) || (lane[idx[o]] != l && !finished(idx[o]))) { free = 0; why = ref[ti[i]] " is blocked by " o } }
+        for (q = 1; q <= nb2; q++) { o = bl[q]; if (!(o in idx) || (!finished(idx[o]) && (lane[idx[o]] != l || !open[idx[o]]))) { free = 0; why = ref[ti[i]] " is blocked by " o } }
       }
       for (i = 1; i <= m && free; i++) {
         nf = split(tf[ref[ti[i]]], fa, " ")
@@ -431,7 +429,7 @@ END {
     # move 2: a lane spanning several build units; its longest chain is the same-unit order plus its blocked-by links
     split("", us); nu = 0
     for (i = 1; i <= m; i++) { u = tu[ref[ti[i]]]; if (u != "" && u != "full" && !(u in us)) { us[u] = 1; nu++ } }
-    if (nu >= 2) {
+    if (nu >= 2 && !shared) {   # shared: one of its files is open in another lane
       split("", fin); split("", lastu); longest = 0; barrier = 0; split("", uc); ulong = ""
       for (i = 1; i <= m; i++) {
         # a ticket on the full gate (or with no unit) waits for the lane so far, and the rest wait for it
@@ -444,13 +442,13 @@ END {
         fin[p] = s0 + est[p]; if (u == "" || u == "full") { barrier = fin[p]; bp = p } else lastu[u] = p; if (fin[p] > longest) { longest = fin[p]; ulong = uc[p] }
       }
       copy(ll, nll); nll[l] = longest; s = base - total(lb, nll)
-      if (s >= minsave && nu - 1 > room[lb[l]]) unitlen[l] = longest   # no room: split-queued below may still help
+      if (s >= minsave && nu - 1 > avail(lb[l])) unitlen[l] = longest   # no room: split-queued below may still help
       else if (s >= minsave) { addworkers(lb[l], nu - 1); fixlen[l] = longest; fixchain[l] = ulong; did = did (did == "" ? "" : ", ") "lane " l " into " nu " build units"; printf "speedup split-units %s: lane %s spans %d build units, one lane per unit, a dependent starting when its blocker is committed, saves ~%s\n", refs, l, nu, fmt(s); moves++; mark(refs); continue }
     }
     # move 3: a lane at least 2x the next-longest of its batch, split into groups sharing no file and no blocked-by link
-    # (not with a ticket that waits on another lane: a group of its own would start it at once)
+    # (not with a ticket that waits on another lane or shares a file with one: a group of its own would start it at once)
     next2 = 0; for (k in ll) if (k != l && lb[k] == lb[l] && ll[k] > next2) next2 = ll[k]
-    if (m >= 2 && !outside && ll[l] >= 2 * next2) {
+    if (m >= 2 && !outside && !shared && ll[l] >= 2 * next2) {
       split("", grp); for (i = 1; i <= m; i++) grp[i] = i
       do {
         changed = 0
@@ -469,7 +467,7 @@ END {
       if (ng2 >= 2) {
         copy(ll, nll); nll[l] = longest; s = base - total(lb, nll)
         # more groups than there is room for: split-queued below packs them onto fewer workers
-        if (s >= minsave && ng2 - 1 <= room[lb[l]]) {
+        if (s >= minsave && ng2 - 1 <= avail(lb[l])) {
           fixchain[l] = ""; for (g in gl) if (gl[g] == longest) break
           for (i = 1; i <= m; i++) if (grp[i] == g) fixchain[l] = fixchain[l] (fixchain[l] == "" ? "" : " -> ") ref[ti[i]]
           addworkers(lb[l], ng2 - 1); fixlen[l] = longest; did = did (did == "" ? "" : ", ") "lane " l " into " ng2 " groups"

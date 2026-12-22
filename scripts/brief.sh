@@ -32,7 +32,7 @@
 #   `fallback:` line when a ticket names no files: then every ticket is one group, run in order.
 #   `--workers auto` (optivem/claude-skills#944): N is what the computer can carry (worker-cap.sh, at most 8; its
 #   `workers <N>: <why>` line is printed first) less the workers this run already has (`--used`, e.g. in other clones; at
-#   least 1), and a larger number of workers is only used when it makes the longest one at least 5 minutes shorter.
+#   least 1, the line then saying that this clone's lane waits for a free worker), and a larger number of workers is only used when it makes the longest one at least 5 minutes shorter.
 # Exit codes: 0 ok, 1 a setting couldn't be read or gh-optivem is missing or too old, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -48,9 +48,11 @@ groups() { # brief.sh groups --workers <N>|auto [--used <N>]: stdin `<ref><TAB><
   done
   if [ "$workers" = auto ]; then
     auto=1; line="$(bash "$here/worker-cap.sh" --running "$used")" || { echo "optivem: brief.sh: worker-cap.sh failed (see above)" >&2; exit 1; }
-    echo "$line"; workers="${line#workers }"; workers="${workers%%:*}"
+    workers="${line#workers }"; workers="${workers%%:*}"
     [[ "$workers" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: brief.sh: worker-cap.sh printed no cap: $line" >&2; exit 1; }
-    workers=$((workers - used)); [ "$workers" -ge 1 ] || workers=1
+    workers=$((workers - used))
+    if [ "$workers" -lt 1 ]; then workers=1; line="$line; no worker is free: this clone's lane waits for one"; fi
+    echo "$line"
   fi
   [[ "$workers" =~ ^[1-9][0-9]*$ ]] || usage
   awk -F'\t' -v W="$workers" -v auto="$auto" '

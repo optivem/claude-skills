@@ -298,4 +298,47 @@ probe --start; yes "the cap with --start: nobody works yet" '^workers 2: 0 runni
 rm "$tmp/proc/meminfo"; probe; yes "an unreadable load is said, and 4 is used" "^workers 4: the computer's load cannot be read"
 run --workers 0; ok "a bad --workers: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 
+# A later batch: its new workers start now, so nothing unfinished anywhere may hold their tickets, and they count
+# against the one cap (the review of e30d50a).
+{ st a o/r#1 running '' 1; st b o/r#2 queued '' 2; st '' o/r#3 queued; } > "$tmp/state"; act; cap=8
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|o/r#1' 'o/r#3|c.sh|-'
+run; yes "later batch: a ticket nothing holds moves" '^speedup split-queued o/r#3: '
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|o/r#1' 'o/r#3|c.sh|o/r#1'
+run; no "later batch: not with a blocker running in an earlier batch" 'speedup split'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|o/r#1' 'o/r#3|c.sh|-|after o/r#1'
+run; no "later batch: not with an after ticket running in an earlier batch" 'speedup split'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|o/r#1' 'o/r#3|a.sh|-'
+run; no "later batch: not with a file of an earlier batch's running ticket" 'speedup split'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|a.sh|-'
+run; no "later batch: no split-long either with such a file" 'speedup split'
+files 'o/r#1|a.sh|-|u' 'o/r#2|b.sh|-|u' 'o/r#3|a.sh|-|v'
+run; no "later batch: no split-units either with such a file" 'speedup split'
+{ size=small st a o/r#1 running '' 1; size=small st '' o/r#2 queued; size=small st '' o/r#3 queued; size=small st b o/r#4 queued '' 2; size=small st '' o/r#5 queued; size=small st '' o/r#6 queued; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|-' 'o/r#4|d.sh|o/r#1' 'o/r#5|e.sh|-' 'o/r#6|f.sh|-'
+cap=3; run; yes "one cap over all batches: the first batch uses the room" '^speedup split-long o/r#1,o/r#2,o/r#3: '
+no "one cap over all batches: nothing left for the later batch" 'split-queued'
+cap=5; run; yes "one cap over all batches: with room, the later batch too" '^speedup split-queued o/r#(5|6): '
+{ st a o/r#1 running '' 1; st '' o/r#2 queued; st c o/r#7 running '' 2; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#7|g.sh|-'
+cap=2; run; no "a later-batch lane already at work counts as a worker" 'speedup split'
+# A stuck blocker in the same lane is neither open nor finished: it holds its dependent.
+{ st a o/r#1 running; st '' o/r#2 stuck; st '' o/r#3 queued; } > "$tmp/state"; cap=8
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|o/r#2'
+run; no "a stuck blocker in the lane: no split-long" 'speedup split'
+{ st a o/r#1 running; st '' o/r#2 stuck; st '' o/r#3 queued; st b o/r#4 running; size=small st '' o/r#5 queued; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|o/r#2' 'o/r#4|d.sh|-' 'o/r#5|d.sh|-'
+run; no "a stuck blocker in the lane: no split-queued" 'speedup split'
+{ st a o/r#1 running '' 1; st b o/r#2 stuck '' 2; st '' o/r#3 queued; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|o/r#2'
+run; no "a stuck blocker in the lane: no second-clone" 'second-clone'
+# A ticket others wait for may move: they wait for its commit wherever it is made.
+{ st a o/r#1 running '' 1; st '' o/r#2 queued; st b o/r#3 queued '' 2; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|o/r#2'
+cap=2; run; yes "a blocker of a later batch may move" '^speedup split-(queued|long) .*o/r#2'
+# split-units held for too little room, with room for one: not a full computer.
+{ row s o/r#10 small 1; row '' o/r#11 small ''; row '' o/r#12 small ''; row '' o/r#13 small ''; } > "$tmp/state"
+files 'o/r#10|A.java|-|j' 'o/r#11|B.cs|o/r#10|d' 'o/r#12|c.ts|o/r#10|t' 'o/r#13|A.java|-|j'
+cap=2; run; yes "split-units with too little room: the result names the room left" '^split-result: nothing split: the room for 1 more would not save 5 minutes'
+cap=8
+
 printf 'speedup.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

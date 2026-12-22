@@ -105,6 +105,7 @@ ga "$six"; check "groups auto: the cap line first, then more than 4 workers" '[ 
 ga 'a#1\tbig\tf1\na#2\tsmall\tf2\na#3\tsmall\tf3\na#4\tsmall\tf4\n'
 check "groups auto: no worker that shortens nothing" '[ "$(grep -c "^group" <<<"$out")" -eq 2 ] && grep -q "^group 2 ~30 min: a#2 a#3 a#4$" <<<"$out"'
 ga "$six" --used 5; check "groups auto: --used leaves the rest of the cap of 8" '[ "$(grep -c "^group" <<<"$out")" -eq 3 ]'
+ga "$six" --used 8; check "groups auto: no worker left: one group, and it waits" '[ "$(grep -c "^group" <<<"$out")" -eq 1 ] && grep -q "^workers 8: .*; no worker is free: this clone.s lane waits for one$" <<<"$out"'
 rm "$tmp/proc/meminfo"; ga "$six"; check "groups auto: an unreadable load is said, 4 is used" 'grep -q "^workers 4: .*cannot be read" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -le 4 ]'
 g "$six" 4x; check "groups: a bad --workers: exit 2" '[ $rc -eq 2 ]'
 
