@@ -7,9 +7,10 @@
 #        setup-gate.sh --collect <owner/repo> <clone dir> [--runs <file>] [--calls <file>]
 #        setup-gate.sh --jq
 #   (default)    the gate for these clones; no clone: the current directory's scope (scope.sh --missing). Prints per repo that is
-#                not set up `setup <owner/repo> <problem>; <problem>...`, `unread <owner/repo> <what>` (a read failed) or
-#                `missing <owner/repo> no clone at <path>`, then one `fix: /optivem:setup ...` line for the `setup` lines
-#                (`--repo <name>` for one repo); every repo set up: one line `setup ok: <N> repos`.
+#                not set up `setup <owner/repo> <problem>; <problem>...`, `watcher <owner/repo> <problem>; fix: <its own fix>` (setup
+#                can't repair a watcher that is there), `unread <owner/repo> <what>` (a read failed) or `missing <owner/repo> no clone
+#                at <path>`, then one `fix: /optivem:setup ...` line for the `setup` lines (`--repo <name>` for one repo); every repo
+#                set up: one line `setup ok: <N> repos`.
 #   --now <iso>  the time a watcher's silence is counted from (tests; default: now)
 #   --collect    one repo's facts as JSON, the page's input: {repo, setup: {watcher, unwatched, sonar, missingLabels}, watchers,
 #                errors}. --runs: a saved pipeline-runs.sh output, else it is run; --calls: append one line per GitHub call.
@@ -26,21 +27,26 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 gh_time_limit
 
-usage() { sed -n '6,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # The verdict, over one repo's facts. A repo with no such fields (old saved page data) has no problem of that kind.
 rules='
 def watcher_problem($now):
   if (.enabled | not) then "disabled" elif .state == "fail" then "failed"
   elif .at != null and (($now | fromdateiso8601) - (.at | fromdateiso8601)) > 168 * 3600 then "silent" else null end;
-def setup_problems($now): [
+def watcher_text($p): "watcher \(.file).yml " + {disabled: "is disabled", failed: "failed its last run", silent: "completed no run for 7 days"}[$p]
+  + (if .url then " (\(.url))" else "" end);
+def watcher_fix($p; $repo):
+  if $p == "disabled" then "gh workflow enable \(.file).yml -R \($repo)"
+  elif $p == "failed" then "repair what failed in that run, then re-run it"
+  elif .file == "sonar-findings" then "gh workflow run sonar-findings.yml -R \($repo)"
+  else "run any pipeline it watches (gh workflow run <pipeline>.yml -R \($repo)); the watcher runs when that completes" end;
+def config_problems: [
   (if .setup.watcher == "bad" then "no pipeline-bug.yml watcher" elif .setup.watcher == "unreadable" then "its pipeline-bug.yml watcher can not be read" else empty end),
   (if ((.setup.unwatched // []) | length) > 0 then "pipeline-bug.yml does not watch \(.setup.unwatched | join(", "))" else empty end),
   (if .setup.sonar == "bad" then "no sonar-findings.yml watcher" else empty end),
-  (if ((.setup.missingLabels // []) | length) > 0 then "missing labels \(.setup.missingLabels | join(", "))" else empty end),
-  (.watchers[]? | watcher_problem($now) as $p | select($p != null)
-    | "watcher \(.file).yml " + {disabled: "is disabled", failed: "failed its last run", silent: "completed no run for 7 days"}[$p]
-      + (if .url then " (\(.url))" else "" end)) ];'
+  (if ((.setup.missingLabels // []) | length) > 0 then "missing labels \(.setup.missingLabels | join(", "))" else empty end) ];
+def setup_problems($now): config_problems + [.watchers[]? | watcher_problem($now) as $p | select($p != null) | watcher_text($p)];'
 
 mode=gate now="" runs_file="" calls="" args=()
 while [ $# -gt 0 ]; do
@@ -130,7 +136,9 @@ need=()
 for i in "${!repos[@]}"; do
   r="${repos[$i]}"
   if ! lines="$(jq -r --arg now "$now" "$rules"'
-      (setup_problems($now) | if length > 0 then "setup \(join("; "))" else empty end), (.errors[] | "unread \(.)")' "$work/$i.json" 2>/dev/null | tr -d '\r')" \
+      (config_problems | if length > 0 then "setup \(join("; "))" else empty end),
+      (.repo as $r | .watchers[] | watcher_problem($now) as $p | select($p != null) | "watcher \(watcher_text($p)); fix: \(watcher_fix($p; $r))"),
+      (.errors[] | "unread \(.)")' "$work/$i.json" 2>/dev/null | tr -d '\r')" \
     || [ ! -s "$work/$i.json" ]; then lines="unread its setup could not be checked"; fi
   [ -n "$lines" ] || continue
   bad=1

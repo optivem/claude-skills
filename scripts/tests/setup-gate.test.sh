@@ -95,6 +95,11 @@ if [ -z "${OPTIVEM_SETUP_GATE_SH:-}" ]; then
   has "$tmp/gate.failed" 'watcher pipeline-bug.yml failed its last run (https://x/failed.run.2)'
   has "$tmp/gate.silent" 'watcher pipeline-bug.yml completed no run for 7 days'
   has "$tmp/gate.disabled" 'watcher pipeline-bug.yml is disabled'
+  # Setup can't repair a watcher that is there: each problem names its own fix, and no /optivem:setup.
+  has "$tmp/gate.disabled" 'fix: gh workflow enable pipeline-bug.yml -R o/disabled'
+  has "$tmp/gate.failed" 'fix: repair what failed in that run, then re-run it'
+  has "$tmp/gate.silent" 'fix: run any pipeline it watches (gh workflow run <pipeline>.yml -R o/silent)'
+  ! grep -q 'optivem:setup' "$tmp/gate.disabled" "$tmp/gate.failed" "$tmp/gate.silent"; ok $? "a broken watcher names no /optivem:setup"
   has "$tmp/gate.unread" 'unread o/unread could not list the labels'
   ! grep -q '^fix:' "$tmp/gate.unread"; ok $? "a failed read names no setup fix"
   # Several repos need setup: one /optivem:setup for all.
