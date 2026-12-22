@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Renders an implement run's progress report from its state file (optivem/claude-skills#452, #428): the same output in
 # the session (/optivem:progress, implement) and in the run's tracking issue.
-# Usage: progress.sh <state-file> [--now <epoch>] [--summary | --workers | --schedule] [--source <text>] [--tracking <ref>] [--budget <tokens>] [--tail <minutes>]
+# Usage: progress.sh <state-file> [--now <epoch>] [--summary | --workers | --schedule] [--source <text>] [--tracking <ref>] [--budget <tokens>] [--tail <minutes>] [--run-log <file>]
 #        progress.sh <state-file> --counts [--skipped <list>] [--already-done <list>] [--split-closed <list>] [--queue-left <N>]
 #   The state file has one tab-separated row per ticket, in solve order, lanes grouped (lines starting with # are skipped):
 #     lane  ref  title  model  size  status  start  end  tokens  sha  [batch  [wait]]
@@ -22,7 +22,11 @@
 #   Now: the running tickets, `- <ref> <title> (lane: <lane>, <model>), running <elapsed> of ~<estimate>`
 #   a markdown table `Lane | Ticket | Title | Status | Elapsed | Tokens | Commit`, the lane on its first row only; above
 #   15 tickets a lane whose tickets are all done collapses to one row (`<lane>: N done`)
-#   FYI: <tokens> tokens so far, ~<per ticket> per ticket[ (budget ~<budget>)].[ Tracking: <ref>]
+#   FYI: with a run log (--run-log, default the run-log.tsv beside the state file when there is one) the lines of
+#     `token-budget.sh --split` as they are (tokens per kind, missing figures, verdict, causes; optivem/claude-skills#924),
+#     its Offer line under Needs your attention; then the Tracking line. Without a run log one line:
+#     <tokens> tokens so far, ~<per ticket> per ticket[ (budget ~<budget>)].[ Tracking: <ref>]; when a finished ticket has
+#     no figure it says how many instead of an average.
 # Time left, per lane (optivem/claude-skills#651): each queued or running ticket's estimate (the mean elapsed time of
 # the finished tickets of its size, else the size's estimate calibrated by the run's measured durations: times the
 # measured / estimated ratio of all finished tickets, kept between 0.1 and 3, optivem/claude-skills#828; the size
@@ -63,7 +67,7 @@
 # Exit codes: 0 ok, 1 the state file is malformed, 2 bad arguments.
 set -euo pipefail
 usage() { sed -n '4,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-f="" now="$(date +%s)" summary=0 workers=0 schedule=0 estimates="10,30,90" source="state file" tracking="" budget="" tail=15
+f="" now="$(date +%s)" summary=0 workers=0 schedule=0 estimates="10,30,90" source="state file" tracking="" budget="" tail=15 runlog=""
 counts=0 c_skip="" c_already="" c_split="" c_qleft=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -81,6 +85,7 @@ while [ $# -gt 0 ]; do
     --tracking) [ $# -ge 2 ] && [ -n "$2" ] || usage; tracking="$2"; shift 2 ;;
     --budget) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; budget="$2"; shift 2 ;;
     --tail) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; tail="$2"; shift 2 ;;
+    --run-log) [ $# -ge 2 ] && [ -f "$2" ] || { echo "optivem: progress.sh: --run-log needs an existing file" >&2; exit 2; }; runlog="$2"; shift 2 ;;
     -*) usage ;;
     *) [ -z "$f" ] || usage; f="$1"; shift ;;
   esac
@@ -112,7 +117,16 @@ if [ "$counts" -eq 1 ]; then
   echo "Status: $line"
   exit 0
 fi
-tr -d '\r' <"$f" | awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v schedule="$schedule" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
+# The tokens per kind, as token-budget.sh words them (full report only); a failure is shown in the report, never dropped.
+split=""
+if [ "$summary$workers$schedule" = 000 ]; then
+  [ -n "$runlog" ] || [ ! -f "$(dirname "$f")/run-log.tsv" ] || runlog="$(dirname "$f")/run-log.tsv"
+  if [ -n "$runlog" ]; then
+    src=0; split="$(bash "$(dirname "${BASH_SOURCE[0]}")/token-budget.sh" --split "$runlog" 2>&1)" || src=$?
+    [ "$src" -le 1 ] || split="Tokens by kind: could not be read (${split//$'\n'/ })"
+  fi
+fi
+tr -d '\r' <"$f" | TOKEN_SPLIT="$split" awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v schedule="$schedule" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
 function dur(s) { s = int(s); if (s < 0) s = 0; return s >= 3600 ? int(s / 3600) "h " int((s % 3600) / 60) "m" : int(s / 60) "m" }
 function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
 /^#/ || /^[ \t]*$/ { next }
@@ -252,6 +266,11 @@ END {
   print ""
   att = ""
   for (i = 1; i <= n; i++) if (st[i] == "blocked" || st[i] == "stuck") att = att "\n- " ref[i] " " title[i] ": " st[i]
+  ns = split(ENVIRON["TOKEN_SPLIT"], sl, "\n"); toklines = ""
+  for (i = 1; i <= ns; i++) {
+    if (sl[i] ~ /^Offer: /) att = att "\n- Token usage is high: " substr(sl[i], 8)
+    else if (sl[i] != "") toklines = toklines "\n- " sl[i]
+  }
   if (stalled) att = att "\n- no update for " dur(now - last) ", over twice the running estimate: the run looks dead; run `/optivem:implement`, which returns stale in-progress tickets to ready"
   print "Needs your attention:" (att == "" ? " nothing" : att)
   print ""
@@ -273,8 +292,13 @@ END {
     printf "| %s | %s | %s | %s | %s | %s | %s |\n", first ? lane[i] : "", ref[i], title[i], rev[i] ? "reviewing" : st[i], el[i] == "" ? "" : dur(el[i]), tok[i] ~ /^[0-9]+$/ ? k(tok[i]) : "", sha[i]
   }
   print ""
+  if (toklines != "") {
+    print "FYI:" toklines (tracking != "" ? "\n- Tracking: " tracking : "")
+    exit 0
+  }
   fyi = "FYI: " k(toks) " tokens so far"
-  if (dn > 0) fyi = fyi ", ~" k(int(dtok / dn)) " per ticket"
+  if (dn < done) fyi = fyi ", no average per ticket: " done - dn " of " done " finished ticket(s) have no figure"
+  else if (dn > 0) fyi = fyi ", ~" k(int(dtok / dn)) " per ticket"
   if (budget != "") fyi = fyi " (budget ~" k(budget) ")"
   fyi = fyi "."
   if (tracking != "") fyi = fyi " Tracking: " tracking

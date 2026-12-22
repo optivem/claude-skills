@@ -409,6 +409,13 @@
         }
       }
     },
+    "reviewSharePercent": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 30,
+      "description": "Reviews above this percentage of an implement run's recorded tokens count as too high: scripts/token-budget.sh --split names the main causes and offers a ticket to investigate, as it does over the tokenBudgets.implement budget. 100 = never for the reviews."
+    },
     "largeChange": {
       "type": [
         "object",

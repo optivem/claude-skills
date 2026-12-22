@@ -60,4 +60,41 @@ echo '{"tokenBudgets":{"triage":"lots"}}' > "$tmp/repo/.claude/optivem.json"
 run triage 1k 1;           ok "a bad budget: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 rm "$tmp/repo/.claude/optivem.json"
 
+# --split (optivem/claude-skills#924): the tokens per kind of a run log, the missing figures, and the offer.
+line() { printf '1\tend\t%s\t%s\tok\t%s\t%s\n' "$@"; }   # <ticket> <step> <tokens> <agent id>
+has() { ok "$1 ($out)" "$(grep -qxF -- "$2" <<<"$out"; echo $?)"; }
+hasnt() { ok "$1 ($out)" "$(! grep -qF -- "$2" <<<"$out"; echo $?)"; }
+s="$tmp/split.tsv"
+{ line o/r#1 worker 60000 w1; line o/r#2 worker 70000 w2; line o/r#1 review 10000 r1; line o/r#1 review 20000 r1
+  line - "subagent pre-work" 10000 p1; line o/r#1 gate "" ""; line - pull "" ""; } > "$s"
+run --split "$s"; ok "within budget: exit 0" "$rc"
+has "within: each kind with its share, a resumed agent once, the average" "Tokens by kind: workers 130k (81%, 2 agents), reviews 20k (12%, 1 agent), pre-work 10k (6%, 1 agent); 160k in all, ~80k per ticket for 2 ticket(s) against a budget of ~200k"
+has "within: the verdict" "Token verdict: within budget"
+hasnt "within: nothing offered" "Offer:"
+hasnt "within: no missing figures" "No figure"
+run --split "$s" --tickets 1; ok "over budget: exit 1" "$([ $rc -eq 1 ]; echo $?)"
+has "over: the verdict" "Token verdict: over budget (1.6x)"
+has "over: the main causes" "Main causes: workers 81%, reviews 12%, pre-work 6%; 1 review agent for 1 ticket(s); the most tokens: worker o/r#2 70k, worker o/r#1 60k, review o/r#1 20k"
+has "over: the offer, with the figure" 'Offer: a ticket to investigate the token usage, "Token usage: implement run at 1.6x its budget", with these figures (created only on your yes)'
+{ line o/r#1 worker 59000 w1; line o/r#1 review 41000 r1; line o/r#2 worker 0 w2; } > "$s"
+run --split "$s"; ok "a high review share within budget: exit 1" "$([ $rc -eq 1 ]; echo $?)"
+has "high reviews: the verdict" "Token verdict: within budget; reviews 41%, above the 30% limit"
+has "high reviews: the offer" 'Offer: a ticket to investigate the token usage, "Token usage: implement run within budget, reviews 41% of it", with these figures (created only on your yes)'
+echo '{"reviewSharePercent":41}' > "$tmp/repo/.claude/optivem.json"
+run --split "$s"; ok "reviewSharePercent 41: 41% is not above it ($out)" "$rc"
+echo '{"reviewSharePercent":101}' > "$tmp/repo/.claude/optivem.json"
+run --split "$s"; ok "reviewSharePercent over 100: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+rm "$tmp/repo/.claude/optivem.json"
+{ line o/r#1 worker 60000 w1; line o/r#2 worker "" w2; line o/r#3 worker "" w2; line o/r#1 review 10000 ""; line o/r#4 inline "" ""; } > "$s"
+run --split "$s"; ok "missing figures, within: exit 0" "$rc"
+has "missing: named, one agent of two tickets once, no average" "No figure for 2 steps: worker o/r#2 o/r#3, inline o/r#4; the total is at least this, so no average per ticket"
+hasnt "missing: no average" "~70k per ticket"
+has "missing: the verdict says so" "Token verdict: within budget on the recorded figures only"
+{ line o/r#1 worker "" ""; line o/r#1 gate "" ""; } > "$s"
+run --split "$s"; ok "no figure at all: exit 0" "$rc"
+has "no figure at all: not measured, never within budget" "Token verdict: not measured"
+has "no figure at all: the step is named" "No figure for 1 step: worker o/r#1"
+run --split "$tmp/none.tsv"; ok "--split with no log: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run --split "$s" --tickets 0; ok "--split --tickets 0: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+
 printf 'token-budget.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

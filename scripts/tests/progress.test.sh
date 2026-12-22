@@ -212,4 +212,21 @@ check "bad --estimates: exit 2" '[ $? -eq 2 ]'
 grep -q "Speed-up check" "$skills/implement/SKILL.md" && grep -q "plain second clone" "$skills/implement/work.md"
 check "implement names the speed-up check and the second clone (optivem/claude-skills#828)" '[ $? -eq 0 ]'
 
+# Tokens per kind from the run log (optivem/claude-skills#924), printed as token-budget.sh --split words them.
+export HOME="$tmp/home"; mkdir -p "$HOME" "$tmp/repo"; git -C "$tmp/repo" init -q; cd "$tmp/repo"
+{ row "docs" o/r#1 "First" sonnet small done 1000 1600 5000 abc1234
+  row "" o/r#2 "Second" sonnet small done 1600 2000 - def5678; } >"$tmp/s924"
+out="$(bash "$scripts/progress.sh" "$tmp/s924" --now 2100 --tracking o/h#9)"
+check "no run log, a finished ticket with no figure: said, no average" 'grep -qx "FYI: 5k tokens so far, no average per ticket: 1 of 2 finished ticket(s) have no figure. Tracking: o/h#9" <<<"$out"'
+printf '1\tend\to/r#1\tworker\tdone\t50000\tw1\n1\tend\to/r#1\treview\tok\t50000\tr1\n1\tend\to/r#2\tworker\tdone\t\tw2\n' >"$tmp/log924"
+out="$(bash "$scripts/progress.sh" "$tmp/s924" --now 2100 --tracking o/h#9 --run-log "$tmp/log924")"
+check "--run-log: the tokens per kind with their share" 'grep -q "^- Tokens by kind: workers 50k (50%, 1 agent), reviews 50k (50%, 1 agent), pre-work 0 (0%, 0 agents); 100k in all for 2 ticket(s)" <<<"$out"'
+check "--run-log: the missing figure is named" 'grep -q "^- No figure for 1 step: worker o/r#2;" <<<"$out"'
+check "--run-log: the main causes and the tracking ref" 'grep -q "^- Main causes: " <<<"$out" && grep -qx -- "- Tracking: o/h#9" <<<"$out"'
+check "--run-log: the offer is under Needs your attention, once" '[ "$(sed -n "/^Needs your attention:/,/^Now/p" <<<"$out" | grep -c "^- Token usage is high: a ticket to investigate")" -eq 1 ] && [ "$(grep -c "a ticket to investigate" <<<"$out")" -eq 1 ]'
+mkdir "$tmp/run924"; cp "$tmp/s924" "$tmp/run924/state"; cp "$tmp/log924" "$tmp/run924/run-log.tsv"
+check "the run log beside the state file is found" 'bash "$scripts/progress.sh" "$tmp/run924/state" --now 2100 | grep -q "^- Tokens by kind: "'
+check "--summary stays one line with a run log" '[ "$(bash "$scripts/progress.sh" "$tmp/run924/state" --now 2100 --summary | wc -l)" -eq 1 ]'
+bash "$scripts/progress.sh" "$tmp/s924" --run-log "$tmp/none" >/dev/null 2>&1; check "--run-log with no file: exit 2" '[ $? -eq 2 ]'
+
 echo "progress.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
