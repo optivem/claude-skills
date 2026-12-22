@@ -166,6 +166,7 @@ has "unblock asks no ticket questions" "It asks **no ticket questions**" "$src/s
 has "unblock counts the question tickets" "**Question tickets, counted, never asked**" "$src/skills/issues/unblock/SKILL.md"
 has "refine asks every ticket question" "refine is the one place that asks them" "$refine/decisions.md"
 has "refine moves an answered ticket on" "**Answered open questions**" "$refine/decisions.md"
+has "refine --started stops only with no candidates and no topics" "Stop only when there are no candidates **and** no topics" "$refine/SKILL.md"
 
 # optivem/claude-skills#558: one session's run is bounded (implement.maxTickets, default 30): it stops at the next clean boundary and hands off.
 has "implement: the session bound is a setting" '**Session bound** (`implement.maxTickets`, default 30; optivem/claude-skills#558)' "$impl/work.md"

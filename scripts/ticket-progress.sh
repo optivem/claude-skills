@@ -34,6 +34,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
+bk_defs="$(bash "$here/blocker-kind.sh" jq)"
 gh_time_limit
 usage() { sed -n '4,6p' "$0" | sed 's/^# //' >&2; exit 2; }
 # One short line saying why the last captured gh call ($errf.why) failed with exit <rc>.
@@ -86,7 +87,18 @@ for raw in "${refs[@]}"; do
     why="$(grep -oE 'HTTP [0-9]+[^(]*' "$errf.why" | head -1)"; echo "$ref cannot be read: ${why:-$(head -1 "$errf.why")}"; rc=1; continue
   fi
   if [ "$(jq -r 'has("pull_request")' <<<"$issue")" = true ]; then echo "$ref cannot be read: it is a pull request"; rc=1; continue; fi
-  blockers="$(ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --jq '[.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)"] | join(", ")' 2>/dev/null)" || blockers="(not read)"
+  # Each open blocker names the command that can act on it, by the shared blocker-kind rule (optivem/claude-skills#917).
+  blockers="(not read)" acts=""
+  if blk="$(ghs api "${status_api[@]}" "repos/$repo/issues/$num/dependencies/blocked_by" --jq '[.[] | select(.state == "open") | {ref: "\(.repository_url | sub(".*/repos/"; ""))#\(.number)", title: (.title // ""), status: (.status.name // ""), labels: [.labels[]?.name]}]' 2>/dev/null)"; then
+    if ! blockers="$(jqr 'map(.ref) | join(", ")' <<<"$blk")" || ! acts="$(jqr "$bk_defs"'
+        def cmd: blocker_kind as $k
+          | if $k == "live-check" or any(.labels[]; ascii_downcase == "human") then "unblock"
+            elif $k == "queue-wait" then "implement" else "refine" end;
+        . as $b | [("unblock", "refine", "implement") as $c | [$b[] | select(cmd == $c) | .ref]
+          | select(length > 0) | "/optivem:\($c) \(join(" "))"] | join(", ")' <<<"$blk")"; then
+      blockers="(not read)" acts=""
+    fi
+  fi
   subo=0 subt=0 subdone=0 subrefs="" sublines="" subwhy="" src=0
   subs="$(ghs api --paginate "repos/$repo/issues/$num/sub_issues?per_page=100" --jq '.[] | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\(.state)\t\(.state_reason // "-")"' 2>"$errf.why")" || src=$?
   if [ "$src" -ne 0 ]; then subwhy="$(why_failed "$src")"
@@ -171,7 +183,7 @@ for raw in "${refs[@]}"; do
 
   # Next: what moves it on.
   if [ "$state" = closed ]; then next="nothing, it is closed"
-  elif [ -n "$blockers" ] && [ "$blockers" != "(not read)" ]; then next="wait for $blockers (or /optivem:unblock)"
+  elif [ -n "$blockers" ] && [ "$blockers" != "(not read)" ]; then next="wait for $blockers (or $acts)"
   elif [[ ",$waiting," == *",human"* ]]; then next="/optivem:unblock (a human ticket waits on you)"
   elif [[ "$waiting" == *decision* || "$waiting" == *stuck* || "$waiting" == *deferred* ]] || [ "${questions:-0}" != 0 ] || [ "$refined" = no ]; then next="/optivem:refine $ref"
   elif [[ "$flow" == "in progress in run"* ]]; then next="wait for run ${run_line%% *} (/optivem:progress shows it)"

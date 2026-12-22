@@ -74,6 +74,9 @@ issue 9 open "" Todo '["P0"]' "$refined"
 put "repos/o/r/issues/9/dependencies/blocked_by" '[{"number":3,"state":"open","repository_url":"https://api.github.com/repos/o/r"},{"number":4,"state":"closed","repository_url":"https://api.github.com/repos/o/r"}]'
 put "repos/o/r/issues/9/sub_issues?per_page=100" '[{"number":11,"state":"open","repository_url":"https://api.github.com/repos/o/r"},{"number":12,"state":"closed","repository_url":"https://api.github.com/repos/o/r"}]'
 issue 10 open "" Todo '[]' "$refined"
+# optivem/claude-skills#917: the blocker's kind picks the command: human, a decision, a stuck one, a Ready one.
+issue 13 open "" Todo '[]' "$refined"
+put "repos/o/r/issues/13/dependencies/blocked_by" '[{"number":20,"state":"open","repository_url":"https://api.github.com/repos/o/r","status":{"name":"Backlog"},"labels":[{"name":"human"}]},{"number":21,"state":"open","repository_url":"https://api.github.com/repos/o/r","status":{"name":"Backlog"},"labels":[{"name":"decision"}]},{"number":22,"state":"open","repository_url":"https://api.github.com/repos/o/r","status":{"name":"Backlog"},"labels":[{"name":"stuck"}]},{"number":23,"state":"open","repository_url":"https://api.github.com/repos/o/r","status":{"name":"Todo"},"labels":[]}]'
 # an open implement run holds #10, unticked
 put "repos/o/r/issues?state_open_labels_run_per_page_100" '[]'
 put "repos/o/r/issues?state=open&labels=run&per_page=100" "$(jq -n '[{number: 90, title: "Implement run 2026-12-10", updated_at: "2026-12-10T09:00:00Z", labels: [{name: "run"}], body: "Kind: implement\n\n## Tickets\n- [ ] o/r#10 Ticket 10\n- [x] o/r#8 Ticket 8 - done abc"}]')"
@@ -101,7 +104,9 @@ hasnt "blocked: a closed blocker is left out" "o/r#3, o/r#4" "$out"
 has "sub-issues: rollup with each state" $'  sub-issues: 1 / 2 done\n    o/r#11 open\n    o/r#12 closed\n  checklist: none' "$out"
 hasnt "no board: no warning" "warning:" "$out"
 hasnt "no board: nothing unread" "could not be read" "$out"
-has "blocked: next waits for it" "  Next: wait for o/r#3 (or /optivem:unblock)" "$out"
+has "blocked: next waits for it" "  Next: wait for o/r#3 (or /optivem:refine o/r#3)" "$out"
+kinds="$(bash "$scripts/ticket-progress.sh" -C "$tmp/clone" o/r#13 2>&1 | tr -d '\r')"
+has "blocked: each kind names what can act on it (optivem/claude-skills#917)" "  Next: wait for o/r#20, o/r#21, o/r#22, o/r#23 (or /optivem:unblock o/r#20, /optivem:refine o/r#21 o/r#22, /optivem:implement o/r#23)" "$kinds"
 has "live run: flow" "  flow: in progress in run o/r#90 (open)" "$out"
 has "live run: next waits" "  Next: wait for run o/r#90 (/optivem:progress shows it)" "$out"
 hasnt "no logs are read" "/logs" "$(cat "$STUB/calls")"

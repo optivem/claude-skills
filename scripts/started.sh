@@ -12,8 +12,9 @@
 #                 notstarted <ref> <total> <title>                 an open epic with no sub-issue closed or started
 #   --refs      only the started set, one `<owner/repo#N>` per line (the epics' open sub-issues, then the outside tickets)
 #   --kind <k>  with --refs: only that kind (an outside ticket is `implement`)
-# Kinds: `unblock` (labelled human, decision or deferred: it waits on you), `refine` (Backlog, no status or stuck,
-# not labelled as above), `implement` (Todo, or In progress), `wait` (In review, or a parent with open sub-issues).
+# Kinds: `unblock` (labelled human: an action only you can do), `refine` (labelled decision, deferred or parked: a
+# question or choice of yours, optivem/claude-skills#917; else Backlog, no status or stuck), `implement` (Todo, or In
+# progress), `wait` (In review, or a parent with open sub-issues).
 # Exit codes: 0 ok, 1 a read failed, 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,7 +53,8 @@ jq -r -s --argjson refs "$refs" --arg kind "$kind" --slurpfile epics "$work/epic
   def lbl: [(.labels // [])[] | ascii_downcase];
   def st: ((.status // "") | ascii_downcase);
   def kindof:
-    if (lbl | any(IN("human", "decision", "deferred", "parked"))) then "unblock"
+    if (lbl | index(["human"])) != null then "unblock"
+    elif (lbl | any(IN("decision", "deferred", "parked"))) then "refine"
     elif .parent == true then "wait"
     elif (lbl | index(["stuck"])) != null or st == "" or st == "backlog" then "refine"
     elif st == "todo" or st == "in progress" then "implement"

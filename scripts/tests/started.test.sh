@@ -71,6 +71,23 @@ o/r#13
 o/r#42" "$(bash "$scripts/started.sh" -C "$repo" --refs --kind implement)"
 bash "$scripts/started.sh" -C "$repo" --kind refine >/dev/null 2>&1; ck "--kind needs --refs" 2 $?
 bash "$scripts/started.sh" -C "$repo" --refs --kind nope >/dev/null 2>&1; ck "bad kind" 2 $?
+# optivem/claude-skills#917: only a human ticket is unblock's; a decision, a deferred or parked one is refine's.
+cat >> "$STUB_DIR/list-intake.jsonl" <<'J'
+{"number":14,"title":"to decide","ref":"o/r#14","labels":["decision"],"status":"Backlog","epic":"o/r#10","parent":false}
+{"number":15,"title":"put off","ref":"o/r#15","labels":["deferred"],"status":"Backlog","epic":"o/r#10","parent":false}
+{"number":16,"title":"parked","ref":"o/r#16","labels":["parked"],"status":"Todo","epic":"o/r#10","parent":false}
+{"number":17,"title":"yours, put off","ref":"o/r#17","labels":["human","deferred"],"status":"Backlog","epic":"o/r#10","parent":false}
+J
+ck "--kind unblock: human only" "o/r#12
+o/r#17" "$(bash "$scripts/started.sh" -C "$repo" --refs --kind unblock)"
+ck "--kind refine: decision, deferred and parked too" "o/r#11
+o/r#14
+o/r#15
+o/r#16" "$(bash "$scripts/started.sh" -C "$repo" --refs --kind refine)"
+ck "--kind implement: unchanged" "o/r#21
+o/r#13
+o/r#42" "$(bash "$scripts/started.sh" -C "$repo" --refs --kind implement)"
+
 : > "$STUB_DIR/epics.jsonl"; : > "$STUB_DIR/list-inProgress.jsonl"; : > "$STUB_DIR/list-inReview.jsonl"
 ck "no epics, no started ticket: no refs" "" "$(bash "$scripts/started.sh" -C "$repo" --refs)"
 touch "$STUB_DIR/fail"; bash "$scripts/started.sh" -C "$repo" >/dev/null 2>&1; ck "a ticket read failing: exit 1" 1 $?
