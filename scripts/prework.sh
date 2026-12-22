@@ -15,7 +15,8 @@
 #                (`board.sh -C <clone> list ready --json`), and one pipeline-Bug list for every clone and every scope.json
 #                repo (`pipeline-bugs.sh --scope-default --red -C <clone>...`: the open pipeline Bugs and the untracked red
 #                pipelines, #784, the same list as /optivem:fix-pipelines, #826; its line has "clone":"*"), all in
-#                parallel; --no-lists: the syncs only (a run with refs or --label). Each finished step appends one line
+#                parallel; that list saves each repo's pipeline runs to <result file>.runs/ (--save-runs) for the setup gate
+#                (`setup-gate.sh --runs-dir`), so one start-up reads them once (optivem/claude-skills#903); --no-lists: the syncs only (a run with refs or --label). Each finished step appends one line
 #                {"clone","step":"sync"|"pipelines"|"board","rc":N,"out":"<its output>"} to the result file (its first
 #                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is sync.sh's: aborted, never resolved, that clone's
 #                rc not 0. Exit 0 every sync passed, 1 one failed (the other clones go on). Run it in the background.
@@ -105,7 +106,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
 
-usage() { sed -n '3,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 # --start / --wait (optivem/claude-skills#581): stubs in scripts/tests/prework.test.sh
@@ -167,6 +168,7 @@ if [ "${1:-}" = --start ]; then
     [ $# -gt 0 ] || die "the scope of the current directory has no clone"
   fi
   for c in "$@"; do [ -d "$c" ] || die "no such clone: $c"; done
+  rm -f "$f.runs"/*.json  # an earlier start-up's saved pipeline runs are never reused (optivem/claude-skills#903)
   vrc=0; vout="$(bash "$version_sh" --check 2>&1)" || vrc=$?
   if [ "$vrc" -eq 3 ]; then  # a stale plugin copy: version-first, before any sync (optivem/claude-skills#707)
     vout="$(tr -d '\r' <<<"$vout")"; printf '%s\n' "$vout"
@@ -214,7 +216,7 @@ if [ "${1:-}" = --start ]; then
     fi
   done
   # One red-pipeline list for the clones and every scope.json repo (optivem/claude-skills#826), as fix-pipelines reads it.
-  ! $lists || step "$f" "*" pipelines bash "$pbugs_sh" --scope-default --red "${pargs[@]}" &
+  ! $lists || step "$f" "*" pipelines bash "$pbugs_sh" --scope-default --red "${pargs[@]}" --save-runs "$f.runs" &
   bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done
   wait; append "$f" '{"step":"end"}'
   exit "$bad"

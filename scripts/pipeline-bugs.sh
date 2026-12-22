@@ -5,7 +5,7 @@
 # counts them). Oldest first. The runs are read by pipeline-runs.sh, the reader the page uses too, so this script and
 # the page agree on what is red (optivem/claude-skills#791).
 #
-# Usage: pipeline-bugs.sh [-C <clone dir>]... [--repo <owner/repo>]... [--scope-default] [--empty-note] [--red]
+# Usage: pipeline-bugs.sh [-C <clone dir>]... [--repo <owner/repo>]... [--scope-default] [--empty-note] [--red] [--save-runs <dir>]
 #   -C <dir>          a clone (its origin's owner/repo; its workflow files tell the tag-push pipelines); repeatable
 #   --repo <o/r>      a repo by name, no clone: every pipeline read on main; repeatable
 #   --scope-default   also every scope.json repo (scope.sh --scope --missing, from the first -C, else the current
@@ -24,6 +24,8 @@
 #                     action_required run whose workflow name or file name no open Bug title contains prints
 #                     `red <owner/repo> untracked <workflow name>\t<run url>`. With --empty-note, an untracked red
 #                     pipeline means there is something to fix.
+#   --save-runs <dir> also save each repo's pipeline-runs.sh output as <dir>/<owner>@<repo>.json (empty when that read
+#                     crashed), for setup-gate.sh --runs-dir: one start-up reads the runs once (optivem/claude-skills#903)
 #   (none)            the current directory's repo
 # A repo with GitHub Actions turned off (optivem/claude-skills#890) gets `info <owner/repo> actions-disabled: pipelines
 # not checked`: no run is read, no `red` or `monitor` line. An unreadable actions/permissions is a `monitor ... unreadable`
@@ -40,7 +42,7 @@
 # stderr or `monitor ... unreadable` line names it and the cause), 2 bad arguments.
 set -uo pipefail
 
-usage() { sed -n '8,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 slug_of() { # <dir>: owner/repo of its github origin
   git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##'
@@ -50,13 +52,14 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 gh_time_limit
 
 scope_sh="${OPTIVEM_SCOPE_SH:-$here/scope.sh}"
-repos=() paths=() note=false red=false sdef=false
+repos=() paths=() note=false red=false sdef=false save=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; s="$(slug_of "$2")"; [ -n "$s" ] || { echo "optivem: $2 has no github origin" >&2; exit 1; }; repos+=("$s"); paths+=("$2"); shift 2 ;;
     --repo) [ $# -ge 2 ] || usage; repos+=("$2"); paths+=(""); shift 2 ;;
     --empty-note) note=true; shift ;;
     --red) red=true; shift ;;
+    --save-runs) [ $# -ge 2 ] || usage; save="$2"; shift 2 ;;
     --scope-default) sdef=true; shift ;;
     -h|--help) usage ;;
     *) usage ;;
@@ -105,6 +108,14 @@ for i in "${!repos[@]}"; do
   } &
 done
 wait
+if [ -n "$save" ]; then  # a failed read is saved as it is (its errors, or empty), never left out as if not tried
+  mkdir -p "$save"
+  for i in "${!repos[@]}"; do
+    [ -f "$work/rc.$i" ] || continue
+    out="$save/${repos[$i]/\//@}.json"
+    case "$(cat "$work/rc.$i")" in 0|3) cp "$work/pr.$i" "$out" ;; *) : >"$out" ;; esac
+  done
+fi
 for i in "${!repos[@]}"; do
   r="${repos[$i]}"
   if [ -s "$work/en.$i" ]; then

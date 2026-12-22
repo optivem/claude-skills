@@ -3,7 +3,7 @@
 # Optivem Flow page's Setup check (dashboard.sh) and implement's setup gate, so the two can't disagree
 # (optivem/claude-skills#881).
 #
-# Usage: setup-gate.sh [--now <iso>] [<clone dir>...]
+# Usage: setup-gate.sh [--now <iso>] [--runs-dir <dir>] [<clone dir>...]
 #        setup-gate.sh --collect <owner/repo> <clone dir> [--runs <file>] [--calls <file>]
 #        setup-gate.sh --jq
 #   (default)    the gate for these clones; no clone: the current directory's scope (scope.sh --missing). Prints per repo that is
@@ -11,6 +11,9 @@
 #                can't repair a watcher that is there), `unread <owner/repo> <what>` (a read failed) or `missing <owner/repo> no clone
 #                at <path>`, then one `fix: /optivem:setup ...` line for the `setup` lines (`--repo <name>` for one repo); every repo
 #                set up: one line `setup ok: <N> repos`.
+#   --runs-dir <dir>  the pipeline-runs.sh outputs the start-up saved (pipeline-bugs.sh --save-runs): a repo's file is
+#                read instead of its runs (a failed read saved there stays `unread`); a repo without one is read here
+#                (optivem/claude-skills#903)
 #   --now <iso>  the time a watcher's silence is counted from (tests; default: now)
 #   --collect    one repo's facts as JSON, the page's input: {repo, setup: {watcher, unwatched, sonar, missingLabels}, watchers,
 #                errors}. --runs: a saved pipeline-runs.sh output, else it is run; --calls: append one line per GitHub call.
@@ -27,7 +30,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 gh_time_limit
 
-usage() { sed -n '6,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # The verdict, over one repo's facts. A repo with no such fields (old saved page data) has no problem of that kind.
 rules='
@@ -48,13 +51,14 @@ def config_problems: [
   (if ((.setup.missingLabels // []) | length) > 0 then "missing labels \(.setup.missingLabels | join(", "))" else empty end) ];
 def setup_problems($now): config_problems + [.watchers[]? | watcher_problem($now) as $p | select($p != null) | watcher_text($p)];'
 
-mode=gate now="" runs_file="" calls="" args=()
+mode=gate now="" runs_file="" runs_dir="" calls="" args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --jq) mode=jq; shift ;;
     --collect) mode=collect; shift ;;
     --now) [ $# -ge 2 ] || usage; now="$2"; shift 2 ;;
     --runs) [ $# -ge 2 ] || usage; runs_file="$2"; shift 2 ;;
+    --runs-dir) [ $# -ge 2 ] || usage; runs_dir="$2"; shift 2 ;;
     --calls) [ $# -ge 2 ] || usage; calls="$2"; shift 2 ;;
     -*) usage ;;
     *) args+=("$1"); shift ;;
@@ -94,7 +98,7 @@ collect() { # <owner/repo> <clone dir> <work prefix> [<runs file>]
   if [ -z "$runs" ]; then
     runs="$tag.pr"; bash "$here/pipeline-runs.sh" "$repo" "$path" ${calls:+--calls "$calls"} >"$runs" 2>/dev/null
   fi
-  if ! jq -e '(.runs | type) == "array"' "$runs" >/dev/null 2>&1; then
+  if ! { [ -s "$runs" ] && jq -e '(.runs | type) == "array"' "$runs" >/dev/null 2>&1; }; then
     runs="$tag.none"; echo '{"runs":[],"errors":["could not read the pipeline runs"]}' >"$runs"
   fi
   labels="$(labels_of "$repo" "$tag")" || { errs+=("could not list the labels"); labels=null; }
@@ -139,7 +143,10 @@ else
   done < <(tail -n +2 <<<"$sc")
   [ ${#repos[@]} -gt 0 ] || [ "$bad" -eq 1 ] || { echo "optivem: no repo in scope" >&2; exit 1; }
 fi
-for i in "${!repos[@]}"; do collect "${repos[$i]}" "${paths[$i]}" "$work/$i" >"$work/$i.json" & done
+for i in "${!repos[@]}"; do
+  saved=""; [ -z "$runs_dir" ] || [ ! -f "$runs_dir/${repos[$i]/\//@}.json" ] || saved="$runs_dir/${repos[$i]/\//@}.json"
+  collect "${repos[$i]}" "${paths[$i]}" "$work/$i" "$saved" >"$work/$i.json" &
+done
 wait
 need=()
 for i in "${!repos[@]}"; do

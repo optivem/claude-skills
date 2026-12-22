@@ -23,6 +23,7 @@ while [ $# -gt 0 ]; do
   case "$1" in --jq) filter="$2"; shift 2 ;; -H|-X|-f) shift 2 ;; api|--paginate) shift ;; *) [ -n "$path" ] || path="$1"; shift ;; esac
 done
 r="$(sed -nE 's#^repos/o/([^/]+)/.*#\1#p' <<<"$path")"
+echo "$path" >>"$STUB/calls.log"
 case "$path" in
   rate_limit) echo ""; exit 0 ;;
   repos/o/*/actions/permissions) cat "$STUB/$r.permissions.json" 2>/dev/null || echo '{"enabled":true}'; exit 0 ;;
@@ -122,6 +123,34 @@ if [ -z "${OPTIVEM_SETUP_GATE_SH:-}" ]; then
   has "$tmp/scope.out" 'missing o/gone no clone at'
   bash "$gate_sh" "$tmp" >/dev/null 2>&1; [ $? -eq 1 ]; ok $? "not a clone: exit 1"
   bash "$gate_sh" --nope >/dev/null 2>&1; [ $? -eq 2 ]; ok $? "bad argument: exit 2"
+fi
+
+# One start-up reads each repo's pipeline runs once (optivem/claude-skills#903): prework.sh --start saves them, the red
+# listing and the gate both read that. A failed read saved there is unread in both.
+if [ -z "${OPTIVEM_SETUP_GATE_SH:-}" ]; then
+  mk once; mk lost; rm "$STUB/lost.run.1.json"
+  echo 'exit 0' >"$tmp/bin/quiet.sh"
+  res="$tmp/start.jsonl"; : >"$STUB/calls.log"
+  OPTIVEM_SYNC_SH="$tmp/bin/quiet.sh" OPTIVEM_BOARD_SH="$tmp/bin/quiet.sh" OPTIVEM_VERSION_SH="$tmp/bin/quiet.sh" \
+    bash "$scripts/prework.sh" --start "$res" "$tmp/ws/once" "$tmp/ws/lost" >/dev/null 2>&1
+  bash "$gate_sh" --now "$now" --runs-dir "$res.runs" "$tmp/ws/once" "$tmp/ws/lost" >"$tmp/gate.once" 2>&1; rc=$?
+  for r in once lost; do
+    for p in 'workflows?' 'workflows/1/runs' 'workflows/2/runs'; do
+      n="$(grep -cF "repos/o/$r/actions/$p" "$STUB/calls.log")"; [ "$n" -eq 1 ]; ok $? "$r $p: read once (got $n)"
+    done
+  done
+  [ "$rc" -eq 3 ]; ok $? "a failed saved read: the gate exits 3 (got $rc: $(cat "$tmp/gate.once"))"
+  has "$tmp/gate.once" 'unread o/lost could not read the last run of ci'
+  ! grep -q 'o/once' "$tmp/gate.once"; ok $? "the whole read passes from the saved file"
+  jq -r 'select(.step == "pipelines") | .out' "$res" >"$tmp/list.once"
+  has "$tmp/list.once" 'optivem: o/lost: could not read the last run of ci'
+  [ "$(jq -r 'select(.step == "pipelines") | .rc' "$res" | tr -d '\r')" = 1 ]; ok $? "a failed read: the red listing fails"
+  : >"$res.runs/o@once.json"
+  bash "$gate_sh" --now "$now" --runs-dir "$res.runs" "$tmp/ws/once" >"$tmp/gate.empty" 2>&1; [ $? -eq 3 ]; ok $? "an empty saved file: exit 3"
+  has "$tmp/gate.empty" 'unread o/once could not read the pipeline runs'
+  # A new start-up drops the earlier saved runs.
+  OPTIVEM_SYNC_SH="$tmp/bin/quiet.sh" OPTIVEM_VERSION_SH="$tmp/bin/quiet.sh" bash "$scripts/prework.sh" --start "$res" --no-lists "$tmp/ws/once" >/dev/null 2>&1
+  [ ! -f "$res.runs/o@once.json" ]; ok $? "--start removes the earlier saved runs"
 fi
 
 echo "setup-gate: $pass passed, $fail failed"
