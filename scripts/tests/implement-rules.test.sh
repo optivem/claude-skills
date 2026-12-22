@@ -296,5 +296,14 @@ has "pipelines: --ignore-pipeline keeps the setup gate" '`--ignore-pipeline` doe
 has "SKILL.md names the schedule table before the workers start" 'run `bash "$S/progress.sh" <state file> --schedule' "$impl/SKILL.md"
 has "SKILL.md: the table is in the message, only then the workers" "put its output in the message text, and only then start the workers" "$impl/SKILL.md"
 
+# optivem/claude-skills#909: the design gate for a ticket that changes a boundary.
+has "refine flags a boundary ticket" "**Design gate**" "$refine/SKILL.md"
+has "refine: no match, no design question" "or no match: no design question" "$refine/SKILL.md"
+has "design.md: the approved line prework.sh reads" "Design status: approved (YYYY-MM-DD)" "$refine/design.md"
+has "design.md: an unattended run leaves the note a draft in the backlog" "or an unattended run: the note as \`draft\`" "$refine/design.md"
+has "pre-work: a draft design is not refined" '`design: "draft"`' "$impl/prework.md"
+has "the Gate checks the ADR" "**Approved design**" "$impl/work.md"
+has "implementer commits the approved design as an ADR" 'docs/adr/<N>-<title>.md' "$src/agents/implementer.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -58,6 +58,18 @@ case "$path" in
 - ok
 ' open "" '[]' '[]' ;;
   repos/o/r/issues/250) issue 250 $'<!-- from the app -->\r\n![Screenshot](https://github.com/user-attachments/assets/ab-12)\r\n<img width="400" alt="x" src="https://github.com/user-attachments/assets/cd-34" />\r\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/26[0-8]) n="${path##*/}"; dw=$'## Done when\n- ok\n\n'
+    case "$n" in
+      260) b=$'## Design\r\n\r\nDesign status: approved (2026-12-22)\r\n\r\n- **Boundaries**: x\r\n' ;;
+      261) b=$'## Design\n\nDesign status: draft\n\n- **Boundaries**: x\n\nDesign status: approved (2026-12-22)\n' ;;
+      262) b=$'## Design\n\nDesign status: approved\n' ;;
+      263) b=$'## Design\n\n- **Boundaries**: approved by the team\n' ;;
+      264) b=$'## Design\n\nDesign status: cleared (2026-12-22)\nno boundary changes\n' ;;
+      265) b=$'## Design notes\n\nDesign status: approved (2026-12-22)\n' ;;
+      266) b=$'```\n## Design\n\nDesign status: approved (2026-12-22)\n```\n' ;;
+      267) b=$'## Design\n\nDesign status: not approved (2026-12-22)\n' ;;
+      268) b=$'## Design\n' ;;
+    esac; issue "$n" "$dw$b" open "" '[]' '[]' ;;
   repos/o/r/issues/251) issue 251 '' open "" '[]' '[]' ;;
   repos/o/r/issues/252) issue 252 $'https://github.com/user-attachments/assets/ab-12\nThe total is wrong here.' open "" '[]' '[]' ;;
   repos/o/r/issues/260) echo '{"number":260,"title":"T260","state":"open","comments":1,"body":"## Done when\n- ok\n","assignees":[],"labels":[],"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER"}' ;;
@@ -409,6 +421,14 @@ ok "#62 same Touches but another Done when: not a duplicate" "$([ "$(field 3 '.d
 ok "internal dwt field not printed" "$([ "$(field 1 'has("dwt")')" = false ]; echo $?)"
 run o/r#60
 ok "a lone ticket: duplicate_of null" "$([ "$(field 1 '.duplicate_of')" = null ]; echo $?)"
+
+# design (optivem/claude-skills#909): only the exact approved line counts, and a draft is not refined.
+run 260 261 262 263 264 265 266 267 268
+want=approved,draft,draft,unmarked,cleared,null,null,draft,unmarked
+got="$(jq -sr 'map(.design // "null") | join(",")' <<<"$out")"
+ok "design: the status of the ## Design section (got: $got)" "$([ "$got" = "$want" ]; echo $?)"
+got="$(jq -sr 'map(select(.refined | not) | .ref) | join(",")' <<<"$out")"
+ok "a draft design is not refined, every other one is (not refined: $got)" "$([ "$got" = o/r#261,o/r#262,o/r#267 ]; echo $?)"
 
 # A prose 'Not before' line with no version: verdict unknown, never none (optivem/claude-skills#878).
 run o/r#63 o/r#24

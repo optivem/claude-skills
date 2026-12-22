@@ -54,7 +54,10 @@
 #    "open_questions":N (unticked `- [ ]` under `## Open questions` or a bold `**Open questions**` line, up to the next
 #    heading, that no `## Decisions` line answers: a decision line starting with the question's text up to its first `?`
 #    or `:`; a `- (draft) ...` line answers nothing), "decisions":bool (a `## Decisions` heading or bold `**Decisions**`
-#    line), "refined":bool (done_when and open_questions 0)
+#    line), "refined":bool (done_when and open_questions 0, and design not "draft")
+#    "design":null|"unmarked"|"draft"|"approved"|"cleared" (optivem/claude-skills#909: the status of the `## Design` section
+#    (code blocks left out), from its first non-blank line: exactly `Design status: approved (YYYY-MM-DD)` or `... cleared
+#    (YYYY-MM-DD)`; any other `Design status` line is "draft", a section without one "unmarked", no section null)
 #    "prose_wait":null|"<line>" (no `Not before:` line, and the line does not mention the `Not before` mechanism itself
 #    (optivem/claude-skills#609), but a line that waits on a release in prose, e.g. "waits on the
 #    1.1.10 release": write it as a `Not before:` line or a blocked-by link, optivem/claude-skills#538)
@@ -420,6 +423,13 @@ one() {
        | gsub("</?(img|p|div|br|picture|source|a)\\b[^>]*>"; ""; "i")
        | gsub("https://github\\.com/user-attachments/[^[:space:])]+|https?://[^[:space:])]+\\.(png|jpe?g|gif|webp|heic)(\\?[^[:space:])]*)?"; ""; "i")
        | test("[^[:space:]]") | not) as $bare
+    | (reduce $l[] as $x ({f: false, o: []}; if ($x | test("^ {0,3}(```|~~~)")) then .f |= not elif .f then . else .o += [$x | sub("[[:space:]]+$"; "")] end)
+       | .o | index("## Design") as $i
+       | if $i == null then null
+         else ([.[($i + 1):][] | select(. != "")] | .[0] // "")
+           | if test("^Design status: approved \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\)$") then "approved"
+             elif test("^Design status: cleared \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\)$") then "cleared"
+             elif test("design status"; "i") then "draft" else "unmarked" end end) as $design
     | ($ref | sub("#[0-9]+$"; "")) as $own
     | ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not) as $ext
     | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | gsub("`"; "") | sub("[[:space:]]+$"; "")
@@ -450,7 +460,7 @@ one() {
        nbm: ([$l[] | gsub("`[^`]*`"; "") | select(test("\\bnot before\\b"; "i"))] | length > 0),
        dwt: (section($l; "done when") | map(norm | select(length >= 12))),
        bare: $bare, done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
-       refined: ($pb or ($dw and $nq == 0)), restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
+       refined: ($pb or ($dw and $nq == 0 and $design != "draft")), design: $design, restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
        touches: $touches,
        ignored: ([.labels[].name | select(ascii_downcase as $n | $il | index($n))] | .[0] // null),
        open_sub_issues: ((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)),
