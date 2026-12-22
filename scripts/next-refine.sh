@@ -5,7 +5,9 @@
 # --top or the `refineLimit` setting (null: all). A cheap first pass (optivem/claude-skills#437) drops, before any full
 # read, the split parents (open sub-issues) and the tickets blocked by an open issue that is not a candidate of this run,
 # directly or through a candidate that is itself dropped: one REST read per candidate (its dependency and sub-issue
-# counts), plus its blocked-by list only when it has blockers. The cut comes after the drop. Whether an open blocker
+# counts), plus its blocked-by list only when it has blockers. These reads run for at most 4 candidates at once
+# (optivem/claude-skills#906), one call at a time per candidate; with each-repo.sh's cap of 7 repos that is at most 28
+# requests at once, under GitHub's limit of 100 concurrent requests. The cut comes after the drop. Whether an open blocker
 # blocks is the shared blocker-kind rule (blocker-kind.sh, optivem/claude-skills#812): a queue wait (Ready or In progress,
 # a chain, optivem/claude-skills#736) and a live check never block; a repo outside the run (this clone's repo plus the
 # comma-separated env OPTIVEM_REFINE_SCOPE) is the rule's `outside`.
@@ -40,7 +42,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
-usage() { sed -n '12,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '14,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"          # stubs in scripts/tests/next-refine.test.sh
@@ -177,8 +179,10 @@ fi
 [ -n "$cands" ] || { [ -z "$deferred" ] || printf '%s\n' "$deferred"; [ -z "$unch" ] || printf '%s\n' "$unch"; exit 0; }
 
 # First pass, per candidate: its open sub-issues, and its open blockers (listed only when it has any).
-facts=""
-while IFS= read -r c; do
+# read_candidate <candidate json> <result file>: writes the candidate with its `subs` and `blockers` (run in a subshell).
+read_candidate() {
+  local c="$1" ref r n info subs nb bl
+  errf="$2.gh"  # ghs keeps gh's stderr here: one file per candidate, since they run side by side
   ref="$(jq -r .ref <<<"$c" | tr -d '\r')"; r="${ref%#*}"; n="${ref##*#}"
   info="$(ghs api "repos/$r/issues/$n" --jq '"\((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)) \(.issue_dependencies_summary.blocked_by // 0)"')" \
     || die "could not read $ref (its sub-issue and blocker counts)"
@@ -195,8 +199,28 @@ while IFS= read -r c; do
           | {all: map(.ref), chain: map(select(blocker_kind | blocks_kind | not) | .ref)}')" \
       || die "could not read the blockers of $ref"
   fi
-  facts+="$(jq -c --argjson b "$bl" --arg s "${subs:-0}" '. + {subs: ($s | tonumber), blockers: ($b.all - $b.chain)}' <<<"$c")"$'\n'
-done <<<"$cands"
+  jq -c --argjson b "$bl" --arg s "${subs:-0}" '. + {subs: ($s | tonumber), blockers: ($b.all - $b.chain)}' <<<"$c" >"$2" \
+    || die "could not read $ref (jq failed)"
+}
+reads=4  # candidates read at once
+fdir="$(mktemp -d)" || die "could not create a temporary folder"
+trap 'rm -rf "$lst" "$fdir"' EXIT
+mapfile -t cand <<<"$cands"
+for ((i = 0; i < ${#cand[@]}; i += reads)); do
+  pids=()
+  for ((k = i; k < i + reads && k < ${#cand[@]}; k++)); do
+    (read_candidate "${cand[k]}" "$fdir/$k") 2>"$fdir/$k.err" & pids+=("$!")
+  done
+  # Every read of the batch ends before the first failed one (in candidate order) stops the script with its message.
+  frc=0
+  for p in "${!pids[@]}"; do
+    rc=0; wait "${pids[p]}" || rc=$?
+    [ "$frc" -ne 0 ] || { cat "$fdir/$((i + p)).err" >&2; frc=$rc; }
+  done
+  [ "$frc" -eq 0 ] || exit "$frc"
+done
+facts=""
+for k in "${!cand[@]}"; do facts+="$(cat "$fdir/$k")"$'\n' || die "could not read the first pass's result of candidate $((k + 1))"; done
 
 # Drop split parents and blocked tickets, transitively, then cut. A blocker the shared rule says does not block (a
 # queue wait in a repo of the run: this clone's, plus OPTIVEM_REFINE_SCOPE, comma-separated; or a live check) is left

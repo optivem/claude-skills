@@ -280,6 +280,39 @@ if grep -q -- "--refs --kind refine" "$STUB_DIR/started.args"; then pass=$((pass
 touch "$STUB_DIR/started-fail"; run --started; rc_is 1 "started.sh failing is an error"; rm -f "$STUB_DIR/started-fail"
 unset OPTIVEM_STARTED_SH
 
+# The per-candidate reads run side by side, at most 4 at once (optivem/claude-skills#906): a gh stub that takes a while,
+# notes how many of its calls run at that moment and the order they end in; $STUB_DIR/fail-<N> makes ticket N's read fail.
+mkdir -p "$tmp/slow" "$STUB_DIR/active"
+cat > "$tmp/slow/gh" <<'SH'
+#!/usr/bin/env bash
+for a in "$@"; do case "$a" in repos/*/issues/*) n="${a#repos/*/*/issues/}"; n="${n%%/*}" ;; esac; done
+: > "$STUB_DIR/active/$$"
+set -- "$STUB_DIR"/active/*; echo "$#" >> "$STUB_DIR/at-once"
+if [ "$n" = 61 ]; then sleep 1.5; else sleep 0.5; fi
+echo "$n" >> "$STUB_DIR/ended"
+rm -f "$STUB_DIR/active/$$"
+[ ! -f "$STUB_DIR/fail-$n" ] || { echo "stub: failed" >&2; exit 1; }
+echo "0 0"
+SH
+chmod +x "$tmp/slow/gh"
+rm -f "$STUB_DIR"/issue-* "$STUB_DIR"/blockers-*
+: > "$STUB_DIR/board.jsonl"; exp=""
+for n in 61 62 63 64 65 66; do
+  echo "{\"number\":$n,\"title\":\"t$n\",\"priority\":\"P2\",\"created_at\":\"2026-01-0${n#6}T00:00:00Z\",\"ref\":\"o/r#$n\",\"workable\":true}" >> "$STUB_DIR/board.jsonl"
+  exp+="o/r#$n${tab}P2${tab}t$n\n"
+done
+fast_path="$PATH"; export PATH="$tmp/slow:$PATH"
+run; rc_is 0 "reads side by side"; want "the output keeps the candidates' order" "${exp%??}"
+most="$(sort -n "$STUB_DIR/at-once" | tail -1)"
+if [ "$most" -ge 2 ] && [ "$most" -le 4 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: reads overlap, at most 4 at once: got $most"; fi
+if [ "$(head -1 "$STUB_DIR/ended")" != 61 ] && [ "$(sort -u "$STUB_DIR/ended" | grep -c .)" -eq 6 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: a later read ends before the first one, and all 6 are read, got: $(tr '\n' ' ' < "$STUB_DIR/ended")"; fi
+for n in 62 66; do  # in the first batch, and in the last
+  touch "$STUB_DIR/fail-$n"; run; rc_is 1 "a failed read of #$n is an error"; want "a failed read of #$n prints no ticket" ""
+  if grep -q "could not read o/r#$n (its sub-issue and blocker counts)" "$tmp/err"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: the message names #$n, got: $(cat "$tmp/err")"; fi
+  rm -f "$STUB_DIR/fail-$n"
+done
+export PATH="$fast_path"
+
 : > "$STUB_DIR/board.jsonl"; run; rc_is 0 "empty backlog"; want "empty backlog prints nothing" ""
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
