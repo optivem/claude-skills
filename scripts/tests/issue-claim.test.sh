@@ -157,7 +157,13 @@ verify --run o/home#9; ok "exit 4, names the other run (got $rc: $err)" "$([ "$r
 case="verify: this run's own In run marker"; reset; run --run o/home#9
 jq -c '. + [{id: 900, user: {login: "me"}, body: "In run o/home#9", created_at: "2999-01-01T00:00:00Z"}]' "$STUB_DIR/comments" > "$tmp/c" && mv "$tmp/c" "$STUB_DIR/comments"
 verify --run o/home#9; ok "exit 0 (got $rc: $err)" "$rc"
-case="verify: never claimed"; reset; verify --run r1; ok "exit 4 (got $rc)" "$([ "$rc" = 4 ] && [[ "$err" == *"no live claim by run r1"* ]]; echo $?)"
+case="verify: never claimed"; reset; verify --run r1; ok "exit 4 (got $rc)" "$([ "$rc" = 4 ] && [[ "$err" == *"never claimed by this run"*"no live claim by run r1"* ]]; echo $?)"
+# optivem/claude-skills#887: a later-wave ticket whose lane starts after the first batch is claimed, then worked.
+case="verify: later-wave ticket, claim missed"; reset; verify --run o/home#9
+ok "exit 4, says never claimed by this run (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"never claimed by this run"* ]]; echo $?)"
+case="verify: later-wave ticket claimed as its lane starts"; run --run o/home#9
+ok "claimed (got $rc: $err)" "$rc"
+verify --run o/home#9; ok "worked, never skipped (got $rc: $err)" "$([ "$rc" = 0 ] && [ "$out" = "holds o/r#1 (run o/home#9)" ]; echo $?)"
 case="verify: another session's uncommitted diff names it"; reset; run --run r1
 git init -q "$tmp/clone" && git -C "$tmp/clone" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 echo "work on o/r#1" > "$tmp/clone/notes.md"; git -C "$tmp/clone" -c core.autocrlf=false add notes.md

@@ -115,7 +115,7 @@ verify() {
   [ -n "$run" ] || { echo "optivem: claim --verify needs --run <id> (or OPTIVEM_RUN_ID)" >&2; exit 2; }
   login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
   first="$(live_claims t | head -n1)" || exit 1
-  [ -n "$first" ] || taken "no live claim by run $run (never claimed, or handed back)"
+  [ -n "$first" ] || taken "never claimed by this run, or handed back: no live claim by run $run"
   read -r cid ct cl cr <<<"$first"
   [ "$cr" = "$run" ] || taken "claimed by $cl (run $cr) at $ct"
   j="$(ghs api "repos/$repo/issues/$num" --jq '[.assignees[].login]')" || die "could not read $repo#$num"
