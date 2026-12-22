@@ -53,6 +53,14 @@ STUB_LATEST=2.1.0 run
 check "sonar-caller: a new key warns stale" 'grep -q "^warn sonar-caller a/b: the caller is stale (missing=\[\] unwatched=\[\] unlisted=\[\"o_new\"\];.*fix: /optivem:setup sonar-caller rewrites it" <<<"$out"'
 rm -rf "$repo/.github" "$repo/sonar-project.properties" "$repo/.claude/optivem.json"
 
+# Actions turned off (optivem/claude-skills#890): one info line, no caller checked; unreadable is a warn and they are.
+mkdir -p "$repo/.github/workflows"; printf 'name: Build\non: push\n' > "$repo/.github/workflows/ci.yml"
+STUB_USER=1 STUB_ACTIONS=false STUB_LATEST=2.1.0 run
+check "Actions off: the FYI line, no pipeline-bug or sonar-caller line" 'grep -qx "info a/b actions-disabled: pipelines not checked" <<<"$out" && ! grep -qE "^(ok|warn) (pipeline-bug|sonar-caller) " <<<"$out"'
+STUB_USER=1 STUB_NOPERM=1 STUB_LATEST=2.1.0 run
+check "permission unreadable: a warn, and the caller is still checked" 'grep -q "^warn actions a/b: could not read actions/permissions" <<<"$out" && grep -q "^warn pipeline-bug a/b: no " <<<"$out" && ! grep -q "actions-disabled" <<<"$out"'
+rm -rf "$repo/.github"
+
 # Gate commands (optivem/claude-skills#516): a script or tool the gate source names that is gone is a warn line.
 printf 'Gate: `bash scripts/tests/run.sh --changed` and `make test`.\n' > "$repo/CLAUDE.md"
 run

@@ -402,8 +402,11 @@ if $drift_mode; then
       echo "drift label-rename $name: the 'parked' label should be 'deferred' (gh label edit parked --name deferred -R $slug; its tickets keep it)"
     fi
     pb="$(bash "$here/pipeline-bug-workflow.sh" --check "$top" 2>/dev/null)"
-    case "$pb" in stale\ *) echo "drift pipeline-bug $name: the pipeline-bug caller is stale (${pb#stale })" ;; esac
     sc="$(bash "$here/sonar-findings-workflow.sh" --check "$top" 2>/dev/null)"
+    # A repo with Actions turned off has no caller to repair (optivem/claude-skills#890): asked only when a line would show.
+    if [ -n "$slug" ] && [[ "$pb $sc" == *stale* || "$sc" == missing ]] \
+      && [ "$(bash "$here/pipeline-runs.sh" "$slug" --enabled 2>/dev/null)" = false ]; then pb=off sc=off; fi
+    case "$pb" in stale\ *) echo "drift pipeline-bug $name: the pipeline-bug caller is stale (${pb#stale })" ;; esac
     case "$sc" in
       missing) echo "drift sonar-caller $name: sonar.enabled is on but .github/workflows/sonar-findings.yml is missing" ;;
       stale\ *) echo "drift sonar-caller $name: the sonar-findings caller is stale (${sc#stale })" ;;
@@ -652,10 +655,22 @@ check_repo() { # <dir> <state file>
     [ -f "$top/.github/workflows/$old" ] && warn "workflow $name: .github/workflows/$old runs /optivem:implement on GitHub Actions, billed to ANTHROPIC_API_KEY; implement runs only locally on the subscription; fix: /optivem:setup workflows deletes it"
   done
 
+  # Actions turned off on purpose (optivem/claude-skills#890): no caller can run, so neither is checked. An unreadable
+  # answer is a warn and both are checked as usual.
+  actions_on=true
+  if $gh_ok && [ -n "$slug" ]; then
+    if on="$(bash "$here/pipeline-runs.sh" "$slug" --enabled 2>&1)"; then
+      [ "$on" != false ] || { actions_on=false; info "$slug actions-disabled: pipelines not checked"; }
+    else
+      warn "actions $name: could not read actions/permissions ($(head -n1 <<<"$on")); the pipeline checks run as if Actions is on"
+    fi
+  fi
+
   # The pipeline-Bug caller (optivem/claude-skills#527): implement reads the Bugs it files and scans no pipeline,
   # so a repo without it, or with a watched workflow renamed, has red pipelines nobody hears about.
-  pb="$(bash "$here/pipeline-bug-workflow.sh" --check "$top" 2>/dev/null)"
+  pb=off; ! $actions_on || pb="$(bash "$here/pipeline-bug-workflow.sh" --check "$top" 2>/dev/null)"
   case "$pb" in
+    off) ;;
     ok) ok "pipeline-bug $name: the caller watches every pipeline workflow" ;;
     none) ok "pipeline-bug $name: no pipeline workflow to watch" ;;
     missing) warn "pipeline-bug $name: no .github/workflows/pipeline-bug.yml, so a red pipeline files no Bug and goes unwatched; fix: /optivem:setup pipeline-bug adds it" ;;
@@ -667,7 +682,7 @@ check_repo() { # <dir> <state file>
   # from CI, so a repo without it, or with a renamed scan workflow or a new project key, has findings nobody files.
   # sonar.enabled off: the caller check would only print `off`, so it is not spawned (optivem/claude-skills#349).
   cfg sonar sonar "$top"; sc=off
-  [[ "$sonar" != *'"enabled":true'* ]] || sc="$(bash "$here/sonar-findings-workflow.sh" --check "$top" 2>/dev/null)"
+  { ! $actions_on || [[ "$sonar" != *'"enabled":true'* ]]; } || sc="$(bash "$here/sonar-findings-workflow.sh" --check "$top" 2>/dev/null)"
   case "$sc" in
     off) ;;
     ok) ok "sonar-caller $name: the caller covers every scan workflow and project key" ;;

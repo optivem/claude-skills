@@ -18,6 +18,13 @@ path=""; jqf="."
 while [ $# -gt 0 ]; do case "$1" in api|--paginate) shift ;; -H) shift 2 ;; --jq) jqf="$2"; shift 2 ;; *) path="$1"; shift ;; esac; done
 echo "$path" >> "$STUB_DIR/calls.log"
 r="$(sed -nE 's#^repos/o/([^/]+)/.*#\1#p' <<<"$path")"
+# Is Actions on (optivem/claude-skills#890): off for o/noact, a 403 for o/noperm, else on.
+case "$path" in
+  repos/o/noact/actions/permissions) echo '{"enabled":false}'; exit 0 ;;
+  repos/o/noperm/actions/permissions) echo "HTTP 403: Must have admin rights" >&2; exit 1 ;;
+  repos/o/gone/actions/permissions|repos/o/broken/actions/permissions) ;;
+  */actions/permissions) echo '{"enabled":true}'; exit 0 ;;
+esac
 case "$path" in repos/o/broken/*) echo "HTTP 404: Not Found" >&2; exit 1 ;; esac
 case "$path" in repos/o/gone/actions/*) echo "HTTP 404: Not Found" >&2; exit 1 ;; esac
 # The workflows (pipeline-runs.sh): a reusable one and a disabled one are never read; o/off's watcher is disabled.
@@ -85,7 +92,7 @@ check "a passing watcher prints no monitor line" '! grep -q "^monitor" <<<"$out"
 : > "$tmp/calls.log"
 out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/a --repo o/broken --repo o/b 2>&1)"; rc=$?
 check "a repo that can't be read fails loudly, the others still list" '[ $rc -eq 1 ] && grep -q "could not list the open issues of o/broken: HTTP 404" <<<"$out" && grep -q "^o/a#3 " <<<"$out" && grep -q "^o/b#7 " <<<"$out"'
-check "no scan: only issue list, workflow list and last-run calls, no log download" '! grep -v "/issues?" "$tmp/calls.log" | grep -qvE "/actions/workflows(\?|/[0-9]+/runs\?)"'
+check "no scan: only issue list, workflow list and last-run calls, no log download" '! grep -v "/issues?" "$tmp/calls.log" | grep -qvE "/actions/(permissions$|workflows(\?|/[0-9]+/runs\?))"'
 
 # The watchers (optivem/claude-skills#618, #696), the page's rules: failed, disabled, stale and unreadable are reported.
 out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/red 2>&1)"; rc=$?
@@ -112,6 +119,15 @@ out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/clean --red --empty-note 2>
 check "--red --empty-note: an untracked red pipeline is something to fix" '[ $rc -eq 0 ] && grep -q "^red o/clean untracked commit-stage" <<<"$out" && ! grep -q "^nothing to fix" <<<"$out"'
 out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/runsbroken --red --empty-note 2>&1)"; rc=$?
 check "--red: an unreadable last run fails loudly, never green" '[ $rc -eq 1 ] && grep -q "o/runsbroken: could not read the last run of qa-stage" <<<"$out" && ! grep -q "nothing to fix" <<<"$out"'
+
+# Actions turned off on purpose (optivem/claude-skills#890): one info line, no runs read, nothing red; an unreadable
+# permission is never "off".
+: > "$tmp/calls.log"
+out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/noact --red 2>&1)"; rc=$?
+check "Actions off: the info line, no red or monitor line" '[ $rc -eq 0 ] && grep -qx "info o/noact actions-disabled: pipelines not checked" <<<"$out" && ! grep -qE "^(red|monitor) " <<<"$out"'
+check "Actions off: no workflow or run is read, the open Bugs still listed" '! grep -q "actions/workflows" "$tmp/calls.log" && grep -q "^o/noact#3 " <<<"$out"'
+out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/noperm --red --empty-note 2>&1)"; rc=$?
+check "permission unreadable: exit 1, a monitor unreadable line with the cause, never off" '[ $rc -eq 1 ] && grep -q "^monitor o/noperm unreadable could not read actions/permissions: HTTP 403" <<<"$out" && ! grep -q "actions-disabled" <<<"$out" && ! grep -q "nothing to fix" <<<"$out" && grep -q "^red o/noperm untracked QA Stage" <<<"$out"'
 
 # implement --pipelines --repo <name> (optivem/claude-skills#695): the Bugs oldest first, or one "nothing to fix" line.
 out="$(bash "$src/scripts/pipeline-bugs.sh" --repo o/r --empty-note 2>&1)"; rc=$?

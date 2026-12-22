@@ -82,7 +82,15 @@ labels_of() { # <owner/repo> <work prefix>: its label names, lowercase, as a JSO
 }
 
 collect() { # <owner/repo> <clone dir> <work prefix> [<runs file>]
-  local repo="$1" path="$2" tag="$3" runs="${4:-}" errs=() labels check sonar
+  local repo="$1" path="$2" tag="$3" runs="${4:-}" errs=() labels check sonar off=false on
+  # The gate skips the watcher checks of a repo with Actions turned off (optivem/claude-skills#890); labels still count.
+  if [ "$mode" = gate ]; then
+    if on="$(bash "$here/pipeline-runs.sh" "$repo" --enabled ${calls:+--calls "$calls"} 2>"$tag.en")"; then
+      [ "$on" != false ] || { off=true; : >"$tag.off"; runs="$tag.none"; echo '{"runs":[],"errors":[]}' >"$runs"; }
+    else
+      errs+=("could not read actions/permissions: $(head -n1 "$tag.en")")
+    fi
+  fi
   if [ -z "$runs" ]; then
     runs="$tag.pr"; bash "$here/pipeline-runs.sh" "$repo" "$path" ${calls:+--calls "$calls"} >"$runs" 2>/dev/null
   fi
@@ -92,6 +100,7 @@ collect() { # <owner/repo> <clone dir> <work prefix> [<runs file>]
   labels="$(labels_of "$repo" "$tag")" || { errs+=("could not list the labels"); labels=null; }
   check="$(bash "$here/pipeline-bug-workflow.sh" --check "$path" 2>/dev/null | tr -d '\r' | head -n1)"
   sonar="$(bash "$here/config.sh" --get sonar.enabled "$path" 2>/dev/null | tr -d '\r')" || errs+=("could not read the settings")
+  ! $off || { check=none; sonar=false; }
   # The runs grow with the repo: a file, never an argument (Windows' ~32k command-line limit, optivem/claude-skills#830).
   jq -n -c --arg repo "$repo" --slurpfile prf "$runs" --argjson labels "$labels" --arg check "$check" --arg sonar "$sonar" \
     --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
@@ -135,6 +144,7 @@ wait
 need=()
 for i in "${!repos[@]}"; do
   r="${repos[$i]}"
+  [ ! -f "$work/$i.off" ] || echo "info $r actions-disabled: pipelines not checked"
   if ! lines="$(jq -r --arg now "$now" "$rules"'
       (config_problems | if length > 0 then "setup \(join("; "))" else empty end),
       (.repo as $r | .watchers[] | watcher_problem($now) as $p | select($p != null) | "watcher \(watcher_text($p)); fix: \(watcher_fix($p; $r))"),

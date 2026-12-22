@@ -13,6 +13,7 @@ The start-up already ran `pipeline-bugs.sh --scope-default --red -C <clone>...` 
 - `monitor <owner/repo> failed|unreadable ...` (optivem/claude-skills#618): the caller itself is broken, so an empty list there proves nothing.
 - `missing <owner/repo> no clone at <path>`: a scope.json repo with no clone (read by name on main): never counted as green.
 - Exit 1: a repo could not be read: never counted as green.
+- `info <owner/repo> actions-disabled: pipelines not checked` (optivem/claude-skills#890): GitHub Actions is off for that repo. Not red: it never stops the run; list it once under **FYI** (the setup gate prints the same line).
 
 A repo without the caller: step 0's `warn pipeline-bug` line says so, with `/optivem:setup` as the fix.
 

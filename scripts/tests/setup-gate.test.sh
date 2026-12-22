@@ -25,6 +25,7 @@ done
 r="$(sed -nE 's#^repos/o/([^/]+)/.*#\1#p' <<<"$path")"
 case "$path" in
   rate_limit) echo ""; exit 0 ;;
+  repos/o/*/actions/permissions) cat "$STUB/$r.permissions.json" 2>/dev/null || echo '{"enabled":true}'; exit 0 ;;
   repos/o/*/issues*) [ -n "$filter" ] || echo '[]'; exit 0 ;;
   repos/o/*/labels*\&page=2) f="$STUB/$r.labels.2.json" ;;
   repos/o/*/labels*) f="$STUB/$r.labels.json" ;;
@@ -65,6 +66,9 @@ mk silent; run silent.run.2 success "$old"
 mk disabled; echo "{\"workflows\":[$(wf 1 CI ci.yml),$(wf 2 pipeline-bug pipeline-bug.yml disabled_manually)]}" >"$STUB/disabled.workflows.json"
 mk unread; rm "$STUB/unread.labels.json"
 mk red; run red.run.1 failure
+# Actions turned off (optivem/claude-skills#890): no watcher to set up; an unreadable permission is unread.
+mk noact; rm "$tmp/ws/noact/.github/workflows/pipeline-bug.yml"; echo '{"enabled":false}' >"$STUB/noact.permissions.json"
+mk noperm; echo '{"message":"HTTP 403"}' >"$STUB/noperm.permissions.json"
 # More than 100 labels: the needed ones are on page 2, so the first page alone would call them missing.
 mk manylabels; mv "$STUB/manylabels.labels.json" "$STUB/manylabels.labels.2.json"; jq -nc '[range(100) | {name: "l\(.)"}]' >"$STUB/manylabels.labels.json"
 
@@ -102,6 +106,10 @@ if [ -z "${OPTIVEM_SETUP_GATE_SH:-}" ]; then
   ! grep -q 'optivem:setup' "$tmp/gate.disabled" "$tmp/gate.failed" "$tmp/gate.silent"; ok $? "a broken watcher names no /optivem:setup"
   has "$tmp/gate.unread" 'unread o/unread could not list the labels'
   ! grep -q '^fix:' "$tmp/gate.unread"; ok $? "a failed read names no setup fix"
+  bash "$gate_sh" --now "$now" "$tmp/ws/noact" >"$tmp/gate.noact" 2>&1; ok $? "Actions off: the gate passes ($(cat "$tmp/gate.noact"))"
+  has "$tmp/gate.noact" 'info o/noact actions-disabled: pipelines not checked'
+  bash "$gate_sh" --now "$now" "$tmp/ws/noperm" >"$tmp/gate.noperm" 2>&1; [ $? -eq 3 ]; ok $? "permission unreadable: exit 3"
+  has "$tmp/gate.noperm" 'unread o/noperm could not read actions/permissions'
   # Several repos need setup: one /optivem:setup for all.
   has "$tmp/gate.several" 'setup o/stale'; has "$tmp/gate.several" 'setup o/nolabels'
   [ "$(grep '^fix:' "$tmp/gate.several")" = 'fix: /optivem:setup' ]; ok $? "several repos: plain /optivem:setup"

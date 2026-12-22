@@ -4,6 +4,10 @@
 # status and the page can't disagree (optivem/claude-skills#791).
 #
 # Usage: pipeline-runs.sh <owner/repo> [<clone dir>] [--calls <file>]
+#        pipeline-runs.sh <owner/repo> --enabled [--calls <file>]
+#   --enabled      only say whether Actions is on for the repo (repos/<repo>/actions/permissions, needs admin): prints
+#                  true or false; exit 3 with the cause on stderr when it can't be read, never read as off
+#                  (optivem/claude-skills#890)
 #   <clone dir>    the repo's clone: its default branch (origin/HEAD, else main) and its workflow files, whose triggers
 #                  say which workflows run on tag pushes. Without it: main, and every workflow is read on main.
 #   --calls <file> append one line per GitHub call (time, ok|fail, path), as dashboard.sh's calls.log
@@ -21,12 +25,13 @@ set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 gh_time_limit
 
-usage() { sed -n '6,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-repo="" path="" calls=""
+repo="" path="" calls="" enabled=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --calls) [ $# -ge 2 ] || usage; calls="$2"; shift 2 ;;
+    --enabled) enabled=true; shift ;;
     -h|--help) usage ;;
     -*) usage ;;
     *) if [ -z "$repo" ]; then repo="$1"; elif [ -z "$path" ]; then path="$1"; else usage; fi; shift ;;
@@ -43,6 +48,12 @@ api() { # <path>: one GitHub call (never --paginate), logged to --calls; the bod
   [ "$rc" -eq 0 ] || { tr -d '\r' <"$ef" | head -n1 >&2; rm -f "$ef"; return 1; }
   rm -f "$ef"; printf '%s' "$body"
 }
+if $enabled; then
+  body="$(api "repos/$repo/actions/permissions")" || exit 3
+  v="$(jq -r '.enabled' <<<"$body" 2>/dev/null | tr -d '\r')"
+  case "$v" in true|false) echo "$v"; exit 0 ;; esac
+  echo "actions/permissions of $repo answered neither true nor false" >&2; exit 3
+fi
 # trigger_of <workflow file>: called (its only triggers are workflow_call, perhaps with workflow_dispatch: its result is
 # part of its caller's run, and its own runs are old manual ones, optivem/claude-skills#792), tag (runs on tag pushes),
 # plain, or unparsed (no top-level `on:`).

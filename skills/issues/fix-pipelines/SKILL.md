@@ -25,6 +25,7 @@ No flag or `--scope`: `bash "$S/pipeline-bugs.sh" --scope-default -C <current cl
 - `coverage checked <K> of <M> scope.json repos; not checked: <repos>` (a `--repo` run, optivem/claude-skills#826): always shown, also under `nothing to fix`, so a narrowed check never reads as green for the repos it left out.
 - `nothing to fix: ...`: print that line (with any `monitor` or `coverage` line) as the whole report and stop.
 - Exit 1: a repo could not be read: under **Needs your attention**, never counted as green; go on with the others.
+- `info <owner/repo> actions-disabled: pipelines not checked` (optivem/claude-skills#890): GitHub Actions is off for that repo: nothing to fix there; show it once under **FYI**, also under `nothing to fix`.
 
 **Show the list first** (optivem/claude-skills#794): before step 2, show the user every red pipeline as one table, in the order step 3 will fix them (open Bugs oldest first, then the untracked ones as they will be filed): repo, workflow, Bug ref (or *untracked*), run link. Under it, any `monitor` line and any repo that could not be read. Then go on without waiting.
 

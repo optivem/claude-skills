@@ -86,6 +86,7 @@ case "$*" in
   *repos/a/b/compare/main...work/y*) echo 3 ;;
   *repos/a/b/compare/*) exit 1 ;;
   "api -i user"*) [ -n "${STUB_USER:-}" ] ;;
+  *repos/a/b/actions/permissions*) [ -n "${STUB_NOPERM:-}" ] && exit 1; echo "{\"enabled\":${STUB_ACTIONS:-true}}" ;;
   *repos/a/b/labels/discussion*) [ -n "${STUB_OLD_DEC:-}" ] ;;
   *repos/a/b/labels/decision*) [ -z "${STUB_OLD_DEC:-}" ] ;;
   *repos/a/b/labels*) [ -n "${STUB_NO_STATUS_LABELS:-}" ] || printf '%s\n' "status: backlog" "status: ready" "status: in-progress" ;;

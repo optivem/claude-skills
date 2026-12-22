@@ -25,6 +25,9 @@
 #                     `red <owner/repo> untracked <workflow name>\t<run url>`. With --empty-note, an untracked red
 #                     pipeline means there is something to fix.
 #   (none)            the current directory's repo
+# A repo with GitHub Actions turned off (optivem/claude-skills#890) gets `info <owner/repo> actions-disabled: pipelines
+# not checked`: no run is read, no `red` or `monitor` line. An unreadable actions/permissions is a `monitor ... unreadable`
+# line and exit 1, never read as off.
 # Prints one line per Bug: `<owner/repo>#<N> <title>`; a repo without any prints nothing.
 # The watchers (optivem/claude-skills#618, #696), with the page's rules: a watcher (pipeline-bug, sonar-findings) that is
 # disabled, whose last run failed, or whose last run is over 7 days old may have filed nothing, so an empty list would
@@ -37,7 +40,7 @@
 # stderr or `monitor ... unreadable` line names it and the cause), 2 bad arguments.
 set -uo pipefail
 
-usage() { sed -n '8,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 slug_of() { # <dir>: owner/repo of its github origin
   git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##'
@@ -93,11 +96,22 @@ for m in "${nomiss[@]+"${nomiss[@]}"}"; do echo "$m"; rc=1; done
 # optivem/claude-skills#791): a red pipeline here is a red pipeline on the page, tag-push pipelines included. All repos at once.
 work="$(mktemp -d)"; trap 'rm -rf "$work" "$errf"' EXIT
 for i in "${!repos[@]}"; do
-  { p="${paths[$i]}"; bash "$here/pipeline-runs.sh" "${repos[$i]}" ${p:+"$p"} >"$work/pr.$i" 2>/dev/null; echo $? >"$work/rc.$i"; } &
+  {
+    if on="$(bash "$here/pipeline-runs.sh" "${repos[$i]}" --enabled 2>"$work/en.$i")" && [ "$on" = false ]; then
+      : >"$work/off.$i"
+    else
+      p="${paths[$i]}"; bash "$here/pipeline-runs.sh" "${repos[$i]}" ${p:+"$p"} >"$work/pr.$i" 2>/dev/null; echo $? >"$work/rc.$i"
+    fi
+  } &
 done
 wait
 for i in "${!repos[@]}"; do
   r="${repos[$i]}"
+  if [ -s "$work/en.$i" ]; then
+    echo "monitor $r unreadable could not read actions/permissions: $(head -n1 "$work/en.$i")"; rc=1
+  fi
+  if [ -f "$work/off.$i" ]; then echo "info $r actions-disabled: pipelines not checked"; runs=""
+  else
   pr="$(cat "$work/pr.$i")"; prc="$(cat "$work/rc.$i")"
   if [ "$prc" -ne 0 ] && [ "$prc" -ne 3 ] || ! runs="$(jq -c '.runs' <<<"$pr" 2>/dev/null)" || [ -z "$runs" ] || [ "$runs" = null ]; then
     echo "monitor $r unreadable could not read the pipeline runs (pipeline-runs.sh exit $prc)"; rc=1; runs=""
@@ -112,6 +126,7 @@ for i in "${!repos[@]}"; do
                 elif .state == "fail" then "failed \(.conclusion) \(.url)"
                 elif (.at != null and ((now - (.at | fromdateiso8601)) > 168 * 3600)) then "failed stale \(.url)"
                 else empty end)' <<<"$pr" | tr -d '\r' | sed "s#^#monitor $r #"
+  fi
   fi
 
   lrc=0
