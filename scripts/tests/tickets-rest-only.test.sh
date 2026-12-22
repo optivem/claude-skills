@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The plugin's `gh optivem tickets` calls work where GraphQL is blocked, as in a cloud session (optivem/claude-skills#898):
+# The plugin's `gh optivem tickets` calls work where GraphQL is blocked, as in a cloud session (optivem/claude-skills#898, #899):
 # `gh repo view` and `gh api graphql` fail in the gh stub, and `optivem tickets` refuses a call that leaves it to find the
 # repo itself, so the repo always comes from the clone's origin remote or from a full owner/repo#N. No network.
 # Run: bash scripts/tests/tickets-rest-only.test.sh
@@ -42,7 +42,7 @@ g="$scripts/gh-optivem.sh"; c="$tmp/c"; git init -q "$c"; git -C "$c" remote add
 for url in https://github.com/o/r.git https://github.com/o/r https://x-access-token@github.com/o/r.git git@github.com:o/r.git ssh://git@github.com/o/r.git; do
   git -C "$c" remote set-url origin "$url"; works "list, origin $url" bash "$g" tickets -C "$c" list ready
 done
-for a in 'list intake --json' 'epics --json' 'epics o/r' 'status 7' 'status o/r#7' 'move #7 inProgress' 'move o/r#7 done'; do
+for a in 'list intake --json' 'epics --json' 'epics o/r' 'status 7' 'status o/r#7' 'move #7 inProgress' 'move o/r#7 done' 'link 7 --blocked-by o/r#8' 'link o/r#7 --parent o/r#8' 'unlink 7 --blocked-by 8' 'links 7 --json' 'links o/r#7 o/r#8'; do
   # shellcheck disable=SC2086 # one word per argument
   works "$a" bash "$g" tickets -C "$c" $a
 done

@@ -155,7 +155,7 @@ has "retrospective: nothing recurring is one line" "Retrospective: nothing recur
 # optivem/claude-skills#572: every Needs-your-attention item lands on a ticket unblock reads; setup's unanswered confirm too.
 has "hand-back: nothing only in chat" "**Nothing only in chat** (optivem/claude-skills#572)" "$impl/end-of-run.md"
 has "hand-back: a user action becomes a human ticket" "one \`human\` ticket each" "$impl/end-of-run.md"
-has "hand-back: a gating human ticket is linked blocked-by" 'bash "$S/link.sh" blocked-by <gated ref> <human ref>' "$impl/end-of-run.md"
+has "hand-back: a gating human ticket is linked blocked-by" 'bash "$S/gh-optivem.sh" tickets link <gated ref> --blocked-by <human ref>' "$impl/end-of-run.md"
 has "setup: an unanswered confirm becomes a human ticket" "**An unanswered confirm** (optivem/claude-skills#572)" "$src/skills/maintenance/setup/SKILL.md"
 has "unblock walks the human tickets" "--label human" "$src/skills/issues/unblock/SKILL.md"
 

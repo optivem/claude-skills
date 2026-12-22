@@ -23,6 +23,13 @@ case "$*" in
   "optivem tickets status "*) t="${4/\#//issues/}"; exec "$0" api -H "X-GitHub-Api-Version: 2026-03-10" "repos/$t" --jq '.status.name // ""' ;;
   "optivem tickets move "*) t="${4/\#//issues/}"; case "$5" in done) s=Done ;; ready) s=Todo ;; *) exit 1 ;; esac
     "$0" api -H "X-GitHub-Api-Version: 2026-03-10" -X PATCH "repos/$t" -f "status=$s" >/dev/null && echo "$4 $s"; exit ;;
+  "optivem tickets links "*" --json") t="${4/\#//issues/}"
+    if ! p="$("$0" api "repos/$t/parent" --jq . 2>&1)"; then
+      case "$p" in *"HTTP 404"*) p=null ;; *) echo "ERROR: read the parent of $4: $p" >&2; exit 1 ;; esac
+    fi
+    s="$("$0" api --paginate "repos/$t/sub_issues?per_page=100" --jq . 2>/dev/null)" || s='[]'
+    jq -nc --argjson p "$p" --argjson s "$s" 'def l: {ref: "\(.repository_url | sub(".*/repos/"; ""))#\(.number)", state, state_reason, title};
+      {blocked_by: [], parent: ($p | if . then l else null end), sub_issues: [$s[] | l]}'; exit ;;
 esac
 case "$*" in
   *"repos/o/r/issues/20/dependencies/blocking --jq "*) jq -r "$f" "$STUB_DIR/blocking.json" ;;

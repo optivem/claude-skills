@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The plugin's one door to gh-optivem (`gh optivem`): the minimum version it needs, the sync of one clone, the command
-# that commits in one, and the tickets' statuses.
+# that commits in one, and the tickets' statuses and links.
 #
 # Usage: gh-optivem.sh check
 #          Prints `gh-optivem <version> (<minimum> or newer is needed)`, exit 0; exit 1 with the fix (the install or upgrade
@@ -25,12 +25,15 @@
 #          no workspace works too, from any directory. Exit 1 when gh-optivem is needed and `check` fails, on a
 #          detached HEAD (also a stopped rebase; the commit would be lost at the next checkout), or for a linked
 #          worktree, which `--repo` does not take.
-#        gh-optivem.sh tickets [-C <clone>] [-R <owner/repo>] list|status|move|epics <arguments>
+#        gh-optivem.sh tickets [-C <clone>] [-R <owner/repo>] <command> <arguments>
 #          `gh optivem tickets` (its `--help` documents each command, the output and the --json fields) for the clone's repo
 #          (default: the current directory's; -R overrides it). In short: `list <status|intake> [--json]` (in work order),
 #          `status <issue>` (empty line: none set), `move <issue> <status>`, `epics [<owner/repo>...] [--json]`; a status is
 #          backlog, ready (= Todo), inProgress, inReview or done. `list` and `epics` leave out the tickets with a label of
-#          the clone's `ignoreLabels` setting (optivem/claude-skills#846). `check` runs first: an older gh-optivem answers a
+#          the clone's `ignoreLabels` setting (optivem/claude-skills#846). Links, also across repos: `link` or `unlink`
+#          `<issue> --blocked-by <issue>` (or `--parent <issue>`; one that is there, or gone, already: nothing to do, exit 0)
+#          and `links <issue>... [--json]` (blockers, parent, sub-issues; one issue costs 4 REST calls: for the blockers of
+#          many issues `issue.sh blockers`). `check` runs first: an older gh-optivem answers a
 #          command it does not know with its help and exit 0. What can't be read is never an empty list: exit 1 with the
 #          reason, 5 when the repo isn't attached to this (cloud) session, 124 when the command took longer than
 #          OPTIVEM_GH_TIMEOUT seconds (default 60, 0: no limit; optivem/claude-skills#861).
@@ -42,7 +45,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MIN_VERSION=1.15.2
 . "$here/lib.sh"
 
-usage() { sed -n '5,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 check() {
   local out ver
@@ -142,7 +145,7 @@ tickets() {
     esac
   done
   verb="${1:-}"
-  case "$verb" in list|status|move|epics) ;; *) usage ;; esac
+  case "$verb" in list|status|move|epics|link|unlink|links) ;; *) usage ;; esac
   shift
   for a in "$@"; do
     case "$a" in --json) json=true ;; -*) ;; *) words=$((words + 1)) ;; esac
@@ -165,6 +168,7 @@ tickets() {
   fi
   tr -d '\r' <"$e" >&2   # why it failed, or a warning (no epic order)
   if [ "$rc" -ne 0 ]; then
+    [ "$rc" -ne 5 ] || return 5
     if grep -q "$unattached" "$e"; then
       echo "optivem: the repository isn't attached to this session; attach it to the session (add_repo) and retry" >&2; return 5
     fi

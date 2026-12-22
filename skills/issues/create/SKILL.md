@@ -32,7 +32,7 @@ For a list or a transcript (a meeting, a voice note, a conversation), run the ph
 2. **Route** each item per Phase 1 (target repo = the repo whose code changes, unless the user's `CLAUDE.md` routes the kind of item elsewhere). Resolve repos with `bash "$S/workspace.sh"` (`<owner/repo> <path>` per line).
 3. **Duplicates** per repo (Phase 1 step 2). A hit becomes a "comment on #N instead" row in the same table, not a separate question.
 4. **One table** (title, repo, type, priority, labels, one-line summary; parent or blocked-by where set) and only the **ticket-shaping questions** underneath (Phase 2), each with a recommendation. No approval to create: once those are answered (none: straight away), create; every other open question goes into its ticket's body.
-5. **Create in dependency order** (parents and blockers first, otherwise stable), so references and links use real numbers. Parent/sub-issue and blocked-by links between issues of the batch go through `link.sh` (Phase 4). Phase 4 board steps run per issue; look up board ids once per board per run.
+5. **Create in dependency order** (parents and blockers first, otherwise stable), so references and links use real numbers. Parent/sub-issue and blocked-by links between issues of the batch go through `gh-optivem.sh tickets link` (Phase 4). Phase 4 board steps run per issue; look up board ids once per board per run.
 
 **Called from another skill** (`--defer-questions`, or the prompt says it is called from `/optivem:implement` or `/optivem:refine`): do steps 1-4 but do not ask. Return the table and open questions to the caller, which asks them in its question sitting (refine) or writes them onto the tickets (implement, which asks nothing). Create (step 5) once the caller passes the answers. A failure is filed the same way (see Failures) and its ref returned instead of asking.
 
@@ -134,7 +134,7 @@ A new issue's status is GitHub's native issue status, set to Backlog over REST (
    A failure is loud: pass the script's message on; never fall back to another status.
 
    **Straight to Ready** (optivem/claude-skills#739): when the session is interactive (the user is present) and the new ticket has a testable `## Done when` and no unticked open question, run refine's per-ticket pre-flight for it (already-done check, `Touches:` line, size gate; [refine/SKILL.md](../refine/SKILL.md) **Pre-flight**) and, when it passes, move it to Ready instead (`bash "$S/gh-optivem.sh" tickets -C <target clone dir> move <owner/repo>#<N> ready`, placed by priority as refine's apply step does). A ticket that fails the pre-flight (already done, big and so to be split, no Done when) stays in Backlog. `--defer-questions` (called from another skill) and `--unattended` keep filing to Backlog, unless the caller says the ticket is refined.
-2. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
+2. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/gh-optivem.sh" tickets link <owner/repo>#<N> --blocked-by <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `--parent <owner/parent-repo>#<P>` instead of `--blocked-by`.
 
 **Step timings** ([shared-rules.md](../shared-rules.md) → **Step timings**, optivem/claude-skills#644): time each phase with `run-log.sh` (`<scratchpad>/create-run-log.tsv`); the `run-log.sh ... summary` timing line ends the **FYI**.
 

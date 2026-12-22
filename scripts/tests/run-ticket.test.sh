@@ -207,6 +207,7 @@ while [ $# -gt 0 ]; do case "$1" in -C) shift 2 ;; *) break ;; esac; done
 case "$1" in
   status) if [ "$2" = o/r#15 ]; then echo Todo; else echo "In progress"; fi ;;
   move) echo "$2 $3" >> "$STUB_DIR/moves"; echo "$2 $3" ;;
+  link) echo "$*" >> "$STUB_DIR/links"; [ "$2" != o/r#846 ] || { echo "HTTP 422: link refused" >&2; exit 1; } ;;
   *) exit 1 ;;
 esac
 SH
@@ -370,18 +371,13 @@ printf '{"state":"open","body":"Builds on o/r#11","assignees":[]}' > "$STUB_DIR/
 printf '{"state":"open","body":"unrelated","assignees":[]}' > "$STUB_DIR/issue-844.json"
 printf '{"state":"open","body":"Follows #11 in the same files","assignees":[]}' > "$STUB_DIR/issue-846.json"
 touch "$STUB_DIR/fail-847"
-cat > "$tmp/bin/link.sh" <<'SH'
-#!/usr/bin/env bash
-while [ $# -gt 0 ]; do case "$1" in -C) shift 2 ;; *) break ;; esac; done
-echo "$*" >> "$STUB_DIR/links"
-[ "$2" != o/r#846 ] || { echo "HTTP 422: link refused" >&2; exit 1; }
-SH
-chmod +x "$tmp/bin/link.sh"; export OPTIVEM_LINK_SH="$tmp/bin/link.sh"; rm -f "$STUB_DIR/links"
+rm -f "$STUB_DIR/links"
 run dead --repo o/hq --apply
 ok "exit 1: a follow-up could not be linked or read (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
 ok "a failed read of a follow-up is an attention line with the error, not a skip (got: $out)" "$(grep -q '^attention o/r#847 could not be read.*HTTP 500' <<<"$out"; echo $?)"
-ok "a failed link keeps link.sh's error in the attention line" "$(grep -q '^attention o/r#846 names o/r#11.*HTTP 422: link refused' <<<"$out"; echo $?)"
+ok "a failed link keeps its error in the attention line" "$(grep -q '^attention o/r#846 names o/r#11.*HTTP 422: link refused' <<<"$out"; echo $?)"
 ok "the follow-up naming the returned ticket is linked (got: $out)" "$(has 'linked o/r#843 blocked-by o/r#11')"
+ok "linked as blocked by the returned ticket" "$(grep -qx 'link o/r#843 --blocked-by o/r#11' "$STUB_DIR/links"; echo $?)"
 ok "a failed link goes to attention" "$(grep -q '^attention o/r#846 names o/r#11' <<<"$out"; echo $?)"
 ok "the unrelated one is not touched" "$(! grep -q '844' "$STUB_DIR/links" && ! grep -q '844' <<<"$out"; echo $?)"
 ok "the run note names the follow-ups" "$(called 'Follow-ups linked: o/r#843 (blocked by o/r#11), o/r#846 (needs your attention')"

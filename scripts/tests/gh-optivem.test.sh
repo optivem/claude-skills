@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/gh-optivem.sh (optivem/claude-skills#896): the minimum version check, and the sync of one clone
 # (syncCommand or gh optivem sync, the push hold, one line, the command's own exit code), and the commit command
-# (optivem/claude-skills#897), and the tickets' statuses (optivem/claude-skills#898). gh is a stub, no network.
+# (optivem/claude-skills#897), and the tickets' statuses and links (optivem/claude-skills#898, #899). gh is a stub, no network.
 # Run: bash scripts/tests/gh-optivem.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -119,6 +119,16 @@ run tickets -C "$tmp/home" list ready; check "tickets list outside a clone: exit
 run tickets -C / epics o/a o/b --json; check "tickets epics: the repos named" '[ "$rc" -eq 0 ] && [ "$(last)" = "tickets epics o/a o/b --json" ]'
 t0="$(date +%s)"; STUB_TICKETS_SLEEP=30 OPTIVEM_GH_TIMEOUT=2 run tickets -C "$tmp/t" list inProgress --json; took=$(( $(date +%s) - t0 ))
 check "tickets: a stalled call is exit 124 at the limit, naming the repo and the call (${took}s; optivem/claude-skills#861)" '[ "$rc" -eq 124 ] && [ -z "$out" ] && [ "$took" -lt 20 ] && [[ "$err" == *"gh timed out after 2s (o/r): gh optivem tickets list inProgress --json"* ]]'
+# links (optivem/claude-skills#899)
+STUB_TICKETS_OUT="o/r#5 is blocked by o/b#7" run tickets -C "$tmp/t" link 5 --blocked-by o/b#7
+check "tickets link: across repos, a bare number is the clone's repo" '[ "$rc" -eq 0 ] && [ "$out" = "o/r#5 is blocked by o/b#7" ] && [ "$(last)" = "tickets link 5 --blocked-by o/b#7 --repo o/r" ]'
+run tickets unlink o/r#6 --parent o/r#5; check "tickets unlink: full refs need no clone" '[ "$rc" -eq 0 ] && [ "$(last)" = "tickets unlink o/r#6 --parent o/r#5" ]'
+STUB_TICKETS_OUT='{"ref":"o/r#5","blocked_by":[],"parent":null,"sub_issues":[]}' run tickets links o/r#5 --json
+check "tickets links: the JSON as it is" '[ "$rc" -eq 0 ] && [ "$(jq -r .ref <<<"$out" | tr -d "\r")" = o/r#5 ]'
+STUB_TICKETS_RC=1 STUB_TICKETS_ERR="ERROR: read the blockers of o/r#5: HTTP 500" run tickets links o/r#5
+check "tickets links: unreadable is exit 1 with the reason, never no blockers" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"HTTP 500"* ]]'
+STUB_TICKETS_RC=5 STUB_TICKETS_ERR="ERROR: o/b isn't attached to this session; attach it to the session (add_repo) and retry" run tickets link o/r#5 --blocked-by o/b#7
+check "tickets link: a repo not attached to the cloud session is exit 5, naming it" '[ "$rc" -eq 5 ] && [[ "$err" == *"o/b isn'"'"'t attached"* ]]'
 run tickets acceptance pass; check "tickets: another command is exit 2, not run" '[ "$rc" -eq 2 ] && [[ "$(last)" != *acceptance* ]]'
 run tickets; check "tickets with no command: exit 2" '[ "$rc" -eq 2 ]'
 

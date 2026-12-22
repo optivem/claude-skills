@@ -99,11 +99,11 @@ if [ "$st" != Done ]; then
 fi
 
 # A parent follows its children (optivem/claude-skills#708): the last sub-issue closed closes its parent.
-par="$(bash "$here/link.sh" parent "$repo#$num")" \
+par="$(bash "$here/gh-optivem.sh" tickets links "$repo#$num" --json | jqr '.parent // empty | "\(.ref) \(.state)"')" \
   || die "closed $repo#$num, but could not read its parent (run close.sh again to retry)"
 read -r pref pstate <<<"$par"
 if [ -n "${pref:-}" ] && [ "$pstate" = open ]; then
-  subs="$(bash "$here/link.sh" sub-issues "$pref")" \
+  subs="$(bash "$here/gh-optivem.sh" tickets links "$pref" --json | jqr '.sub_issues[] | [.ref, .state, (.state_reason // "-"), .title] | @tsv')" \
     || die "closed $repo#$num, but could not read the sub-issues of its parent $pref (run close.sh again to retry)"
   if [ -n "$subs" ] && ! awk -F'\t' '$2 == "open" { found = 1 } END { exit !found }' <<<"$subs"; then
     pfile="$(mktemp)"; perr="$(mktemp)"; trap 'rm -f "$errf" "$pfile" "$perr"' EXIT

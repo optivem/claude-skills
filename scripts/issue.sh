@@ -39,6 +39,9 @@
 #        issue.sh label <ref> <label>...     add labels
 #        issue.sh unlabel <ref> <label>      remove a label (no error when it is not on the issue)
 #        issue.sh open-blockers <ref>        numbers of its open blockers (native links), one per line
+#        issue.sh blockers <ref>...          the blockers of many issues in ONE GraphQL call per 80 issues (optivem/claude-skills#393,
+#                                            #777), one line per link: <ref> TAB <blocker owner/repo#N> TAB <open|closed> TAB
+#                                            <state_reason or ->; no output when none has one; exit 1 when they can't be read
 #        issue.sh open-blocking <ref>        the open tickets it blocks (native links), one `<owner/repo>#N` per line:
 #                                            the tickets that can't start until it is done (optivem/claude-skills#894)
 #        issue.sh search <owner/repo> [--open] [--label <l>] [--full] <keywords>...
@@ -71,7 +74,7 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,71p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,74p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
@@ -306,6 +309,26 @@ case "$cmd" in
     else cat "$errf" >&2; die "could not unlabel $repo#$num"; fi ;;
   open-blockers) ref_parse "$1"
     ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --jq '.[] | select(.state=="open") | .number' ;;
+  blockers)
+    q=""; i=0
+    flush() {
+      [ "$i" -gt 0 ] || return 0
+      blocked_msg="the session blocks the GraphQL call that reads the blockers"
+      res="$(ghs api graphql -f query="query { $q }")" || die "could not read the blockers (one GraphQL call for $i issues failed)"
+      jqr '[.data | to_entries | sort_by(.key | ltrimstr("i") | tonumber)[] | .value.issue // empty][]
+        | . as $is | $is.blockedBy.nodes[]
+        | ["\($is.repository.nameWithOwner)#\($is.number)", "\(.repository.nameWithOwner)#\(.number)", (.state | ascii_downcase), ((.stateReason // "-") | ascii_downcase)] | @tsv' <<<"$res" \
+        || die "could not read the blockers (unexpected GraphQL response)"
+      q=""; i=0
+    }
+    for a in "$@"; do
+      ref_parse "$a"
+      [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "'$a' has an unusable repo name '$repo'"
+      q+="i$i: repository(owner: \"${repo%%/*}\", name: \"${repo#*/}\") { issue(number: $num) { number repository { nameWithOwner } blockedBy(first: 50) { nodes { number state stateReason repository { nameWithOwner } } } } } "
+      i=$((i + 1))
+      [ "$i" -lt 80 ] || flush
+    done
+    flush ;;
   open-blocking) ref_parse "$1"
     ghs api "repos/$repo/issues/$num/dependencies/blocking" --jq '.[] | select(.state=="open") | "\(.repository_url | split("/") | .[-2:] | join("/"))#\(.number)"' ;;
   search) if [ "$1" = --list ]; then shift; search_list "$@"; exit 0; fi

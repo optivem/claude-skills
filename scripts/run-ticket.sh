@@ -84,7 +84,6 @@ usage() { sed -n '3,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 . "$here/lib.sh"
 gh_time_limit
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"  # a stub in scripts/tests/run-ticket.test.sh
-link_sh="${OPTIVEM_LINK_SH:-$here/link.sh}"     # a stub in scripts/tests/run-ticket.test.sh
 
 dir=.
 if [ "${1:-}" = -C ]; then [ $# -ge 2 ] || usage; dir="$2"; shift 2; fi
@@ -558,7 +557,7 @@ case "$cmd" in
           for r in "${ret_refs[@]}"; do
             rr="${r%%#*}" rn="${r#*#}"
             if grep -qE "$rr#$rn([^0-9]|\$)" <<<"$fb" || { [ "$rr" = "$fr" ] && grep -qE "(^|[^0-9A-Za-z/_.-])#$rn([^0-9]|\$)" <<<"$fb"; }; then
-              if lo="$(bash "$link_sh" -C "$dir" blocked-by "$f" "$r" 2>&1)"; then
+              if lo="$(bash "$gho_sh" tickets -C "$dir" link "$f" --blocked-by "$r" 2>&1)"; then
                 echo "linked $f blocked-by $r"; link_list+="${link_list:+, }$f (blocked by $r)"
               else
                 why="$(tr -d '\r' <<<"$lo" | tail -n1)"

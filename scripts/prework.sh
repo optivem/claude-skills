@@ -93,7 +93,7 @@
 #    "stale_blockers":[{"blocker","line"}] (optivem/claude-skills#613: an open blocker a `## Decisions` line says the
 #    ticket no longer waits on: "no longer waits on / wait on / blocked by / depends on", "not blocked by", "doesn't
 #    wait on", "does not wait on" followed in the same clause by the blocker (`#M` for the ticket's own repo, or
-#    owner/repo#M, or its URL): remove the link with `link.sh unblock`, commenting that line),
+#    owner/repo#M, or its URL): remove the link with `gh-optivem.sh tickets unlink`, commenting that line),
 #    "unclear_blockers":[{"blocker","line"}] (a Decisions line that names an open blocker without saying so: ask, never
 #    remove); both [] for an outside account's ticket
 #    "autonomous":null|"handled by gh optivem orchestrate (ATDD repo): a story/bug" (optivem/claude-skills#839: the repo's `atdd`
