@@ -39,6 +39,8 @@
 #        issue.sh label <ref> <label>...     add labels
 #        issue.sh unlabel <ref> <label>      remove a label (no error when it is not on the issue)
 #        issue.sh open-blockers <ref>        numbers of its open blockers (native links), one per line
+#        issue.sh open-blocking <ref>        the open tickets it blocks (native links), one `<owner/repo>#N` per line:
+#                                            the tickets that can't start until it is done (optivem/claude-skills#894)
 #        issue.sh search <owner/repo> [--open] [--label <l>] [--full] <keywords>...
 #                                            issues matching: `#N state title` lines (--full: JSON {number,title,body,labels,outside},
 #                                            body null when outside)
@@ -263,6 +265,8 @@ case "$cmd" in
     else cat "$errf" >&2; die "could not unlabel $repo#$num"; fi ;;
   open-blockers) ref_parse "$1"
     ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --jq '.[] | select(.state=="open") | .number' ;;
+  open-blocking) ref_parse "$1"
+    ghs api "repos/$repo/issues/$num/dependencies/blocking" --jq '.[] | select(.state=="open") | "\(.repository_url | split("/") | .[-2:] | join("/"))#\(.number)"' ;;
   search) if [ "$1" = --list ]; then shift; search_list "$@"; exit 0; fi
     repo="$1"; shift; q="repo:$repo is:issue"; full=0
     while [ $# -gt 0 ]; do case "$1" in
