@@ -7,6 +7,8 @@
 # the clone (.claude-plugin/plugin.json, package.json or VERSION). The repo is <owner/repo> when given (a version of
 # another repo, e.g. `Not before: optivem/gh-optivem 1.7.0`, optivem/claude-skills#595; its version file is read
 # only when it is the clone's repo), else the clone's origin remote (-C, default: the current directory). REST only.
+# A release tag with a prefix (`meta-v1.0.233`) is compared by its version; a latest release whose tag has no readable
+# version fails, naming the tag, never `waiting` (optivem/claude-skills#908).
 # A date or date-time value (`Not before: 2026-12-17`, `2026-12-17 16:00 UTC`, `2026-12-17T16:00:00Z`; UTC when no zone
 # is written) is compared with the current time instead (optivem/claude-skills#851): `released <date> (now <now>)` once it
 # has passed, else `waiting until <date> (now <now>)`, exit 1; --wait sleeps until it passes. NOT_BEFORE_NOW (an epoch
@@ -24,7 +26,7 @@
 # exit 1 still waiting.
 #
 # Exit codes: 0 no marker or released, 1 waiting on the release, 2 bad arguments, 3 the release failed or will not
-# come (--wait), 5 the repo isn't attached to this session (cloud session): attach it.
+# come (--wait), 4 the latest release's tag has no readable version, 5 the repo isn't attached to this session (cloud session): attach it.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -122,9 +124,21 @@ gh_or_5() {
   printf '%s\n' "$out"
 }
 
+# The version a release tag carries, without a leading v or prefix (empty: none readable). A prefixed version needs
+# a dot, so a dated or numbered name (nightly-2) is not read as one.
+tag_version() {
+  if [[ "$1" =~ ^${semver_re}$ ]]; then echo "${1#v}"
+  elif [[ "$1" =~ [-_/@]v?([0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?)$ ]]; then echo "${BASH_REMATCH[1]}"; fi
+}
+
 # The repo's released version, without a leading v (empty: none found).
 latest_version() {
 current="$(gh_or_5 api "repos/$repo/releases/latest" --jq .tag_name || true)"
+if [ -n "$current" ]; then
+  local tag="$current"
+  current="$(tag_version "$tag")"
+  [ -n "$current" ] || { echo "optivem: the latest release of $repo has the tag '$tag', which has no readable version" >&2; exit 4; }
+fi
 if [ -z "$current" ]; then
   best=""
   while IFS= read -r t; do
@@ -149,7 +163,7 @@ release_stopped() {
   local rc_at runs
   # The version's newest RC: a pre-release tagged v<want>-rc.N.
   rc_at="$(gh_or_5 api "repos/$repo/releases?per_page=50" \
-    --jq "[.[] | select(.prerelease and (.tag_name | ltrimstr(\"v\") | startswith(\"$want-rc\")))] | map(.created_at) | max // empty" || true)"
+    --jq "[.[] | select(.prerelease and (.tag_name | test(\"(^|[-_/@])v?${want//./[.]}-rc\")))] | map(.created_at) | max // empty" || true)"
   runs="$(gh_or_5 api "repos/$repo/actions/runs?per_page=50" \
     --jq '[.workflow_runs[] | {name: (.name // ""), status, conclusion, created_at, updated_at, html_url}]' || true)"
   [ -n "$runs" ] || runs="[]"

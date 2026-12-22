@@ -91,6 +91,21 @@ run notarepo 1.0.0
 ok "bad repo argument: exit 2 (got $rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 export STUB_RELEASE=v2.1.1 STUB_OTHER_RELEASE=""
 
+# A prefixed release tag (meta-v1.0.233) is compared by its version; a tag with none fails, never "waiting"
+# (optivem/claude-skills#908).
+export STUB_OTHER_RELEASE=meta-v1.0.233
+run x/y 1.0.233
+ok "prefixed release tag: released (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$out" = 'released 1.0.233 (latest 1.0.233)' ]; echo $?)"
+body 'Not before: x/y 1.0.234'
+ok "prefixed release tag below the wanted version: waiting (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$out" = 'waiting on release 1.0.234 (latest 1.0.233)' ]; echo $?)"
+STUB_OTHER_RELEASE=multitier-dotnet-v1.0.244-rc.2 run x/y 1.0.244
+ok "prefixed pre-release is below its release (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$out" = 'waiting on release 1.0.244 (latest 1.0.244-rc.2)' ]; echo $?)"
+STUB_OTHER_RELEASE=nightly-build run x/y 1.0.0
+ok "unreadable release tag: exit 4 naming the tag, no waiting (got $rc: $out)" "$([ "$rc" -eq 4 ] && [ -z "$out" ] && grep -q "'nightly-build'" "$tmp/err"; echo $?)"
+STUB_OTHER_RELEASE=nightly-build run --wait --timeout 0 --interval 1 x/y 1.0.0
+ok "wait, unreadable release tag: exit 4 at once (got $rc: $out)" "$([ "$rc" -eq 4 ] && [ -z "$out" ]; echo $?)"
+export STUB_OTHER_RELEASE=""
+
 STUB_UNATTACHED=1 run 1.0.0
 ok "repo not attached: exit 5 with the attach hint (got $rc)" "$([ "$rc" -eq 5 ] && grep -q "attach it to the session" "$tmp/err"; echo $?)"
 
@@ -154,6 +169,13 @@ ok "a zone name it cannot read fails loudly: exit 2 naming it (got $rc: $out $(c
 body $'Not before: 2026-12-17 16:00 UTC+1'
 ok "an offset after UTC is refused, never dropped: exit 2 naming it (got $rc: $out $(cat "$tmp/err"))" "$([ "$rc" -eq 2 ] && grep -q "zone 'UTC+1'" "$tmp/err"; echo $?)"
 unset NOT_BEFORE_NOW
+
+# wait: a prefixed RC (meta-v1.11.0-rc.1) is the version's RC, so a finished acceptance run does not stop the wait.
+export STUB_OTHER_RELEASE=meta-v1.10.0 STUB_RELEASES='[{"tag_name":"meta-v1.11.0-rc.1","prerelease":true,"created_at":"2026-12-16T10:00:00Z"}]'
+export STUB_RUNS='[{"name":"gh-acceptance-stage","status":"completed","conclusion":"success","created_at":"2026-12-16T09:00:00Z","updated_at":"2999-01-01T00:00:00Z","html_url":"u1"}]'
+rm -f "$STUB_DIR/publish" "$STUB_DIR/released"
+run --wait --interval 1 --timeout 0 x/y 1.11.0
+ok "wait, prefixed RC: still waiting, not stopped (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$out" = 'waiting on release 1.11.0 (latest 1.10.0)' ]; echo $?)"
 
 echo "not-before: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
