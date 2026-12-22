@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One pipeline run's status in the shared run-report format (optivem/claude-skills#467), for /optivem:fix-pipelines --run:
 # the run link, the tested commit (short SHA) with the ticket refs its message names, the overall state, start, last
-# activity (or end) and elapsed time, and the jobs grouped by status in one table (✅ success, ⏳ in progress / queued
-# with their start window, ❌ failed). A failed run prints only its failed jobs, one line each with the first real error
+# activity (or end) and elapsed time, and the jobs grouped by status in one table, each with the marker and word of
+# pipeline-status.sh (🟢 passed, 🔴 failed, 🟡 in progress with the start window, ⚪ queued ...). A failed run prints only its failed jobs, one line each with the first real error
 # (repo.sh run-log --errors), not the table. Tokens show only for the Claude work behind the run: the implement
 # tracking issue ("Implement run" in the homeRepo, else the run's repo) whose progress table has a row for the
 # tested commit; a run no implement run produced has no token figure (CI spends none).
@@ -46,12 +46,13 @@ if $tokens; then
 fi
 
 failed=""
-if [ "$(jq -r '.conclusion // ""' <<<"$run")" = failure ]; then
+mapping="$(bash "$here/pipeline-status.sh" --jq)"
+if [[ "$(jq -r '.conclusion // ""' <<<"$run")" =~ ^(failure|timed_out|startup_failure|action_required)$ ]]; then
   err="$(bash "$here/repo.sh" run-log "$repo" "$id" --errors 2>/dev/null | tr -d '\r' | grep -m1 .)" || err=""
   failed="$err"
 fi
 
-jq -rs --argjson run "$run" --arg repo "$repo" --arg tok "$tok" --arg tref "$tref" --arg err "$failed" '
+jq -rs --argjson run "$run" --arg repo "$repo" --arg tok "$tok" --arg tref "$tref" --arg err "$failed" "$mapping"'
   def hm: if . then .[11:16] + "Z" else "?" end;
   def secs: if . then fromdateiso8601 else null end;
   def dur: if . == null then "?" elif . >= 3600 then "\(. / 3600 | floor)h\(. % 3600 / 60 | floor)m"
@@ -65,22 +66,24 @@ jq -rs --argjson run "$run" --arg repo "$repo" --arg tok "$tok" --arg tref "$tre
   | ([$jobs[] | .completed_at, .started_at | select(.)] + [$run.updated_at] | max) as $last
   | ($run.status == "completed") as $done
   | (if $done then (($run.updated_at | secs) - ($start | secs)) else (($last | secs) - ($start | secs)) end) as $el
-  | (if $done then "finished (\($run.conclusion))" else "is still running" end) as $state
-  | "Run \($run.id) (\($run.html_url)) \($state). It tests commit \($run.head_sha[0:7])"
+  | pstatus($run.status; $run.conclusion) as $state
+  | "Run \($run.id) (\($run.html_url)): \($state). It tests commit \($run.head_sha[0:7])"
     + (if ($refs | length) > 0 then " (\($refs | join(", ")))" else "" end) + ".",
     "Started \($start | hm), \(if $done then "ended" else "last activity" end) \($last | hm), \($el | dur) elapsed"
     + (if $tok != "" then "; \($tok) tokens of Claude work (\($tref))" else "" end) + ".",
     "",
-    if $run.conclusion == "failure" then
-      ($jobs | map(select(.conclusion == "failure")) | .[] | "❌ \(.name)" + (if $err != "" then ": \($err)" else "" end))
-    else
-      "| Job | Status |", "|---|---|",
-      ( [ ($jobs | map(select(.conclusion == "success")) | select(length > 0) | "| \(names) | ✅ success |"),
-          ($jobs | map(select(.status == "in_progress")) | select(length > 0)
-            | "| \(names) | ⏳ in progress (started \(map(.started_at) | min | hm)–\(map(.started_at) | max | hm)) |"),
-          ($jobs | map(select(.status == "queued" or .status == "waiting" or .status == "pending")) | select(length > 0)
-            | "| \(names) | ⏳ queued |"),
-          ($jobs | map(select(.conclusion == "failure")) | select(length > 0) | "| \(names) | ❌ failed |"),
-          ($jobs | map(select(.conclusion == "skipped" or .conclusion == "cancelled")) | select(length > 0)
-            | "| \(names) | ⏭ skipped or cancelled |") ] | .[] )
-    end' <<<"$jobs"
+    ($jobs | map(. + {shown: pstatus(.status; .conclusion)})) as $jobs
+    | if ($state | startswith("🔴")) then
+        ($jobs | map(select(.shown | startswith("🔴")))) as $red
+        | if ($red | length) == 0 then "\($state): no failed job" + (if $err != "" then ": \($err)" else "" end)
+          else $red[] | "\(.shown): \(.name)" + (if $err != "" then " — \($err)" else "" end) end
+      else
+        "| Job | Status |", "|---|---|",
+        ( $jobs | group_by(.shown)
+          | sort_by(.[0].shown as $s | ["🟢", "🟡", "⚪", "🔴", "⚫", "❓"] | map(. as $m | $s | startswith($m)) | index(true))
+          | .[]
+          | .[0].shown as $s
+          | "| \(names) | \($s)"
+            + (if $s == "🟡 in progress" then " (started \(map(.started_at) | min | hm)–\(map(.started_at) | max | hm))" else "" end)
+            + " |" )
+      end' <<<"$jobs"
