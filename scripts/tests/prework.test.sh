@@ -15,6 +15,7 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 filter=""; path=""; gn=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; graphql) path=graphql; shift ;; n=*) gn="${1#n=}"; shift ;; *) shift ;; esac; done
+[ -z "${GH_LOG:-}" ] || echo "$path" >> "$GH_LOG"
 issue() { jq -nc --arg b "$2" --arg s "$3" --arg t "$4" --argjson a "$5" --argjson l "$6" \
   '{number: $ARGS.positional[0]|tonumber, title: ("T" + $ARGS.positional[0]), created_at: "2026-01-01T00:00:00Z", comments: (($ARGS.positional[0]|tonumber) as $n | if ($n >= 7 and $n <= 11) or $n == 20 or $n == 21 or ($n >= 30 and $n <= 33) then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
     assignees: ($a | map({login: .})), labels: ($l | map({name: .})),
@@ -73,6 +74,10 @@ case "$path" in
   repos/o/r/issues/7/comments|repos/o/r/issues/8/comments|repos/o/r/issues/10/comments|repos/o/r/issues/11/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-01T12:00:00Z","body":"Resume notes: x"},{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: big, not split."},{"author_association":"NONE","created_at":"2026-01-04T00:00:00Z","body":"outside noise"}]' | jq -c "$filter" ;;
   repos/o/r/issues/9/comments) echo '[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"Not refined: x"},{"author_association":"OWNER","created_at":"2026-01-03T00:00:00Z","body":"Resume notes: y"}]' | jq -c "$filter" ;;
   graphql) if [ "$gn" = 8 ]; then echo '{"data":{"repository":{"issue":{"lastEditedAt":"2026-01-03T00:00:00Z"}}}}'; else echo '{"data":{"repository":{"issue":{"lastEditedAt":null}}}}'; fi | jq -r "$filter" ;;
+  repos/o/r/issues/70|repos/o/r/issues/71) n="${path##*/}"; touch "$MEET/$n"; i=0
+    until [ -f "$MEET/70" ] && [ -f "$MEET/71" ]; do i=$((i + 1)); [ "$i" -lt 600 ] || { echo "gh stub: the other ticket was never read at the same time" >&2; exit 1; }; sleep 0.1; done
+    [ "$n" != 70 ] || sleep 1; issue "$n" x open "" '[]' '[]' ;;
+  repos/o/r/issues/8[0-7]) n="${path##*/}"; touch "$MEET/$n"; ls "$MEET" | wc -l >> "$MEET.peak"; sleep 1; rm -f "$MEET/$n"; issue "$n" x open "" '[]' '[]' ;;
   repos/o/r/issues/4) issue 4 'closed one' closed "" '[]' '[]' ;;
   repos/o/r/issues/12) issue 12 $'## Why
 Waits on the optivem-testing 1.1.10 release.
@@ -381,6 +386,22 @@ ok "#24 a backticked mention of the mechanism stays none" "$([ "$(field 2 '.not_
 # A ref ending in CR (jq -r on Windows) is accepted (optivem/claude-skills#882).
 run $'o/r#60\r'
 ok "a ref with a trailing CR is accepted (rc $rc: $(cat "$tmp/err"))" "$([ "$rc" -eq 0 ] && [ "$(field 1 .ref)" = o/r#60 ]; echo $?)"
+
+# --blockers (optivem/claude-skills#893): only the three blocker fields, from the ticket and its blocked-by links.
+run o/r#18 o/r#12 o/r#43; full="$out"
+: > "$tmp/gh.log"; GH_LOG="$tmp/gh.log" run --blockers o/r#18 o/r#12 o/r#43
+ok "--blockers: a failed blocker read is exit 1 with its error line" "$([ "$rc" -eq 1 ] && field 3 '.error' | grep -q 'could not read its blockers'; echo $?)"
+ok "--blockers: ref and the three fields only" "$([ "$(field 1 'keys_unsorted | join(",")')" = ref,stale_blockers,unclear_blockers,prose_wait ]; echo $?)"
+want="$(jq -c 'if has("error") then . else {ref, stale_blockers, unclear_blockers, prose_wait} end' <<<"$full")"
+ok "--blockers: the same values as the full pre-flight (got: $out)" "$([ "$out" = "$want" ] && [ "$(field 1 '.stale_blockers | length')" -gt 0 ] && [ "$(field 2 '.prose_wait')" != null ]; echo $?)"
+ok "--blockers: no events, comments or other reads (got: $(tr '\n' ' ' < "$tmp/gh.log"))" "$([ -s "$tmp/gh.log" ] && ! grep -qvE '^repos/o/r/issues/[0-9]+(/dependencies/blocked_by)?$' "$tmp/gh.log"; echo $?)"
+export MEET="$tmp/meet"; mkdir -p "$MEET"
+run --blockers o/r#70 o/r#71
+ok "--blockers: two tickets are read at once, printed in the order given (rc $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$(jq -sr 'map(.ref) | join(",")' <<<"$out")" = o/r#70,o/r#71 ]; echo $?)"
+rm -f "$MEET"/*
+PREWORK_JOBS=8 run --blockers o/r#80 o/r#81 o/r#82 o/r#83 o/r#84 o/r#85 o/r#86 o/r#87
+peak="$(sort -n "$MEET.peak" | tail -n1 | tr -d ' ')"
+ok "--blockers: at most 4 tickets at once (peak $peak)" "$([ "$rc" -eq 0 ] && [ "$peak" -le 4 ]; echo $?)"
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -2,10 +2,14 @@
 # The deterministic part of implement's pre-work checks, in one call per run (optivem/claude-skills#345): read-only, REST only.
 #
 # Usage: prework.sh [-C <clone dir>] <ref>...
+#        prework.sh --blockers [-C <clone dir>] <ref>...
 #        prework.sh --start <result file> [--no-lists] [<clone dir>...]
 #        prework.sh --wait <result file> <clone dir>
 #   <ref>        owner/repo#N, an issue URL, or #N / N (the repo of -C, default: the current directory)
 #   -C <dir>     the clone of the current repo; other repos' clones come from workspace.sh (not-before needs one)
+#   --blockers   only what triage's blocker checks need (optivem/claude-skills#893): one line per ticket, in the order given,
+#                {"ref","stale_blockers","unclear_blockers","prose_wait"} (as below; {"ref","error"} when unreadable), from the
+#                ticket and its blocked-by links alone, at most 4 tickets read at once
 #   --start      implement's start-up (optivem/claude-skills#581), the one mode that writes (it pulls): for every clone at once,
 #                its sync (`sync.sh <clone>`, or the syncCommand setting run inside the clone) and its ready queue
 #                (`board.sh -C <clone> list ready --json`), and one pipeline-Bug list for every clone and every scope.json
@@ -93,7 +97,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
 
-usage() { sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 # --start / --wait (optivem/claude-skills#581): stubs in scripts/tests/prework.test.sh
@@ -173,11 +177,12 @@ if [ "${1:-}" = --wait ]; then
   done
 fi
 
-dir=.
+dir=. blockers_only=false
 refs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage ;;
+    --blockers) blockers_only=true; shift ;;
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
     -*) usage ;;
     *) a="$1"; a="${a%$'\r'}"; refs+=("$a"); shift ;;
@@ -196,6 +201,7 @@ clone_of() {
 # Resolve every ref first (a bad one is exit 2 before any call), then read the tickets in parallel (at most $jobs at a time,
 # optivem/claude-skills#574) and print their lines in the order of the arguments.
 jobs="${PREWORK_JOBS:-6}"
+! $blockers_only || [ "$jobs" -le 4 ] || jobs=4
 repos=(); nums=()
 for arg in "${refs[@]}"; do
   case "$arg" in
@@ -249,6 +255,9 @@ one() {
   [ -n "$bobjs" ] || bobjs='[]'
   blockers="$(jq -c 'map(.ref)' <<<"$bobjs")" || blockers='[]'
 
+  restuck=false; unstuck=false; own='[]'; removed='[]'; il='[]'
+  if ! $blockers_only; then  # history, labels and settings: not part of the --blockers line
+
   # restuck (optivem/claude-skills#384, #624): the latest comment by the repo's own people is a "Stuck"/"Not refined" comment
   # (or an older run's "Deferred"/"Parked" one) newer than the last body edit, so the ticket came back to ready unchanged. One
   # comments call, and only when the ticket has comments; one GraphQL call (REST has no body-edit time), and only when that
@@ -256,14 +265,12 @@ one() {
   # event newer than the latest own-people stuck comment: refine or the user cleared it (the user and Claude may share one
   # account, so the actor tells nothing), and it is not restuck. removed_labels: the labels whose latest label event is `unlabeled` and that are not on it now,
   # never added back. One events call per ticket.
-  restuck=false; unstuck=false
   if ! events="$(ghs api --paginate "repos/$repo/issues/$num/events" \
       --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: (.label.name // ""), at: .created_at, actor: (.actor.login // "")}' \
       2>"$errf" | jq -sc '.')"; then
     jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the events"}'; return 1
   fi
   [ -n "$events" ] || events='[]'
-  own='[]'
   if [ "$(jq '.comments // 0' <<<"$issue")" -gt 0 ]; then
     if ! own="$(ghs api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, who: (.user.login // ""), body: (.body // "")}' \
         2>"$errf" | jq -sc '.')"; then
@@ -305,6 +312,7 @@ one() {
   if ! il="$(ignore_labels "$cl" 2>"$errf")"; then
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the ignoreLabels setting: " + $e)}'
     return 1
+  fi
   fi
   line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson removed "$removed" --argjson blockers "$blockers" --argjson bobjs "$bobjs" "$bk_defs$nb_jq$pipeline_bug_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
@@ -376,6 +384,7 @@ one() {
        stale_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "stale") | del(.k)] end),
        unclear_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "unclear") | del(.k)] end),
        prose_wait: (if (.body | not_before) == null then $pw else null end)}' <<<"$issue")"
+  if $blockers_only; then jq -c '{ref, stale_blockers, unclear_blockers, prose_wait}' <<<"$line"; return; fi
 
   # stale_claim (optivem/claude-skills#703): one alive call, and only for an assigned ticket with an `In run <ref>` comment.
   stale_claim=""
@@ -444,6 +453,7 @@ for i in "${!refs[@]}"; do
   [ "$rc" -ne 5 ] || exit 5
   [ "$rc" -eq 0 ] || rc_all=1
 done
+if $blockers_only; then printf '%s' "$all" | jq -c .; exit "$rc_all"; fi
 # duplicate_of (optivem/claude-skills#877): the first other ticket of this call with the same Touches line and a Done-when line in common.
 printf '%s' "$all" | jq -c -s '. as $t | [range(0; length) as $i | $t[$i]
   | if has("error") then . else . as $x | ($x.dwt // []) as $xd | (($x.touches // "") | ascii_downcase | gsub("[[:space:]]+"; " ")) as $tc

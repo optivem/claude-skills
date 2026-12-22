@@ -138,6 +138,17 @@ has "blocked$tab#1${tab}Fix login${tab}o/r#3,o/other#9${tab}blocked${tab}unrefin
 lacks "blocked$tab#2"
 ok "[$case] blockers read in one batched query, no per-issue call (optivem/claude-skills#697)" \
   "$([ "$(grep -c '^graphql$' "$STUB_DIR/calls.log")" -eq 1 ] && ! grep -q dependencies "$STUB_DIR/calls.log"; echo $?)"
+case="--blocked (optivem/claude-skills#893)"
+: > "$STUB_DIR/calls.log"
+out="$(bash "$scripts/status.sh" -C "$repo" --blocked 2>"$tmp/err")"; rc=$?
+ok "[$case] exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "[$case] only the blocked line (got: $out)" "$([ "$out" = "o/r${tab}blocked$tab#1${tab}Fix login${tab}o/r#3,o/other#9${tab}blocked${tab}unrefined" ]; echo $?)"
+ok "[$case] no pipeline, pull request or stability call: the list and the blocker query only (got: $(cat "$STUB_DIR/calls.log"))" \
+  "$([ "$(cat "$STUB_DIR/calls.log")" = "$(printf 'repos/o/r/issues?state=open&per_page=100\ngraphql')" ]; echo $?)"
+mv "$STUB_DIR/issues.json" "$tmp/issues.keep"
+out="$(bash "$scripts/status.sh" -C "$repo" --blocked 2>"$tmp/err")"
+has "error${tab}could not list the open issues"
+mv "$tmp/issues.keep" "$STUB_DIR/issues.json"
 case="blocked clears"
 cp "$STUB_DIR/graphql.json" "$tmp/graphql.keep"
 sed 's/"OPEN"/"CLOSED"/g' "$tmp/graphql.keep" > "$STUB_DIR/graphql.json"

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # The counting behind the dashboard (read-only, REST): per repo the open tickets
 # per status, the pipelines and what waits on the user. The skill only formats and explains the output.
-# Usage: status.sh [-C <dir>] [--workspace | --scope | --repo <x>...]
+# Usage: status.sh [-C <dir>] [--workspace | --scope | --repo <x>...] [--blocked]
 #   (default)    the repo of the clone (-C, default: the current directory)
 #   --repo <x>   (repeatable) only the named repos (<owner/repo>, a folder name or a path, as workspace.sh --repo), same order as --workspace
 #   --workspace  every repo `workspace.sh --code-workspace` lists, in `repoPriority` order (then alphabetically)
 #   --scope      every repo `workspace.sh --scope` lists (the default scope: the repos file), in the file order; fails when there is none
+#   --blocked    only the `blocked` lines (and `error` lines) of those repos (optivem/claude-skills#893): the open-issue list and
+#                the blocker reads; no pipeline, pull request, stability, comments or run-ticket call
 # Output, tab-separated, one fact per line, each starting with <owner/repo>:
 #   source  native                                   statuses are native issue statuses (optivem/claude-skills#259)
 #   status  <status name>  <role>  <count>           per native status (Backlog, Todo, In progress, In review), in flow order
@@ -57,16 +59,17 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
 
-usage() { sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
-dir=. ws=false sc=false repos=()
+dir=. ws=false sc=false blocked_only=false repos=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --workspace) ws=true; shift ;;
     --scope) sc=true; shift ;;
+    --blocked) blocked_only=true; shift ;;
     --repo) [ -n "${2:-}" ] || usage; repos+=(--repo "$2"); shift 2 ;;
     *) usage ;;
   esac
@@ -107,6 +110,8 @@ one() {
     echo "optivem: status: the $1 step failed for $repo (jq): ${why:-no message}" >&2
     exit 1
   }
+
+  if ! $blocked_only; then  # the dashboard sections, up to the blocked-by links below
 
   # Statuses: the native issue status of each open issue, from the same list (optivem/claude-skills#259).
   say source native
@@ -246,6 +251,7 @@ one() {
       | "\($r)\tstuck\t#\($n)\t\($t)\t\($age | floor)h\t\(if $age > $h then "over" else "ok" end)\t/optivem:refine \($r)#\($n)"'
   done < <(jqr -s -r '.[] | ([.labels[] | ascii_downcase]) as $l | select(any($l[]; . == "stuck") and (any($l[]; IN("deferred", "parked")) | not))
     | "\(.number)\t\(.updated_at // "-")\t\(.title)"' <<<"$issues")
+  fi
 
   # What blocks what (optivem/claude-skills#697): the open blocked-by links of every open issue the list says is blocked,
   # in one batched GraphQL query per repo (an alias per issue), derived on every read and never stored, so a ticket's
@@ -297,6 +303,7 @@ one() {
     | (if all($rd[]; .) then "ready" else "unrefined" end) as $w
     | (if any($bs[]; .ref == "error") then "error" else ($bs | map(.ref) | join(",")) end) as $refs
     | "\($r)\tblocked\t#\($n)\t\($t)\t\($refs)\t\($k)\t\($w)"' <<<"$resolved" 2>"$td/blocked.err" || step_failed blocked "$td/blocked.err"
+  ! $blocked_only || return 0
 
   # Stuck chains and cycles (optivem/claude-skills#745), from the same links: the graph is this repo's blocked tickets and
   # their blockers; a node is known from the open list (this repo) or from the link (labels, status, last update).
@@ -346,6 +353,7 @@ bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done
 for ((i = 0; i < n; i++)); do cat "$out_dir/$i"; done
 # A repo whose report stopped on a failed step (its error line and stderr name the step): the script stops too (#830).
 [ "$bad" -eq 0 ] || exit 1
+! $blocked_only || exit 0
 
 # The last implement run, in the tracking repo.
 track="$(cfg_get homeRepo "$dir")"
