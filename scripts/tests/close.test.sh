@@ -26,21 +26,31 @@ case "$*" in
   "api repos/o/r/issues/5/parent --jq "*) echo '{"number":6,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/8/parent --jq "*) echo '{"number":9,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/11/parent --jq "*) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
+  "api repos/o/r/issues/43/parent --jq "*) echo '{"number":42,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/"*"/parent --jq "*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   "api --paginate repos/o/r/issues/6/sub_issues?per_page=100 --jq "*) echo '[{"number":7,"title":"first","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"},{"number":5,"title":"last","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"}]' | jq -r "$f" ;;
   "api --paginate repos/o/r/issues/9/sub_issues?per_page=100 --jq "*) echo '[{"number":8,"title":"done","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"},{"number":10,"title":"open","state":"open","state_reason":null,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -r "$f" ;;
-  "api repos/o/r/issues/"@(5|6|8|11|20)" --jq .state") echo open ;;
+  "api repos/o/r/issues/"@(5|6|8|11|20)) echo '{"state":"open"}' ;;
   "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(5|6|8|11|20)" --jq .status.name // \"\"") echo "In progress" ;;
   "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(5|6|8|11|20)" -f status=Done") echo "{}" ;;
   "api repos/o/r/issues/"@(5|6|8|11|20)"/comments -F body=@"*) cp "${4#body=@}" "$STUB_DIR/comment-$(cut -d/ -f5 <<<"$2")"; echo https://x ;;
   "api -X PATCH repos/o/r/issues/"@(5|6|8|11|20)" "*) echo closed ;;
-  "api repos/o/r/issues/1 --jq .state") echo open ;;
-  "api repos/o/r/issues/2 --jq .state") echo closed ;;
-  "api repos/o/r/issues/3 --jq .state") echo closed ;;
+  "api repos/o/r/issues/1") echo '{"state":"open"}' ;;
+  "api repos/o/r/issues/2") echo '{"state":"closed"}' ;;
+  "api repos/o/r/issues/3") echo '{"state":"closed"}' ;;
   "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/1 --jq .status.name // \"\"") [ -z "${STUB_GET_FAIL:-}" ] || exit 1; echo "In progress" ;;
   "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/2 --jq .status.name // \"\"") echo Done ;;
   "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/3 --jq .status.name // \"\"") echo "In progress" ;;
   "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"[13]" -f status=Done") echo "{}" ;;
+  # optivem/claude-skills#904: #40 stuck, #41 an open question, #42 both (parent of nothing); #43's parent #42 is stuck.
+  "api repos/o/r/issues/40") echo '{"state":"open","labels":[{"name":"Stuck"}],"body":"## Open questions\n- [x] a?\n"}' ;;
+  "api repos/o/r/issues/41") printf '%s\n' '{"state":"open","labels":[],"body":"## Open questions\r\n- [x] a?\r\n- [ ] which way?\r\n\r\n## Steps\r\n- [ ] one\r\n"}' ;;
+  "api repos/o/r/issues/42") echo '{"state":"open","labels":[{"name":"stuck"}],"body":"**Open questions**\n- [ ] why?\n"}' ;;
+  "api repos/o/r/issues/43") echo '{"state":"open","labels":[],"body":"## Done when\n- [ ] unticked, but no question\n"}' ;;
+  "api --paginate repos/o/r/issues/42/sub_issues?per_page=100 --jq "*) echo '[{"number":43,"title":"child","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"}]' | jq -r "$f" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(4[0-3])" --jq .status.name // \"\"") echo Done ;;
+  "api repos/o/r/issues/"@(4[013])"/comments -F body=@"*) echo https://x ;;
+  "api -X PATCH repos/o/r/issues/"@(4[013])" "*) echo closed ;;
   "api repos/o/r/issues/1/comments -F body=@"*) echo https://x ;;
   "api -X PATCH repos/o/r/issues/1 "*) echo closed ;;
   *) echo "gh stub: unexpected: $*" >&2; exit 1 ;;
@@ -158,6 +168,26 @@ run o/r#20 "$tmp/c.md" --ready-dependents --scope o/other
 ok "--scope o/other: its Ready blocker chains" "$(grep -qx 'ready o/r#27' <<<"$out"; echo $?)"
 run o/r#20 "$tmp/c.md"
 ok "without --ready-dependents: nothing moved" "$(! grep -q 'status=Todo' "$STUB_DIR/calls" && ! grep -q '^ready ' <<<"$out"; echo $?)"
+
+case="a stuck ticket or an open question is not closed as completed (optivem/claude-skills#904)"
+run o/r#40 "$tmp/c.md"
+ok "stuck: exit 3 (got $rc)" "$([ "$rc" -eq 3 ]; echo $?)"
+ok "names the label" "$(grep -q 'o/r#40 not closed as completed, it has the stuck label' "$tmp/err"; echo $?)"
+ok "nothing written" "$(! grep -qE 'comments|PATCH' "$STUB_DIR/calls"; echo $?)"
+run o/r#41 "$tmp/c.md"
+ok "open question: exit 3 (got $rc)" "$([ "$rc" -eq 3 ]; echo $?)"
+ok "names the question" "$(grep -q 'it has an unticked open question: which way?' "$tmp/err" && ! grep -q 'stuck label' "$tmp/err"; echo $?)"
+ok "nothing written" "$(! grep -qE 'comments|PATCH' "$STUB_DIR/calls"; echo $?)"
+run o/r#42 "$tmp/c.md" --reason completed
+ok "both named (got $rc)" "$([ "$rc" -eq 3 ] && grep -q 'the stuck label and an unticked open question: why?' "$tmp/err"; echo $?)"
+for n in 40 41; do
+  run "o/r#$n" "$tmp/c.md" --reason not_planned
+  ok "#$n: --reason not_planned still closes (got $rc: $(cat "$tmp/err"))" "$([ "$rc" -eq 0 ] && grep -q 'state_reason=not_planned' "$STUB_DIR/calls"; echo $?)"
+done
+run o/r#43 "$tmp/c.md"
+ok "an unticked item outside Open questions closes (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "a stuck parent is left, named" "$(grep -qx 'left parent o/r#42 - the stuck label and an unticked open question: why?' <<<"$out"; echo $?)"
+ok "the parent is not written" "$(! grep -qE 'issues/42/comments|issues/42 -f state' "$STUB_DIR/calls"; echo $?)"
 
 run $'o/r#1\r' "$tmp/c.md"
 ok "a ref with a trailing CR is accepted (optivem/claude-skills#882) (got $rc: $(cat "$tmp/err"))" "$rc"

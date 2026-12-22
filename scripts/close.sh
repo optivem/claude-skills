@@ -8,11 +8,14 @@
 #   --reason         the close reason (default completed; /optivem:triage uses not_planned for obsolete and duplicates)
 #   --ready-dependents  free the tickets it blocked (below); --scope: the run's repos, comma-separated
 # An issue already closed is left as it is (no comment); prints `closed <ref>` or `already closed <ref>`.
+# An open issue is not closed as completed while it has the `stuck` label or an unticked `- [ ]` under `Open questions`
+# (optivem/claude-skills#904): nothing is written, the message names which, exit 3. --reason not_planned and duplicate close it.
 # Its native status is then set to Done (optivem/claude-skills#259), also for an issue already closed (a retry after a
 # failed move): closing does not move the status itself.
 # A parent follows its children (optivem/claude-skills#708): when the closed issue is a sub-issue and its open parent then
 # has no open sub-issue left, the parent is closed as completed too (this script, so up the chain), with a comment listing
-# the closed sub-issues; prints `closed parent <ref>`. Also checked for an issue already closed (a retry).
+# the closed sub-issues; prints `closed parent <ref>`. Also checked for an issue already closed (a retry). A parent that is
+# stuck or has an open question stays open: `left parent <ref> - <why>`, exit 0.
 #
 # --ready-dependents (optivem/claude-skills#737; /optivem:implement passes it): each open ticket the closed one blocked
 # (native blocked-by links) that is in Backlog (or has no status), refined (a `Done when` section, no unticked `- [ ]`
@@ -21,10 +24,19 @@
 # optivem/claude-skills#733, #812: a queue wait in a repo of the run, the closed ticket's repo, the dependent's repo and
 # --scope, or a live check), moves to Ready: `ready <ref>`. Every other one prints `left <ref> - <why>`.
 #
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 the repo isn't attached to this session (cloud session).
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 3 not closed (stuck or an open question), 5 the repo isn't attached to
+# this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
+
+# The unticked `- [ ]` lines under `Open questions` of the body on stdin, one per line.
+open_questions() {
+  tr -d '\r' | awk '
+    /^[[:space:]]*(#+[[:space:]]*|\*\*)Open questions/ { oq = 1; next }
+    oq && /^[[:space:]]*(#+[[:space:]]|\*\*[A-Z])/ { oq = 0 }
+    oq && /^[[:space:]]*- \[ \] / { sub(/^[[:space:]]*- \[ \] /, ""); print }'
+}
 
 usage() { sed -n '5,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
@@ -54,10 +66,22 @@ case "$ref" in
 esac
 [[ "$num" =~ ^[0-9]+$ ]] || { echo "optivem: '$ref' is not an issue ref (owner/repo#N or #N)" >&2; exit 2; }
 
-state="$(ghs api "repos/$repo/issues/$num" --jq .state)" || die "could not read $repo#$num"
+issue="$(ghs api "repos/$repo/issues/$num")" || die "could not read $repo#$num"
+state="$(jq -r .state <<<"$issue" | tr -d '\r')"
 if [ "$state" = closed ]; then
   echo "already closed $repo#$num"   # still falls through to the label swap, so a retry after a failed move fixes it
 else
+  if [ "$reason" = completed ]; then
+    # A closed ticket is in nobody's queue, so its open question would be lost (optivem/claude-skills#904).
+    why=""
+    [ -z "$(jq -r '.labels[]?.name | ascii_downcase | select(. == "stuck")' <<<"$issue")" ] || why="the stuck label"
+    q="$(jq -r '.body // ""' <<<"$issue" | open_questions)"
+    [ -z "$q" ] || why="${why:+$why and }an unticked open question: $(head -n1 <<<"$q")"
+    if [ -n "$why" ]; then
+      echo "optivem: $repo#$num not closed as completed, it has $why (answer it, or close with --reason not_planned)" >&2
+      exit 3
+    fi
+  fi
   ghs api "repos/$repo/issues/$num/comments" -F "body=@$file" --jq .html_url >/dev/null \
     || die "could not comment on $repo#$num"
   ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f "state_reason=$reason" --jq .state >/dev/null \
@@ -82,13 +106,16 @@ if [ -n "${pref:-}" ] && [ "$pstate" = open ]; then
   subs="$(bash "$here/link.sh" sub-issues "$pref")" \
     || die "closed $repo#$num, but could not read the sub-issues of its parent $pref (run close.sh again to retry)"
   if [ -n "$subs" ] && ! awk -F'\t' '$2 == "open" { found = 1 } END { exit !found }' <<<"$subs"; then
-    pfile="$(mktemp)"; trap 'rm -f "$errf" "$pfile"' EXIT
+    pfile="$(mktemp)"; perr="$(mktemp)"; trap 'rm -f "$errf" "$pfile" "$perr"' EXIT
     { echo "Closed: every sub-issue is closed (optivem/claude-skills#708), the last one $repo#$num."
       echo
       awk -F'\t' '{ printf "- %s %s (%s)\n", $1, $4, ($3 == "-" ? "closed" : $3) }' <<<"$subs"; } > "$pfile"
-    pout="$(bash "$here/close.sh" "$pref" "$pfile")" \
-      || die "closed $repo#$num, but could not close its parent $pref (run close.sh again to retry)"
-    sed '1s/^closed /closed parent /' <<<"$pout"
+    prc=0; pout="$(bash "$here/close.sh" "$pref" "$pfile" 2>"$perr")" || prc=$?
+    case "$prc" in
+      0) sed '1s/^closed /closed parent /' <<<"$pout" ;;
+      3) echo "left parent $pref - $(sed -n 's/^.*not closed as completed, it has \(.*\) (answer it.*$/\1/p' "$perr")" ;;
+      *) cat "$perr" >&2; die "closed $repo#$num, but could not close its parent $pref (run close.sh again to retry)" ;;
+    esac
   fi
 fi
 
@@ -108,13 +135,9 @@ for d in $deps; do
   dj="$(ghs api "repos/$dr/issues/$dn")" || { echo "left $d - could not read it"; continue; }
   held="$(jq -r '[.labels[]?.name | ascii_downcase | select(IN("stuck", "deferred", "parked", "human", "decision", "discussion"))] | first // ""' <<<"$dj" | tr -d '\r')"
   if [ -n "$held" ]; then echo "left $d - labelled $held"; continue; fi
-  body="$(jq -r '.body // ""' <<<"$dj")"
-  refined="$(tr -d '\r' <<<"$body" | awk '
-    /^[[:space:]]*(#+[[:space:]]*|\*\*)Done when/ { dw = 1 }
-    /^[[:space:]]*(#+[[:space:]]*|\*\*)Open questions/ { oq = 1; next }
-    oq && /^[[:space:]]*(#+[[:space:]]|\*\*[A-Z])/ { oq = 0 }
-    oq && /^[[:space:]]*- \[ \] / { open++ }
-    END { print (dw && !open) ? "yes" : "no" }')"
+  body="$(jq -r '.body // ""' <<<"$dj" | tr -d '\r')"
+  refined=no
+  if grep -qE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$body" && [ -z "$(open_questions <<<"$body")" ]; then refined=yes; fi
   if [ "$refined" != yes ]; then echo "left $d - not refined (no Done when, or an open question)"; continue; fi
   bl="$(ghs api --paginate "${status_api[@]}" "repos/$dr/issues/$dn/dependencies/blocked_by" \
     --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\(.status.name // "")\t\([.labels[]?.name] | join(","))"')" \

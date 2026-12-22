@@ -28,7 +28,7 @@
 # The calls, about 80 for 7 repos plus one per active pipeline (plus one batched GraphQL blocker query per repo with a blocked ticket, optivem/claude-skills#743, and one comments read per stuck ticket, optivem/claude-skills#717), and they don't grow with the ticket count the way the old page's did
 # (optivem/claude-skills#670 measured 1,323): per repo the open issues (1 per 100), the workflow list (1), the last
 # completed run of each active pipeline and of each watcher (1 each, pipeline-runs.sh: on the default branch, a tag-push
-# workflow and a watcher on any ref), the labels (1); the open
+# workflow and a watcher on any ref), the labels (1), the closed tickets still labelled stuck (1); the open
 # run tickets (1). The watcher trigger list is read from the local clone (pipeline-bug-workflow.sh --check, no call). It
 # never reads older runs, logs or issue events. The rate limit is read before and after (free) and shown in the footer.
 # Exit codes: 0 the page was written with every read whole, 1 the page could not be written or the scope not resolved,
@@ -187,6 +187,14 @@ one() {
       && mv "$tag.issues.s" "$tag.issues" || errs+=("could not join the stuck times")
   fi
 
+  # A closed ticket still labelled stuck (optivem/claude-skills#904): closed past close.sh, in nobody's queue. All time.
+  local cs='[]'
+  if body="$(api "repos/$repo/issues?state=closed&labels=stuck&per_page=100")"; then
+    cs="$(jq -c --argjson il "$il" '[.[] | select(.pull_request | not)
+      | select(([.labels[].name | ascii_downcase] | any(IN($il[] | ascii_downcase))) | not)
+      | {n: .number, title, closed: .closed_at}]' <<<"$body")" || { cs='[]'; errs+=("could not parse the closed stuck tickets"); }
+  else errs+=("could not list the closed stuck tickets"); fi
+
   # Rounds per ticket (optivem/claude-skills#742): the tickets closed in the window, newest first, at most $rounds_max; per ticket
   # its events (the moves back to Backlog, the `stuck` label) and its comments (the `In run <ref>` ones, joined to the run tickets).
   local closed='[]' rounds='[]' cn ct cc ev cm
@@ -230,12 +238,12 @@ one() {
     while IFS= read -r e; do [ -n "$e" ] && errs+=("$e"); done < <(jq -r --slurpfile p "$tag.pr" '(.errors - ($p[0].errors // []))[]' <<<"$facts" | tr -d '\r')
   else facts='{"setup":{"watcher":"na","unwatched":[],"sonar":"na","missingLabels":null}}'; errs+=("could not check its setup"); fi
   # The runs and rounds grow with the repo: files, never arguments (Windows' ~32k command-line limit, optivem/claude-skills#830).
-  printf '%s' "$runs" >"$tag.runs"; printf '%s' "$rounds" >"$tag.rounds"
+  printf '%s' "$runs" >"$tag.runs"; printf '%s' "$rounds" >"$tag.rounds"; printf '%s' "$cs" >"$tag.cs"
   jq -n -c --arg repo "$repo" --slurpfile issues "$tag.issues" --slurpfile runsf "$tag.runs" --argjson facts "$(jq -c .setup <<<"$facts")" \
-    --slurpfile roundsf "$tag.rounds" --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
+    --slurpfile roundsf "$tag.rounds" --slurpfile csf "$tag.cs" --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
     ($runsf[0]) as $runs | ($roundsf[0]) as $rounds
     | ($runs | map(select(.role == "pipeline"))) as $pl
-    | { repo: $repo, errors: $errs, issues: ($issues[0] // []), rounds: $rounds, pipelines: $pl, watchers: ($runs | map(select(.role == "watcher"))), setup: $facts }'
+    | { repo: $repo, errors: $errs, issues: ($issues[0] // []), rounds: $rounds, closedStuck: $csf[0], pipelines: $pl, watchers: ($runs | map(select(.role == "watcher"))), setup: $facts }'
 }
 
 r0="$(rate)"; t0="$(date +%s)"
@@ -356,6 +364,7 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
 | ($red | map(select(.ticket == null))) as $untracked
 | ($d.runs | map(select(hours(.updated) > $d.runStaleHours))) as $staleRuns
 | ($prog | map(select(hours(.updated) > $d.ipStaleHours))) as $staleIp
+| ([$d.repos[] | .repo as $r | (.closedStuck // [])[] | . + {repo: $r}]) as $closedStuck
 # A live-check ticket (optivem/claude-skills#811) is never on you nor blocked: it has its own grey line.
 | ($tk | map(select((.deferred | not) and (.liveCheck | not) and (.decision or .human or (st == "in review") or .stuck)))) as $onYou
 | ($onYou | map(select(.stuck))) as $wStuck
@@ -430,15 +439,18 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
        | if $any then "<p><b>Waiting on a blocker</b></p>" + tlist([$onYou | map(select((.stuck | not) and .human and (.decision | not) and .held)) | sort_by(.updated)[] | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "waiting on \($by) · \(.note)"]) else "" end)
      + (if ($onOther | length) > 0 then "<p><b>On another ticket</b></p>" + tlist([$onOther | sort_by(.updated)[] | ({"needs-you": "waiting on a ticket that needs you", "unknown": "waiting on a ticket in a repo not read (status unknown)"}[.blockKind] // "waiting on an unrefined ticket") as $k
        | ((.blockers // []) | map(.ref | short) | join(", ")) as $by | tick | .note = "\($k)\(if $by != "" then " (\($by))" else "" end) · \(.note)"]) else "" end) end)},
-  {nm: "Stale", s: (if ($staleRuns | length) + ($staleIp | length) > 0 then "yellow" else "green" end),
-   one: ((if ($staleRuns | length) + ($staleIp | length) == 0 then "No run or ticket idle"
+  {nm: "Stale", s: (if ($staleRuns | length) + ($staleIp | length) + ($closedStuck | length) > 0 then "yellow" else "green" end),
+   one: ((if ($staleRuns | length) + ($staleIp | length) + ($closedStuck | length) == 0 then "No run or ticket idle"
          else ([if ($staleRuns | length) > 0 then "\(plural($staleRuns | length; "run")) idle" else empty end,
-                if ($staleIp | length) > 0 then "\(plural($staleIp | length; "ticket")) In progress idle" else empty end] | join(", ")) end)
+                if ($staleIp | length) > 0 then "\(plural($staleIp | length; "ticket")) In progress idle" else empty end,
+                if ($closedStuck | length) > 0 then "\(plural($closedStuck | length; "closed ticket")) still labelled stuck" else empty end] | join(", ")) end)
         + (if $d.runsError != "" then "; runs not read" else "" end)),
    fix: (if ($staleRuns | length) + ($staleIp | length) > 0 then cmd("/optivem:triage") + " (the next " + cmd("/optivem:implement") + " clears them too)" else null end),
-   body: (if ($staleRuns | length) + ($staleIp | length) == 0 then null else
+   body: (if ($staleRuns | length) + ($staleIp | length) + ($closedStuck | length) == 0 then null else
      tlist([$staleRuns[] | {ref: (.ref | short), url: iss(.ref | sub("#.*"; ""); .ref | sub(".*#"; "")), title: "\(.title) (\(.done)/\(.total))", note: "idle \(ago(.updated))"}]
-           + [$staleIp[] | tick | .note = "idle \(.note)"]) end)},
+           + [$staleIp[] | tick | .note = "idle \(.note)"]
+           + [$closedStuck[] | {ref: "\(.repo | short)#\(.n)", url: iss(.repo; .n), title,
+               note: "closed \(ago(.closed)) ago: reopen it (gh issue reopen \(.n) -R \(.repo)) or drop the label (gh issue edit \(.n) -R \(.repo) --remove-label stuck)"}]) end)},
   {nm: "Not triaged", s: (if ($intake | length) > 0 then "yellow" else "green" end),
    one: (if ($intake | length) > 0 then "\(plural($intake | length; "ticket")) with no status" else "Every ticket has a status" end),
    fix: (if ($intake | length) > 0 then cmd("/optivem:triage") else null end), body: null},
@@ -567,7 +579,7 @@ function go(){localStorage.setItem(k,Date.now());st=null;check();bar();if(!iv)iv
       elif test("state=closed&labels=run") then "closed run tickets" elif test("labels=run") then "run tickets"
       elif test("^graphql .* blockers$") then "blockers (one query per repo)" elif test("/dependencies/blocked_by") then "blockers of a ticket"
       elif test("/issues/[0-9]+/events") then "ticket events" elif test("/issues/[0-9]+/comments") then "ticket comments"
-      elif test("state=closed") then "closed tickets" elif test("/issues") then "open issues (per 100)" elif test("/labels") then "labels" else "other" end]
+      elif test("state=closed&labels=stuck") then "closed stuck tickets" elif test("state=closed") then "closed tickets" elif test("/issues") then "open issues (per 100)" elif test("/labels") then "labels" else "other" end]
    | group_by(.) | map("<tr><td>\(.[0] | e)</td><td>\(length)</td></tr>") | join(""))
 + "</table><pre>" + ([$d.callList[] | "\(.at)  \(if .ok then "ok  " else "FAIL" end)  \(.path)"] | join("\n") | e) + "</pre></details></footer>
 </main></body></html>"'

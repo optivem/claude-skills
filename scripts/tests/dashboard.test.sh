@@ -32,6 +32,7 @@ case "$path" in
   repos/o/*/issues\?state=open\&labels=run*) f="$STUB/runs.json" ;;
   repos/o/old/issues*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   repos/o/*/issues\?state=closed\&labels=run*) f="$STUB/closed-runs.json" ;;
+  repos/o/*/issues\?state=closed\&labels=stuck*) f="$STUB/$r.closed-stuck.json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
   repos/o/*/issues\?state=closed*) f="$STUB/$r.closed.json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
   repos/o/*/issues/*/dependencies/blocked_by*) f="$STUB/blocked_by.$(sed -nE 's#.*/issues/([0-9]+)/dependencies.*#\1#p' <<<"$path").json" ;;
   repos/o/*/issues/*/events*) f="$STUB/events.$(sed -nE 's#.*/issues/([0-9]+)/events.*#\1#p' <<<"$path").json"; [ -f "$f" ] || { echo '[]'; exit 0; } ;;
@@ -101,6 +102,7 @@ echo '[{"number":50,"title":"Implement run 2026-12-10","updated_at":"2026-12-10T
 
 # Rounds per ticket (optivem/claude-skills#742), window 7 days from 2026-12-10: api#20 went Todo -> Backlog twice, was labeled
 # stuck once and had one refine pass (run 51) and one implement run (50); api#21 had no extra round; api#22 closed before the window.
+echo '[{"number":30,"title":"Closed but stuck","closed_at":"2026-12-08T10:00:00Z","labels":[{"name":"stuck"}]}]' > "$STUB/web.closed-stuck.json"
 echo '[{"number":20,"title":"Round <trip>","closed_at":"2026-12-09T10:00:00Z","labels":[]},
  {"number":21,"title":"Clean one","closed_at":"2026-12-05T10:00:00Z","labels":[]},
  {"number":22,"title":"Old one","closed_at":"2026-11-01T10:00:00Z","labels":[]},
@@ -152,6 +154,11 @@ has "$p" '"https://api.github.com/repos/"+tr+"/actions/workflows/dashboard.yml/r
 has "$p" 'Waiting for the run to show up on GitHub (click Run workflow if you haven\u0027t)'
 has "$p" 'Cannot see the build status on GitHub'
 has "$p" 'Date.parse(x.run_started_at||x.created_at)'
+# optivem/claude-skills#904: a ticket closed past close.sh is listed with what fixes it.
+has "$p" '1 closed ticket still labelled stuck'
+has "$p" 'Closed but stuck'; has "$p" 'gh issue reopen 30 -R o/web'; has "$p" '--remove-label stuck'
+has "$tmp/site/calls.log" 'repos/o/web/issues?state=closed&labels=stuck&per_page=100'
+
 # 1 Setup: api has no watcher, web's watcher misses Deploy and web lacks the stuck label.
 has "$p" '2 of 2 repos need setup'
 has "$p" '<code>/optivem:setup</code>'
