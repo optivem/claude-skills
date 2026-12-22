@@ -168,6 +168,32 @@ check "workers: no tickets" '[ "$out" = "Progress · Workers: no run in progress
 grep -qF 'progress.sh" <state file> --workers' "$skills/implement/SKILL.md" && grep -qF 'progress.sh" <state file> --workers' "$skills/implement/work.md"
 check "implement SKILL.md and work.md name the workers table" '[ $? -eq 0 ]'
 
+# --schedule (optivem/claude-skills#895): the table shown when workers start, one row per ticket in solve order with its
+# estimate and status, ending in the Total row (wall time: the longest lane per batch, the batches summed, plus the tail).
+{ row "docs" o/r#1 "One | first" sonnet small running 1000 "" - "" 1
+  row "" o/r#2 "Two" sonnet medium queued "" "" - ""
+  row "code" o/r#3 "Three" opus big running 1000 "" - "" 1
+  row "" o/r#4 "Four" sonnet small stuck "" "" - ""
+  row "later" o/r#5 "Five" sonnet small queued "" "" - "" 2
+  row "later2" o/r#6 "Six" sonnet small queued "" "" - "" 2 "after o/r#3 review"; } >"$tmp/sch"
+out="$(bash "$scripts/progress.sh" "$tmp/sch" --schedule --now 1000)"
+check "schedule: header" 'head -1 <<<"$out" | grep -qx "| # | Ticket | Title | Lane | Size | Estimate | Status |"'
+check "schedule: a running ticket, a pipe in the title escaped" 'grep -qxF "| 1 | o/r#1 | One \| first | docs | small | ~10m | running |" <<<"$out"'
+check "schedule: a ticket waits for the one before it in its lane" 'grep -qx "| 2 | o/r#2 | Two | docs | medium | ~30m | waiting (after #1) |" <<<"$out"'
+check "schedule: a stuck ticket" 'grep -qx "| 4 | o/r#4 | Four | code | small | ~10m | stuck |" <<<"$out"'
+check "schedule: a later batch waits for the earlier open tickets" 'grep -qx "| 5 | o/r#5 | Five | later | small | ~10m | waiting (after #1, #2, #3) |" <<<"$out"'
+check "schedule: the wait field names the blocker" 'grep -qx "| 6 | o/r#6 | Six | later2 | small | ~10m | waiting (after o/r#3 review) |" <<<"$out"'
+# Batch 1: the longest of docs (40m) and code (90m, the stuck one left out); batch 2: 10m; plus the 15m tail.
+check "schedule: the Total row is last, parallel lanes counted once" '[ "$(tail -1 <<<"$out")" = "|  | **Total** |  |  |  | ~1h 55m |  |" ]'
+check "schedule: one row per ticket plus header, rule and Total" '[ "$(wc -l <<<"$out")" -eq 9 ]'
+out="$(bash "$scripts/progress.sh" "$tmp/sch" --schedule --now 1000 --tail 0 --estimates 5,15,45)"
+check "schedule: --estimates and --tail reach the rows and the Total" 'grep -q "| medium | ~15m |" <<<"$out" && [ "$(tail -1 <<<"$out")" = "|  | **Total** |  |  |  | ~50m |  |" ]'
+out="$(bash "$scripts/progress.sh" "$tmp/empty" --schedule)"
+check "schedule: no tickets" '[ "$out" = "Progress · Schedule: no run in progress" ]'
+# The workers table ends with the same Total row (estimate, elapsed).
+out="$(bash "$scripts/progress.sh" "$tmp/sch" --workers --now 1300)"
+check "workers: the Total row with estimate and elapsed" '[ "$(tail -1 <<<"$out")" = "| **Total** |  |  |  | ~1h 55m | 5m |  |" ]'
+
 # Calibrated estimates (optivem/claude-skills#828): a size with no finished ticket of its own takes its estimate times
 # the run's measured / estimated ratio (here 2m of 10m: 0.2), kept between 0.1 and 3; --estimates sets the sizes.
 { row "a" o/r#1 "One" sonnet small done 1000 1120 - x1

@@ -291,5 +291,9 @@ has "pipelines: any failing exit stops the run" "**Any other exit stops the run*
 has "pipelines: names setup per repo" '`/optivem:setup --repo <repo>` for one repo, `/optivem:setup` for several' "$impl/pipelines.md"
 has "pipelines: --ignore-pipeline keeps the setup gate" '`--ignore-pipeline` does not skip this gate' "$impl/pipelines.md"
 
+# optivem/claude-skills#895: one script-printed table (estimate, status, Total) is in the message before workers start.
+has "SKILL.md names the schedule table before the workers start" 'run `bash "$S/progress.sh" <state file> --schedule' "$impl/SKILL.md"
+has "SKILL.md: the table is in the message, only then the workers" "put its output in the message text, and only then start the workers" "$impl/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
