@@ -91,7 +91,7 @@ out="$(bash "$scripts/cloud-setup.sh" gh-optivem 2>&1)"; rc=$?
 check "a copy older than the minimum is replaced by the latest release" '[ "$rc" = 0 ] && grep -q "replacing gh-optivem v1.7.0: gh-optivem 1.7.0 is installed, but .* or newer is needed$" <<<"$out" && grep -q "gh-optivem v1.17.2 installed" <<<"$out" && grep -qx "tag: v1.17.2" "$ext/manifest.yml"'
 sed -i 's/^tag: .*/tag: v1.7.0/' "$ext/manifest.yml"; mv "$STUB_DIR/tags" "$STUB_DIR/tags.off"
 out="$(bash "$scripts/cloud-setup.sh" gh-optivem 2>&1)"; rc=$?
-check "an old copy that can't be replaced: exit 1, the old one kept" '[ "$rc" = 1 ] && grep -q "no release tag found" <<<"$out" && grep -qx "tag: v1.7.0" "$ext/manifest.yml"'
+check "an old copy that can't be replaced: exit 1, the old one kept" '[ "$rc" = 1 ] && grep -q "no release tag found" <<<"$out" && grep -qx "tag: v1.7.0" "$ext/manifest.yml" && ! grep -qx "remove optivem" "$STUB_DIR/calls"'
 
 reset; printf 'gh optivem\t\t\n' > "$STUB_DIR/list"
 out="$(bash "$scripts/cloud-setup.sh" gh-optivem 2>&1)"; rc=$?

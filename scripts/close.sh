@@ -11,7 +11,8 @@
 # An open issue is not closed as completed while it has the `stuck` label or an unticked `- [ ]` under `Open questions`
 # (optivem/claude-skills#904): nothing is written, the message names which, exit 3. --reason not_planned and duplicate close it.
 # Its native status is then set to Done (optivem/claude-skills#259), also for an issue already closed (a retry after a
-# failed move): closing does not move the status itself.
+# failed move): closing does not move the status itself. A story (a `status:` label) keeps its status, which only the story
+# flow moves (`gh optivem tickets move` refuses it): prints `left the status of <ref> - ...`, and the rest still runs.
 # A parent follows its children (optivem/claude-skills#708): when the closed issue is a sub-issue and its open parent then
 # has no open sub-issue left, the parent is closed as completed too (this script, so up the chain), with a comment listing
 # the closed sub-issues; prints `closed parent <ref>`. Also checked for an issue already closed (a retry). A parent that is
@@ -92,7 +93,10 @@ fi
 # Set the native status to Done, or the closed ticket keeps In progress (optivem/claude-skills#355, #259). Idempotent.
 st="$(bash "$here/gh-optivem.sh" tickets -R "$repo" status "$repo#$num")" \
   || die "closed $repo#$num, but could not read its status, so it was not moved to Done (run close.sh again to retry)"
-if [ "$st" != Done ]; then
+story="$(jqr '[.labels[]?.name | select(startswith("status:"))] | first // ""' <<<"$issue")" || die "closed $repo#$num, but could not read its labels"
+if [ "$st" != Done ] && [ -n "$story" ]; then
+  echo "left the status of $repo#$num - ${st:-none}: it is a story (label $story), which only the story flow moves"
+elif [ "$st" != Done ]; then
   bash "$here/gh-optivem.sh" tickets -R "$repo" move "$repo#$num" done >/dev/null \
     || die "closed $repo#$num, but could not move it to Done (run close.sh again to retry)"
   echo "moved $repo#$num to Done"

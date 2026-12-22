@@ -35,8 +35,8 @@
 #          and `links <issue>... [--json]` (blockers, parent, sub-issues; one issue costs 4 REST calls: for the blockers of
 #          many issues `issue.sh blockers`). `check` runs first: an older gh-optivem answers a
 #          command it does not know with its help and exit 0. What can't be read is never an empty list: exit 1 with the
-#          reason, 5 when the repo isn't attached to this (cloud) session, 124 when the command took longer than
-#          OPTIVEM_GH_TIMEOUT seconds (default 60, 0: no limit; optivem/claude-skills#861).
+#          reason, 5 when the repo isn't attached to this (cloud) session, 124 when the command, which makes many GitHub
+#          calls, took longer than 5 times OPTIVEM_GH_TIMEOUT seconds (default 60, 0: no limit; optivem/claude-skills#861).
 #
 # Exit codes besides those: 1 not a git clone or the settings can't be read, 2 bad arguments.
 set -uo pipefail
@@ -136,7 +136,7 @@ ignored_refs() {
 }
 
 tickets() {
-  local dir=. slug="" verb a json=false need=false words=0 il='[]' o e rc=0 rows r refs all='[]'
+  local dir=. slug="" limit verb a json=false need=false words=0 il='[]' o e rc=0 rows r refs all='[]'
   while [ $# -gt 0 ]; do
     case "$1" in
       -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
@@ -161,15 +161,17 @@ tickets() {
   [ "$il" = '[]' ] || $json || set -- "$@" --json
   o="$(mktemp)"; e="$(mktemp)"; trap "rm -f '$errf' '$o' '$e'" EXIT
   gh_time_limit
-  gh_t optivem tickets "$@" >"$o" 2>"$e" </dev/null || rc=$?
-  if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$OPTIVEM_GH_TIMEOUT" != 0 ]; }; then
-    echo "optivem: gh timed out after ${OPTIVEM_GH_TIMEOUT}s (${slug:-no repo}): gh optivem tickets $*; retry, or raise OPTIVEM_GH_TIMEOUT" >&2
+  [[ "$OPTIVEM_GH_TIMEOUT" =~ ^[0-9]+$ ]] || die "OPTIVEM_GH_TIMEOUT '$OPTIVEM_GH_TIMEOUT' is not a whole number of seconds"
+  limit=$((10#$OPTIVEM_GH_TIMEOUT * 5))
+  OPTIVEM_GH_TIMEOUT="$limit" gh_t optivem tickets "$@" >"$o" 2>"$e" </dev/null || rc=$?
+  if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$limit" -ne 0 ]; }; then
+    echo "optivem: gh timed out after ${limit}s (${slug:-no repo}): gh optivem tickets $*; retry, or raise OPTIVEM_GH_TIMEOUT" >&2
     return 124
   fi
   tr -d '\r' <"$e" >&2   # why it failed, or a warning (no epic order)
   if [ "$rc" -ne 0 ]; then
     [ "$rc" -ne 5 ] || return 5
-    if grep -q "$unattached" "$e"; then
+    if grep -qE "$unattached|sessions are bound to their configured repositories" "$e"; then
       echo "optivem: the repository isn't attached to this session; attach it to the session (add_repo) and retry" >&2; return 5
     fi
     return 1

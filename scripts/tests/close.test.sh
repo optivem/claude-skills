@@ -21,6 +21,7 @@ f="${@: -1}"
 case "$*" in
   "optivem --version") echo "gh-optivem v1.15.2"; exit 0 ;;
   "optivem tickets status "*) t="${4/\#//issues/}"; exec "$0" api -H "X-GitHub-Api-Version: 2026-03-10" "repos/$t" --jq '.status.name // ""' ;;
+  "optivem tickets move o/r#50 "*) echo "ERROR: o/r#50 is a story (it has a status: label)" >&2; exit 1 ;;
   "optivem tickets move "*) t="${4/\#//issues/}"; case "$5" in done) s=Done ;; ready) s=Todo ;; *) exit 1 ;; esac
     "$0" api -H "X-GitHub-Api-Version: 2026-03-10" -X PATCH "repos/$t" -f "status=$s" >/dev/null && echo "$4 $s"; exit ;;
   "optivem tickets links "*" --json") t="${4/\#//issues/}"
@@ -49,6 +50,11 @@ case "$*" in
   "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(5|6|8|11|20)" -f status=Done") echo "{}" ;;
   "api repos/o/r/issues/"@(5|6|8|11|20)"/comments -F body=@"*) cp "${4#body=@}" "$STUB_DIR/comment-$(cut -d/ -f5 <<<"$2")"; echo https://x ;;
   "api -X PATCH repos/o/r/issues/"@(5|6|8|11|20)" "*) echo closed ;;
+  "api repos/o/r/issues/50") echo '{"state":"open","labels":[{"name":"status: test-review"}]}' ;;
+  "api repos/o/r/issues/50/comments -F body=@"*) echo https://x ;;
+  "api -X PATCH repos/o/r/issues/50 "*) echo closed ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/50 --jq .status.name // \"\"") echo "In review" ;;
+  "api repos/o/r/issues/50/parent --jq "*) echo '{"number":9,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/1") echo '{"state":"open"}' ;;
   "api repos/o/r/issues/2") echo '{"state":"closed"}' ;;
   "api repos/o/r/issues/3") echo '{"state":"closed"}' ;;
@@ -118,6 +124,13 @@ case="already closed with a stale status: a retry sets Done"
 run o/r#3 "$tmp/c.md"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "no comment, only the status PATCH" "$(! grep -q comments "$STUB_DIR/calls" && grep -qF 'PATCH repos/o/r/issues/3 -f status=Done' "$STUB_DIR/calls"; echo $?)"
+
+case="a story keeps its status, the rest still runs (optivem/claude-skills#898)"
+run o/r#50 "$tmp/c.md"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "closed, the status left and named" "$(grep -qx 'closed o/r#50' <<<"$out" && grep -q 'left the status of o/r#50 - In review: it is a story (label status: test-review)' <<<"$out"; echo $?)"
+ok "no move is tried" "$(! grep -q 'tickets move' "$STUB_DIR/calls"; echo $?)"
+ok "its parent is still checked" "$(grep -q 'issues/50/parent' "$STUB_DIR/calls"; echo $?)"
 
 case="the last open sub-issue closed closes its parent (optivem/claude-skills#708)"
 run o/r#5 "$tmp/c.md"

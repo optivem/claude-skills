@@ -42,9 +42,8 @@ gh_optivem() {
     if why="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh-optivem.sh" check 2>&1)"; then
       echo "cloud-setup: gh-optivem already installed ($ver)"; return
     fi
-    why="${why#optivem: }"; echo "cloud-setup: replacing gh-optivem $ver: ${why%%; fix:*}"
-  fi
-  if grep -q '^gh optivem' <<<"$list"; then
+    why="${why#optivem: }"; echo "cloud-setup: replacing gh-optivem $ver: ${why%%; fix:*}"   # kept until the new one is built
+  elif grep -q '^gh optivem' <<<"$list"; then
     gh extension remove optivem >/dev/null 2>&1 || { fail "gh-optivem not installed: could not remove the locally linked copy ('gh extension remove optivem')"; return; }
   fi
   tag="$(git ls-remote --tags --refs "$repo_url" 'v*' 2>/dev/null | awk -F/ '{print $3}' | grep -v -- - | sort -V | tail -n1)"

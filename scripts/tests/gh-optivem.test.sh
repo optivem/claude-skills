@@ -118,7 +118,7 @@ run tickets -R o/z status 7; check "tickets -R: that repo; no status is an empty
 run tickets -C "$tmp/home" list ready; check "tickets list outside a clone: exit 1, said" '[ "$rc" -eq 1 ] && [[ "$err" == *"could not resolve the GitHub repo"* ]]'
 run tickets -C / epics o/a o/b --json; check "tickets epics: the repos named" '[ "$rc" -eq 0 ] && [ "$(last)" = "tickets epics o/a o/b --json" ]'
 t0="$(date +%s)"; STUB_TICKETS_SLEEP=30 OPTIVEM_GH_TIMEOUT=2 run tickets -C "$tmp/t" list inProgress --json; took=$(( $(date +%s) - t0 ))
-check "tickets: a stalled call is exit 124 at the limit, naming the repo and the call (${took}s; optivem/claude-skills#861)" '[ "$rc" -eq 124 ] && [ -z "$out" ] && [ "$took" -lt 20 ] && [[ "$err" == *"gh timed out after 2s (o/r): gh optivem tickets list inProgress --json"* ]]'
+check "tickets: a stalled command is exit 124 at 5 times the limit, naming the repo and the call (${took}s; optivem/claude-skills#861)" '[ "$rc" -eq 124 ] && [ -z "$out" ] && [ "$took" -lt 20 ] && [[ "$err" == *"gh timed out after 10s (o/r): gh optivem tickets list inProgress --json"* ]]'
 # links (optivem/claude-skills#899)
 STUB_TICKETS_OUT="o/r#5 is blocked by o/b#7" run tickets -C "$tmp/t" link 5 --blocked-by o/b#7
 check "tickets link: across repos, a bare number is the clone's repo" '[ "$rc" -eq 0 ] && [ "$out" = "o/r#5 is blocked by o/b#7" ] && [ "$(last)" = "tickets link 5 --blocked-by o/b#7 --repo o/r" ]'
