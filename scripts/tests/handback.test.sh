@@ -13,7 +13,7 @@ out="$(grep -rnF --exclude=handback.test.sh -e "/optivem:setup, then" "$src/scri
 check 'no "/optivem:setup, then" hand-back in scripts/ or skills/' '[ -z "$out" ]'
 
 # version.sh --check with a newer version on main: the hint fits the session.
-export HOME="$tmp/home"; unset CLAUDE_CONFIG_DIR
+export HOME="$tmp/home"; unset CLAUDE_CONFIG_DIR OPTIVEM_RUN
 cache="$HOME/.claude/plugins/cache/claude-skills/optivem/2.0.0"
 mkdir -p "$cache/scripts" "$cache/.claude-plugin" "$tmp/bin"
 cp "$src/scripts/version.sh" "$cache/scripts/"
@@ -21,7 +21,7 @@ printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$cache/.
 printf '#!/usr/bin/env bash\necho "{\\"version\\":\\"$STUB_LATEST\\"}"\n' > "$tmp/bin/curl"; chmod +x "$tmp/bin/curl"
 vc() { rm -f "$tmp"/optivem-version-*; out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$cache/scripts/version.sh" --check)"; }
 CLAUDE_CODE_REMOTE=true STUB_LATEST=2.1.0 vc
-check "cloud, stale: claude plugin update, then a new session" 'grep -qF "Update: claude plugin update optivem@claude-skills, then a new session" <<<"$out"'
+check "cloud, stale: claude plugin update, then a new session" 'grep -qF "run claude plugin update optivem@claude-skills, then start a new session" <<<"$out"'
 check "cloud, stale: no setup in the hint" '! grep -q "optivem:setup" <<<"$out"'
 (unset CLAUDE_CODE_REMOTE; STUB_LATEST=2.1.0 vc; echo "$out") > "$tmp/out"; out="$(cat "$tmp/out")"
 check "computer, stale: /optivem:update, then /reload-plugins, no new session" 'grep -qF "/optivem:update, then /reload-plugins" <<<"$out" && ! grep -q "new session" <<<"$out"'

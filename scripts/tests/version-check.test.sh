@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for `version.sh --check` in a stale session (optivem/claude-skills#476), with a stubbed `curl` (on PATH) and a
-# plugin cache copy in a temp dir: the line tells the user to run /optivem:update and /reload-plugins, and when a newer
+# plugin cache copy in a temp dir. Interactive: one warning line, exit 0 (optivem/claude-skills#916, at the end). The rest
+# runs as a script-started run (OPTIVEM_RUN=script), which keeps the stop: the line tells the user to run /optivem:update and /reload-plugins, and when a newer
 # copy is already installed but not loaded, it names that copy and says only /reload-plugins is missing (plus the
 # update when that copy is not the latest); silent when current. Exit 3 when stale, 0 when current, offline or pinned
 # (optivem/claude-skills#639). No network.
@@ -12,6 +13,7 @@ export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
 export CLAUDE_CONFIG_DIR="$HOME/.claude"; mkdir -p "$CLAUDE_CONFIG_DIR/plugins"
 export TMPDIR="$tmp/t"; mkdir -p "$TMPDIR" "$tmp/bin"
 unset CLAUDE_CODE_REMOTE
+export OPTIVEM_RUN=script
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
 
@@ -100,6 +102,31 @@ on_disk 2.11.2; cmd_run "$ml"
 check "multi-line command: saved to the file, both lines kept" '[ "$(grep -c . "$TMPDIR/optivem-stopped-command.txt")" = 2 ] && [[ "$out" == *"saved in"* ]]'
 on_disk 2.11.2; rc_run 2.13.0
 check "no command: the line is unchanged ($out)" '[[ "$out" == *"then run this command again." ]]'
+
+# An interactive session (optivem/claude-skills#916, replacing the stop of #639): one marked warning, exit 0, with the
+# loaded and latest versions and the command to run when convenient; no escape codes in a pipe; silent when current.
+unset OPTIVEM_RUN; cd "$tmp"
+warns() { [ "$rc" = 0 ] && [ "$(grep -c . <<<"$out")" = 1 ] && [[ "$out" == "⚠ Warning: "* && "$out" != *$'\033'* && "$out" != *"again"* ]]; }
+on_disk 2.11.2; rc_run 2.13.0
+check "interactive, stale: a warning, exit 0, both versions, update then reload (rc=$rc, out=$out)" \
+  'warns && [[ "$out" == *"optivem plugin 2.11.2 is loaded; a newer version is out, the latest is 2.13.0 on main. Going on with 2.11.2; when convenient, run /optivem:update, then /reload-plugins." ]]'
+on_disk 2.12.1; rc_run 2.13.0
+check "interactive, a newer copy installed, not the latest: update then reload ($out)" 'warns && [[ "$out" == *"the latest is 2.13.0 on main."*"run /optivem:update, then /reload-plugins." ]]'
+on_disk 2.13.0; rc_run 2.13.0
+check "interactive, the latest installed: reload alone ($out)" 'warns && [[ "$out" == *"the latest is 2.13.0 on main."*"when convenient, run /reload-plugins." ]]'
+on_disk 2.12.1; rc_run ""
+check "interactive, offline, a newer copy installed: a warning naming it ($out)" 'warns && [[ "$out" == *"2.11.2 is loaded; a newer copy, 2.12.1, is installed."*"run /reload-plugins." ]]'
+on_disk 2.11.2; rc_run 2.11.2
+check "interactive, current: exit 0, no line (rc=$rc, out=$out)" '[ "$rc" = 0 ] && [ -z "$out" ]'
+rc_run ""
+check "interactive, offline: exit 0, no line (rc=$rc, out=$out)" '[ "$rc" = 0 ] && [ -z "$out" ]'
+rc_run 2.10.0
+check "interactive, ahead of main: exit 0, no line (rc=$rc, out=$out)" '[ "$rc" = 0 ] && [ -z "$out" ]'
+printf '{"pluginAutoUpdate": false}\n' > "$HOME/.claude/optivem.json"; rc_run 2.13.0
+check "interactive, pinned: the warning says so ($out)" 'warns && [[ "$out" == *"the installed version is pinned"* ]]'
+rm -f "$HOME/.claude/optivem.json"
+rm -f "$TMPDIR/optivem-stopped-command.txt"; cmd_run "$long"
+check "interactive, --command: the same warning, no file saved ($out)" 'warns && [ ! -e "$TMPDIR/optivem-stopped-command.txt" ]'
 
 echo "version-check: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -19,7 +19,7 @@ rm -f "$tmp"/optivem-version-* "$tmp/curl.log"
 STUB_LATEST=2.1.0 bash "$plugin/scripts/version.sh" --check >/dev/null
 STUB_LATEST=2.1.0 run
 check "stale: warn line names both versions" 'grep -q "^warn plugin: installed 2.0.0 is older than 2.1.0 on main" <<<"$plugin_line"'
-check "stale: says the run updates and continues" 'grep -q "continues on the new copy" <<<"$plugin_line"'
+check "stale: says an interactive run goes on with the loaded copy (optivem/claude-skills#916)" 'grep -q "an interactive run goes on with the loaded copy" <<<"$plugin_line"'
 check "reuses the cached answer: one fetch in all" '[ "$(wc -l < "$tmp/curl.log")" -eq 1 ]'
 
 installed 2.1.0; rm -f "$tmp"/optivem-version-*

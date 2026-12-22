@@ -18,16 +18,20 @@
 #                             plugin.json on main, cached in ${TMPDIR:-/tmp}/optivem-version-<installed> for 5 minutes
 #                             (short, so a release made during a session is seen by the next skill run, optivem/claude-skills#157);
 #                             prints one line only when the loaded copy is older than the installed one or than main:
+#                             `⚠ Warning: optivem plugin <loaded> is loaded; a newer version is out, the latest is <v> on
+#                             main. ...` with the command to run when convenient, exit 0: the skill goes on with the loaded
+#                             copy (optivem/claude-skills#916, replacing the stop of #639); yellow on a terminal only.
+#                             A script-started run (OPTIVEM_RUN=script) keeps the stop:
 #                             `optivem plugin <loaded> is loaded (<installed> installed): a newer version is out, the latest
 #                             is <v> on main. Run /reload-plugins, then run this command again.` (or `Run /optivem:update, then
 #                             /reload-plugins` when the latest is not installed yet: the one command that fixes it, #701) and
-#                             exits 3, so a skill that changes things stops on it (optivem/claude-skills#639); when the git clone
+#                             exits 3, so a cycle that changes things ends on it (optivem/claude-skills#639); when the git clone
 #                             of the current directory is this plugin's repo at the latest version (this session's own release)
 #                             the line is a warning, exit 0 (#701);
 #                             with pluginAutoUpdate false and nothing newer installed (a pinned version) the line is a
 #                             warning, exit 0. Silent, exit 0, when current or offline (never a stop).
 #                             --check --hook prints it as SessionStart hook JSON (user + model), always exit 0.
-#        version.sh --check --command "<text>"   the same, and the stop line ends with the stopped command, ready to paste
+#        version.sh --check --command "<text>"   the same, and a script-started run's stop line ends with the stopped command, ready to paste
 #                             (`then run: `<text>``); a text over 200 characters or with a newline is saved to
 #                             ${CLAUDE_SCRATCHPAD:-$TMPDIR}/optivem-stopped-command.txt and the line names that file (#729)
 #        version.sh --check --status   the same cached answer as installed=<v>, latest=<v> (empty when offline) and
@@ -174,6 +178,33 @@ again() {
   printf '%s' "${t%run this command again.}run: $c"
 }
 
+# Whether version <a> is newer than version <b>.
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]; }
+
+# The one warning line of an interactive session (optivem/claude-skills#916); colour only on a terminal, never in a pipe.
+warn_line() {
+  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then printf '\033[33m⚠ Warning: %s\033[0m\n' "$1"
+  else printf '⚠ Warning: %s\n' "$1"; fi
+}
+
+# The skills' first step in an interactive session: warn, exit 0, the skill goes on with the loaded copy
+# (optivem/claude-skills#916, replacing the stop of #639). <latest> is empty when offline.
+warn_stale() { # <loaded> <latest>
+  local loaded="$1" latest="$2" disk what fix pin=""
+  disk="$(registry_version)"; [ -n "$disk" ] && newer "$disk" "$loaded" || disk=""
+  if [ -n "$latest" ] && newer "$latest" "$loaded"; then what="a newer version is out, the latest is $latest on main"
+  elif [ -n "$disk" ]; then what="a newer copy, $disk, is installed"; latest="$disk"
+  else return 0; fi
+  if [ -n "$disk" ] && ! newer "$latest" "$disk"; then fix="/reload-plugins"
+  else
+    fix="/optivem:update, then /reload-plugins"
+    [ -n "$disk" ] || [ "$(bash "$here/config.sh" --get pluginAutoUpdate 2>/dev/null | tr -d '\r')" != false ] \
+      || pin=" (the pluginAutoUpdate setting is false: the installed version is pinned)"
+  fi
+  [ "${CLAUDE_CODE_REMOTE:-}" = true ] && fix="claude plugin update optivem@claude-skills, then start a new session"
+  warn_line "optivem plugin $loaded is loaded; $what. Going on with $loaded; when convenient, run $fix$pin."
+}
+
 quick_check() {
   local hook="${1:-}" installed slug cache latest="" line out path note="" gh_note=""
   installed="$(installed_version)" || return 0
@@ -201,11 +232,12 @@ quick_check() {
     else echo "status=update-available"; fi
     return 0
   fi
+  if [ -z "$hook" ] && [ "${OPTIVEM_RUN:-}" != script ]; then warn_stale "$installed" "$latest"; return 0; fi
   # Run from the marketplace clone in a cloud session, the hook is the user-level one from self-update-hook.sh: it always
   # says the version, so every cloud session shows it at start; the plugin's own hook (from the cache) and any hook on
   # a computer (CLAUDE_CODE_REMOTE not true) stay silent when current (optivem/claude-skills#177).
   if [ -z "$latest" ] || [ "$latest" = "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$latest" | sort -V | head -n1)" != "$installed" ]; then
-    # A newer copy installed but not loaded is stale whatever main says (offline too): stop (optivem/claude-skills#639).
+    # A newer copy installed but not loaded is stale whatever main says (offline too): a script-started run stops (optivem/claude-skills#639).
     if [ -z "$hook" ]; then
       local d; d="$(registry_version)"
       if [ -n "$d" ] && [ "$d" != "$installed" ] && [ "$(printf '%s\n%s\n' "$installed" "$d" | sort -V | tail -n1)" = "$d" ]; then
@@ -233,7 +265,7 @@ quick_check() {
   # (optivem/claude-skills#189); setup is never part of it there.
   local how="Update: /optivem:update, then /reload-plugins."
   [ "${CLAUDE_CODE_REMOTE:-}" = true ] && how="Update: claude plugin update optivem@claude-skills, then a new session (it loads the new version)."
-  # A skill's first step (optivem/claude-skills#639): the loaded copy is older than the installed one or than main, so a
+  # A script-started run's first step (optivem/claude-skills#639): the loaded copy is older than the installed one or than main, so a
   # skill that changes things stops (exit 3) until the user reloads. A pinned version (pluginAutoUpdate false) with
   # nothing newer installed only warns (exit 0).
   if [ "$hook" != "--hook" ]; then

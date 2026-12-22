@@ -28,8 +28,9 @@
 #                Clone dirs given, one of them with a repos file (scope.json) listing repos that were not passed: one
 #                `warn scope: <clone>'s scope.json lists N repos, M given` line (printed, and in the result file as that
 #                clone's {"step":"scope"} line); the list is never widened.
-#                A stale plugin copy stops it first (optivem/claude-skills#707): `version.sh --check` runs before anything
-#                else and, on exit 3, its line is printed and written to the result file as {"step":"stale","rc":3,"out"}
+#                `version.sh --check` runs before anything else: on a stale plugin copy an interactive run prints its
+#                warning line and goes on (optivem/claude-skills#916); a script-started one (OPTIVEM_RUN=script) stops
+#                first (optivem/claude-skills#707): on exit 3 the line is printed and written to the result file as {"step":"stale","rc":3,"out"}
 #                then {"step":"end"}; nothing is synced and it exits 3 (a --wait then exits 1).
 #   --wait       block until that clone's steps (the "*" pipelines line counts for every clone) are in the result file
 #                (or the end line), print its lines; exit 0 its
@@ -173,12 +174,13 @@ if [ "${1:-}" = --start ]; then
   for c in "$@"; do [ -d "$c" ] || die "no such clone: $c"; done
   rm -f "$f.runs"/*.json  # an earlier start-up's saved pipeline runs are never reused (optivem/claude-skills#903)
   vrc=0; vout="$(bash "$version_sh" --check 2>&1)" || vrc=$?
-  if [ "$vrc" -eq 3 ]; then  # a stale plugin copy: version-first, before any sync (optivem/claude-skills#707)
+  if [ "$vrc" -eq 3 ]; then  # a stale plugin copy in a script-started run: version-first, before any sync (optivem/claude-skills#707)
     vout="$(tr -d '\r' <<<"$vout")"; printf '%s\n' "$vout"
     rmdir "$f.lock" 2>/dev/null || true
     jq -nc --arg o "$vout" '{step: "stale", rc: 3, out: $o}' > "$f" || die "can't write $f"
     append "$f" '{"step":"end"}'
     exit 3
+  elif [ "$vrc" -eq 0 ] && [ -n "$vout" ] && [ "${OPTIVEM_RUN:-}" != script ]; then tr -d '\r' <<<"$vout"  # stale, interactive: a warning (optivem/claude-skills#916)
   fi
   rmdir "$f.lock" 2>/dev/null || true
   jq -nc --argjson l "$lists" '{step: "start", lists: $l}' > "$f" || die "can't write $f"

@@ -379,7 +379,7 @@ out="$(OPTIVEM_SCOPE_SH="$tmp/bin/stub-scope-two.sh" bash "$scripts/prework.sh" 
 ok "--start: every listed repo passed: no warn (got $out)" "$([ -z "$out" ]; echo $?)"
 rm -f "$tmp/st/fast/scope.json"
 
-# A stale plugin copy (optivem/claude-skills#707): version.sh --check exits 3: its line, exit 3, nothing synced.
+# A stale plugin copy (optivem/claude-skills#707): version.sh --check exits 3 (a script-started run): its line, exit 3, nothing synced.
 touch "$tmp/st/stale"; rm -f "$tmp/st/synced"
 printf '#!/usr/bin/env bash\ntouch "%s/st/synced"\n' "$tmp" > "$tmp/bin/stub-sync2.sh"
 res2="$tmp/st/stale.jsonl"
@@ -389,6 +389,11 @@ ok "--start on a stale copy: nothing synced, only the stale and end lines record
 bash "$scripts/prework.sh" --wait "$res2" "$tmp/st/fast" >/dev/null 2>&1; rc=$?
 ok "--wait on a stale start: exit 1 at once" "$([ "$rc" -eq 1 ]; echo $?)"
 rm -f "$tmp/st/stale"
+# Interactive (optivem/claude-skills#916): version.sh --check warns with exit 0; the line is printed and the start-up goes on.
+printf '#!/usr/bin/env bash\necho "⚠ Warning: optivem plugin 1.0.0 is loaded"\n' > "$tmp/bin/stub-version-warn.sh"
+out="$(OPTIVEM_RUN="" OPTIVEM_VERSION_SH="$tmp/bin/stub-version-warn.sh" OPTIVEM_SYNC_SH="$tmp/bin/stub-sync2.sh" bash "$scripts/prework.sh" --start "$res2" --no-lists "$tmp/st/fast" 2>&1)"; rc=$?
+ok "--start with a stale warning: printed once, synced, exit 0 (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$(grep -c 'Warning: optivem plugin' <<<"$out")" = 1 ] && [ -f "$tmp/st/synced" ]; echo $?)"
+rm -f "$tmp/st/synced"
 
 # A held clone syncs with sync.sh, never with a custom syncCommand, which doesn't know the hold (optivem/claude-skills#818).
 mkdir -p "$tmp/st/held/.claude"; git -C "$tmp/st/held" init -q; printf '{"syncCommand": "touch %s/st/custom-ran"}\n' "$tmp" > "$tmp/st/held/.claude/optivem.json"

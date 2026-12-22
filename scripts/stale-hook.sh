@@ -23,8 +23,13 @@ inst="$(jq -r '.plugins["optivem@claude-skills"][0].version // empty' \
 [ -n "$own" ] && [ -n "$inst" ] && [ "$own" != "$inst" ] || exit 0
 # Only older than installed (a downgrade or a dev copy ahead of the registry is not stale).
 [ "$(printf '%s\n%s\n' "$own" "$inst" | sort -V | head -n1)" = "$own" ] || exit 0
-# The same instruction as version.sh --check's stop line (optivem/claude-skills#639): a skill that changes things stops on it.
-note="optivem: this session's guards still run the old plugin copy $own; $inst is installed. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."
+# The same wording as version.sh --check: a warning, the work goes on (optivem/claude-skills#916, replacing the stop of
+# #639); a script-started run (OPTIVEM_RUN=script) keeps the stop line. No colour: the note goes into hook JSON.
+if [ "${OPTIVEM_RUN:-}" = script ]; then
+  note="optivem: this session's guards still run the old plugin copy $own; $inst is installed. Run /reload-plugins (or /optivem:update, then /reload-plugins), then run this command again."
+else
+  note="⚠ Warning: optivem: this session's guards still run the old plugin copy $own; $inst is installed. The work goes on; when convenient, run /reload-plugins (or /optivem:update, then /reload-plugins)."
+fi
 printf '%s\n' "$note" > "$marker" 2>/dev/null || true
 printf 'first\t%s\n' "$note"
 exit 0

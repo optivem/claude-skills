@@ -20,7 +20,7 @@ A commit message is required whenever a repo has changes. If none is given, writ
 
 Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`. Settings (docs/settings.md): `bash "$S/config.sh" --get <key>` (empty for null).
 
-**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin stops this skill before any other work, with the line).
+**Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is one warning at the top of the output, and this skill goes on with the loaded copy, optivem/claude-skills#916).
 
 **Sweep scope** (optivem/claude-skills#526): **Scope first** ([shared-rules.md](../../issues/shared-rules.md) → **Scope**: resolve with `scope.sh --missing` plus the run's flag (`--scope` for the scope.json repos, `--workspace` or `--all` for the workspace; no flag is the current repo, or the repos of its own scope.json when it has one, optivem/claude-skills#810, #833), clone the missing repos (step 2), report the source, *N of M repos* and missing clones): a sweep covers its flag's repos. What differs: no pull step (each commit pulls). Run the commit once per dirty repo in scope with `--repo <path>`, not one blanket sweep. Then check the other workspace repos (`bash "$S/workspace.sh"`, `git -C <path> status --porcelain`) and print one line naming each dirty repo outside the scope: *not committed (outside scope): <repos>*. An explicit `--repo` is never limited by the scope.
 
