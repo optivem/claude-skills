@@ -124,7 +124,7 @@
       "type": "integer",
       "minimum": 0,
       "default": 5,
-      "description": "Fewer tickets than this: /optivem:triage classifies and /optivem:refine pre-flights directly in the session, with no helper subagent (its start-up cost is not worth it for a small set). At or above it, a read-only subagent keeps the evidence reads out of the session. 0 = always a subagent."
+      "description": "At most this many tickets: /optivem:triage classifies and /optivem:refine pre-flights directly in the session, with no helper subagent (its start-up cost is not worth it for a small set). Above it, a read-only subagent keeps the evidence reads out of the session. 0 = always a subagent."
     },
     "triggerWorkflows": {
       "type": "boolean",
