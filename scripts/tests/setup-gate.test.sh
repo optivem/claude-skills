@@ -17,6 +17,23 @@ export PATH="$(if command -v cygpath >/dev/null 2>&1; then cygpath -u "$tmp/bin"
 
 cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+# gh optivem actions status --json --repo o/<repo>: the answer built from its workflows and run fixtures; a missing one is a failed read.
+if [ "$1" = optivem ]; then
+  [ "$2" != --version ] || { echo "gh-optivem v1.15.2"; exit; }
+  [ -z "${STUB_GHO_FAIL:-}" ] || { echo "panic: boom" >&2; exit 2; }
+  [ "$5" = --repo ] || exit 9; r="${6#o/}"; echo "actions status o/$r" >>"$STUB/calls.log"
+  wfs='[]' errs='[]'
+  while read -r id file; do
+    if [ -f "$STUB/$r.run.$id.json" ]; then
+      wfs="$(jq -c --argjson id "$id" --slurpfile w "$STUB/$r.workflows.json" --slurpfile b "$STUB/$r.run.$id.json" '. + [
+        ($w[0].workflows[] | select(.id == $id)) as $f | $b[0].workflow_runs[0] as $x | ($f.path | sub(".*/"; "") | sub("[.]yml$"; "")) as $n
+        | {role: (if $n | IN("pipeline-bug", "sonar-findings") then "watcher" else "pipeline" end), file: $n, name: $f.name, enabled: ($f.state == "active"),
+           state: (if $x.conclusion == "failure" then "fail" else "pass" end), conclusion: $x.conclusion, url: $x.html_url, at: $x.updated_at, waiting: null}]' <<<"$wfs")"
+    else errs="$(jq -c --arg f "$file" '. + ["could not read the last run of \($f): HTTP 500"]' <<<"$errs")"; fi
+  done < <(jq -r '.workflows[] | "\(.id) \(.path | sub(".*/"; "") | sub("[.]yml$"; ""))"' "$STUB/$r.workflows.json" | tr -d '\r')
+  jq -nc --arg r "o/$r" --argjson w "$wfs" --argjson e "$errs" '{repos: [{repo: $r, errors: $e, workflows: $w}]}'
+  [ "$errs" = '[]' ]; exit
+fi
 path="" filter=""
 while [ $# -gt 0 ]; do
   case "$1" in --jq) filter="$2"; shift 2 ;; -H|-X|-f) shift 2 ;; api|--paginate) shift ;; *) [ -n "$path" ] || path="$1"; shift ;; esac
@@ -28,8 +45,6 @@ case "$path" in
   repos/o/*/issues*) [ -n "$filter" ] || echo '[]'; exit 0 ;;
   repos/o/*/labels*\&page=2) f="$STUB/$r.labels.2.json" ;;
   repos/o/*/labels*) f="$STUB/$r.labels.json" ;;
-  repos/o/*/actions/workflows\?*) f="$STUB/$r.workflows.json" ;;
-  repos/o/*/actions/workflows/*/runs*) f="$STUB/$r.run.$(sed -nE 's#.*/workflows/([0-9]+)/runs.*#\1#p' <<<"$path").json" ;;
   *) echo "gh stub: unexpected path $path" >&2; exit 1 ;;
 esac
 [ -f "$f" ] || { echo "gh: HTTP 500" >&2; exit 1; }
@@ -105,6 +120,9 @@ bash "$gate_sh" --now "$now" "$tmp/ws/noact" >"$tmp/gate.noact" 2>&1; ok $? "Act
 has "$tmp/gate.noact" 'info o/noact actions-disabled: pipelines not checked'
 bash "$gate_sh" --now "$now" "$tmp/ws/noperm" >"$tmp/gate.noperm" 2>&1; [ $? -eq 3 ]; ok $? "permission unreadable: exit 3"
 has "$tmp/gate.noperm" 'unread o/noperm could not read actions/permissions'
+# gh-optivem failing (optivem/claude-skills#901): the repo is unread with the cause, never set up.
+STUB_GHO_FAIL=1 bash "$gate_sh" --now "$now" "$tmp/ws/clean" >"$tmp/gate.nogho" 2>&1; ok "$([ $? -eq 3 ]; echo $?)" "an unreadable answer: exit 3"
+has "$tmp/gate.nogho" 'unread o/clean could not read the pipeline runs: gh optivem actions status gave no answer that can be read (exit 2: panic: boom)'
 # Several repos need setup: one /optivem:setup for all.
 has "$tmp/gate.several" 'setup o/stale'; has "$tmp/gate.several" 'setup o/nolabels'
 [ "$(grep '^fix:' "$tmp/gate.several")" = 'fix: /optivem:setup' ]; ok $? "several repos: plain /optivem:setup"
@@ -124,9 +142,7 @@ OPTIVEM_SYNC_SH="$tmp/bin/quiet.sh" OPTIVEM_GHO_SH="$tmp/bin/quiet.sh" OPTIVEM_V
   bash "$scripts/prework.sh" --start "$res" "$tmp/ws/once" "$tmp/ws/lost" >/dev/null 2>&1
 bash "$gate_sh" --now "$now" --runs-dir "$res.runs" "$tmp/ws/once" "$tmp/ws/lost" >"$tmp/gate.once" 2>&1; rc=$?
 for r in once lost; do
-  for p in 'workflows?' 'workflows/1/runs' 'workflows/2/runs'; do
-    n="$(grep -cF "repos/o/$r/actions/$p" "$STUB/calls.log")"; [ "$n" -eq 1 ]; ok $? "$r $p: read once (got $n)"
-  done
+  n="$(grep -cx "actions status o/$r" "$STUB/calls.log")"; [ "$n" -eq 1 ]; ok $? "$r: its runs are read once (got $n)"
 done
 [ "$rc" -eq 3 ]; ok $? "a failed saved read: the gate exits 3 (got $rc: $(cat "$tmp/gate.once"))"
 has "$tmp/gate.once" 'unread o/lost could not read the last run of ci'

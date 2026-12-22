@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/preflight.sh: unpushed commits (optivem/claude-skills#351), the push hold (#606), jq 1.7+ (#612),
-# the branch ruleset (#357), actionsStatusCommand (#378), commitCommand (#573) and gh-optivem (#458), on the shared harness (preflight-harness.sh;
+# the branch ruleset (#357), commitCommand (#573) and gh-optivem (#896), on the shared harness (preflight-harness.sh;
 # `gh`, `claude` and `curl` stubbed, no network). Run: bash scripts/tests/preflight-repo.test.sh
 . "$(dirname "$0")/preflight-harness.sh"
 
@@ -75,25 +75,6 @@ STUB_LATEST=2.1.0 run
 check "PR strategy: no warn ruleset" '! grep -q "^warn ruleset" <<<"$out"'
 rm -f "$repo/.claude/optivem.json"
 
-# actionsStatusCommand must take --repo (optivem/claude-skills#378): a --help probe; a command that does not list it: one warn.
-mkdir -p "$repo/.claude"
-printf '#!/usr/bin/env bash
-echo "Flags: --repo string"
-' > "$tmp/bin/asc-ok"; printf '#!/usr/bin/env bash
-echo "Error: no such flag" >&2; exit 1
-' > "$tmp/bin/asc-bad"; chmod +x "$tmp/bin/asc-"*
-printf '{"actionsStatusCommand":"asc-ok"}
-' > "$repo/.claude/optivem.json"
-STUB_LATEST=2.1.0 run
-check "actionsStatusCommand lists --repo: ok line, no warn" 'grep -qx "ok actionsStatusCommand: accepts --repo" <<<"$out" && ! grep -q "^warn actionsStatusCommand" <<<"$out"'
-printf '{"actionsStatusCommand":"asc-bad"}
-' > "$repo/.claude/optivem.json"
-STUB_LATEST=2.1.0 run
-check "actionsStatusCommand without --repo: one warn with the fix" '[ "$(grep -c "^warn actionsStatusCommand: .asc-bad --help. does not list --repo" <<<"$out")" -eq 1 ] && grep -q "fix: add --repo" <<<"$out"'
-rm -f "$repo/.claude/optivem.json"
-STUB_LATEST=2.1.0 run
-check "no actionsStatusCommand: no line" '! grep -q "actionsStatusCommand" <<<"$out"'
-
 # commitCommand should list --no-push and --files-only (optivem/claude-skills#573): a --help probe; a command lacking one: one warn.
 printf '#!/usr/bin/env bash\necho "usage: cc [--no-push] [--files-only]"\n' > "$tmp/bin/cc-ok"
 printf '#!/usr/bin/env bash\necho "usage: cc [--repo r] [--yes]"\n' > "$tmp/bin/cc-bad"; chmod +x "$tmp/bin/cc-"*
@@ -106,27 +87,6 @@ check "commitCommand without the flags: one warn naming them" '[ "$(grep -c "^wa
 rm -f "$repo/.claude/optivem.json"
 STUB_LATEST=2.1.0 run
 check "no commitCommand: no line" '! grep -q "commitCommand:" <<<"$out"'
-
-# gh-optivem older than its latest release (optivem/claude-skills#458): the upgrade is named first; current: today's two fixes.
-mv "$tmp/bin/gh" "$tmp/bin/gh.orig"
-cat > "$tmp/bin/gh" <<'SH'
-#!/usr/bin/env bash
-case "$*" in
-  "extension list") printf 'gh optivem	optivem/gh-optivem	%s
-' "${STUB_GHO_INST:-v0.1.0}" ;;
-  "api repos/optivem/gh-optivem/releases/latest --jq .tag_name") echo "v0.2.0" ;;
-  *) exec "$(dirname "$0")/gh.orig" "$@" ;;
-esac
-SH
-chmod +x "$tmp/bin/gh"
-printf '{"actionsStatusCommand":"gh optivem actions status"}
-' > "$repo/.claude/optivem.json"
-STUB_LATEST=2.1.0 run
-check "gh-optivem older than the release: upgrade named first" 'grep -q "^warn actionsStatusCommand: .*fix: run .gh extension upgrade optivem.*otherwise add --repo" <<<"$out"'
-STUB_GHO_INST=v0.2.0 STUB_LATEST=2.1.0 run
-check "gh-optivem current: today's two fixes only" 'grep -q "fix: add --repo to that command" <<<"$out" && ! grep -q "extension upgrade" <<<"$out"'
-mv "$tmp/bin/gh.orig" "$tmp/bin/gh"
-rm -f "$repo/.claude/optivem.json"
 
 # gh-optivem missing or older than the plugin needs (optivem/claude-skills#896): a fail line with the upgrade command.
 real gh-optivem; mv "$tmp/bin/gh" "$tmp/bin/gh.orig"

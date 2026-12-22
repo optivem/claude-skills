@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # The open pipeline Bugs of a repo: the issues the pipeline-bug caller (optivem/actions file-pipeline-bug) files
 # for a red pipeline, for /optivem:implement step 1 and /optivem:fix-pipelines (optivem/claude-skills#525, #784).
-# The open issues whose title starts with the caller's prefix "Pipeline red: " (any label, as the Optivem Flow page
-# counts them). Oldest first. The runs are read by pipeline-runs.sh, the reader the page uses too, so this script and
-# the page agree on what is red (optivem/claude-skills#791).
+# The open issues whose title starts with the caller's prefix "Pipeline red: " (any label). Oldest first. The runs are read
+# by `gh optivem actions status` through pipelines.sh (optivem/claude-skills#901).
 #
 # Usage: pipeline-bugs.sh [-C <clone dir>]... [--repo <owner/repo>]... [--scope-default] [--empty-note] [--red] [--save-runs <dir>]
 #   -C <dir>          a clone (its origin's owner/repo; its workflow files tell the tag-push pipelines); repeatable
@@ -19,30 +18,31 @@
 #                     `coverage checked <K> of <M> scope.json repos; not checked: <repos>`, so an empty list never reads
 #                     as green for the repos left out (optivem/claude-skills#826)
 #   --red             also find the red pipelines no open pipeline Bug names (the watcher missed them, the red trunk
-#                     gate, optivem/claude-skills#784): each active pipeline's latest completed run (pipeline-runs.sh:
+#                     gate, optivem/claude-skills#784): each active pipeline's latest completed run (pipelines.sh:
 #                     on the default branch, a tag-push pipeline on any ref); a failure, timed_out, startup_failure or
 #                     action_required run whose workflow name or file name no open Bug title contains prints
 #                     `red <owner/repo> untracked <workflow name>\t<run url>`. With --empty-note, an untracked red
 #                     pipeline means there is something to fix.
-#   --save-runs <dir> also save each repo's pipeline-runs.sh output as <dir>/<owner>@<repo>.json (empty when that read
-#                     crashed), for setup-gate.sh --runs-dir: one start-up reads the runs once (optivem/claude-skills#903)
+#   --save-runs <dir> also save each repo's pipelines.sh output as <dir>/<owner>@<repo>.json (empty when nothing
+#                     could be read), for setup-gate.sh --runs-dir: one start-up reads the runs once (optivem/claude-skills#903)
 #   (none)            the current directory's repo
 # A repo with GitHub Actions turned off (optivem/claude-skills#890) gets `info <owner/repo> actions-disabled: pipelines
 # not checked`: no run is read, no `red` or `monitor` line. An unreadable actions/permissions is a `monitor ... unreadable`
-# line and exit 1, never read as off.
+# line and exit 1, never read as off. `info <owner/repo> waiting-runs-unread: <why>`: only the runs that wait for an approval
+# could not be read; what is red is known, so the exit stays 0.
 # Prints one line per Bug: `<owner/repo>#<N> <title>`; a repo without any prints nothing.
-# The watchers (optivem/claude-skills#618, #696), with the page's rules: a watcher (pipeline-bug, sonar-findings) that is
+# The watchers (optivem/claude-skills#618, #696): a watcher (pipeline-bug, sonar-findings) that is
 # disabled, whose last run failed, or whose last run is over 7 days old may have filed nothing, so an empty list would
 # read as green: one line `monitor <owner/repo> failed <conclusion|disabled|stale> <run url>`, or
-# `monitor <owner/repo> unreadable <why>` (the runs can't be read, no pipeline-bug.yml workflow, or no completed run yet).
+# `monitor <owner/repo> unreadable <why>` (the runs can't be read, e.g. gh-optivem is missing or too old, no pipeline-bug.yml workflow, or no completed run yet).
 # Every `monitor` line goes under Needs your attention, never counted as green.
-# Calls per repo: the open issues (1 per 100), the workflow list (1), one per active pipeline and watcher. No logs.
+# Calls per repo: the open issues (1 per 100) and those of `gh optivem actions status`. No logs.
 #
 # Exit codes: 0 ok (a failed watcher is its line, not an exit), 1 a repo's issues or runs could not be read (its
 # stderr or `monitor ... unreadable` line names it and the cause), 2 bad arguments.
 set -uo pipefail
 
-usage() { sed -n '8,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 slug_of() { # <dir>: owner/repo of its github origin
   git -C "$1" remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##'
@@ -95,15 +95,14 @@ if $sdef || $note; then
   fi
 fi
 for m in "${nomiss[@]+"${nomiss[@]}"}"; do echo "$m"; rc=1; done
-# The pipelines' and watchers' last runs, read by the one shared reader the Optivem Flow page uses (pipeline-runs.sh,
-# optivem/claude-skills#791): a red pipeline here is a red pipeline on the page, tag-push pipelines included. All repos at once.
+# The pipelines' and watchers' last runs (pipelines.sh), tag-push pipelines included. All repos at once.
 work="$(mktemp -d)"; trap 'rm -rf "$work" "$errf"' EXIT
 for i in "${!repos[@]}"; do
   {
-    if on="$(bash "$here/pipeline-runs.sh" "${repos[$i]}" --enabled 2>"$work/en.$i")" && [ "$on" = false ]; then
+    if on="$(bash "$here/pipelines.sh" "${repos[$i]}" --enabled 2>"$work/en.$i")" && [ "$on" = false ]; then
       : >"$work/off.$i"
     else
-      p="${paths[$i]}"; bash "$here/pipeline-runs.sh" "${repos[$i]}" ${p:+"$p"} >"$work/pr.$i" 2>/dev/null; echo $? >"$work/rc.$i"
+      p="${paths[$i]}"; bash "$here/pipelines.sh" "${repos[$i]}" ${p:+"$p"} >"$work/pr.$i" 2>"$work/pe.$i"; echo $? >"$work/rc.$i"
     fi
   } &
 done
@@ -125,13 +124,16 @@ for i in "${!repos[@]}"; do
   else
   pr="$(cat "$work/pr.$i")"; prc="$(cat "$work/rc.$i")"
   if [ "$prc" -ne 0 ] && [ "$prc" -ne 3 ] || ! runs="$(jq -c '.runs' <<<"$pr" 2>/dev/null)" || [ -z "$runs" ] || [ "$runs" = null ]; then
-    echo "monitor $r unreadable could not read the pipeline runs (pipeline-runs.sh exit $prc)"; rc=1; runs=""
+    echo "monitor $r unreadable could not read the pipeline runs: $(head -n1 "$work/pe.$i" | sed "s#^optivem: $r: ##" | grep . || echo "pipelines.sh exit $prc")"; rc=1; runs=""
   else
     while IFS= read -r e; do [ -n "$e" ] && { echo "optivem: $r: $e" >&2; rc=1; }; done < <(jq -r '.errors[]' <<<"$pr" | tr -d '\r')
+    jq -r '.waitingErrors[]? | gsub("\n"; " ")' <<<"$pr" | tr -d '\r' | sed "s#^#info $r waiting-runs-unread: #"
     # The watchers (optivem/claude-skills#618, #696): disabled, last run failed, or stale (no completed run for 7 days):
     # no Bug may have been filed, so an empty list would read as green.
     jq -r '(.runs | map(select(.role == "watcher"))) as $w
-      | (if any($w[]; .file == "pipeline-bug") then empty else "unreadable no pipeline-bug.yml workflow" end),
+      | (if any($w[]; .file == "pipeline-bug") then empty
+         else "unreadable " + ([.errors[] | select(startswith("could not read the last run of pipeline-bug"))][0]
+           // (if .runs == [] then .errors[0] else null end) // "no pipeline-bug.yml workflow") end),
         ($w[] | if .state == "none" then "unreadable no completed \(.file).yml run yet"
                 elif (.enabled | not) then "failed disabled \(.url)"
                 elif .state == "fail" then "failed \(.conclusion) \(.url)"

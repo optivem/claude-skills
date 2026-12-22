@@ -9,11 +9,12 @@ The run log's `pipelines` row is written by `prework.sh --start --run-log` ([tra
 The start-up already ran `pipeline-bugs.sh --scope-default --red -C <clone>...` once for every clone and every scope.json repo (`prework.sh --start`, its line `"clone":"*"`; the same list `/optivem:fix-pipelines` reads, so the two agree on what is red, optivem/claude-skills#826): read its lines from the start-up file, never call it again. One issue-list call, one monitor-run call and one runs call per repo, no log download. Lines:
 
 - `<owner/repo>#<N> Pipeline red: <workflow>`: an open pipeline Bug (filed by the repo's pipeline-bug caller, `.github/workflows/pipeline-bug.yml`).
-- `red <owner/repo> untracked <workflow name><TAB><run url>`: a red pipeline no open Bug names, read as the dashboard reads it (`pipeline-runs.sh`, optivem/claude-skills#791).
+- `red <owner/repo> untracked <workflow name><TAB><run url>`: a red pipeline no open Bug names, read as the dashboard reads it (`gh optivem actions status`, optivem/claude-skills#791).
 - `monitor <owner/repo> failed|unreadable ...` (optivem/claude-skills#618): the caller itself is broken, so an empty list there proves nothing.
 - `missing <owner/repo> no clone at <path>`: a scope.json repo with no clone (read by name on main): never counted as green.
 - Exit 1: a repo could not be read: never counted as green.
 - `info <owner/repo> actions-disabled: pipelines not checked` (optivem/claude-skills#890): GitHub Actions is off for that repo. Not red: it never stops the run; list it once under **FYI** (the setup gate prints the same line).
+- `info <owner/repo> waiting-runs-unread: <why>`: only the runs waiting for an approval could not be read. Not red either: list it once under **FYI**.
 
 A repo without the caller: step 0's `warn pipeline-bug` line says so, with `/optivem:setup` as the fix.
 

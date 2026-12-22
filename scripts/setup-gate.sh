@@ -8,14 +8,14 @@
 #                can't repair a watcher that is there), `unread <owner/repo> <what>` (a read failed) or `missing <owner/repo> no clone
 #                at <path>`, then one `fix: /optivem:setup ...` line for the `setup` lines (`--repo <name>` for one repo); every repo
 #                set up: one line `setup ok: <N> repos`.
-#   --runs-dir <dir>  the pipeline-runs.sh outputs the start-up saved (pipeline-bugs.sh --save-runs): a repo's file is
+#   --runs-dir <dir>  the pipelines.sh outputs the start-up saved (pipeline-bugs.sh --save-runs): a repo's file is
 #                read instead of its runs (a failed read saved there stays `unread`); a repo without one is read here
 #                (optivem/claude-skills#903)
 #   --now <iso>  the time a watcher's silence is counted from (tests; default: now)
 # A repo needs setup when: its pipeline-bug caller is missing, can't be read or leaves an active pipeline unwatched; it has
 # `sonar.enabled` and no sonar-findings workflow; it lacks a label the skills use; or a watcher (pipeline-bug,
 # sonar-findings) is disabled, failed its last run or completed none for 7 days, so a red pipeline may have filed nothing.
-# Calls per repo: pipeline-runs.sh's (the workflow list, one per pipeline and watcher) plus the labels (1 per 100). Read only.
+# Calls per repo: those of `gh optivem actions status` (pipelines.sh) plus the labels (1 per 100). Read only.
 #
 # Exit codes: 0 every repo is set up, 1 the scope or a clone could not be resolved, 2 bad arguments, 3 a repo needs setup,
 #   could not be read whole or has no clone.
@@ -24,7 +24,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 gh_time_limit
 
-usage() { sed -n '5,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # The verdict, over one repo's facts.
 rules='
@@ -73,18 +73,19 @@ labels_of() { # <owner/repo> <work prefix>: its label names, lowercase, as a JSO
 }
 
 collect() { # <owner/repo> <clone dir> <work prefix> [<runs file>]
-  local repo="$1" path="$2" tag="$3" runs="${4:-}" errs=() labels check sonar off=false on
+  local repo="$1" path="$2" tag="$3" runs="${4:-}" errs=() labels check sonar off=false on why
   # The gate skips the watcher checks of a repo with Actions turned off (optivem/claude-skills#890); labels still count.
-  if on="$(bash "$here/pipeline-runs.sh" "$repo" --enabled 2>"$tag.en")"; then
+  if on="$(bash "$here/pipelines.sh" "$repo" --enabled 2>"$tag.en")"; then
     [ "$on" != false ] || { off=true; : >"$tag.off"; runs="$tag.none"; echo '{"runs":[],"errors":[]}' >"$runs"; }
   else
     errs+=("could not read actions/permissions: $(head -n1 "$tag.en")")
   fi
   if [ -z "$runs" ]; then
-    runs="$tag.pr"; bash "$here/pipeline-runs.sh" "$repo" "$path" >"$runs" 2>/dev/null
+    runs="$tag.pr"; bash "$here/pipelines.sh" "$repo" "$path" >"$runs" 2>"$tag.pe"
   fi
   if ! { [ -s "$runs" ] && jq -e '(.runs | type) == "array"' "$runs" >/dev/null 2>&1; }; then
-    runs="$tag.none"; echo '{"runs":[],"errors":["could not read the pipeline runs"]}' >"$runs"
+    why=""; [ ! -s "$tag.pe" ] || why=": $(head -n1 "$tag.pe" | sed "s#^optivem: $repo: ##")"
+    runs="$tag.none"; jq -nc --arg w "$why" '{runs: [], errors: ["could not read the pipeline runs\($w)"]}' >"$runs"
   fi
   labels="$(labels_of "$repo" "$tag")" || { errs+=("could not list the labels"); labels=null; }
   check="$(bash "$here/pipeline-bug-workflow.sh" --check "$path" 2>/dev/null | tr -d '\r' | head -n1)"

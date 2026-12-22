@@ -15,8 +15,9 @@
 #   story-waiting  #<N>  <title>  <status>  <days>d  a story in Tests In Review or Tests Approved for more than the storyWaitDays setting (default 7), by its last update
 #   status  (intake)  -  <count>                     open issues with no status yet
 #   ready   #<N>  <title>                            the top 3 of Todo (priority label, then oldest)
-#   pipeline  <actions.sh fields: pass | none | error <msg> | fail <workflow> <sha7> <run-id> <url> tracked <#N,..> <run|title|body-weak|error> | untracked [stale <N>d] | waiting <workflow> <sha7> <run-id> <url> <env> <N>h overdue|ok>
-#   pipeline  custom  <command>                      actionsStatusCommand is set: run it instead
+#   pipeline  pass | none (no completed run) | error <what could not be read> | fail <workflow> <url> tracked <refs> | fail <workflow> <url> untracked | fail <workflow> <url> tracking-unknown <why> | waiting <workflow> <url> <environment> <N>h
+#             read by `gh optivem actions status` (pipelines.sh); pass only when every pipeline was read and none is red or waiting
+#   pipeline  custom  <command>                      actionsStatusCommand is set: it overrides the read above; run it instead
 #   waiting  <decision|human|review>  #<N>  <title>   what needs the user, one line per ticket at most (optivem/claude-skills#669):
 #                review (In review) before decision (the decision label, or a title starting with "Decide:") before human
 #   inbox  <rank>  <kind>  <ref|url>  <title>  <needs>  <next step>   (optivem/claude-skills#788) what waits on a person, one line each, by rank:
@@ -138,7 +139,21 @@ one() {
   # Pipelines.
   cmd="$(cfg_get actionsStatusCommand "$path")"
   if [ -n "$cmd" ]; then say pipeline custom "$cmd"
-  else bash "$here/actions.sh" --repo "$path" 2>/dev/null | awk -v r="$repo" 'BEGIN { FS = OFS = "\t" } $1 == r { $1 = r OFS "pipeline" } 1'
+  else
+    local pr prc=0 pe; pe="$(mktemp)"
+    pr="$(bash "$here/pipelines.sh" "$repo" "$path" 2>"$pe")" || prc=$?
+    case "$prc" in
+      0|3) jqr --arg r "$repo" '
+        [ ((.errors + .waitingErrors)[] | ["error", .]),
+          (.runs[] | select(.enabled) | . as $w
+            | (select(.state == "fail") | ["fail", .name, .url] + (if .trackingError then ["tracking-unknown", .trackingError]
+                elif (.tracking // []) == [] then ["untracked"] else ["tracked", (.tracking | join(","))] end)),
+              (select(.waiting) | ["waiting", $w.name, .waiting.url, (.waiting.environment // "" | if . == "" then "unknown" else . end), "\(.waiting.hours)h"])) ] as $l
+        | (if $l != [] then $l elif any(.runs[]; .enabled and .state == "pass") then [["pass"]] else [["none"]] end)[]
+        | [$r, "pipeline"] + . | @tsv' <<<"$pr" ;;
+      *) say pipeline error "$(head -n1 "$pe" | sed "s#^optivem: $repo: ##" | grep . || echo "pipelines.sh exit $prc")" ;;
+    esac
+    rm -f "$pe"
   fi
 
   # Post-close stability: issue events (closed / reopened) and the issues touched in the last 7 days.

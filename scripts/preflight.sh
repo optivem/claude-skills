@@ -49,7 +49,6 @@
 # the commands the repo's gate source names (`repo-rules.sh --check-gate`: a missing script or tool is `warn gate`, optivem/claude-skills#516),
 # that gh-optivem is installed and new enough (`gh-optivem.sh check`: missing or older is a `fail` naming the upgrade command,
 # optivem/claude-skills#896, #897),
-# that a custom actionsStatusCommand lists --repo in its `--help` (`warn actionsStatusCommand`, optivem/claude-skills#378),
 # that a custom commitCommand lists --no-push and --files-only in its `--help` (`warn commitCommand`, optivem/claude-skills#573),
 # where the run's tracking issue goes (`homeRepo`; null: the repo, or with several the first by `repoPriority` (with --scope the first of the repos file),
 # else alphabetical; "none": off) and that it takes issues, missing clones, and whether the
@@ -408,7 +407,7 @@ if $drift_mode; then
     sc="$(bash "$here/sonar-findings-workflow.sh" --check "$top" 2>/dev/null)"
     # A repo with Actions turned off has no caller to repair (optivem/claude-skills#890): asked only when a line would show.
     if [ -n "$slug" ] && [[ "$pb $sc" == *stale* || "$sc" == missing ]] \
-      && [ "$(bash "$here/pipeline-runs.sh" "$slug" --enabled 2>/dev/null)" = false ]; then pb=off sc=off; fi
+      && [ "$(bash "$here/pipelines.sh" "$slug" --enabled 2>/dev/null)" = false ]; then pb=off sc=off; fi
     case "$pb" in stale\ *) echo "drift pipeline-bug $name: the pipeline-bug caller is stale (${pb#stale })" ;; esac
     case "$sc" in
       missing) echo "drift sonar-caller $name: sonar.enabled is on but .github/workflows/sonar-findings.yml is missing" ;;
@@ -662,7 +661,7 @@ check_repo() { # <dir> <state file>
   # answer is a warn and both are checked as usual.
   actions_on=true
   if $gh_ok && [ -n "$slug" ]; then
-    if on="$(bash "$here/pipeline-runs.sh" "$slug" --enabled 2>&1)"; then
+    if on="$(bash "$here/pipelines.sh" "$slug" --enabled 2>&1)"; then
       [ "$on" != false ] || { actions_on=false; info "$slug actions-disabled: pipelines not checked"; }
     else
       warn "actions $name: could not read actions/permissions ($(head -n1 <<<"$on")); the pipeline checks run as if Actions is on"
@@ -832,30 +831,6 @@ else
   # `gh extension install` can't run in a cloud session: cloud-setup.sh builds the release instead.
   [ "${CLAUDE_CODE_REMOTE:-}" != true ] || gv="$gv; in this cloud session: bash $here/cloud-setup.sh gh-optivem"
   fail "gh-optivem: ${gv#optivem: }"
-fi
-
-# The custom actionsStatusCommand must take --repo (optivem/claude-skills#378): actions-status.sh runs it as `<command> --repo <repo>`
-# in single-repo mode, so one that rejects the flag fails every dashboard pipeline view, which then falls back on actions.sh
-# (implement scans no pipeline since optivem/claude-skills#525). A cheap `--help` probe (10 s).
-cfg asc actionsStatusCommand "${dirs[0]}"
-if [ -n "$asc" ]; then
-  tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
-  if help="$(${tmo:+$tmo 10} bash -c "$asc --help" 2>&1 </dev/null)" && grep -q -- '--repo' <<<"$help"; then
-    ok "actionsStatusCommand: accepts --repo"
-  else
-    fixes="add --repo to that command, or set actionsStatusCommand to null"
-    # An installed gh-optivem older than its latest release may just predate the flag (optivem/claude-skills#458): upgrading comes first.
-    case "$asc" in
-      "gh optivem"*)
-        ginst="$(gh extension list 2>/dev/null | tr -d '\r' | awk -F'\t' '$2 == "optivem/gh-optivem" {print $3}')" || ginst=""
-        glatest="$(gh api repos/optivem/gh-optivem/releases/latest --jq .tag_name 2>/dev/null | tr -d '\r')" || glatest=""
-        if [ -n "$ginst" ] && [ -n "$glatest" ] && [ "${ginst#v}" != "${glatest#v}" ] \
-           && [ "$(printf '%s\n' "${ginst#v}" "${glatest#v}" | sort -V | tail -n1)" = "${glatest#v}" ]; then
-          fixes="run \`gh extension upgrade optivem\` (installed $ginst, latest release $glatest, which may already have the flag); otherwise $fixes"
-        fi ;;
-    esac
-    warn "actionsStatusCommand: \`$asc --help\` does not list --repo (or failed), but the dashboard calls it as \`$asc --repo <repo>\` for one repo, so its pipeline view falls back on actions.sh; fix: $fixes"
-  fi
 fi
 
 # A custom commitCommand should take --no-push and --files-only (optivem/claude-skills#573): implement's brief needs them for a

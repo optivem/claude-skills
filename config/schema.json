@@ -208,7 +208,7 @@
         "string",
         "null"
       ],
-      "description": "Custom command reporting CI status across the workspace (implement runs it with a 60 s limit, as `<command> --repo <repo>` in single-repo mode, so the command must accept --repo, falling back to scripts/actions.sh on a timeout or failure). null = scripts/actions.sh (REST): per repo the latest run of each workflow on the default branch, and the open issues tracking each failure."
+      "description": "Optional override of the pipeline part of scripts/status.sh: it then prints this command (`pipeline custom <command>`) instead of reading the pipelines. null = gh optivem actions status. The red trunk gate never uses it (optivem/claude-skills#901)."
     },
     "improvementRepo": {
       "type": [

@@ -20,6 +20,10 @@ SH
 # gh stub: answers `gh api [...] <path> [--jq <filter>]` from $STUB_DIR/issues.json and search.json.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+if [ "$1" = optivem ]; then
+  [ "$2" != --version ] || { echo "gh-optivem ${STUB_GHO_VERSION:-v1.15.2}"; exit; }
+  cat "$STUB_DIR/actions.json"; exit "$(jq '.repos[0].errors | if . == [] then 0 else 1 end' "$STUB_DIR/actions.json" | tr -d '\r')"
+fi
 path="" filter=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -287,6 +291,21 @@ rm -f "$STUB_DIR/pulls.json"
 run; has "inbox${tab}error${tab}could not list the open pull requests"
 has "inbox${tab}2${tab}human$tab#6${tab}Needs a person${tab}needs a person$tab/optivem:unblock o/r#6"
 rm -f "$STUB_DIR/user.json"
+
+# The pipelines, read by gh optivem actions status (optivem/claude-skills#901); actionsStatusCommand is an override.
+printf '{"homeRepo": "none"}\n' > "$repo/.claude/optivem.json"
+actions() { printf '{"repos":[{"repo":"o/r","errors":[%s],"workflows":[%s]}]}' "$1" "$2" > "$STUB_DIR/actions.json"; }
+wf() { printf '{"role":"pipeline","file":"%s","name":"%s","enabled":true,"state":"%s","conclusion":null,"url":"u-%s","at":%s,"waiting":%s%s}' "$1" "$1" "$2" "$1" "$3" "${4:-null}" "${5:-}"; }
+case="pipelines pass"; actions "" "$(wf ci pass '"t"'),$(wf new none null)"; run; has "pipeline${tab}pass"
+case="pipelines none"; actions "" ""; run; has "pipeline${tab}none"
+case="pipelines red and waiting"
+actions "" "$(wf ci fail '"t"' null ',"tracking":["o/r#3","o/x#4"]'),$(wf qa fail '"t"' null ',"tracking":[]'),$(wf odd fail '"t"' null ',"trackingError":"HTTP 403"'),$(wf rel waiting '"t"' '{"environment":"prod","hours":30,"url":"w"}')"
+run; has "pipeline${tab}fail${tab}ci${tab}u-ci${tab}tracked${tab}o/r#3,o/x#4"; has "pipeline${tab}fail${tab}qa${tab}u-qa${tab}untracked"
+has "pipeline${tab}fail${tab}odd${tab}u-odd${tab}tracking-unknown${tab}HTTP 403"; has "pipeline${tab}waiting${tab}rel${tab}w${tab}prod${tab}30h"; lacks "pipeline${tab}pass"
+case="pipelines not read whole"; actions '"could not read the last run of qa: HTTP 500","could not list the runs waiting for approval: HTTP 403"' "$(wf ci pass '"t"')"
+run; has "pipeline${tab}error${tab}could not read the last run of qa: HTTP 500"; has "pipeline${tab}error${tab}could not list the runs waiting for approval: HTTP 403"; lacks "pipeline${tab}pass"
+case="gh-optivem too old"; export STUB_GHO_VERSION=v1.15.1; run; unset STUB_GHO_VERSION
+ok "[$case] an error line with the upgrade command" "$(grep "^o/r${tab}pipeline${tab}error${tab}" <<<"$out" | grep -qF 'gh extension upgrade optivem'; echo $?)"; lacks "pipeline${tab}pass"
 
 case="homeRepo none"
 printf '{"actionsStatusCommand": "echo ok", "homeRepo": "none"}\n' \

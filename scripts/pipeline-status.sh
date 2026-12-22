@@ -7,7 +7,7 @@
 #     failure          🔴 failed
 #     timed_out        🔴 failed (timed out)
 #     startup_failure  🔴 failed (startup failure)
-#     action_required  🔴 failed (action required)  red for pipeline-runs.sh too, so the list and the status agree
+#     action_required  🔴 failed (action required)  red for pipelines.sh too, so the list and the status agree
 #     cancelled        ⚫ cancelled
 #     skipped          ⚫ cancelled (skipped)       nothing ran, so never passed
 #     stale            ⚫ cancelled (stale)         GitHub gave up on it before it finished
