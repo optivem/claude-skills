@@ -34,10 +34,11 @@ case "$*" in
 esac
 case "$*" in
   *"repos/o/r/issues/20/dependencies/blocking --jq "*) jq -r "$f" "$STUB_DIR/blocking.json" ;;
-  *"repos/o/r/issues/"@(2[1-9]|34)"/dependencies/blocked_by --jq "*) n="$(sed -E 's#.*issues/([0-9]+)/dependencies.*#\1#' <<<"$*")"; jq -r "$f" "$STUB_DIR/blocked-$n.json" ;;
-  "api repos/o/r/issues/"@(2[1-9]|34)) n="${2##*/}"; jq -nc --rawfile b "$STUB_DIR/body-$n" --arg l "$(cat "$STUB_DIR/labels-$n" 2>/dev/null)" '{body: $b, labels: ($l | split(",") | map(select(. != "") | {name: .}))}' ;;
-  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(2[1-9]|34)" --jq .status.name // \"\"") n="$(sed -E 's#.*issues/([0-9]+) .*#\1#' <<<"$*")"; cat "$STUB_DIR/status-$n" ;;
-  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(2[1-9]|34)" -f status=Todo") echo "{}" ;;
+  "api repos/o/other/releases/latest "*) echo v1.4.0 ;;
+  *"repos/o/r/issues/"@(2[1-9]|34|37|38)"/dependencies/blocked_by --jq "*) n="$(sed -E 's#.*issues/([0-9]+)/dependencies.*#\1#' <<<"$*")"; jq -r "$f" "$STUB_DIR/blocked-$n.json" ;;
+  "api repos/o/r/issues/"@(2[1-9]|34|37|38)) n="${2##*/}"; jq -nc --rawfile b "$STUB_DIR/body-$n" --arg l "$(cat "$STUB_DIR/labels-$n" 2>/dev/null)" '{body: $b, labels: ($l | split(",") | map(select(. != "") | {name: .}))}' ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(2[1-9]|34|37|38)" --jq .status.name // \"\"") n="$(sed -E 's#.*issues/([0-9]+) .*#\1#' <<<"$*")"; cat "$STUB_DIR/status-$n" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(2[1-9]|34|37|38)" -f status=Todo") echo "{}" ;;
   "api repos/o/r/issues/5/parent --jq "*) echo '{"number":6,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/8/parent --jq "*) echo '{"number":9,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/11/parent --jq "*) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
@@ -167,7 +168,7 @@ case="--ready-dependents: refined, now-free dependents move to Ready (optivem/cl
 mk() { echo "$2" > "$STUB_DIR/status-$1"; printf '%b' "$3" > "$STUB_DIR/body-$1"; printf '%s' "$4" > "$STUB_DIR/blocked-$1.json"; }
 dep() { printf '{"number":%s,"state":"open","repository_url":"https://api.github.com/repos/%s","status":{"name":"%s"},"labels":[%s]}' "$1" "$2" "$3" "$4"; }
 ref='## Why\nx\n\n## Done when\n- it works\n\n## Open questions\n- [x] a? - Recommended: b\n'
-printf '[%s]' "$(for n in 21 22 23 24 25 26 27 28 29 34; do printf '%s{"number":%s,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' "$([ "$n" = 21 ] || echo ,)" "$n"; done)" > "$STUB_DIR/blocking.json"
+printf '[%s]' "$(for n in 21 22 23 24 25 26 27 28 29 34 37 38; do printf '%s{"number":%s,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' "$([ "$n" = 21 ] || echo ,)" "$n"; done)" > "$STUB_DIR/blocking.json"
 mk 21 Backlog "$ref" '[]'
 mk 22 Backlog "$ref" "[$(dep 30 o/r Backlog '')]"
 mk 23 Backlog '## Why\nx\n\n## Open questions\n- [ ] which?\n' '[]'
@@ -178,6 +179,8 @@ mk 27 Backlog "$ref" "[$(dep 33 o/other Todo '')]"
 mk 28 Backlog "$ref" "[$(dep 35 o/other Backlog '{"name":"human"},{"name":"live-check"}')]"
 mk 29 Backlog "$ref" "[$(dep 36 o/r Todo '{"name":"stuck"}')]"
 mk 34 Backlog "$ref" '[]'; echo "P2,stuck" > "$STUB_DIR/labels-34"
+mk 37 Backlog "$ref"'\nNot before: o/other 1.5.0\n' '[]'
+mk 38 Backlog "$ref"'\nNot before: o/other 1.4.0\n' '[]'
 run o/r#20 "$tmp/c.md" --ready-dependents
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "free and refined: ready" "$(grep -qx 'ready o/r#21' <<<"$out"; echo $?)"
@@ -190,7 +193,9 @@ ok "a Ready blocker outside the run's repos: left" "$(grep -qx 'left o/r#27 - bl
 ok "only a live-check blocker: ready" "$(grep -qx 'ready o/r#28' <<<"$out"; echo $?)"
 ok "a stuck Ready blocker: left" "$(grep -qx 'left o/r#29 - blocked by o/r#36' <<<"$out"; echo $?)"
 ok "a stuck dependent: left, labelled" "$(grep -qx 'left o/r#34 - labelled stuck' <<<"$out"; echo $?)"
-ok "only the freed ones are moved" "$([ "$(grep -c 'status=Todo' "$STUB_DIR/calls")" = 3 ] && ! grep -q 'issues/34 -f status=Todo' "$STUB_DIR/calls"; echo $?)"
+ok "a release not yet out: left, and says so (optivem/claude-skills#920)" "$(grep -qx 'left o/r#37 - waiting on release 1.5.0 of o/other' <<<"$out"; echo $?)"
+ok "a release already out: ready" "$(grep -qx 'ready o/r#38' <<<"$out"; echo $?)"
+ok "only the freed ones are moved" "$([ "$(grep -c 'status=Todo' "$STUB_DIR/calls")" = 4 ] && ! grep -q 'issues/34 -f status=Todo' "$STUB_DIR/calls"; echo $?)"
 run o/r#20 "$tmp/c.md" --ready-dependents --scope o/other
 ok "--scope o/other: its Ready blocker chains" "$(grep -qx 'ready o/r#27' <<<"$out"; echo $?)"
 run o/r#20 "$tmp/c.md"

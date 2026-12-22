@@ -23,7 +23,9 @@
 # under `Open questions`), not itself labelled `stuck`, `deferred` (or `parked`), `human` or `decision` (`left <ref> -
 # labelled <label>`), and whose open blockers none block by the shared blocker-kind rule (blocker-kind.sh,
 # optivem/claude-skills#733, #812: a queue wait in a repo of the run, the closed ticket's repo, the dependent's repo and
-# --scope, or a live check), moves to Ready: `ready <ref>`. Every other one prints `left <ref> - <why>`.
+# --scope, or a live check), moves to Ready: `ready <ref>`. Every other one prints `left <ref> - <why>`. A ticket whose
+# body has a `Not before: [<owner/repo>] <version>` line waits until that version is out (not-before.sh,
+# optivem/claude-skills#920): `left <ref> - waiting on release <version> of <repo>`; an unreadable wait is left too.
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 not closed (stuck or an open question), 5 the repo isn't attached to
 # this session (cloud session).
@@ -153,6 +155,19 @@ for d in $deps; do
     | map(select(blocker_kind | blocks_kind) | .ref) | join(", ")')" \
     || { echo "left $d - could not read its blockers"; continue; }
   if [ -n "$hold" ]; then echo "left $d - blocked by $hold"; continue; fi
+  # A closed blocker is not a shipped one (optivem/claude-skills#920): the ticket's `Not before` line holds it.
+  wait="$(jq -r "$nb_jq"'(.body | not_before) as $v | if $v == null then "" else "\($v)\t\(.body | not_before_repo // "")" end' <<<"$dj" | tr -d '\r')" \
+    || { echo "left $d - could not read its release wait"; continue; }
+  if [ -n "$wait" ]; then
+    IFS=$'\t' read -r nbv nbr <<<"$wait"
+    nbr="${nbr:-$dr}"
+    nrc=0; bash "$here/not-before.sh" "$nbr" "$nbv" >/dev/null || nrc=$?
+    case "$nrc" in
+      0) ;;
+      1) echo "left $d - waiting on release $nbv of $nbr"; continue ;;
+      *) echo "left $d - could not read its release wait ($nbr $nbv, not-before.sh exit $nrc)"; continue ;;
+    esac
+  fi
   if bash "$here/gh-optivem.sh" tickets -R "$dr" move "$d" ready >/dev/null; then echo "ready $d"
   else echo "left $d - could not move it to Ready"; fi
 done

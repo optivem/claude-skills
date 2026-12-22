@@ -64,6 +64,8 @@ Before step 6 nothing is written except each answer's `## Decisions` line, an ap
 
 **A decision that names a spike** (optivem/claude-skills#919): when an answer of step 5, or a `## Decisions` line already on a candidate (`prework.sh` `unlinked_spike`), says a spike comes first, recording it is not enough: step 6 files the spike (`/optivem:create --defer-questions`: a `spike` Task whose **Done when** names the question; an open spike for the same question is reused), links the ticket blocked-by it (`bash "$S/gh-optivem.sh" tickets link <owner/repo>#<N> --blocked-by <spike>`) and leaves the ticket in the backlog, never in the ready queue. Never ask about it again; the report names the spike under FYI.
 
+**A blocker that ships in a release** (optivem/claude-skills#920): closing the blocker does not publish it. When a candidate is blocked by a ticket whose work reaches the candidate only through a released binary or package (a CLI command, a plugin, a library version), step 6 writes `Not before: <owner/repo> <version>` on the candidate, beside the blocked-by link: the version that will hold the change when the blocker or its repo names one, else the patch after that repo's latest release (`bash "$S/not-before.sh" <owner/repo> 0.0.0` prints it as `latest <version>`). `close.sh --ready-dependents` then leaves the candidate waiting until that version is out. A blocker in the candidate's own tree (same repo, no release between them) gets no line.
+
 ## Pre-flight (per candidate)
 
 **Read code narrowly** (optivem/claude-skills#891): `grep -n` or `grep -l`, then only the line range needed, never a whole large file or a whole doc. Two kinds of ticket get less than the full pre-flight:
