@@ -1,10 +1,10 @@
 ---
 name: create
 description: Turn an idea, bug or failure into tickets - get work onto the board from an idea, bug, failure (CI run, log, stack trace), hand-off, list, transcript, or a question worth discussing (a decision ticket), as issues in the repos that do the work.
-argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list | transcript or path to one] [--repo <owner/repo|name|path>] [--type bug|feature|story|task|spike|decision] [--priority P0|P1|P2|P3] [--epic] [--defer-questions]"
+argument-hint: "[idea | bug | failing run URL, log or stack trace | hand-off | list | transcript, its path or a description of where it is] [--repo <owner/repo|name|path>] [--type bug|feature|story|task|spike|decision] [--priority P0|P1|P2|P3] [--epic] [--defer-questions]"
 ---
 
-Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-off, a list or a transcript into GitHub issues, each in the repo that will do the work. One input can become several tickets (batch mode). Drafts each issue, checks for duplicates, and creates it without asking for approval (a default) and reports it; only questions that decide which tickets exist are asked first, the rest are written onto the ticket for `/optivem:refine` to ask. No code changes and no plan file: the issue is the single source of truth for the work. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`; questions show a recommended answer (`refine` rules), defaults are not asked, and plugin gaps are proposed as improvement tickets and filed on the user's yes ([shared rules](../shared-rules.md)).
+Get work onto the board: turn an idea, a bug, a failure, a backlog item, a hand-off, a list or a transcript into GitHub issues, each in the repo that will do the work. One input can become several tickets (batch mode). Drafts each issue, checks for duplicates, and creates it without asking for approval (a default) and reports it; only questions that decide which tickets exist are asked first, the rest are written onto the ticket for `/optivem:refine` to ask. A transcript is the exception: it is [discussed first](#transcript-discussion-first). No code changes and no plan file: the issue is the single source of truth for the work. Start every bash command with `S="${CLAUDE_SKILL_DIR}/../../../scripts"`, then call `bash "$S/<name>.sh"`; questions show a recommended answer (`refine` rules), defaults are not asked, and plugin gaps are proposed as improvement tickets and filed on the user's yes ([shared rules](../shared-rules.md)).
 
 **Version first**: follow [version-first.md](../../maintenance/version/version-first.md) (`bash "$S/version.sh" --check`; a stale plugin is one warning at the top of the output, and this skill goes on with the loaded copy, optivem/claude-skills#916).
 
@@ -18,7 +18,7 @@ A failure (CI run, log, stack trace) is filed as a Bug straight away; root-causi
 
 **A question worth discussing**: when the user asks a question, in this skill or any other, that is worth discussing (a design question, a trade-off, a direction for the project or the plugin; not a quick factual one), answer it in chat and also file it as a ticket labelled `decision` (a default, no approval): title `Decide: <the question>`, body **Why** (the question in the user's words and its context), the answer given as the first **Findings**, and **Open questions**. It is then worked and closed as any decision ticket (`implement` rules: never closed without the user's yes).
 
-Several ideas, a list or a transcript → [Batch mode](#batch-mode). A path to a transcript (or any text file) is read as the input. A failure → [Failures](#failures).
+Several ideas or a list → [Batch mode](#batch-mode). A transcript → [Transcript: discussion first](#transcript-discussion-first). A path to a transcript (or any text file) is read as the input. A failure → [Failures](#failures).
 
 **`--repo <owner/repo|name|path>`**: file every ticket of the input in that repo, also in batch mode (every item goes there; leave it out for routing). Resolve it with `bash "$S/workspace.sh"` (`<owner/repo> <path>` per line) the way `refine` does: `owner/repo`, a path, or a short name matched against the workspace repos; no match or several matches: stop and say so, never guess. Without `--repo`, routing is Phase 1's (the repo whose code changes, else the current repo). The public-repo sensitivity check still applies: when `--repo` names a public repo and the content is strategy or otherwise sensitive, ask first (a ticket-shaping question).
 
@@ -26,7 +26,7 @@ Several ideas, a list or a transcript → [Batch mode](#batch-mode). A path to a
 
 ## Batch mode
 
-For a list or a transcript (a meeting, a voice note, a conversation), run the phases once for the whole batch:
+For a list, or a transcript (a meeting, a voice note, a conversation) after its [discussion](#transcript-discussion-first), run the phases once for the whole batch:
 
 1. **Split**: extract the work items and drop chit-chat. One issue per item.
 2. **Route** each item per Phase 1 (target repo = the repo whose code changes, unless the user's `CLAUDE.md` routes the kind of item elsewhere). Resolve repos with `bash "$S/workspace.sh"` (`<owner/repo> <path>` per line).
@@ -35,6 +35,17 @@ For a list or a transcript (a meeting, a voice note, a conversation), run the ph
 5. **Create in dependency order** (parents and blockers first, otherwise stable), so references and links use real numbers. Parent/sub-issue and blocked-by links between issues of the batch go through `gh-optivem.sh tickets link` (Phase 4). Phase 4 board steps run per issue; look up board ids once per board per run.
 
 **Called from another skill** (`--defer-questions`, or the prompt says it is called from `/optivem:implement` or `/optivem:refine`): do steps 1-4 but do not ask. Return the table and open questions to the caller, which asks them in its question sitting (refine) or writes them onto the tickets (implement, which asks nothing). Create (step 5) once the caller passes the answers. A failure is filed the same way (see Failures) and its ref returned instead of asking.
+
+## Transcript: discussion first
+
+Speech is unfinished thinking, so in an interactive session a transcript is discussed before any ticket exists (a default, no flag; optivem/claude-skills#937). A plain list, `--defer-questions` and `--unattended` skip this section and go straight to [Batch mode](#batch-mode).
+
+1. **Find it**: pasted text, a path, or a loose description ("the Otter transcript in Downloads"): take the newest file that matches it (Downloads is `$HOME/Downloads`), and unpack a zip into a new, empty scratch folder, never beside the original. Name the file used and its date in chat. No match: stop and say where you looked, never take an unrelated file.
+2. **Split** it into points, in the speaker's order; drop chit-chat, and merge a point made twice (the later wording wins). **Garbled speech-to-text**: say how you read an unclear passage (*"heard: '<text>'; read as: <meaning>"*). When another reading would change a ticket, ask it in step 5; never guess silently.
+3. **Compare** each point with what exists today: the code (after **Pull first**) and the open and closed tickets of its repo (Phase 1 steps 1 to 3).
+4. **Show one table**, a row per point: **Comment** (the point, with its reading when it was unclear), **What exists today** (file, behaviour or ticket ref) and **Recommendation** (new ticket, with its repo; comment on `<owner/repo>#N`; already built; already has a ticket; decision; drop). A point that is already built or already has a ticket is reported as such with its evidence, and gets no new ticket.
+5. **Discuss**: ask every open question of the points, design and scope included (not only the ticket-shaping ones of Phase 2), per **Ask one by one** ([refine/SKILL.md](../refine/SKILL.md)), each with your recommendation; no tickets exist yet, so a question names its point instead of a ref. The user may correct a row, add a point or push back: update the table and ask what that opens. Create nothing until every question is answered or left open by the user.
+6. **Then create** per Batch mode steps 2 to 5, with no further approval. Each answer goes under `## Decisions` of the ticket it shapes: `- <question>: <answer> (<date>, the user in /optivem:create)`. A point that stays open (the user wants to think, or gave no clear answer) becomes a `decision` ticket (`Decide: <question>`, your recommendation as its first **Findings**), and a ticket that depends on it is blocked by it. The report also lists the points that got no new ticket, each with why.
 
 ## Settings
 
@@ -100,6 +111,8 @@ Settings (docs/settings.md) for the target repo once it is picked: `bash "$S/con
    - **Blocked by**: if the user names a dependency ("after X", "needs X first", "waits on X"), or this is a follow-up handed off from `/optivem:implement`, record the blocking issue as `owner/repo#N`. It becomes a native "blocked by" link in Phase 4, not just prose. A wait on a release ("in 2.3.0", "after the next release") is either a blocked-by link to the ticket that tracks that release or, with no such ticket, a `Not before: <version>` line in the body (the next version when the user names none; `Not before: <owner/repo> <version>` when it is another repo's release, e.g. a gh-optivem version for a shop ticket, optivem/claude-skills#595), never prose only: `implement` pre-flight skips the ticket until that version is released.
 
 ## Phase 2: Ask only what shapes the tickets
+
+(A transcript in an interactive session has had all its questions asked in its [discussion](#transcript-discussion-first).)
 
 Show the draft in chat compactly: repo, type, priority, title, labels, blocked by (if any), then the body. Type and priority are yours to set (the user can change them later). Split the open questions:
 
