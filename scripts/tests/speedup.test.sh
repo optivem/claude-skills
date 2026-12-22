@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for speedup.sh (optivem/claude-skills#857) on fixture state files: each move (second-clone, split-units,
-# split-long) with its saving, a blocked later lane left alone, and `speedup none` when nothing shortens the run.
+# split-long) with its saving, a blocked later lane left alone, and `speedup none` when nothing shortens the run; the
+# moves on committed work and busy lanes, and no move on overlapping files (optivem/claude-skills#925).
 # Run: bash scripts/tests/speedup.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -81,5 +82,112 @@ ok "no --tickets: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 printf 'x\ty\n' > "$tmp/bad"
 out="$(bash "$scripts/speedup.sh" "$tmp/bad" --tickets "$tmp/tickets" 2>&1)"; rc=$?
 ok "a malformed state file: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
+
+# --- the moves on committed work and busy lanes (optivem/claude-skills#925) ---
+# st <lane> <ref> <status> [<sha>] [<batch>]: a state row; act <line>...: the activity file (`|` for a tab; none: removed)
+st() { printf '%s\t%s\tt\tsonnet\t%s\t%s\t-\t-\t-\t%s\t%s\n' "$1" "$2" "${size:-medium}" "$3" "${4:-}" "${5:-}"; }
+act() { rm -f "$tmp/state.activity"; [ $# -eq 0 ] || printf '%s\n' "$@" | tr '|' '\t' > "$tmp/state.activity"; }
+files() { printf '%s\n' "$@" | tr '|' '\t' > "$tmp/tickets"; }
+yes() { ok "$1 ($out)" "$(grep -qE -- "$2" <<<"$out"; echo $?)"; }
+no() { ok "$1 ($rc $out)" "$([ "$rc" -eq 0 ] && ! grep -qE -- "$2" <<<"$out"; echo $?)"; }
+
+# review-now: committed while its lane works on; a started review, a `reviewing` row and a repo without a gate: not.
+{ st a o/r#1 committed abc; st '' o/r#2 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-'
+act; run; yes "review-now: committed, its lane still busy" '^speedup review-now o/r#1: committed while lane a is still on o/r#2 '
+act 'review|o/r#1|started'; run; no "review-now: not when its review started" 'review-now'
+act 'review|o/r|none'; run; no "review-now: not in a repo with no review gate" 'review-now'
+{ st a o/r#1 reviewing abc; st '' o/r#2 running; } > "$tmp/state"
+act; run; no "review-now: not for a reviewing ticket" 'review-now'
+
+# early-sweep: commits no full test run covers yet.
+{ st a o/r#1 committed abc; st '' o/r#2 committed def; st '' o/r#3 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|-'
+act 'review|o/r#1|started' 'review|o/r#2|started'; run
+yes "early-sweep: both commits, on a clean copy" '^speedup early-sweep o/r#1,o/r#2: .*clean copy of HEAD'
+act 'review|o/r#1|started' 'review|o/r#2|started' 'swept|o/r#1|abc' 'swept|o/r#2|old'; run
+yes "early-sweep: only the commit made after the last sweep" '^speedup early-sweep o/r#2: '
+act 'review|o/r#1|started' 'review|o/r#2|started' 'swept|o/r#1|abc' 'swept|o/r#2|def'; run
+no "early-sweep: not when a sweep covers them all" 'early-sweep'
+
+# push-now: every commit reviewed, others still open; one unreviewed commit holds the push.
+act 'review|o/r#1|passed' 'review|o/r#2|passed'; run
+yes "push-now: reviewed commits waiting for another ticket" '^speedup push-now o/r: o/r#1,o/r#2 passed review .*test them on a clean copy'
+no "push-now covers the sweep" 'early-sweep'
+act 'review|o/r#1|passed' 'review|o/r#2|started'; run; no "push-now: not with an unreviewed commit" 'push-now'
+act 'review|o/r#1|passed' 'review|o/r#2|fixes'; run; no "push-now: not with open review fixes" 'push-now'
+act 'review|o/r#1|passed' 'review|o/r#2|passed' 'room|no'; run
+yes "no room: the push is held, and said" '^held push-now o/r: .*no room for more jobs'
+no "no room: it is not printed as a move" '^speedup push-now'
+
+# prepare-release: only running tickets left; not with a queued one, nor once started.
+act 'review|o/r#1|started' 'review|o/r#2|started'; run; yes "prepare-release: only a running ticket left" '^speedup prepare-release o/r: '
+act 'review|o/r#1|started' 'review|o/r#2|started' 'release|o/r'; run; no "prepare-release: not twice" 'prepare-release'
+{ st a o/r#1 committed abc; st '' o/r#2 running; st '' o/r#3 queued; } > "$tmp/state"
+act 'review|o/r#1|started'; run; no "prepare-release: not with a queued ticket" 'prepare-release'
+
+# close-out: a pushed repo while another repo is worked on; not with an unpushed commit, nor twice.
+{ st a o/r#1 done abc; st b o/s#1 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/s#1|b.sh|-'
+act; run; yes "close-out: the pushed repo" '^speedup close-out o/r: '; no "close-out: not the repo still worked on" 'close-out o/s'
+act 'closeout|o/r'; run; no "close-out: not twice" 'close-out'
+{ st a o/r#1 done abc; st '' o/r#2 committed def; st b o/s#1 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|a.sh|-' 'o/s#1|b.sh|-'
+act; run; no "close-out: not with an unpushed commit" 'close-out'
+{ st a o/r#1 done abc; } > "$tmp/state"; act; run
+yes "close-out: also when nothing is open any more" '^speedup close-out o/r: '; no "close-out: then not none too" '^speedup none'
+
+# hand-over: queued work in a busy lane, no shared open file, an idle worker (lane b is finished). Lane d, a big ticket
+# of another repo, keeps split-long from offering the same split.
+{ st a o/r#1 running; st '' o/r#2 queued; st b o/r#3 done abc; size=big st d o/s#9 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+act; run; yes "hand-over: to the idle worker, in a second clone (one build unit)" '^speedup hand-over o/r#2: .*behind o/r#1 .*idle worker \(in a second clone'
+act 'idle|0'; run; no "hand-over: not without an idle worker" 'hand-over'
+files 'o/r#1|a.sh|-' 'o/r#2|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+act; run; no "hand-over: no move when the files overlap" 'speedup (hand-over|own-checkout|split-seam)'
+act 'open|o/r#1|z.sh'; run; yes "hand-over: the running ticket no longer has the shared file open" '^speedup hand-over o/r#2: '
+files 'o/r#1|a.sh|-' 'o/r#2|-|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+act; run; no "hand-over: not with unknown files" 'hand-over'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|o/r#1' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+act; run; no "hand-over: not when its blocker is not committed" 'hand-over'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|o/r#3' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+act; run; yes "hand-over: a committed blocker no longer holds it" '^speedup hand-over o/r#2: '
+{ st a o/r#1 running; st '' o/r#2 queued; st '' o/r#4 queued; st b o/r#3 done abc; size=big st d o/s#9 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#4|b.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+act; run; no "hand-over: not when a later ticket of the lane shares its file" 'hand-over'
+# review fixes of a committed ticket in a busy lane
+{ st a o/r#1 committed abc; st '' o/r#2 running; st b o/r#3 done abc; size=big st d o/s#9 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+act 'review|o/r#1|fixes'; run; yes "hand-over: review fixes" '^speedup hand-over o/r#1: its review fixes wait '
+files 'o/r#1|b.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+run; no "hand-over: not review fixes in a file the running ticket has open" 'hand-over'
+
+# own-checkout: the same file in different named parts; the same part, or an unnamed one: no move.
+{ st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"
+files 'o/r#1|x.sh::parse a.sh|-' 'o/r#2|x.sh::print|-'
+act; run; yes "own-checkout: different parts of one file" '^speedup own-checkout o/r#2: .*same file as o/r#1 in a different part'
+files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::parse|-'; run; no "own-checkout: not in the same part" 'speedup (own-checkout|hand-over|split-seam)'
+files 'o/r#1|x.sh|-' 'o/r#2|x.sh::print|-'; run; no "own-checkout: not with an unnamed part" 'speedup (own-checkout|hand-over|split-seam)'
+files 'o/r#1|x.sh::parse a.sh|-' 'o/r#2|x.sh::print a.sh|-'; run; no "own-checkout: not when another file is shared too" 'speedup (own-checkout|hand-over|split-seam)'
+{ st a o/r#1 running; st '' o/r#2 queued; st '' o/r#3 queued; } > "$tmp/state"
+files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::print|-' 'o/r#3|x.sh::print|-'
+run; yes "own-checkout: the first of two on one part" 'own-checkout o/r#2'; no "own-checkout: not the second one too" 'own-checkout o/r#3'
+
+# split-seam: the running ticket made the shared part in a file of its own.
+{ st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"
+files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-'
+act 'made|o/r#1|lib.sh' 'open|o/r#1|x.sh'; run; yes "split-seam: a separate file is there" '^speedup split-seam o/r#2: .*behind o/r#1, .*made lib.sh from o/r#1: fix a short contract'
+act 'made|o/r#1|lib.sh' 'open|o/r#1|x.sh lib.sh'; run; no "split-seam: not while that file is still open" 'split-seam'
+act 'made|o/r#1|x.sh' 'open|o/r#1|x.sh'; run; no "split-seam: a shared file is no separate file" 'split-seam'
+act; run; no "split-seam: not with nothing made" 'split-seam'
+
+# the activity file is checked, and a successful check stores the state it saw.
+act 'reveiw|o/r#1|started'; run; ok "an unknown activity kind fails ($rc $out)" "$([ "$rc" -eq 1 ] && grep -q 'line 1: unknown kind reveiw' <<<"$out"; echo $?)"
+act 'review|o/r#9|started'; run; ok "an activity ref not in the state fails ($rc $out)" "$([ "$rc" -eq 1 ] && grep -q 'o/r#9 is not in the state file' <<<"$out"; echo $?)"
+act; rm -f "$tmp/state.speedup"
+{ st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"
+run; ok "the checked state is stored: ref, status, sha, lane" "$([ "$(cat "$tmp/state.speedup")" = "$(printf 'o/r#1\trunning\t\ta\no/r#2\tqueued\t\ta')" ]; echo $?)"
+{ st a o/r#1 committed abc; st '' o/r#7 queued; } > "$tmp/state"
+run; ok "a failed check stores nothing ($rc)" "$([ "$rc" -eq 1 ] && grep -q '^o/r#1.running' "$tmp/state.speedup"; echo $?)"
 
 printf 'speedup.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
