@@ -21,7 +21,7 @@ echo "$*" >> "$GH_LOG"
 if [ "$1" = api ]; then
   case "$*" in
     *rate_limit*) echo "4900 5000 1796940000" ;;
-    *labels*) echo '[{"name":"P0"},{"name":"P1"},{"name":"P2"},{"name":"P3"},{"name":"decision"},{"name":"spike"},{"name":"human"},{"name":"deferred"},{"name":"live-check"},{"name":"setup"},{"name":"stuck"},{"name":"run"}]' ;;
+    */labels*) echo '[{"name":"P0"},{"name":"P1"},{"name":"P2"},{"name":"P3"},{"name":"decision"},{"name":"spike"},{"name":"human"},{"name":"deferred"},{"name":"live-check"},{"name":"setup"},{"name":"stuck"},{"name":"run"}]' ;;
     *actions/workflows*) echo '{"workflows":[]}' ;;
     *) echo '[]' ;;
   esac
