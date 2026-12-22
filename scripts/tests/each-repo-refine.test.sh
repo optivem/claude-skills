@@ -63,6 +63,13 @@ has "refine keeps the preflight output in a file" 'refine-preflight.txt' "$refin
 has "refine: at most directBelow stays in the session" 'here when there are at most `directBelow` candidates' "$refine"
 has "triage syncs the scope in one call" '--jobs 4 --timeout 300 -- bash "$S/gh-optivem.sh" sync {dir}' "$triage"
 has "triage: at most directBelow stays in the session" '**At most that many tickets in the triage set**' "$triage"
+# An incremental pass (optivem/claude-skills#931): its own, higher limit, and the per-repo checks only where there is work.
+has "triage: an incremental pass has its own limit" '--get triage.incrementalDirectBelow' "$triage"
+has "triage: per-repo checks only for repos with triage-set tickets" 'run only for the repos with at least one triage-set ticket' "$triage"
+has "triage: the one blockers call still covers every repo" 'still covers every open issue of every repo' "$triage"
+git init -q "$tmp/cfg"; limit() { (cd "$tmp/cfg" && bash "$scripts/config.sh" --get "$1" | tr -d '\r'); }
+eq "an incremental set of 8 is direct by default" 15 "$(limit triage.incrementalDirectBelow)"
+eq "a full pass keeps directBelow" 5 "$(limit directBelow)"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -124,7 +124,7 @@
       "type": "integer",
       "minimum": 0,
       "default": 5,
-      "description": "At most this many tickets: /optivem:triage classifies and /optivem:refine pre-flights directly in the session, with no helper subagent (its start-up cost is not worth it for a small set). Above it, a read-only subagent keeps the evidence reads out of the session. 0 = always a subagent."
+      "description": "At most this many tickets: /optivem:triage classifies (a full pass; an incremental one uses triage.incrementalDirectBelow) and /optivem:refine pre-flights directly in the session, with no helper subagent (its start-up cost is not worth it for a small set). Above it, a read-only subagent keeps the evidence reads out of the session. 0 = always a subagent."
     },
     "triggerWorkflows": {
       "type": "boolean",
@@ -315,6 +315,12 @@
       "additionalProperties": false,
       "description": "Limits of /optivem:triage and the in-progress check",
       "properties": {
+        "incrementalDirectBelow": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 15,
+          "description": "On an incremental triage pass, at most this many tickets in the triage set are classified directly in the session, with no helper subagent (a full pass uses directBelow). 0 = always a subagent."
+        },
         "fullPassDays": {
           "type": "integer",
           "minimum": 1,
