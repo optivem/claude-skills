@@ -9,13 +9,13 @@
 #   Next: /clear, then <command>     the epic still has open work; <command> is the first that applies:
 #     /optivem:implement <epic>      a sub-issue implement can work (refined, not held by a label or a blocker), or a
 #                                    root blocker in Ready or In progress (queue-wait)
-#     /optivem:refine <refs>         sub-issues that are not refined or are stuck, and root blockers that need refining
+#     /optivem:refine <refs>         sub-issues that are not refined, are stuck or are decisions, root blockers that need
+#                                    refining and root blockers that wait on your answer (no `human` label)
 #     continue <ref>                 a started trial or hand check (a `live-check` or `human` sub-issue) with a hand-off
 #                                    comment ("Hand-off", "continue in a fresh session", "continue at step ..."), once
 #                                    every blocker of it is closed: typed as a message in a fresh session
 #     /optivem:implement --after-release <refs>   refined sub-issues that only wait on a `Not before:` release
-#     /optivem:unblock <refs>        only work a person acts on next is left (`human`/`decision` sub-issues, root
-#                                    blockers that need you)
+#     /optivem:unblock <refs>        only work a person acts on next is left (`human` sub-issues and root blockers)
 #     /optivem:triage <refs>         only deferred (parked) sub-issues or root blockers are left: the user's choice
 #   wait <epic>: <ref> <why>, ...    the only open work is in other hands (assigned to someone else, handled by
 #                                    gh optivem orchestrate, an ignored label, an outside author): no command to run
@@ -86,7 +86,8 @@ classes="$(jq -r '
     elif any($l[]; IN("deferred", "parked")) then "parked \(.ref)"
     elif $l | index("stuck") then "refine \(.ref)"
     elif any($l[]; IN("live-check", "human")) and $b == "none" then "hand \(.ref)"
-    elif any($l[]; IN("live-check", "human", "decision")) then "you \(.ref)"
+    elif any($l[]; IN("live-check", "human")) then "you \(.ref)"
+    elif $l | index("decision") then "refine \(.ref)"
     elif .refined != true then "refine \(.ref)"
     elif .ignored != null then "wait \(.ref) ignored label \(.ignored)"
     elif .outside == true then "wait \(.ref) outside author"
@@ -102,7 +103,25 @@ join() { sed '/^$/d' | awk '!seen[$0]++' | paste -sd' ' -; }
 next() { echo "Next: /clear, then $1"; exit 0; }
 
 [ -z "$(pick ready)$(rootpick queue-wait)" ] || next "/optivem:implement $epic"
-refine="$( { pick refine; [ ${#roots[@]} -eq 0 ] || rootpick needs-refining; } | join)"
+# A needs-you root without the human label is a question (decision, stuck): refine asks it, unblock does not.
+asks="" acts=""
+if [ ${#roots[@]} -gt 0 ]; then
+  mine="$(rootpick needs-you | join)"
+  if [ -n "$mine" ]; then
+    rw="$(bash "$here/prework.sh" -C "$clone" $mine)"; rc=$?
+    [ "$rc" -ne 5 ] || exit 5
+    [ "$rc" -eq 0 ] || die "can't read the root blockers of $epic (prework.sh exit $rc)"
+    for ref in $mine; do
+      human="$(jq -r --arg r "$ref" 'select(.ref == $r and .error == null) | (.labels // []) | map(ascii_downcase) | index("human") != null' <<<"$rw" | tr -d '\r')"
+      case "$human" in
+        true) acts="$acts $ref" ;;
+        false) asks="$asks $ref" ;;
+        *) die "can't read $ref (no prework.sh line); run again" ;;
+      esac
+    done
+  fi
+fi
+refine="$( { pick refine; [ ${#roots[@]} -eq 0 ] || rootpick needs-refining; printf '%s\n' $asks; } | join)"
 [ -z "$refine" ] || next "/optivem:refine $refine"
 you=""
 for ref in $(pick hand); do
@@ -116,7 +135,7 @@ for ref in $(pick hand); do
   fi
   you="$you $ref"
 done
-you="$( { printf '%s\n' $you; pick you; [ ${#roots[@]} -eq 0 ] || rootpick needs-you; } | join)"
+you="$( { printf '%s\n' $you $acts; pick you; } | join)"
 [ -z "$you" ] || next "/optivem:unblock $you"
 release="$(pick release | join)"
 [ -z "$release" ] || next "/optivem:implement --after-release $release"

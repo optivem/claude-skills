@@ -3,7 +3,7 @@
 # user's judgment, in one call, so the skill never hand-writes a jq regex. Read-only, REST only.
 # Usage: topics.sh [<owner/repo>] [-C <dir>]
 #   <owner/repo>   the repo (default: the origin remote of -C, default the current directory, via lib.sh repo_of)
-# Output, tab-separated, one line per topic (one per ticket, whatever number of kinds it matches), in unblock order
+# Output, tab-separated, one line per topic (one per ticket, whatever number of kinds it matches), in asking order
 # (optivem/claude-skills#836): most open tickets freed first, then priority label (P0 first, none = P2), then oldest:
 #   <owner/repo>#<N>  <kind[,kind]>  <title>  <unticked questions>  <created_at>  <updated_at>  <open blocking>
 #   (<open blocking>: the open issues this ticket frees, directly or through a chain of blocked-by links, one
@@ -15,7 +15,7 @@
 # A ticket whose `## Decisions` say *No longer a decision* is not a `decision` topic (optivem/claude-skills#366).
 # The body of a ticket opened by an outside account (not OWNER, MEMBER or COLLABORATOR) is never read: it counts as empty
 # (optivem/claude-skills#551), so only its labels and title can make it a topic.
-# Skipped: tickets labelled `spike` (/optivem:implement works those unattended) or `human` (/optivem:unblock does those) and tickets assigned to someone else (an unassigned
+# Skipped: tickets labelled `spike` (/optivem:implement works those unattended) or `human` (/optivem:unblock does those; it only counts these topics) and tickets assigned to someone else (an unassigned
 # ticket, or one assigned to the gh login, counts). No topics: no output, exit 0.
 # Exit codes: 0 ok, 1 error (a gh call failed: the message says which), 2 bad arguments, 5 not reachable from this
 # session (cloud session blocks).

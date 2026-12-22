@@ -13,7 +13,7 @@
 # The kinds of one link, first match wins:
 #   live-check      a `live-check` blocker: the code shipped, only a person's check is left; it never blocks
 #   parked          a `deferred` (or `parked`) blocker: the work waits on purpose until the user un-defers it
-#   needs-you       a `human` or `decision` blocker, or a stuck one: the user acts next (/optivem:unblock)
+#   needs-you       a `human` or `decision` blocker, or a stuck one: the user acts next (/optivem:unblock for a human step, /optivem:refine for a question)
 #   needs-refining  a `spike` blocker (its findings refine the ticket it blocks, whatever its status), or one outside
 #                   the run's scope (outside): /optivem:refine
 #   unknown         a blocker in a repo not read (unread): its status can't be told

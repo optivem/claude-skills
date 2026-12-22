@@ -30,7 +30,7 @@
 # Source: `gh-optivem.sh tickets list intake --json` (optivem/claude-skills#387: the Backlog issues plus the open issues with no
 # native status); when it exits 5 (repo not attached), `priority.sh open-list` instead, which has no status, so tickets
 # already refined are not dropped here. A ticket with unticked `## Open questions` items that no `## Decisions` line
-# answers waits for /optivem:unblock and is dropped (optivem/claude-skills#565).
+# answers waits for the sitting's topics (topics.sh, /optivem:refine) and is dropped here (optivem/claude-skills#565).
 # Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title> (an unchanged one: + `unchanged` + its questions). None: no output, exit 0. Reasons:
 # "split parent (N open sub-issues)", "blocked by <owner/repo#M>" (an open issue outside the run), "blocked by <ref>,
 # itself skipped" (a dropped candidate), "deferred" (labelled `deferred` or the old `parked`: never a candidate, never
@@ -122,7 +122,7 @@ lst="$(mktemp)"; trap 'rm -f "$lst"' EXIT
 haslist=false
 bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null 2>&1 && haslist=true
 
-# Tickets whose questions wait for /optivem:unblock (optivem/claude-skills#565): refine --unattended wrote unticked
+# Tickets whose questions wait for the sitting's topics (optivem/claude-skills#565): refine --unattended wrote unticked
 # `## Open questions` items that no `## Decisions` line answers; every pass would re-read them, so they are dropped here.
 # The rule is prework.sh's open_questions. A list that can't be read drops nothing.
 if $haslist; then

@@ -88,7 +88,7 @@ Which one when:
   Where given tickets stand                /optivem:progress <ref>...
   Find a ticket by words                   /optivem:search <words>
   One pipeline run, in detail              /optivem:fix-pipelines --run <id|url>
-  Questions and things only you can do     /optivem:unblock
+  Things only you can do                   /optivem:unblock
   Save work / end the session              /optivem:commit, /optivem:wrap-up
   Pull and push without committing         /optivem:sync [--all]
   Add or remove a repo in the workspace    /optivem:workspace

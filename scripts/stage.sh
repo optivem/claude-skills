@@ -3,7 +3,7 @@
 # /optivem:implement and /optivem:unblock record which stage runs in ~/.claude/optivem-stage.json (one file per computer),
 # and `segment` prints it for the status line: `optivem: refine · 3/7 tickets` while a stage runs, then
 # `optivem: last: triage, 2h ago` once it ended. A stage still marked running after 12 hours (a run that died before
-# its end) shows as last. Unblock counts questions and human tickets, not tickets: `optivem: unblock · 3/7`
+# its end) shows as last. Unblock counts human tickets, shown without "tickets": `optivem: unblock · 3/7`
 # (optivem/claude-skills#591). Always exits 0 for segment, so the status line never breaks.
 #
 # Usage: stage.sh start <stage> [<done>/<total>]   a stage starts (triage, refine, implement, unblock)

@@ -60,7 +60,20 @@ eq "trial still waiting on ready work: implement first" "Next: /clear, then /opt
 setup; printf 'o/r#5\no/r#7\n' > "$STUB/expand"
 { pw 5 '["human"]' true none; pw 7 '["decision"]' true none; } > "$STUB/prework"
 echo '{"user":"me","body":"Started the check."}' > "$STUB/c-5"
-eq "human work with no hand-off: unblock" "Next: /clear, then /optivem:unblock o/r#5 o/r#7" "$(run)"
+eq "a decision comes to refine before human work" "Next: /clear, then /optivem:refine o/r#7" "$(run)"
+
+setup; printf 'o/r#5\n' > "$STUB/expand"
+pw 5 '["human"]' true none > "$STUB/prework"
+echo '{"user":"me","body":"Started the check."}' > "$STUB/c-5"
+eq "human work with no hand-off: unblock" "Next: /clear, then /optivem:unblock o/r#5" "$(run)"
+
+setup; printf 'root o/r#9 needs-you frees=1 P2 2026-12-01 blocks=o/r#4 via=- t\no/r#4\n' > "$STUB/expand"
+{ pw 4 '[]' true needs-you; pw 9 '["human"]' true none; } > "$STUB/prework"
+eq "human root blocker: unblock" "Next: /clear, then /optivem:unblock o/r#9" "$(run)"
+
+setup; printf 'root o/r#9 needs-you frees=1 P2 2026-12-01 blocks=o/r#4 via=- t\no/r#4\n' > "$STUB/expand"
+{ pw 4 '[]' true needs-you; pw 9 '["decision"]' true none; } > "$STUB/prework"
+eq "decision root blocker: refine" "Next: /clear, then /optivem:refine o/r#9" "$(run)"
 
 setup; printf 'o/r#8\n' > "$STUB/expand"
 pw 8 '["deferred"]' true none > "$STUB/prework"

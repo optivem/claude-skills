@@ -158,6 +158,11 @@ has "hand-back: a user action becomes a human ticket" "one \`human\` ticket each
 has "hand-back: a gating human ticket is linked blocked-by" 'bash "$S/gh-optivem.sh" tickets link <gated ref> --blocked-by <human ref>' "$impl/end-of-run.md"
 has "setup: an unanswered confirm becomes a human ticket" "**An unanswered confirm** (optivem/claude-skills#572)" "$src/skills/maintenance/setup/SKILL.md"
 has "unblock walks the human tickets" "--label human" "$src/skills/issues/unblock/SKILL.md"
+# optivem/claude-skills#917: unblock asks no ticket questions; refine asks them, the report only counts them.
+has "unblock asks no ticket questions" "It asks **no ticket questions**" "$src/skills/issues/unblock/SKILL.md"
+has "unblock counts the question tickets" "**Question tickets, counted, never asked**" "$src/skills/issues/unblock/SKILL.md"
+has "refine asks every ticket question" "refine is the one place that asks them" "$refine/decisions.md"
+has "refine moves an answered ticket on" "**Answered open questions**" "$refine/decisions.md"
 
 # optivem/claude-skills#558: one session's run is bounded (implement.maxTickets, default 30): it stops at the next clean boundary and hands off.
 has "implement: the session bound is a setting" '**Session bound** (`implement.maxTickets`, default 30; optivem/claude-skills#558)' "$impl/work.md"
