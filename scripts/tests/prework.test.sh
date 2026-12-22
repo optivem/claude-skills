@@ -104,8 +104,8 @@ Waits on the optivem-testing 1.1.10 release.
   repos/o/r/issues/60|repos/o/r/issues/61) issue "${path##*/}" $'## Why\nx\n\nTouches: scripts/dup.sh\n\n## Done when\n- the export retries three times\n' open "" '[]' '[]' ;;
   repos/o/r/issues/62) issue 62 $'## Why\nx\n\nTouches: scripts/dup.sh\n\n## Done when\n- something else entirely different\n' open "" '[]' '[]' ;;
   repos/o/r/issues/63) issue 63 $'## Done when\n- ok\n\nNot before that release.\n' open "" '[]' '[]' ;;
-  repos/o/r/issues/150) issue 150 $'## Why\nBlocks o/other#254, which waits on the 3.0 release.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
-  repos/o/r/issues/151) issue 151 $'## Why\no/other#254 waits until this ticket ships, and a release follows.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/50) issue 50 $'## Why\nBlocks o/other#254, which waits on the 3.0 release.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/51) issue 51 $'## Why\no/other#254 waits until this ticket ships, and a release follows.\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/r/issues/52) issue 52 $'## Why\nEdit the READMEs in o/old#1 and o/live#2, and o/r#3.\n\nTouches: https://github.com/o/gone\n\n## Done when\n- ok\n' open "" '[]' '[]' ;;
   repos/o/old) echo '{"archived":true}' | jq -r "$filter" ;;
   repos/o/gone) echo '{"archived":true}' | jq -r "$filter" ;;
