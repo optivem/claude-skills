@@ -284,5 +284,12 @@ has "pipelines: a script run never ignores red" "**A script-started run** (\`OPT
 size="$(wc -c <"$impl/SKILL.md")"
 if [ "$size" -le 36000 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: implement SKILL.md is $size bytes, over 36000 (optivem/claude-skills#871)"; fi
 
+# optivem/claude-skills#881: a repo that needs setup stops the run, next to the red trunk gate; --ignore-pipeline does not skip it.
+has "SKILL.md runs the setup gate" 'bash "$S/setup-gate.sh" <clone dir>...' "$impl/SKILL.md"
+has "pipelines: setup gate section" "## Setup gate" "$impl/pipelines.md"
+has "pipelines: any failing exit stops the run" "**Any other exit stops the run**" "$impl/pipelines.md"
+has "pipelines: names setup per repo" '`/optivem:setup --repo <repo>` for one repo, `/optivem:setup` for several' "$impl/pipelines.md"
+has "pipelines: --ignore-pipeline keeps the setup gate" '`--ignore-pipeline` does not skip this gate' "$impl/pipelines.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

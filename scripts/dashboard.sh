@@ -126,7 +126,7 @@ track="$(cfg homeRepo)"
 
 # One repo -> one JSON object on stdout; a failed read is an `errors` entry, never a silently smaller page.
 one() {
-  local repo="$1" path="$2" name="${1#*/}" errs=() page=1 body runs='[]' labels check sonar p
+  local repo="$1" path="$2" name="${1#*/}" errs=() page=1 body runs='[]' p
   local tag="$work/${repo//\//_}"
   : >"$tag.pages"
   while :; do
@@ -216,31 +216,26 @@ one() {
 
   # The pipelines' and watchers' last runs: the one shared reader (pipeline-runs.sh, optivem/claude-skills#791), also behind
   # the red trunk gate (pipeline-bugs.sh --red), so the page and a skill's status never disagree.
-  local pr
+  local pr facts
   pr="$(bash "$here/pipeline-runs.sh" "$repo" "$path" --calls "$calls" 2>/dev/null)"
   if runs="$(jq -c '.runs' <<<"$pr" 2>/dev/null)" && [ -n "$runs" ] && [ "$runs" != null ]; then
     while IFS= read -r e; do [ -n "$e" ] && errs+=("$e"); done < <(jq -r '.errors[]' <<<"$pr" | tr -d '\r')
-  else runs='[]'; errs+=("could not read the pipeline runs"); fi
+  else runs='[]' pr='{"runs":[],"errors":[]}'; errs+=("could not read the pipeline runs"); fi
 
-  if labels="$(api "repos/$repo/labels?per_page=100")"; then labels="$(jq -c '[.[].name | ascii_downcase]' <<<"$labels")"
-  else errs+=("could not list the labels"); labels=null; fi
-  check="$(bash "$here/pipeline-bug-workflow.sh" --check "$path" 2>/dev/null | tr -d '\r' | head -n1)"
-  sonar="$(cfg sonar.enabled "$path")"
+  # What needs setup (watchers, Sonar caller, labels): the one shared check (setup-gate.sh, optivem/claude-skills#881), also
+  # behind implement's setup gate. The run errors listed above are not repeated.
+  printf '%s' "$pr" >"$tag.pr"
+  facts="$(bash "$here/setup-gate.sh" --collect "$repo" "$path" --runs "$tag.pr" --calls "$calls" 2>/dev/null)"
+  if jq -e '.setup | type == "object"' >/dev/null 2>&1 <<<"$facts"; then
+    while IFS= read -r e; do [ -n "$e" ] && errs+=("$e"); done < <(jq -r --slurpfile p "$tag.pr" '(.errors - ($p[0].errors // []))[]' <<<"$facts" | tr -d '\r')
+  else facts='{"setup":{"watcher":"na","unwatched":[],"sonar":"na","missingLabels":null}}'; errs+=("could not check its setup"); fi
   # The runs and rounds grow with the repo: files, never arguments (Windows' ~32k command-line limit, optivem/claude-skills#830).
   printf '%s' "$runs" >"$tag.runs"; printf '%s' "$rounds" >"$tag.rounds"
-  jq -n -c --arg repo "$repo" --slurpfile issues "$tag.issues" --slurpfile runsf "$tag.runs" --argjson labels "$labels" \
-    --arg check "$check" --arg sonar "$sonar" --slurpfile roundsf "$tag.rounds" --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
+  jq -n -c --arg repo "$repo" --slurpfile issues "$tag.issues" --slurpfile runsf "$tag.runs" --argjson facts "$(jq -c .setup <<<"$facts")" \
+    --slurpfile roundsf "$tag.rounds" --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
     ($runsf[0]) as $runs | ($roundsf[0]) as $rounds
-    | ["p0","p1","p2","p3","decision","spike","human","deferred","live-check","setup","stuck","run"] as $need
     | ($runs | map(select(.role == "pipeline"))) as $pl
-    | ([$check | capture("unwatched=(?<u>\\[[^]]*\\])").u | (try fromjson catch [])] | first // []) as $unw
-    | { repo: $repo, errors: $errs, issues: ($issues[0] // []), rounds: $rounds, pipelines: $pl, watchers: ($runs | map(select(.role == "watcher"))),
-        setup: {
-          watcher: (if ($check | startswith("missing")) then "bad" elif ($check | startswith("none")) or ($pl | length) == 0 then "na"
-                    elif $check == "" then "bad" else "ok" end),
-          unwatched: [$pl[] | select(.name as $n | $unw | index([$n])) | .name],
-          sonar: (if $sonar != "true" then "na" elif any($runs[]; .file == "sonar-findings") then "ok" else "bad" end),
-          missingLabels: (if $labels == null then null else [$need[] | select(. as $x | $labels | index([$x]) | not)] end) } }'
+    | { repo: $repo, errors: $errs, issues: ($issues[0] // []), rounds: $rounds, pipelines: $pl, watchers: ($runs | map(select(.role == "watcher"))), setup: $facts }'
 }
 
 r0="$(rate)"; t0="$(date +%s)"
@@ -304,7 +299,9 @@ data="$(jq -n -c --slurpfile repos "$work/all.json" --slurpfile runsf "$work/run
 fi  # end of collection (skipped with --from)
 
 # Renderer: the data -> one self-contained page. Status lines are counts only; tickets are named in the details.
-render='
+# The verdict on a repo's setup and watchers comes with the shared check, so saved data (--from) is judged the same way.
+setup_rules="$(bash "$here/setup-gate.sh" --jq)" && [ -n "$setup_rules" ] || { echo "optivem: dashboard: could not read the setup rules (setup-gate.sh --jq)" >&2; exit 1; }
+render="$setup_rules"'
 def e: tostring | @html;
 def hours($t): (($now | fromdateiso8601) - ($t | fromdateiso8601)) / 3600;
 def ago($t): hours($t) as $h | if $h < 1 then "\($h * 60 | floor) min" elif $h < 48 then "\($h | floor) h" else "\($h / 24 | floor) d" end;
@@ -346,12 +343,12 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
 | ($tk | map(select(st == "todo"))) as $ready
 | ($tk | map(select(st == "in progress"))) as $prog
 | ($tk | map(select(st == "in review"))) as $review
-| ([$d.repos[] | select(.setup.watcher == "bad" or (.setup.unwatched | length) > 0 or .setup.sonar == "bad" or ((.setup.missingLabels // []) | length) > 0)]) as $setupBad
+| ([$d.repos[] | select(setup_problems($now) | length > 0)]) as $setupBad
 | ($d.repos | map(select((.errors | length) > 0))) as $readBad
 # A watcher is broken (disabled, last run failed) or stale (its last completed run is older than 7 days, with the default of pipeline-watch.sh
 # max age): the repo is then not watched, and a dead watcher looks like "all green" (optivem/claude-skills#696).
-| ([$d.repos[] | . as $r | .watchers[] | select((.enabled | not) or .state == "fail" or (.at != null and hours(.at) > 168))
-    | . + {repo: $r.repo, stale: ((.enabled) and .state != "fail")}]) as $wBad
+| ([$d.repos[] | . as $r | .watchers[] | watcher_problem($now) as $p | select($p != null)
+    | . + {repo: $r.repo, problem: $p, stale: ($p == "silent")}]) as $wBad
 | ([$d.repos[] | .watchers | length] | add // 0) as $wAll
 | ([$d.repos[] | . as $r | .pipelines[] | select(.state == "fail") | . as $p
     | . + {repo: $r.repo, ticket: ([$r.issues[] | select(.pipelineRed) | select((.title | ascii_downcase) as $t
@@ -383,9 +380,10 @@ def tlist($rows): "<ul class=\"t\">" + ([$rows[] | "<li><a href=\"\(.url | e)\">
    body: (if ($setupBad | length) + ($readBad | length) == 0 then null else
      (if ($setupBad | length) == 0 then "" else
        "<table class=\"g\"><tr><th>Repo</th><th>Pipeline watcher</th><th>Sonar watcher</th><th>Labels</th><th>Fix</th></tr>"
-       + ([$setupBad[] | "<tr><td>\(.repo | e)</td><td>"
-          + (if .setup.watcher == "bad" then "<b class=\"bad\">missing</b>" elif (.setup.unwatched | length) > 0 then "<b class=\"bad\">does not watch \(.setup.unwatched | join(", ") | e)</b>" elif .setup.watcher == "na" then "–" else "ok" end)
-          + "</td><td>\(if .setup.sonar == "bad" then "<b class=\"bad\">missing</b>" elif .setup.sonar == "na" then "–" else "ok" end)</td><td>"
+       + ([$setupBad[] | . as $r | def broken($f): [$wBad[] | select(.repo == $r.repo and .file == $f) | {disabled: "is disabled", failed: "failed its last run", silent: "completed no run for 7 days"}[.problem]] | first;
+          "<tr><td>\(.repo | e)</td><td>"
+          + (if .setup.watcher == "bad" then "<b class=\"bad\">missing</b>" elif .setup.watcher == "unreadable" then "<b class=\"bad\">can not be read</b>" elif (.setup.unwatched | length) > 0 then "<b class=\"bad\">does not watch \(.setup.unwatched | join(", ") | e)</b>" elif broken("pipeline-bug") then "<b class=\"bad\">\(broken("pipeline-bug"))</b>" elif .setup.watcher == "na" then "–" else "ok" end)
+          + "</td><td>\(if .setup.sonar == "bad" then "<b class=\"bad\">missing</b>" elif broken("sonar-findings") then "<b class=\"bad\">\(broken("sonar-findings"))</b>" elif .setup.sonar == "na" then "–" else "ok" end)</td><td>"
           + (if ((.setup.missingLabels // []) | length) > 0 then "<b class=\"bad\">missing \(.setup.missingLabels | join(", ") | e)</b>" else "ok" end)
           + "</td><td>\(cmd("/optivem:setup --repo \(.repo | short)"))</td></tr>"] | join("")) + "</table>" end)
      + ([$readBad[] | "<p class=\"bad\">\(.repo | e): \(.errors | join("; ") | e)</p>"] | join("")) end)},

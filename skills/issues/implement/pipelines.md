@@ -27,6 +27,17 @@ In every mode that runs this step (no arguments, `--repo`, `--workspace`, a scop
 
 With `--ignore-pipeline` (below), trunk red does not stop the run. No red line: say *"no red pipelines"* and go on with step 2. Named refs and `--label` skip this step and so the gate: naming a ticket is the user's explicit choice.
 
+## Setup gate
+
+In the same modes, next to the red trunk gate (optivem/claude-skills#881): once every clone in scope is synced, run `bash "$S/setup-gate.sh" <clone dir>...` once, for all of them. It is the check behind the dashboard's **Setup** row, so the run starts exactly when that row is green for these repos: a missing or stale pipeline-Bug watcher (a workflow it does not watch), a missing Sonar watcher, missing labels, or a watcher that is disabled, failed its last run or has been silent for 7 days. Such a repo files no Bug for a red pipeline, so the red trunk gate can't be trusted there. Exit 0 (`setup ok`): go on. **Any other exit stops the run**, before the pre-work checks, the tracking issue and any lane, and hands back like a red trunk (both gates failing: one hand-back with both):
+
+- Verdict: *Setup needed: N of M repos; no new work until they are set up.*
+- **Needs your attention**: each `setup` line (the repo and what is wrong), `unread` line (the read that failed: never counted as set up) and `missing` line (no clone); exit 1: its message.
+- **Next**: `/clear`, then the command of its `fix:` line (`/optivem:setup --repo <repo>` for one repo, `/optivem:setup` for several); after a trunk red too, `/optivem:fix-pipelines` comes second, because a broken watcher hides red pipelines.
+- A script-started run: the **Cycle line** `optivem-cycle: no-progress`.
+
+`--ignore-pipeline` does not skip this gate: it ignores red pipelines only.
+
 ## `--ignore-pipeline`
 
 `/optivem:implement --ignore-pipeline` (alias `--ignore-red`, optivem/claude-skills#880, #889) is the user's explicit choice to build on a red trunk (*"I know pipelines are failing, go on anyway"*). Trunk red then does not stop the run: say *"trunk red, ignored (--ignore-pipeline): N pipelines in M repos"* and go on with step 2. Nothing red is hidden:
