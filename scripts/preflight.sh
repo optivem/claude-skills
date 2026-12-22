@@ -58,6 +58,7 @@
 #
 # Exit codes: 0 no `fail` line, 1 at least one `fail` line (invalid settings, gh not logged in, no repo access),
 # 2 bad arguments.
+# The repos are checked side by side (up to 7 at once), each capped at OPTIVEM_PREFLIGHT_TIMEOUT seconds (default 300).
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Effective settings, read once per clone (optivem/claude-skills#349): one config.sh and one jq per clone instead of one
@@ -505,8 +506,12 @@ slugs=()
 
 cloud=false; [ "${CLAUDE_CODE_REMOTE:-}" = true ] && cloud=true
 
-for d in "${dirs[@]}"; do
-  top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { fail "clone: $d is not a git clone"; continue; }
+# One repo's checks, run in its own background subshell: its lines go to stdout, what the run needs afterwards (a `fail`,
+# the toolchains, images and pins it detected) to the <state file>.
+check_repo() { # <dir> <state file>
+  local d="$1" state="$2" e
+  failed=0 needs=() pins=() images=()
+  top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { fail "clone: $d is not a git clone"; echo failed >> "$state"; return 0; }
   slug="$(slug_of "$top")"
   name="${slug:-$top}"
   check_settings "$top/.claude/optivem.json"
@@ -544,8 +549,6 @@ for d in "${dirs[@]}"; do
       warn "label $name: still the old 'discussion' label; rename it (its tickets keep it): gh label edit discussion --name decision -R $slug (priority.sh create does it)"
     fi
   fi
-
-  [ -z "$slug" ] || slugs+=("$slug")
 
   # Commits the clone holds that were never pushed: the run's first push (commit.sh) sends them too (optivem/claude-skills#351).
   # No upstream: nothing to compare with, no line.
@@ -680,7 +683,53 @@ for d in "${dirs[@]}"; do
   else
     info "allow rules $name: missing $missing_rules; auto mode may refuse commits and closes (the run then defers that ticket, or leaves it open with the close command); fix: /optivem:setup allow-rules adds them to ~/.claude/settings.json once per computer (docs/how-it-works.md: Allow the commit, sync, close and issue scripts)"
   fi
+  for e in "${needs[@]+"${needs[@]}"}"; do printf 'need %s\n' "$e"; done >> "$state"
+  for e in "${pins[@]+"${pins[@]}"}"; do printf 'pin %s\n' "$e"; done >> "$state"
+  for e in "${images[@]+"${images[@]}"}"; do printf 'image %s\n' "$e"; done >> "$state"
+  [ "$failed" -eq 0 ] || echo failed >> "$state"
+}
+
+# The repos are checked side by side, up to 7 at once, their lines printed in repo order (optivem/claude-skills#883). Each
+# has OPTIVEM_PREFLIGHT_TIMEOUT seconds (default 300): one over it is stopped, with the calls it started, and is a `fail`.
+limit="${OPTIVEM_PREFLIGHT_TIMEOUT:-300}"
+[[ "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "preflight.sh: OPTIVEM_PREFLIGHT_TIMEOUT '$limit' is not a positive number of seconds" >&2; exit 2; }
+rtmp="$(mktemp -d)"
+n=${#dirs[@]} i=0
+while [ "$i" -lt "$n" ]; do
+  first=$i pids=()
+  set -m  # each repo gets its own process group, so a timed-out one is stopped with its gh calls
+  while [ "$i" -lt "$n" ] && [ $((i - first)) -lt 7 ]; do
+    { check_repo "${dirs[$i]}" "$rtmp/$i.state"; : > "$rtmp/$i.done"; } > "$rtmp/$i.out" 2> "$rtmp/$i.err" < /dev/null &
+    pids+=("$!"); i=$((i + 1))
+  done
+  set +m
+  end=$((SECONDS + limit))
+  for ((k = first; k < i; k++)); do
+    pid="${pids[$((k - first))]}" late=false
+    while [ ! -f "$rtmp/$k.done" ] && kill -0 "$pid" 2>/dev/null; do
+      if [ "$SECONDS" -ge "$end" ]; then late=true; kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null; break; fi
+      sleep 0.2
+    done
+    wait "$pid" 2>/dev/null
+    cat "$rtmp/$k.out"; cat "$rtmp/$k.err" >&2
+    d="${dirs[$k]}"
+    top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || top=""
+    slug=""; [ -z "$top" ] || slug="$(slug_of "$top")"
+    [ -z "$slug" ] || slugs+=("$slug")
+    if $late; then fail "repo ${slug:-$d}: its checks timed out after $limit s, so they are incomplete; retry, or raise OPTIVEM_PREFLIGHT_TIMEOUT"
+    elif [ ! -f "$rtmp/$k.done" ]; then fail "repo ${slug:-$d}: its checks stopped before the end; run preflight.sh $d to see why"; fi
+    [ -f "$rtmp/$k.state" ] || continue
+    while IFS= read -r e; do
+      case "$e" in
+        failed) failed=1 ;;
+        "need "*) needs+=("${e#need }") ;;
+        "pin "*) pins+=("${e#pin }") ;;
+        "image "*) images+=("${e#image }") ;;
+      esac
+    done < "$rtmp/$k.state"
+  done
 done
+rm -rf "$rtmp"
 
 # The download-and-run deny list (optivem/claude-skills#279): once per computer, so one line however many repos; info only,
 # since /optivem:setup writes it into ~/.claude/settings.json.

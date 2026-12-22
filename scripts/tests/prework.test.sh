@@ -335,6 +335,28 @@ ok "--start, no clone dirs, scope unresolved: exit 1 with why" "$([ "$rc" -eq 1 
 PREWORK_WAIT_TRIES=2 bash "$scripts/prework.sh" --wait "$tmp/st/none.jsonl" "$tmp/st/fast" >/dev/null 2>&1; rc=$?
 ok "--wait: a result file that never comes times out, exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
 
+# --run-log (optivem/claude-skills#883): the parallel jobs write their own rows with real start and end times.
+rl="$tmp/st/run-log.tsv"
+bash "$scripts/prework.sh" --start "$res" --run-log "$rl" "$tmp/st/fast" "$tmp/st/slow" "$tmp/st/bad" >/dev/null 2>&1
+ok "--run-log: a start and an end row for each of 3 pulls, 3 boards and the one pipelines list, none lost or mixed" "$([ "$(awk -F'\t' 'NF == 6 && $2 == "start"' "$rl" | wc -l)" -eq 7 ] && [ "$(awk -F'\t' 'NF == 6 && $2 == "end"' "$rl" | wc -l)" -eq 7 ] && [ "$(grep -c . "$rl")" -eq 14 ]; echo $?)"
+took="$(awk -F'\t' '$4 == "pull (slow)" { if ($2 == "start") s = $1; else print $1 - s }' "$rl")"
+ok "--run-log: the slow sync's row has its real duration (got ${took:-none}s)" "$([ "${took:-0}" -ge 2 ]; echo $?)"
+ok "--run-log: a failed sync says so" "$(awk -F'\t' '$2 == "end" && $4 == "pull (bad)" && $5 == "failed, exit 1" { f = 1 } END { exit !f }' "$rl"; echo $?)"
+sum="$(bash "$scripts/run-log.sh" --file "$rl" summary --top 7)"
+ok "--run-log: the timing line shows pull, pipelines and board (got $sum)" "$(grep -q 'pull (slow) [0-9]' <<<"$sum" && grep -q 'pipelines [0-9]' <<<"$sum" && grep -q 'board (fast) [0-9]' <<<"$sum"; echo $?)"
+rm -f "$rl"; bash "$scripts/prework.sh" --start "$res" --run-log "$rl" "$tmp/st/fast" >/dev/null 2>&1
+ok "--run-log, one clone: plain pull, board and pipelines rows" "$([ "$(awk -F'\t' '$2 == "end" { print $4 }' "$rl" | sort | paste -sd, -)" = 'board,pipelines,pull' ]; echo $?)"
+
+# A clone whose scope.json lists repos that were not passed (optivem/claude-skills#883): one warn line, nothing widened.
+echo '{}' > "$tmp/st/fast/scope.json"
+out="$(OPTIVEM_SCOPE_SH="$tmp/bin/stub-scope.sh" bash "$scripts/prework.sh" --start "$res" --no-lists "$tmp/st/fast" 2>/dev/null)"
+ok "--start: a partial scope warns once (got $out)" "$([ "$out" = "warn scope: $tmp/st/fast's scope.json lists 3 repos, 1 given" ]; echo $?)"
+ok "--start: the warn is in the clone's --wait lines, and only the given clone is synced" "$(bash "$scripts/prework.sh" --wait "$res" "$tmp/st/fast" | grep -q 'warn scope' && [ "$(jq -sc 'map(select(.step == "sync")) | length' "$res")" = 1 ]; echo $?)"
+printf '#!/usr/bin/env bash\nprintf "scope scope.json 2 /x/repos.json\\no/fast %%s\\no/slow %%s\\n" "%s" "%s"\n' "$tmp/st/fast" "$tmp/st/slow" > "$tmp/bin/stub-scope-two.sh"
+out="$(OPTIVEM_SCOPE_SH="$tmp/bin/stub-scope-two.sh" bash "$scripts/prework.sh" --start "$res" --no-lists "$tmp/st/fast" "$tmp/st/slow" 2>/dev/null)"
+ok "--start: every listed repo passed: no warn (got $out)" "$([ -z "$out" ]; echo $?)"
+rm -f "$tmp/st/fast/scope.json"
+
 # A stale plugin copy (optivem/claude-skills#707): version.sh --check exits 3: its line, exit 3, nothing synced.
 touch "$tmp/st/stale"; rm -f "$tmp/st/synced"
 printf '#!/usr/bin/env bash\ntouch "%s/st/synced"\n' "$tmp" > "$tmp/bin/stub-sync2.sh"

@@ -128,4 +128,32 @@ check "gh-optivem current: today's two fixes only" 'grep -q "fix: add --repo to 
 mv "$tmp/bin/gh.orig" "$tmp/bin/gh"
 rm -f "$repo/.claude/optivem.json"
 
+# The repos are checked side by side (optivem/claude-skills#883): a/b's first call waits for a/c's, which a one-by-one loop
+# would never make; the lines keep the order of the arguments; a repo over the time limit is a named fail, its gh stopped.
+other="$tmp/other"; git init -q -b main "$other"; git -C "$other" remote add origin https://github.com/a/c.git
+mv "$tmp/bin/gh" "$tmp/bin/gh.orig"
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  "api repos/a/c --jq"*) touch "$STUB_DIR/c.met"; echo true ;;
+  "api repos/a/b --jq"*.permissions*)
+    if [ -n "${STUB_STALL:-}" ]; then echo $$ > "$STUB_DIR/stall.pid"; exec sleep 300; fi
+    for _ in $(seq 300); do [ -f "$STUB_DIR/c.met" ] && { echo true; exit 0; }; sleep 0.1; done; echo false ;;
+  *) exec "$(dirname "$0")/gh.orig" "$@" ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"
+rm -f "$tmp/c.met"
+out="$(bash "$plugin/scripts/preflight.sh" "$repo" "$other" 2>&1)"
+check "parallel: a/b saw a/c's call while its own was open" 'grep -q "^ok repo a/b: push access" <<<"$out"'
+check "parallel: lines in the order of the repos" '[ "$(grep -oE "^ok repo a/[bc]" <<<"$out" | paste -sd, -)" = "ok repo a/b,ok repo a/c" ]'
+out="$(STUB_STALL=1 OPTIVEM_PREFLIGHT_TIMEOUT=40 bash "$plugin/scripts/preflight.sh" "$repo" "$other" 2>&1)"; rc=$?
+check "timeout: a named fail for the stalled repo, exit 1" '[ "$rc" = 1 ] && grep -q "^fail repo a/b: its checks timed out after 40 s" <<<"$out"'
+check "timeout: the other repo is still checked" 'grep -q "^ok repo a/c: push access" <<<"$out"'
+sleep 1
+check "timeout: the stalled gh call is stopped" '[ -s "$tmp/stall.pid" ] && ! kill -0 "$(cat "$tmp/stall.pid")" 2>/dev/null'
+out="$(OPTIVEM_PREFLIGHT_TIMEOUT=soon bash "$plugin/scripts/preflight.sh" "$repo" 2>&1)"; rc=$?
+check "a timeout that is not a number: exit 2 with why" '[ "$rc" = 2 ] && grep -q "OPTIVEM_PREFLIGHT_TIMEOUT .soon." <<<"$out"'
+mv "$tmp/bin/gh.orig" "$tmp/bin/gh"
+
 finish preflight-repo

@@ -3,7 +3,7 @@
 #
 # Usage: prework.sh [-C <clone dir>] <ref>...
 #        prework.sh --blockers [-C <clone dir>] <ref>...
-#        prework.sh --start <result file> [--no-lists] [<clone dir>...]
+#        prework.sh --start <result file> [--no-lists] [--run-log <log>] [<clone dir>...]
 #        prework.sh --wait <result file> <clone dir>
 #   <ref>        owner/repo#N, an issue URL, or #N / N (the repo of -C, default: the current directory)
 #   -C <dir>     the clone of the current repo; other repos' clones come from workspace.sh (not-before needs one)
@@ -21,6 +21,12 @@
 #                rc not 0. Exit 0 every sync passed, 1 one failed (the other clones go on). Run it in the background.
 #                No clone dir: the repos `scope.sh` gives in the current directory (its own scope.json's repos with a
 #                clone, else the current repo; optivem/claude-skills#862), so one call covers a scope.json run.
+#                --run-log <log> (optivem/claude-skills#883): each finished step also writes its own `start` and `end` rows to
+#                the run log, through run-log.sh, with the step's real times: `pull` (a clone's sync), `board` and
+#                `pipelines`; with 2+ clones `pull (<folder>)` and `board (<folder>)`. The caller logs none of them.
+#                Clone dirs given, one of them with a repos file (scope.json) listing repos that were not passed: one
+#                `warn scope: <clone>'s scope.json lists N repos, M given` line (printed, and in the result file as that
+#                clone's {"step":"scope"} line); the list is never widened.
 #                A stale plugin copy stops it first (optivem/claude-skills#707): `version.sh --check` runs before anything
 #                else and, on exit 3, its line is printed and written to the result file as {"step":"stale","rc":3,"out"}
 #                then {"step":"end"}; nothing is synced and it exits 3 (a --wait then exits 1).
@@ -97,7 +103,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
 
-usage() { sed -n '3,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 # --start / --wait (optivem/claude-skills#581): stubs in scripts/tests/prework.test.sh
@@ -111,9 +117,24 @@ append() {  # append one line to the result file under a mkdir lock, so parallel
   until mkdir "$f.lock" 2>/dev/null; do n=$((n + 1)); [ "$n" -lt 600 ] || break; sleep 0.1; done
   printf '%s\n' "$line" >> "$f"; rmdir "$f.lock" 2>/dev/null || true
 }
+run_log="" many_clones=false
+log_step() {  # log_step <clone> <name> <rc> <start epoch> <end epoch>: the step's two run-log rows, under one lock
+  local c="$1" name="$2" rc="$3" result=ok n=0
+  [ -n "$run_log" ] || return 0
+  [ "$name" != sync ] || name=pull
+  ! $many_clones || [ "$c" = "*" ] || name="$name ($(basename "$(cd "$c" && pwd)"))"
+  [ "$rc" -eq 0 ] || result="failed, exit $rc"
+  until mkdir "$run_log.lock" 2>/dev/null; do n=$((n + 1)); [ "$n" -lt 600 ] || break; sleep 0.1; done
+  { RUN_LOG_NOW="$4" bash "$here/run-log.sh" --file "$run_log" start "$name" \
+    && RUN_LOG_NOW="$5" bash "$here/run-log.sh" --file "$run_log" end "$name" "$result"; } \
+    || echo "optivem: could not write the '$name' step to the run log $run_log" >&2
+  rmdir "$run_log.lock" 2>/dev/null || true
+}
 step() {  # step <result file> <clone> <name> <command...>
-  local f="$1" c="$2" name="$3" out rc; shift 3
+  local f="$1" c="$2" name="$3" out rc t0; shift 3
+  t0="$(date +%s)"
   out="$("$@" 2>&1)" && rc=0 || rc=$?
+  log_step "$c" "$name" "$rc" "$t0" "$(date +%s)"
   append "$f" "$(jq -nc --arg c "$c" --arg s "$name" --argjson rc "$rc" --arg o "$(tr -d '\r' <<<"$out")" '{clone: $c, step: $s, rc: $rc, out: $o}')"
   return "$rc"
 }
@@ -127,7 +148,16 @@ do_sync() {
 }
 if [ "${1:-}" = --start ]; then
   shift; f="${1:-}"; [ -n "$f" ] || usage; shift; lists=true
-  [ "${1:-}" = --no-lists ] && { lists=false; shift; }
+  while :; do
+    case "${1:-}" in
+      --no-lists) lists=false; shift ;;
+      --run-log) [ -n "${2:-}" ] || usage; run_log="$2"; shift 2
+        mkdir -p "$(dirname "$run_log")" || die "can't create the folder of the run log $run_log"
+        rmdir "$run_log.lock" 2>/dev/null || true ;;
+      *) break ;;
+    esac
+  done
+  given=$#
   if [ $# -eq 0 ]; then  # no clone dirs: the current directory's scope (its scope.json's repos), optivem/claude-skills#862
     sc="$(bash "$scope_sh" | tr -d '\r')" || die "could not resolve the scope of the current directory (scope.sh failed)"
     set --; while read -r _ p; do [ -n "${p:-}" ] && [ -d "$p" ] && set -- "$@" "$p"; done < <(tail -n +2 <<<"$sc")
@@ -145,6 +175,34 @@ if [ "${1:-}" = --start ]; then
   rmdir "$f.lock" 2>/dev/null || true
   jq -nc --argjson l "$lists" '{step: "start", lists: $l}' > "$f" || die "can't write $f"
   pids=() pargs=()
+  [ $# -lt 2 ] || many_clones=true
+  # Clones given by hand whose scope.json lists more repos (optivem/claude-skills#883): one warn line, never a widening.
+  if [ "$given" -gt 0 ]; then
+    have=$'\n'
+    for c in "$@"; do have+="$(cd "$c" && pwd -P)"$'\n'; done
+    for c in "$@"; do
+      [ -f "$c/${OPTIVEM_REPOS_FILE:-scope.json}" ] || continue
+      line=""
+      if sc="$(bash "$scope_sh" -C "$c" --missing | tr -d '\r')"; then
+        n=0 left=0
+        while read -r a b d; do
+          case "$a" in
+            scope|'') continue ;;
+            missing) left=$((left + 1)) ;;
+            *) p="$(cd "$b" 2>/dev/null && pwd -P)" || p=""
+               [ -n "$p" ] && [[ "$have" == *$'\n'"$p"$'\n'* ]] || left=$((left + 1)) ;;
+          esac
+          n=$((n + 1))
+        done <<<"$sc"
+        [ "$left" -eq 0 ] || line="warn scope: $c's scope.json lists $n repos, $given given"
+      else
+        line="warn scope: could not read the scope.json of $c (scope.sh failed)"
+      fi
+      [ -n "$line" ] || continue
+      printf '%s\n' "$line"
+      append "$f" "$(jq -nc --arg c "$c" --arg o "$line" '{clone: $c, step: "scope", rc: 0, out: $o}')"
+    done
+  fi
   for c in "$@"; do
     step "$f" "$c" sync do_sync "$c" & pids+=("$!")
     if $lists; then

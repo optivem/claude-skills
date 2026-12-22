@@ -4,7 +4,7 @@
 
 ## List
 
-Log this step in the run log ([tracking.md](tracking.md) → **Run log**): `run-log.sh ... start pipelines` before, `end pipelines "<N red, the repos not read>"` after.
+The run log's `pipelines` row is written by `prework.sh --start --run-log` ([tracking.md](tracking.md) → **Run log**): don't log this step yourself.
 
 The start-up already ran `pipeline-bugs.sh --scope-default --red -C <clone>...` once for every clone and every scope.json repo (`prework.sh --start`, its line `"clone":"*"`; the same list `/optivem:fix-pipelines` reads, so the two agree on what is red, optivem/claude-skills#826): read its lines from the start-up file, never call it again. One issue-list call, one monitor-run call and one runs call per repo, no log download. Lines:
 

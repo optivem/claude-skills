@@ -204,7 +204,7 @@ has "--once is kept as a no-op alias" "\`--once\` is kept as a no-op alias of th
 has "tracking: the run log" "## Run log" "$impl/tracking.md"
 has "run log: posted to the run ticket" "run-log.tsv post <run ref>" "$impl/tracking.md"
 has "run log: each ticket's part as a comment" 'post-ticket <owner/repo#N>' "$impl/tracking.md"
-has "pipelines step is logged" "start pipelines" "$impl/pipelines.md"
+has "pipelines step is logged, by the start-up script" "row is written by \`prework.sh --start --run-log\`" "$impl/pipelines.md"
 
 # optivem/claude-skills#772: a stuck or not-accepted ticket's commit is never pushed by a hold release.
 has "stuck.md: record a stuck ticket in the hold" 'sync.sh" --stuck <owner/repo>#<N>' "$impl/stuck.md"
