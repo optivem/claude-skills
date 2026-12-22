@@ -19,6 +19,10 @@ export PATH="$tmp/bin:$PATH" RUN_TICKET_NOW=1765360800
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB/calls"
+case "$1 ${2:-} ${3:-}" in
+  "optivem --version ") echo "gh-optivem v1.15.2"; exit 0 ;;
+  "optivem tickets list") cat "$STUB/tickets-list"; exit ;;
+esac
 filter="" path=""
 shift
 query=""
@@ -110,11 +114,14 @@ has "another repo's commits are not read" "x/y#1 cannot be read" "$out"
 out="$(bash "$scripts/ticket-progress.sh" -C "$tmp/clone" banana 2>&1)"; rc=$?
 has "a bad ref is reported" "banana cannot be read: not a ticket ref" "$out"
 
-# no refs: the tickets in progress (board.sh list inProgress reads the open list)
-put "repos/o/r/issues" "$(jq -n '[{number: 6, title: "Ticket 6", state: "open", labels: [{name:"P2"}], assignees: [], status: {name: "In progress"}, body: "x"}, {number: 5, title: "Ticket 5", state: "open", labels: [], assignees: [], status: {name: "Todo"}, body: "x"}]')"
+# no refs: the tickets in progress (gh optivem tickets list inProgress)
+echo "o/r#6 #6 Ticket 6" > "$STUB/tickets-list"
 out="$(bash "$scripts/ticket-progress.sh" -C "$tmp/clone" 2>&1 | tr -d '\r')"
 has "no refs: the in-progress ticket" "o/r#6 Ticket 6" "$out"
-hasnt "no refs: not the ready one" "o/r#5 Ticket 5" "$out"
+has "no refs: asks for this repo's tickets in progress" "optivem tickets list inProgress --repo o/r" "$(cat "$STUB/calls")"
+rm "$STUB/tickets-list"; out="$(bash "$scripts/ticket-progress.sh" -C "$tmp/clone" 2>&1)"; rc=$?
+ok "no refs, unreadable: exit 1" "$([ "$rc" = 1 ]; echo $?)"
+has "no refs, unreadable: said, never none in progress" "could not read the tickets in progress" "$out"
 
 # A closed parent: rollup, unticked checklist covered by its sub-issues, board warnings; open questions not counted.
 steps=$'## Done when\n- it works\n\n## Steps\n- [ ] one\n- [x] two\n- [ ] three\n\n```\n- [ ] in a fence\n```\n\n## Open questions\n- [x] answered'

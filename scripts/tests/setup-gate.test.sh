@@ -131,7 +131,7 @@ if [ -z "${OPTIVEM_SETUP_GATE_SH:-}" ]; then
   mk once; mk lost; rm "$STUB/lost.run.1.json"
   echo 'exit 0' >"$tmp/bin/quiet.sh"
   res="$tmp/start.jsonl"; : >"$STUB/calls.log"
-  OPTIVEM_SYNC_SH="$tmp/bin/quiet.sh" OPTIVEM_BOARD_SH="$tmp/bin/quiet.sh" OPTIVEM_VERSION_SH="$tmp/bin/quiet.sh" \
+  OPTIVEM_SYNC_SH="$tmp/bin/quiet.sh" OPTIVEM_GHO_SH="$tmp/bin/quiet.sh" OPTIVEM_VERSION_SH="$tmp/bin/quiet.sh" \
     bash "$scripts/prework.sh" --start "$res" "$tmp/ws/once" "$tmp/ws/lost" >/dev/null 2>&1
   bash "$gate_sh" --now "$now" --runs-dir "$res.runs" "$tmp/ws/once" "$tmp/ws/lost" >"$tmp/gate.once" 2>&1; rc=$?
   for r in once lost; do

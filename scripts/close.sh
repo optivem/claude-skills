@@ -90,10 +90,10 @@ else
 fi
 
 # Set the native status to Done, or the closed ticket keeps In progress (optivem/claude-skills#355, #259). Idempotent.
-st="$(bash "$here/board.sh" -R "$repo" get "$repo#$num")" \
+st="$(bash "$here/gh-optivem.sh" tickets -R "$repo" status "$repo#$num")" \
   || die "closed $repo#$num, but could not read its status, so it was not moved to Done (run close.sh again to retry)"
 if [ "$st" != Done ]; then
-  bash "$here/board.sh" -R "$repo" move "$repo#$num" done >/dev/null \
+  bash "$here/gh-optivem.sh" tickets -R "$repo" move "$repo#$num" done >/dev/null \
     || die "closed $repo#$num, but could not move it to Done (run close.sh again to retry)"
   echo "moved $repo#$num to Done"
 fi
@@ -127,7 +127,7 @@ deps="$(ghs api --paginate "repos/$repo/issues/$num/dependencies/blocking" \
   || die "closed $repo#$num, but could not read the tickets it blocked (run close.sh again to retry)"
 for d in $deps; do
   dr="${d%%#*}" dn="${d#*#}"
-  st="$(bash "$here/board.sh" -R "$dr" get "$d" 2>/dev/null)" || { echo "left $d - could not read its status"; continue; }
+  st="$(bash "$here/gh-optivem.sh" tickets -R "$dr" status "$d" 2>/dev/null)" || { echo "left $d - could not read its status"; continue; }
   case "$(tr '[:upper:]' '[:lower:]' <<<"$st")" in
     ''|backlog) ;;
     *) echo "left $d - status $st"; continue ;;
@@ -149,6 +149,6 @@ for d in $deps; do
     | map(select(blocker_kind | blocks_kind) | .ref) | join(", ")')" \
     || { echo "left $d - could not read its blockers"; continue; }
   if [ -n "$hold" ]; then echo "left $d - blocked by $hold"; continue; fi
-  if bash "$here/board.sh" -R "$dr" move "$d" ready >/dev/null; then echo "ready $d"
+  if bash "$here/gh-optivem.sh" tickets -R "$dr" move "$d" ready >/dev/null; then echo "ready $d"
   else echo "left $d - could not move it to Ready"; fi
 done

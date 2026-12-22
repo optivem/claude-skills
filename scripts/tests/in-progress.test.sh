@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/in-progress.sh (optivem/claude-skills#429, #430, #650) with `gh` and board.sh stubbed: in-progress tickets
+# Tests for scripts/in-progress.sh (optivem/claude-skills#429, #430, #650) with `gh` and gh-optivem.sh stubbed: in-progress tickets
 # sorted into live (in flight, left to implement), shipped (a pushed commit names it, not verified), stale (back to
 # ready or backlog) and other (someone else's).
 # Throwaway git clone, no network. Run: bash scripts/tests/in-progress.test.sh
@@ -10,7 +10,7 @@ pass=0; fail=0
 export HOME="$tmp/home"; mkdir -p "$HOME"
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
-export OPTIVEM_BOARD_SH="$tmp/bin/board.sh"
+export OPTIVEM_GHO_SH="$tmp/bin/gho.sh"
 
 old="2020-01-01T00:00:00Z" new="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
 line() { printf '{"ref":"o/r#%s","title":"T%s","assignees":%s,"updated_at":"%s"}\n' "$1" "$1" "$2" "$3"; }
@@ -19,10 +19,11 @@ line() { printf '{"ref":"o/r#%s","title":"T%s","assignees":%s,"updated_at":"%s"}
   line 9 '[]' "$old"; line 10 '["me"]' "$old"; line 11 '["me"]' "$old"; line 13 '["me"]' "$old"
   line 14 '["me"]' "$old"; line 15 '["bob"]' "$new"; } > "$STUB_DIR/list"
 
-# board.sh stub: list prints $STUB_DIR/list (or exits $STUB_DIR/rc); move is logged.
-cat > "$tmp/bin/board.sh" <<'SH'
+# gh-optivem.sh stub: tickets list prints $STUB_DIR/list (or exits $STUB_DIR/rc); move is logged.
+cat > "$tmp/bin/gho.sh" <<'SH'
 #!/usr/bin/env bash
 [ ! -f "$STUB_DIR/rc" ] || exit "$(cat "$STUB_DIR/rc")"
+[ "${1:-}" = tickets ] || exit 9; shift
 while [ $# -gt 0 ]; do case "$1" in -C) shift 2 ;; *) break ;; esac; done
 case "$1" in
   list) if [ "$2" = ready ]; then cat "$STUB_DIR/ready" 2>/dev/null || true; else cat "$STUB_DIR/list"; fi ;;
@@ -59,7 +60,7 @@ case "$path" in
 esac
 jq -r "$filter" <<<"$data"
 SH
-chmod +x "$tmp/bin/gh" "$tmp/bin/board.sh"
+chmod +x "$tmp/bin/gh" "$tmp/bin/gho.sh"
 
 git init -q "$tmp/clone" && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
 # Old pushed commits on origin/main: #7 named bare (shipped), #9 by full ref (shipped), #8 only by a WIP commit (stale),
@@ -215,12 +216,12 @@ ok "names the repo and the call (got: $(cat "$tmp/err"))" "$(grep -q 'gh timed o
 ok "nothing returned or moved" "$([ -z "$out" ] && [ ! -s "$STUB_DIR/moves" ]; echo $?)"
 case="a stalled Ready read stops the run, never skipped as empty (optivem/claude-skills#861)"
 : > "$STUB_DIR/list"; rm -f "$STUB_DIR/moves"
-cat > "$tmp/stall/board.sh" <<'SH'
+cat > "$tmp/stall/gho.sh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in *"list ready"*) echo "optivem: gh timed out after 2s (o/r): gh api repos/o/r/issues" >&2; exit 124 ;; esac
 exit 0
 SH
-OPTIVEM_BOARD_SH="$tmp/stall/board.sh" run --me me
+OPTIVEM_GHO_SH="$tmp/stall/gho.sh" run --me me
 ok "exits 124 (got $rc)" "$([ "$rc" -eq 124 ]; echo $?)"
 ok "the timeout message is shown (got: $(cat "$tmp/err"))" "$(grep -q 'gh timed out after 2s (o/r)' "$tmp/err"; echo $?)"
 

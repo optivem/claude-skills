@@ -43,7 +43,7 @@
 #   return <run> <ticket> <ready|backlog>   in progress, nothing shipped: back to ready (its body has a Done when) or backlog
 #   shipped <run> <ticket> <sha>            a commit on the upstream default branch names it: left for implement to verify
 #   left <run> <ticket> - <why>             closed, not in progress, or no clone of its repo to check for a shipped commit
-# --apply: each `return` ticket is unassigned from the current account, moved (board.sh) and commented `Run <run> ended
+# --apply: each `return` ticket is unassigned from the current account, moved (gh optivem tickets) and commented `Run <run> ended
 # without finishing; returned to <status>` (`returned <ticket> <status>`); then the run ticket gets a comment (cut off,
 # last write, the tickets returned and left) and is closed as not completed (`closed <run>`). A ticket that fails prints
 # `failed <ticket> <why>` (exit 1) and its run stays open for the next run to retry.
@@ -83,7 +83,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '3,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
-board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/run-ticket.test.sh
+gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"  # a stub in scripts/tests/run-ticket.test.sh
 link_sh="${OPTIVEM_LINK_SH:-$here/link.sh}"     # a stub in scripts/tests/run-ticket.test.sh
 
 dir=.
@@ -506,7 +506,7 @@ case "$cmd" in
         if [ "$(jqr .state <<<"$issue")" != open ]; then
           echo "left $run $ref - closed"; left_list+="${left_list:+, }$ref (closed)"; continue
         fi
-        if ! st="$(bash "$board_sh" -C "$dir" get "$ref" 2>/dev/null | tr -d '\r')"; then
+        if ! st="$(bash "$gho_sh" tickets -C "$dir" status "$ref" 2>/dev/null | tr -d '\r')"; then
           echo "failed $ref could not read its status"; err=1; bad=1; continue
         fi
         if [ "$st" != "In progress" ]; then
@@ -529,7 +529,7 @@ case "$cmd" in
           ghs api -X DELETE "repos/$ir/issues/$in/assignees" -f "assignees[]=$me" >/dev/null \
             || { echo "failed $ref could not unassign $me"; err=1; bad=1; continue; }
         fi
-        if ! out="$(bash "$board_sh" -C "$dir" move "$ref" "$to" 2>&1)"; then
+        if ! out="$(bash "$gho_sh" tickets -C "$dir" move "$ref" "$to" 2>&1)"; then
           echo "failed $ref $(tr -d '\r' <<<"$out" | tail -n1)"; err=1; bad=1; continue
         fi
         if [ "$abandon" -eq 1 ]; then cm="Run $run was abandoned; returned to $to"

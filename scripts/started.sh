@@ -2,7 +2,7 @@
 # The started work (finish before starting, optivem/claude-skills#807, #808): the one place that says which tickets are
 # started, so /optivem:progress and the --started flag of refine, unblock and implement never disagree.
 # Started = the open sub-issues of each started epic (an open `epic` with a sub-issue closed, In progress or In review),
-# plus the tickets outside any epic that are In progress or In review. Read-only, REST (board.sh).
+# plus the tickets outside any epic that are In progress or In review. Read-only, REST (gh optivem tickets).
 # Usage: started.sh [-C <dir>] [--refs [--kind unblock|refine|implement|wait]]
 #   -C <dir>    the clone (default: the current directory); one repo per call
 #   (default)   tab-separated lines, in this order:
@@ -19,7 +19,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '6,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
-board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"   # a stub in scripts/tests/started.test.sh
+gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"   # a stub in scripts/tests/started.test.sh
 
 dir=. refs=false kind=""
 while [ $# -gt 0 ]; do
@@ -35,11 +35,11 @@ case "$kind" in ""|unblock|refine|implement|wait) ;; *) usage ;; esac
 { [ -z "$kind" ] || $refs; } || usage
 
 slug="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its origin remote"
-epics="$(bash "$board_sh" -C "$dir" epics "$slug" --json | tr -d '\r')" || die "could not read the epics of $slug (board.sh failed)"
+epics="$(bash "$gho_sh" tickets -C "$dir" epics "$slug" --json | tr -d '\r')" || die "could not read the epics of $slug (gh optivem tickets failed)"
 items=""
 for s in intake ready inProgress inReview; do
-  out="$(bash "$board_sh" -C "$dir" list "$s" --json | tr -d '\r')"; rc=$?
-  [ "$rc" -eq 0 ] || die "could not list the $s tickets of $slug (board.sh exit $rc)"
+  out="$(bash "$gho_sh" tickets -C "$dir" list "$s" --json | tr -d '\r')"; rc=$?
+  [ "$rc" -eq 0 ] || die "could not list the $s tickets of $slug (gh optivem tickets exit $rc)"
   items+="$out"$'\n'
 done
 

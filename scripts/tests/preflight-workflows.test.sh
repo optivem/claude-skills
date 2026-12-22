@@ -5,7 +5,7 @@
 # Covers: scripts/migrate.sh scripts/migrations/
 . "$(dirname "$0")/preflight-harness.sh"
 
-fast board deny-rules version ruleset gh-optivem
+fast deny-rules version ruleset gh-optivem
 gh_repo_stub
 
 # A leftover CI implement workflow (optivem/claude-skills#181, #781): preflight warns, naming the delete fix.

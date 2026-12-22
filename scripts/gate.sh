@@ -7,7 +7,7 @@
 #              was opened since the last pass (its anchor); issues opened by an outside account don't count
 #   refine     the ready queue is below the readyTarget setting and the backlog has workable tickets
 #              (next-refine.sh --to-target prints at least one)
-#   implement  the ready queue has a workable ticket (board.sh list ready --json)
+#   implement  the ready queue has a workable ticket (gh-optivem.sh tickets list ready --json)
 #   -C <clone> the clone (default: the current directory)
 #   --skip <refs>  implement only: refs (owner/repo#N, or a bare number) pre-work skipped; they don't count as workable
 #   units      a ticket's verification gate for its changed files (optivem/claude-skills#580): the repo's gateUnits
@@ -15,12 +15,12 @@
 #              (settings order, each once), or one `full <why>` line when gateUnits is empty or a file matches no unit:
 #              then the repo's full gate runs. Exit 0 printed, 2 bad arguments, 3 an error.
 # Prints one line saying why. Exit codes: 0 the loop has work, 1 it has none, 2 bad arguments, 3 an error (a script
-# or gh call failed, or the repo isn't attached: board.sh exit 5): never read as "no work".
+# or gh call failed, or the repo isn't attached: gh-optivem.sh tickets exit 5): never read as "no work".
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 fail() { echo "optivem gate: $*" >&2; exit 3; }
-board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"          # stubs in scripts/tests/gate.test.sh
+gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"          # stubs in scripts/tests/gate.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 next_refine_sh="${OPTIVEM_NEXT_REFINE_SH:-$here/next-refine.sh}"
 triage_set_sh="${OPTIVEM_TRIAGE_SET_SH:-$here/triage-set.sh}"
@@ -93,11 +93,11 @@ case "$loop" in
     [ -n "$msg" ] && none "$msg"
     none "no workable backlog ticket" ;;
   implement)
-    out="$(bash "$board_sh" -C "$dir" list ready --json)"; rc=$?
+    out="$(bash "$gho_sh" tickets -C "$dir" list ready --json)"; rc=$?
     case "$rc" in
       0) src="the ready queue" ;;
-      5) fail "the repo isn't attached to this session (board.sh exit 5)" ;;
-      *) fail "could not list the ready queue (board.sh exit $rc)" ;;
+      5) fail "the repo isn't attached to this session (gh optivem tickets exit 5)" ;;
+      *) fail "could not list the ready queue (gh optivem tickets exit $rc)" ;;
     esac
     n="$(tr -d '\r' <<<"$out" | jq -s --arg skip "$skip" '($skip | split(" ") | map(select(length > 0))) as $s
       | [.[] | select(.workable == true) | select((.ref // "") as $r | ((.number | tostring) as $n

@@ -7,7 +7,7 @@
 #        improve.sh [-C <dir>] file [--type <T>] [--priority P0-P3] <title> <body-file>
 #                                                            file it, labelled from-users and P2 (or --priority; dropped
 #                                                            if the repo lacks it), of issue type <T> (Bug, Feature, Task); prints the issue URL, then puts it in
-#                                                            the improvement repo's Backlog status (board.sh)
+#                                                            the improvement repo's Backlog status (gh optivem tickets)
 #        improve.sh [-C <dir>] plus-one <N> [<body-file>]    a +1 reaction on #N, and the file as a comment
 #        improve.sh [-C <dir>] link <title> <body-file>      print a prefilled issues/new link instead
 #        improve.sh [-C <dir>] count                         from-users issues: last 7 days, open, open by skill
@@ -52,7 +52,7 @@ link() {
 intake() {
   local c=/ out
   [ "$(repo_of "$dir" 2>/dev/null)" != "$repo" ] || c="$dir"
-  if out="$(BOARD_NO_DISPATCH=1 bash "$here/board.sh" -C "$c" -R "$repo" move "$1" backlog 2>&1)"; then
+  if out="$(bash "$here/gh-optivem.sh" tickets -C "$c" -R "$repo" move "$1" backlog 2>&1)"; then
     echo "optivem: set to Backlog on $repo (${out#* })" >&2
   else
     echo "optivem: not set to Backlog on $repo ($(tail -1 <<<"$out" | sed 's/^optivem: //')); triage reads it as intake" >&2

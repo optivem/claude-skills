@@ -2,7 +2,7 @@
 # refine's per-repo steps run through each-repo.sh in one call (optivem/claude-skills#886): next-refine.sh and
 # topics.sh over several clones give each repo's own refs in repo order, run side by side, and a failing repo is named
 # while the others still report; the skills say so, and at most `directBelow` candidates stay in the session.
-# No network (gh, board.sh, priority.sh and fingerprints.sh are stubs). Run: bash scripts/tests/each-repo-refine.test.sh
+# No network (gh, gh-optivem.sh, priority.sh and fingerprints.sh are stubs). Run: bash scripts/tests/each-repo-refine.test.sh
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 scripts="$src/scripts"
@@ -31,14 +31,14 @@ esac
 jq -cr "$filter" <<<"$data"
 SH
 chmod +x "$tmp/bin/gh"
-# board.sh: one backlog ticket per clone, after a 2 s wait (so a loop over 3 clones takes 15 s).
-cat > "$tmp/board.sh" <<'SH'
+# gh-optivem.sh tickets: one backlog ticket per clone, after a 2 s wait (so a loop over 3 clones takes 15 s).
+cat > "$tmp/gho.sh" <<'SH'
 sleep 5
 echo '{"number":1,"title":"t","priority":"P2","created_at":"2026-01-01T00:00:00Z","workable":true,"labels":[]}'
 SH
 echo 'while [ $# -gt 0 ]; do [ "$1" = --out ] && : > "$2"; shift; done' > "$tmp/priority.sh"
 echo ':' > "$tmp/fingerprints.sh"
-export PATH="$tmp/bin:$PATH" OPTIVEM_BOARD_SH="$tmp/board.sh" OPTIVEM_PRIORITY_SH="$tmp/priority.sh" OPTIVEM_FINGERPRINTS_SH="$tmp/fingerprints.sh"
+export PATH="$tmp/bin:$PATH" OPTIVEM_GHO_SH="$tmp/gho.sh" OPTIVEM_PRIORITY_SH="$tmp/priority.sh" OPTIVEM_FINGERPRINTS_SH="$tmp/fingerprints.sh"
 export HOME="$tmp" USERPROFILE="$tmp"
 er() { bash "$scripts/each-repo.sh" --dir "$tmp/a" --dir "$tmp/b" --dir "$tmp/c" --timeout 120 --no-prefix -- "$@"; }
 

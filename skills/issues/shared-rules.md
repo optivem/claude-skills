@@ -36,9 +36,9 @@ Work is run by Kanban/TPS flow: keep work in progress low (optivem/claude-skills
 
 ## Epics
 
-An **epic** is an issue labelled `epic` (a label, since issue types are org-only and the marker must work in every repo; optivem/claude-skills#803): a roadmap-level capability with the usual `P0`-`P3` priority label. It is never worked directly: it is never a refine or implement candidate itself (`workable: false` in `board.sh list --json` and `priority.sh open-list`, like `deferred`), and naming it works its open sub-issues. It closes when its last sub-issue closes. A parent that refine split from a big ticket is not an epic unless it is labelled. `/optivem:create --epic` files one (creating the label when the repo lacks it); `/optivem:progress` lists the started epics (`board.sh epics`).
+An **epic** is an issue labelled `epic` (a label, since issue types are org-only and the marker must work in every repo; optivem/claude-skills#803): a roadmap-level capability with the usual `P0`-`P3` priority label. It is never worked directly: it is never a refine or implement candidate itself (`workable: false` in `gh-optivem.sh tickets list --json` and `priority.sh open-list`, like `deferred`), and naming it works its open sub-issues. It closes when its last sub-issue closes. A parent that refine split from a big ticket is not an epic unless it is labelled. `/optivem:create --epic` files one (creating the label when the repo lacks it); `/optivem:progress` lists the started epics (`gh-optivem.sh tickets epics`).
 
-**One epic in flight** (finish before starting, optivem/claude-skills#805): the **in-flight epic** is the open `epic` issue with a sub-issue In progress or In review (none: no epic is in flight); when several qualify, the highest priority, then oldest. `refine` and `implement` finish it before they start another: `board.sh list` (implement's ready queue, and refine's candidates through `next-refine.sh`) gives the places the epics' sub-issues take in the priority order to the in-flight epic's sub-issues first, then the other epics'; a ticket outside any epic keeps its priority place. Naming another epic by ref still works it. `/optivem:progress` marks the in-flight epic (` | in flight`) and `--started` limits refine, unblock and implement to the started set (`started.sh`, optivem/claude-skills#808); unblock puts the in-flight epic first.
+**One epic in flight** (finish before starting, optivem/claude-skills#805): the **in-flight epic** is the open `epic` issue with a sub-issue In progress or In review (none: no epic is in flight); when several qualify, the highest priority, then oldest. `refine` and `implement` finish it before they start another: `gh-optivem.sh tickets list` (implement's ready queue, and refine's candidates through `next-refine.sh`) gives the places the epics' sub-issues take in the priority order to the in-flight epic's sub-issues first, then the other epics'; a ticket outside any epic keeps its priority place. Naming another epic by ref still works it. `/optivem:progress` marks the in-flight epic (` | in flight`) and `--started` limits refine, unblock and implement to the started set (`started.sh`, optivem/claude-skills#808); unblock puts the in-flight epic first.
 
 ## Defaults, not questions
 
@@ -81,7 +81,7 @@ Ready holds tickets whose blockers are closed, Ready or In progress (never a `de
 
 ## Board exit 3, 4, 5
 
-`board.sh` reads and sets GitHub's native issue statuses over REST (optivem/claude-skills#259); its exit 5 means the repo isn't attached to this session: say so once and skip that repo's status steps.
+`bash "$S/gh-optivem.sh" tickets` (`gh optivem tickets`, after its version check) reads and sets GitHub's native issue statuses over REST (optivem/claude-skills#259); its exit 5 means the repo isn't attached to this session: say so once and skip that repo's status steps.
 
 ## Token budgets
 

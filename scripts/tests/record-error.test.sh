@@ -23,13 +23,13 @@ lines() { local n; n="$(grep -c . "$log" 2>/dev/null)"; echo "${n:-0}"; }
 [ "$(bash "$hook" --count)" = "0 0" ] && ok || no "--count without a log is 0 0"
 
 # A plugin script from the install cache, with home paths in the command and the error.
-feed 'bash "/c/Users/bob/.claude/plugins/cache/claude-skills/optivem/2.12.1/scripts/board.sh" -C /c/Users/bob/work/private-repo' \
-     $'Exit code 1\nboard.sh: no board in C:\\Users\\bob\\work\\private-repo\\x.md'
+feed 'bash "/c/Users/bob/.claude/plugins/cache/claude-skills/optivem/2.12.1/scripts/status.sh" -C /c/Users/bob/work/private-repo' \
+     $'Exit code 1\nstatus.sh: no board in C:\\Users\\bob\\work\\private-repo\\x.md'
 [ "$(lines)" = 1 ] && ok || no "a plugin cache script failure is logged"
 e="$(tail -n 1 "$log")"
-[ "$(jq -r .script <<<"$e")" = board ] && ok || no "script is board: $e"
+[ "$(jq -r .script <<<"$e")" = status ] && ok || no "script is status: $e"
 [ "$(jq -r .exit <<<"$e")" = 1 ] && ok || no "exit code 1: $e"
-[ "$(jq -r .error <<<"$e")" = 'board.sh: no board in <user>/<path>' ] && ok || no "error line cleaned: $e"
+[ "$(jq -r .error <<<"$e")" = 'status.sh: no board in <user>/<path>' ] && ok || no "error line cleaned: $e"
 if grep -qi 'bob\|private-repo' <<<"$e"; then no "the user name or a private repo name is kept: $e"; else ok; fi
 [ "$(jq -r .version <<<"$e")" = "$(jq -r .version "$root/.claude-plugin/plugin.json")" ] && ok || no "plugin version: $e"
 
@@ -82,29 +82,29 @@ feed 'git status; bash "$S/sync.sh" .' $'Exit code 1\noptivem: sync: pull failed
 head -n 2 "$log" > "$log.tmp" && mv "$log.tmp" "$log"
 
 # Same error twice groups into one entry.
-feed 'bash "/c/Users/bob/.claude/plugins/cache/claude-skills/optivem/2.12.1/scripts/board.sh"' \
-     $'Exit code 1\nboard.sh: no board in C:\\Users\\bob\\work\\other\\y.md'
+feed 'bash "/c/Users/bob/.claude/plugins/cache/claude-skills/optivem/2.12.1/scripts/status.sh"' \
+     $'Exit code 1\nstatus.sh: no board in C:\\Users\\bob\\work\\other\\y.md'
 [ "$(bash "$hook" --count)" = "3 2" ] && ok || no "--count is '3 2': $(bash "$hook" --count)"
 r="$(bash "$hook" --report)"
-[ "$(jq -r '.[0] | "\(.count) \(.script)"' <<<"$r" | tr -d '\r')" = "2 board" ] && ok || no "--report groups the board errors first: $r"
+[ "$(jq -r '.[0] | "\(.count) \(.script)"' <<<"$r" | tr -d '\r')" = "2 status" ] && ok || no "--report groups the status errors first: $r"
 
 # improvementFiling "off" stops logging.
 echo '{"improvementFiling":"off"}' > "$HOME/.claude/optivem.json"
-feed 'bash "$S/board.sh"' $'Exit code 1
-board.sh: no board'
+feed 'bash "$S/status.sh"' $'Exit code 1
+status.sh: no board'
 [ "$(lines)" = 3 ] && ok || no "improvementFiling off logs nothing"
 rm -f "$HOME/.claude/optivem.json"
 
 # The error is the script's own last error line, not the first line of the combined output; its script names it.
-feed 'git remote get-url origin && bash "$S/sync.sh" --repo x && bash "$S/board.sh"'      $'Exit code 1
+feed 'git remote get-url origin && bash "$S/sync.sh" --repo x && bash "$S/status.sh"'      $'Exit code 1
 https://github.com/bob/private-repo.git
 Already up to date.
-board.sh: no repo board
+status.sh: no repo board
 done'
 e="$(tail -n 1 "$log")"
 [ "$(lines)" = 4 ] && ok || no "a plugin script's own error line is logged ($(lines) lines)"
-[ "$(jq -r .error <<<"$e")" = 'board.sh: no repo board' ] && ok || no "error is the script's own line: $e"
-[ "$(jq -r .script <<<"$e")" = board ] && ok || no "script is the one whose line it is: $e"
+[ "$(jq -r .error <<<"$e")" = 'status.sh: no repo board' ] && ok || no "error is the script's own line: $e"
+[ "$(jq -r .script <<<"$e")" = status ] && ok || no "script is the one whose line it is: $e"
 
 # Not plugin errors (optivem/claude-skills#912): a test's own summary line, a claim refused because the ticket is
 # taken, GitHub answering 5xx, and a unit test run in the same command as a plugin script (its output, meant to fail).

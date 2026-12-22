@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The tickets /optivem:refine takes next (optivem/claude-skills#367): one rule for refine and triage, so the two can't
 # drift apart. The backlog's (and no-status board items') workable tickets, by priority label (P0 first, none counts as P2), then oldest
-# (in board.sh's order when it gives one: the in-flight epic's sub-issues before another epic's, optivem/claude-skills#805), cut to
+# (in the order of gh optivem tickets when it gives one: the in-flight epic's sub-issues before another epic's, optivem/claude-skills#805), cut to
 # --top or the `refineLimit` setting (null: all). A cheap first pass (optivem/claude-skills#437) drops, before any full
 # read, the split parents (open sub-issues) and the tickets blocked by an open issue that is not a candidate of this run,
 # directly or through a candidate that is itself dropped: one REST read per candidate (its dependency and sub-issue
@@ -16,9 +16,9 @@
 #   --top <N>   at most N tickets (overrides refineLimit)
 #   --with-skipped  also print the dropped tickets, after the others, with a 4th column: "skipped: <reason>"
 #   --to-target only what is needed to fill the ready queue to the `readyTarget` setting (optivem/claude-skills#489):
-#               the cut is readyTarget minus the ready count (`board.sh list ready`; a smaller --top or refineLimit
+#               the cut is readyTarget minus the ready count (`gh-optivem.sh tickets list ready`; a smaller --top or refineLimit
 #               wins). A full queue prints nothing and reads no ticket (stderr: "ready queue full (N of T)"). When
-#               the repo isn't attached (board.sh exit 5) the ready queue can't be counted: the cut is readyTarget.
+#               the repo isn't attached (gh optivem tickets exit 5) the ready queue can't be counted: the cut is readyTarget.
 #   --started   (optivem/claude-skills#808) only the started work: the candidates that `started.sh --refs --kind refine`
 #               lists (the started epics' open sub-issues to refine, in-flight epic first); the rest are dropped before any read
 #   --skip-unchanged  (optivem/claude-skills#547) set aside the candidates whose title, body and comment count are the
@@ -27,7 +27,7 @@
 #               per-candidate reads and the cut, and are printed last with a 4th column `unchanged` and a 5th, the
 #               questions stored for them (a JSON array of {"s": "later|deferred|open", "t": text}). A list or
 #               fingerprint read that fails sets nothing aside (stderr says so).
-# Source: `board.sh list intake --json` (optivem/claude-skills#387: the Backlog issues plus the open issues with no
+# Source: `gh-optivem.sh tickets list intake --json` (optivem/claude-skills#387: the Backlog issues plus the open issues with no
 # native status); when it exits 5 (repo not attached), `priority.sh open-list` instead, which has no status, so tickets
 # already refined are not dropped here. A ticket with unticked `## Open questions` items that no `## Decisions` line
 # answers waits for /optivem:unblock and is dropped (optivem/claude-skills#565).
@@ -45,7 +45,7 @@ bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (op
 usage() { sed -n '14,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
-board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"          # stubs in scripts/tests/next-refine.test.sh
+gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"          # stubs in scripts/tests/next-refine.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 fingerprints_sh="${OPTIVEM_FINGERPRINTS_SH:-$here/fingerprints.sh}"
 started_sh="${OPTIVEM_STARTED_SH:-$here/started.sh}"
@@ -73,22 +73,22 @@ fi
 if $totarget; then
   target="$(bash "$here/config.sh" --get readyTarget "$dir" | tr -d '\r')" || die "could not read the readyTarget setting (config.sh failed)"
   [[ "$target" =~ ^[1-9][0-9]*$ ]] || die "the readyTarget setting '$target' is not a count of tickets (a whole number, 1 or more)"
-  ready="$(bash "$board_sh" -C "$dir" list ready)"; rc=$?
+  ready="$(bash "$gho_sh" tickets -C "$dir" list ready)"; rc=$?
   case "$rc" in
     0) n="$(tr -d '\r' <<<"$ready" | grep -c .)" ;;
     5) n=0 ;;
-    *) die "could not count the ready queue (board.sh exit $rc)" ;;
+    *) die "could not count the ready queue (gh optivem tickets exit $rc)" ;;
   esac
   room=$((target - n))
   if [ "$room" -le 0 ]; then echo "ready queue full ($n of $target)" >&2; exit 0; fi
   [ -n "$top" ] && [ "$top" -le "$room" ] || top="$room"
 fi
 
-out="$(bash "$board_sh" -C "$dir" list intake --json)"; rc=$?
+out="$(bash "$gho_sh" tickets -C "$dir" list intake --json)"; rc=$?
 case "$rc" in
   0) ;;
   5) out="$(bash "$priority_sh" -C "$dir" open-list)" || die "could not list the open issues (priority.sh open-list failed); the board gave exit $rc" ;;
-  *) die "could not list the backlog and the no-status items (board.sh exit $rc)" ;;
+  *) die "could not list the backlog and the no-status items (gh optivem tickets exit $rc)" ;;
 esac
 out="$(tr -d '\r' <<<"$out")"
 [ -n "$out" ] || exit 0

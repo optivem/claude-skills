@@ -24,7 +24,7 @@ out="$(bash "$sum")"
 check "no log: no proposals" '[ "$(jq -c "[.entries, (.proposals | length)]" <<<"$out")" = "[0,0]" ] && [ "$(bash "$sum" --count)" = "0 0" ]'
 check "no log: not due" '[ "$(bash "$sum" --due)" = no ]'
 
-failed 10 a board 'board.sh: no board' 'bash "<plugin>/scripts/board.sh" -C <user>/<path>'
+failed 10 a status 'status.sh: no board' 'bash "<plugin>/scripts/status.sh" -C <user>/<path>'
 failed 3 b issue 'optivem: could not read secret-org/secret-repo#1' 'bash "$S/issue.sh" view secret-org/secret-repo#1'
 line 3 b retry Bash 'npm test'
 line 2 c retry Bash 'CI=1 npm test --grep secret'
@@ -36,14 +36,14 @@ line 1 c heavy Read '<user>/<path>'
 out="$(bash "$sum")"
 kinds() { jq -r '[.proposals[] | "\(.kind):\(.what // .tool // "-"):\(.count)"] | sort | join(" ")' <<<"$out"; }
 check "groups: fail per script (one is enough), retry by first word, corrections together; singles under --min dropped" \
-  '[ "$(kinds)" = "correction:-:2 fail:board.sh:1 fail:issue.sh:1 retry:npm:2" ]'
-check "titles and bodies" '[ "$(jq -r ".proposals[] | select(.what == \"board.sh\") | .title" <<<"$out")" = "Plugin script board.sh failed 1 times in 1 session" ] && jq -e "all(.proposals[]; (.body | contains(\"## Why\") and contains(\"## Done when\")))" <<<"$out" >/dev/null'
+  '[ "$(kinds)" = "correction:-:2 fail:issue.sh:1 fail:status.sh:1 retry:npm:2" ]'
+check "titles and bodies" '[ "$(jq -r ".proposals[] | select(.what == \"status.sh\") | .title" <<<"$out")" = "Plugin script status.sh failed 1 times in 1 session" ] && jq -e "all(.proposals[]; (.body | contains(\"## Why\") and contains(\"## Done when\")))" <<<"$out" >/dev/null'
 check "nothing private in the proposals" '! grep -qi "secret\|<user>\|deploy\|that.s not it" <<<"$out"'
 check "--count: entries and proposals" '[ "$(bash "$sum" --count)" = "9 4" ]'
 out="$(bash "$sum" --min 1)"
 check "--min 1: single signals proposed too" '[ "$(jq ".proposals | length" <<<"$out")" = 7 ]'
 out="$(bash "$sum" --since 5)"
-check "--since 5: older entries left out" '[ "$(jq ".entries" <<<"$out")" = 8 ] && ! jq -e "any(.proposals[]; .what == \"board.sh\")" <<<"$out" >/dev/null'
+check "--since 5: older entries left out" '[ "$(jq ".entries" <<<"$out")" = 8 ] && ! jq -e "any(.proposals[]; .what == \"status.sh\")" <<<"$out" >/dev/null'
 check "filing defaults to the plugin default" '[ "$(jq -r .filing <<<"$out")" = "$(jq -r .improvementFiling "$root/config/defaults.json")" ]'
 echo '{"improvementFiling": "auto"}' >"$HOME/.claude/optivem.json"
 check "filing auto from the setting" '[ "$(bash "$sum" | jq -r .filing)" = auto ]'
@@ -61,7 +61,7 @@ check "a week since the last summary and new entries: due" '[ "$(bash "$sum" --d
 check "--due 30: not due yet" '[ "$(bash "$sum" --due 30)" = no ]'
 bash "$sum" --since x 2>/dev/null; rc=$?
 check "bad --since: exit 2" '[ $rc -eq 2 ]'
-printf "%s\n" "$(t 1)" >"$HOME/.claude/optivem-session-summary.last"; failed 0 d board 'board.sh: no board' 'bash "$S/board.sh"'
+printf "%s\n" "$(t 1)" >"$HOME/.claude/optivem-session-summary.last"; failed 0 d status 'status.sh: no board' 'bash "$S/status.sh"'
 check "after --done: only the new entry" '[ "$(bash "$sum" --count)" = "1 1" ]'
 check "never writes the log" '[ "$(grep -c . "$log")" = 10 ]'
 
@@ -70,7 +70,7 @@ rm -f "$HOME/.claude/optivem-session-summary.last"; : >"$log"
 failed 1 a '' 'optivem: brief: no commit command set' 'cd <user>/<path> && bash "$S/brief.sh" commit-cmd .'
 failed 1 a build 'optivem: nope' 'bash scripts/build.sh'
 line 1 a fail Bash 'cd <user>/<path> && git rev-parse HEAD'
-line 1 a fail Bash 'bash "$S/board.sh"'
+line 1 a fail Bash 'bash "$S/status.sh"'
 line 1 b fail Bash 'run bash "$S/sync.sh"'
 out="$(bash "$sum")"
 check "fail: only a plugin script with its error line; a leading cd is skipped; old lines parse" \

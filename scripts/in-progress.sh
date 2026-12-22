@@ -15,7 +15,7 @@
 #   --apply             return each stale ticket: unassign the current account, move it to its target status (a
 #                       shipped one is left as it is: implement checks its code-side Done when and closes it; a
 #                       CI-only or Sonar-only item is met at the push, never re-verified, #628)
-# Reads the tickets with board.sh list inProgress --json (native statuses) and prints one line each:
+# Reads the tickets with gh-optivem.sh tickets list inProgress --json (native statuses) and prints one line each:
 #   live <ref> - <reason> - <title>            in flight, left to implement: unticked in an open tracking issue that
 #                                             wrote in the last runStaleHours, its ref in the clone's uncommitted diff,
 #                                             or a commit or claim in --recent
@@ -50,12 +50,12 @@
 # seconds per call (default 60, 0: none). A call over it prints `optivem: gh timed out after <N>s (<owner/repo>): gh
 # <call>` and stops the script (exit 124), never read as an empty list.
 #
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 as board.sh (the repo isn't attached to this session: nothing checked),
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 5 as gh-optivem.sh tickets (the repo isn't attached to this session: nothing checked),
 # 124 a gh call timed out.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests/in-progress.test.sh
-board_sh="${OPTIVEM_BOARD_SH:-$here/board.sh}"  # a stub in scripts/tests/in-progress.test.sh
+gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"  # a stub in scripts/tests/in-progress.test.sh
 
 usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
@@ -85,7 +85,7 @@ fi
 top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "optivem: $dir is not a git clone" >&2; exit 1; }
 
 rc=0
-list="$(bash "$board_sh" -C "$top" list inProgress --json)" || rc=$?
+list="$(bash "$gho_sh" tickets -C "$top" list inProgress --json)" || rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
 list="$(tr -d '\r' <<<"$list")"
 
@@ -96,7 +96,7 @@ err=0
 # ticket, one alive call per claimed one. A Ready list that can't be read is skipped (the in-progress sort stands).
 stale_ready() {
   local rl j ref n who comments run out
-  rl="$(bash "$board_sh" -C "$top" list ready --json 2>"$skip_err" | tr -d '\r')" || { timed_out "$?"; return 0; }
+  rl="$(bash "$gho_sh" tickets -C "$top" list ready --json 2>"$skip_err" | tr -d '\r')" || { timed_out "$?"; return 0; }
   while IFS= read -r j; do
     [ -n "$j" ] || continue
     ref="$(jqr .ref <<<"$j")" who="$(jqr '.assignees // [] | join(",")' <<<"$j")"
@@ -240,7 +240,7 @@ while IFS= read -r j; do
     ghs api -X DELETE "repos/${ref%%#*}/issues/$n/assignees" -f "assignees[]=$me" >/dev/null \
       || { echo "failed $ref could not unassign $me"; err=1; continue; }
   fi
-  if out="$(bash "$board_sh" -C "$top" move "$ref" "$to" 2>&1)"; then echo "moved $ref $to"
+  if out="$(bash "$gho_sh" tickets -C "$top" move "$ref" "$to" 2>&1)"; then echo "moved $ref $to"
   else echo "failed $ref $(tr -d '\r' <<<"$out" | tail -n1)"; err=1; fi
 done <<<"$list"
 stale_ready

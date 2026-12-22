@@ -3,7 +3,7 @@
 #
 # Usage: ticket-progress.sh [-C <clone dir>] [<ref>...]
 #   <ref>: owner/repo#N, or #N / N for the clone's repo. No refs: the tickets in progress in the clone's repo
-#   (board.sh list inProgress); the skill runs it once per repo in scope.
+#   (gh-optivem.sh tickets list inProgress); the skill runs it once per repo in scope.
 # Per ticket (gh api: 3 REST calls, one more for CI when a commit names it, and one GraphQL query for its Projects v2
 # boards), plus one `run-ticket.sh runs` query for the whole call:
 #   <ref> <title>
@@ -62,7 +62,7 @@ done
 here_repo="$(repo_of "$clone" 2>/dev/null)" || here_repo=""
 
 if [ ${#refs[@]} -eq 0 ]; then
-  list="$(bash "$here/board.sh" -C "$clone" list inProgress)" || { echo "ticket-progress: could not read the tickets in progress" >&2; exit 1; }
+  list="$(bash "$here/gh-optivem.sh" tickets -C "$clone" list inProgress)" || { echo "ticket-progress: could not read the tickets in progress" >&2; exit 1; }
   while read -r r _; do [ -n "$r" ] && refs+=("$r"); done <<<"$(tr -d '\r' <<<"$list")"
   [ ${#refs[@]} -gt 0 ] || { echo "No ticket in progress in ${here_repo:-this repo}."; exit 0; }
 fi

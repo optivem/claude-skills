@@ -24,11 +24,11 @@ ev UserPromptSubmit s1 '{prompt: "nothing else, thanks"}'
 check "ordinary calls and prompts: no log" '[ ! -s "$log" ]'
 
 # A failed plugin script, its home path cleaned.
-pc="bash \"$HOME/.claude/plugins/cache/claude-skills/optivem/2.25.1/scripts/board.sh\" -C $HOME/work/secret-repo"
-ev PostToolUseFailure s1 "{tool_name: \"Bash\", tool_input: {command: $(jq -Rn --arg c "$pc" '$c')}, error: \"Exit code 1\nboard.sh: no board\"}"
+pc="bash \"$HOME/.claude/plugins/cache/claude-skills/optivem/2.25.1/scripts/status.sh\" -C $HOME/work/secret-repo"
+ev PostToolUseFailure s1 "{tool_name: \"Bash\", tool_input: {command: $(jq -Rn --arg c "$pc" '$c')}, error: \"Exit code 1\nstatus.sh: no board\"}"
 check "failed plugin command: fail logged" '[ "$(n fail)" = 1 ] && [ "$(n retry)" = 0 ]'
 check "home paths cleaned" '! grep -q "secret-repo\|$HOME" "$log" && grep -q "<plugin>" "$log" && grep -q "<user>/<path>" "$log"'
-check "fail: the script and its own error line are logged (optivem/claude-skills#913)" 'jq -e "select(.kind == \"fail\") | .script == \"board\" and .error == \"board.sh: no board\"" "$log" >/dev/null'
+check "fail: the script and its own error line are logged (optivem/claude-skills#913)" 'jq -e "select(.kind == \"fail\") | .script == \"status\" and .error == \"status.sh: no board\"" "$log" >/dev/null'
 # A failed non-plugin command is not a fail.
 ev PostToolUseFailure s1 '{tool_name: "Bash", tool_input: {command: "npm test"}, error: "Exit code 1"}'
 check "failed non-plugin command: not a fail" '[ "$(n fail)" = 1 ]'

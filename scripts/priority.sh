@@ -17,7 +17,7 @@
 #                                                        --out <file> writes the lines there and prints only `<N> open issues -> <file>`
 # The repo is the clone's origin remote (-C, default: the current directory). <issue> is owner/repo#N, or #N / N.
 # `missing` and `create` also cover `decision` (needs a person's judgment: closed only with their approval), `spike` (a Task to find out, try, check or measure: /optivem:implement works it),
-# `human` (an action only a person can do), `deferred` (the user's choice: not for now; only the user sets it, optivem/claude-skills#624), `live-check` (a human ticket whose code has shipped and only a real run is left), `setup` (a human ticket to create an account or token or do a one-off admin step), `stuck` (implement tried and couldn't: back to /optivem:refine), `run` (a skill run's ticket, run-ticket.sh: left out of every list here) (statuses are native issue statuses, board.sh, optivem/claude-skills#259).
+# `human` (an action only a person can do), `deferred` (the user's choice: not for now; only the user sets it, optivem/claude-skills#624), `live-check` (a human ticket whose code has shipped and only a real run is left), `setup` (a human ticket to create an account or token or do a one-off admin step), `stuck` (implement tried and couldn't: back to /optivem:refine), `run` (a skill run's ticket, run-ticket.sh: left out of every list here) (statuses are native issue statuses, gh optivem tickets, optivem/claude-skills#259).
 # REST only, so it also works where GraphQL is blocked (phone and web sessions).
 #
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 3 (set) the repo lacks the label: run `create` first (a default,

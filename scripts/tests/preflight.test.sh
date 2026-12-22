@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/preflight.sh with `gh`, `claude` and `curl` stubbed on PATH (no network), on the shared harness
 # (preflight-harness.sh). Run: bash scripts/tests/preflight.test.sh
-# Covers: scripts/board.sh scripts/version.sh scripts/migrate.sh scripts/migrations/
+# Covers: scripts/version.sh scripts/migrate.sh scripts/migrations/
 # Plugin line: it reuses version.sh --check's cached answer, no second fetch (optivem/claude-skills#133).
 # Status line: native issue statuses, a warn while old status labels wait for /optivem:setup (optivem/claude-skills#259).
 # Branch line, stray remote branches. The other lines: preflight-workflows, -cloud, -rules and -repo.test.sh.
@@ -26,7 +26,7 @@ installed 2.1.0; rm -f "$tmp"/optivem-version-*
 STUB_LATEST="" run
 check "offline: info line" 'grep -q "^info plugin: could not compare the installed version (2.1.0) with main" <<<"$plugin_line"'
 
-fast board deny-rules version
+fast deny-rules version
 # grep abort (optivem/claude-skills#840): a grep that aborts on its case-insensitive plus fixed-string flags is one warn line.
 printf '#!/usr/bin/env bash\ncase "$*" in *i*F*) exit 134 ;; esac\nexit 0\n' > "$tmp/abortgrep"; chmod +x "$tmp/abortgrep"
 STUB_LATEST=2.1.0 run
@@ -46,7 +46,7 @@ mkdir -p "$repo/.claude"; printf '{"branchingStrategy":"scaled-trunk-based"}\n' 
 STUB_LATEST=2.1.0 run
 check "PR strategy: no branch line" '! grep -q "^warn branch " <<<"$out"'
 
-real board migrate
+real migrate
 # Statuses (optivem/claude-skills#259): old status labels are a pending migration (migrate.sh), never the open list.
 git -C "$repo" symbolic-ref HEAD refs/heads/main; rm -f "$repo/.claude/optivem.json"
 gh_repo_stub
@@ -61,7 +61,7 @@ check "decision label present: ok line, no old-label warn" 'grep -q "^ok label .
 STUB_USER=1 STUB_OLD_DEC=1 STUB_LATEST=2.1.0 run
 check "old discussion label: one warn line naming the rename (optivem/claude-skills#534)" '[ "$(grep -c "^warn label .*: still the old .discussion. label; rename it (its tickets keep it): gh label edit discussion --name decision -R a/b (priority.sh create does it)" <<<"$out")" -eq 1 ]'
 
-fast board migrate
+fast migrate
 # Stray remote branches (optivem/claude-skills#278): trunk-based repo, each non-default branch gets one warn line.
 STUB_LATEST=2.1.0 run
 check "only main on the remote: no stray-branch line" '! grep -q "stray-branch" <<<"$out"'

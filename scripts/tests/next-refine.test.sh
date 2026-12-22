@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/next-refine.sh (optivem/claude-skills#367) with board.sh and priority.sh stubbed
-# (OPTIVEM_BOARD_SH, OPTIVEM_PRIORITY_SH): workable only, priority then oldest, the --top and refineLimit cut, the
+# Tests for scripts/next-refine.sh (optivem/claude-skills#367) with gh-optivem.sh and priority.sh stubbed
+# (OPTIVEM_GHO_SH, OPTIVEM_PRIORITY_SH): workable only, priority then oldest, the --top and refineLimit cut, the
 # priority fallback on board exit 5, a failing script is an error, and the first pass that drops split parents and
 # blocked tickets (transitively) before the cut, with gh stubbed on PATH (optivem/claude-skills#437). No network. Run: bash scripts/tests/next-refine.test.sh
 set -uo pipefail
@@ -10,10 +10,11 @@ pass=0; fail=0
 tab=$'\t'
 export HOME="$tmp/home"; mkdir -p "$HOME"
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
-export OPTIVEM_BOARD_SH="$tmp/bin/board.sh" OPTIVEM_PRIORITY_SH="$tmp/bin/priority.sh"
+export OPTIVEM_GHO_SH="$tmp/bin/gho.sh" OPTIVEM_PRIORITY_SH="$tmp/bin/priority.sh"
 
-cat > "$OPTIVEM_BOARD_SH" <<'SH'
+cat > "$OPTIVEM_GHO_SH" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = tickets ] || exit 9; shift
 [ "${1:-}" = -C ] && shift 2
 if [ "$*" = "list ready" ]; then [ -z "${STUB_READY_RC:-}" ] || exit "$STUB_READY_RC"; cat "$STUB_DIR/ready.txt" 2>/dev/null; exit 0; fi
 [ -z "${STUB_BOARD_RC:-}" ] || exit "$STUB_BOARD_RC"
@@ -47,7 +48,7 @@ for a in "$@"; do
 done
 exit 1
 SH
-chmod +x "$OPTIVEM_BOARD_SH" "$OPTIVEM_PRIORITY_SH" "$tmp/bin/gh"
+chmod +x "$OPTIVEM_GHO_SH" "$OPTIVEM_PRIORITY_SH" "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
 
 repo="$tmp/repo"; mkdir -p "$repo/.claude"
@@ -84,7 +85,7 @@ echo '{"refineLimit": 3}' > "$repo/.claude/optivem.json"
 run; rc_is 0 "refineLimit"; want "refineLimit 3 cuts" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two\no/r#6${tab}P1${tab}six"
 run --top 1; want "--top overrides refineLimit" "o/r#4${tab}P0${tab}four"
 rm "$repo/.claude/optivem.json"
-# board.sh's order (optivem/claude-skills#805): #5 (P2, in the in-flight epic) took the epic place of #2 (P0, another
+# The tickets list's order (optivem/claude-skills#805): #5 (P2, in the in-flight epic) took the epic place of #2 (P0, another
 # epic); the tickets outside any epic (#4, #6, #1) keep their priority places.
 cp "$STUB_DIR/board.jsonl" "$tmp/board.keep"
 jq -c --argjson o '{"4":1,"5":2,"6":3,"1":4,"2":5,"3":6,"10":7}' '. + {order: $o["\(.number)"]}' "$tmp/board.keep" | tr -d '\r' > "$STUB_DIR/board.jsonl"

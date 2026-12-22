@@ -10,21 +10,21 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" TMPDIR="$tmp"; unset CLAUDE_CONFIG_DIR OPTIVEM_HEAVY_TOKENS; mkdir -p "$HOME/.claude"
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; echo "  | $out"; fi; }
-pc="bash \"$HOME/.claude/plugins/cache/claude-skills/optivem/2.25.1/scripts/board.sh\" -C $HOME/work/secret-repo"
+pc="bash \"$HOME/.claude/plugins/cache/claude-skills/optivem/2.25.1/scripts/status.sh\" -C $HOME/work/secret-repo"
 fails() { # <session> <command> <error output>: the hook's stdout for a failed Bash call
   jq -nc --arg s "$1" --arg c "$2" --arg e "$3" \
     '{hook_event_name: "PostToolUseFailure", session_id: $s, cwd: "/x", tool_name: "Bash", tool_input: {command: $c}, error: $e}' \
     | bash "$hook"; }
 
-out="$(fails s1 "$pc" "$(printf 'Exit code 1\nboard.sh: no board in %s/work/secret-repo' "$HOME")")"
-check "plugin script failing: a systemMessage" '[ "$(jq -r .systemMessage <<<"$out")" = "optivem: plugin script board.sh failed: board.sh: no board in <user>/<path>" ]'
+out="$(fails s1 "$pc" "$(printf 'Exit code 1\nstatus.sh: no board in %s/work/secret-repo' "$HOME")")"
+check "plugin script failing: a systemMessage" '[ "$(jq -r .systemMessage <<<"$out")" = "optivem: plugin script status.sh failed: status.sh: no board in <user>/<path>" ]'
 check "the message keeps no home path or repo name" '! grep -q "secret-repo\|$HOME" <<<"$out"'
 check "the failure is still logged" 'grep -q "\"kind\":\"fail\"" "$HOME/.claude/optivem-session.log"'
 out="$(fails s2 'bash "$S/issue.sh" view a/b#1' "$(printf 'Exit code 1\noptivem: gh is not logged in')")"
 check "\$S/<script>.sh with an optivem: line: a systemMessage" '[ "$(jq -r .systemMessage <<<"$out")" = "optivem: plugin script failed: optivem: gh is not logged in" ]'
-out="$(fails s3 "$pc" "$(printf 'board.sh: unknown argument: --x\nExit code 2')")"
+out="$(fails s3 "$pc" "$(printf 'status.sh: unknown argument: --x\nExit code 2')")"
 check "usage error (exit 2): nothing shown" '[ -z "$out" ]'
-out="$(fails s4 "$pc" "$(printf 'Exit code 1\nboard.sh: issue not found (HTTP 404)')")"
+out="$(fails s4 "$pc" "$(printf 'Exit code 1\nstatus.sh: issue not found (HTTP 404)')")"
 check "GitHub 404: nothing shown" '[ -z "$out" ]'
 out="$(fails s5 "$pc; diff a b" "$(printf 'Exit code 1\n< a\n> b')")"
 check "no error line of the script: nothing shown" '[ -z "$out" ]'

@@ -7,8 +7,8 @@
 #      latest release tag with an anonymous `git ls-remote` (pre-release tags skipped), clones that tag, builds it with
 #      Go, and puts it where `gh extension install` puts a release binary (the binary plus a manifest.yml naming
 #      optivem/gh-optivem and the tag), so `gh extension list`, `version.sh` and `gh optivem --version` see the
-#      release, not a `dev` build. Skipped when gh-optivem is installed; a locally linked copy (no repo in
-#      `gh extension list`) is replaced.
+#      release, not a `dev` build. Skipped when gh-optivem is installed and new enough (`gh-optivem.sh check`); an older
+#      copy, and a locally linked one (no repo in `gh extension list`), is replaced.
 #   2. Each repo's own setup: every repo checkout in the given folders (default: the current folder, where the
 #      environment's setup script starts, and its subfolders) that has `.claude/cloud-setup.sh` gets it run, from the
 #      repo's root (e.g. a .NET repo installs its SDK there). A failing repo script doesn't stop the others.
@@ -34,12 +34,15 @@ failed=0
 fail() { echo "cloud-setup: $*" >&2; failed=1; }
 
 gh_optivem() {
-  local list tag work
+  local list tag work ver why
   command -v gh >/dev/null 2>&1 || { fail "gh-optivem not installed: gh is not on PATH"; return; }
   list="$(gh extension list 2>&1 | tr -d '\r')" || { fail "gh-optivem not installed: 'gh extension list' failed: $(tail -n1 <<<"$list")"; return; }
   if awk -F'\t' '$2 == "optivem/gh-optivem" {f=1} END {exit !f}' <<<"$list"; then
-    echo "cloud-setup: gh-optivem already installed ($(awk -F'\t' '$2 == "optivem/gh-optivem" {print $3}' <<<"$list"))"
-    return
+    ver="$(awk -F'\t' '$2 == "optivem/gh-optivem" {print $3}' <<<"$list")"
+    if why="$(bash "$(dirname "${BASH_SOURCE[0]}")/gh-optivem.sh" check 2>&1)"; then
+      echo "cloud-setup: gh-optivem already installed ($ver)"; return
+    fi
+    why="${why#optivem: }"; echo "cloud-setup: replacing gh-optivem $ver: ${why%%; fix:*}"
   fi
   if grep -q '^gh optivem' <<<"$list"; then
     gh extension remove optivem >/dev/null 2>&1 || { fail "gh-optivem not installed: could not remove the locally linked copy ('gh extension remove optivem')"; return; }

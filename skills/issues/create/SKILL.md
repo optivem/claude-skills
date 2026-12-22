@@ -128,12 +128,12 @@ A new issue's status is GitHub's native issue status, set to Backlog over REST (
 1. **Status → Backlog.** Set the new issue's native status:
 
    ```bash
-   bash "$S/board.sh" -C <target clone dir> move <owner/repo>#<N> backlog
+   bash "$S/gh-optivem.sh" tickets -C <target clone dir> move <owner/repo>#<N> backlog
    ```
 
    A failure is loud: pass the script's message on; never fall back to another status.
 
-   **Straight to Ready** (optivem/claude-skills#739): when the session is interactive (the user is present) and the new ticket has a testable `## Done when` and no unticked open question, run refine's per-ticket pre-flight for it (already-done check, `Touches:` line, size gate; [refine/SKILL.md](../refine/SKILL.md) **Pre-flight**) and, when it passes, move it to Ready instead (`bash "$S/board.sh" -C <target clone dir> move <owner/repo>#<N> ready`, placed by priority as refine's apply step does). A ticket that fails the pre-flight (already done, big and so to be split, no Done when) stays in Backlog. `--defer-questions` (called from another skill) and `--unattended` keep filing to Backlog, unless the caller says the ticket is refined.
+   **Straight to Ready** (optivem/claude-skills#739): when the session is interactive (the user is present) and the new ticket has a testable `## Done when` and no unticked open question, run refine's per-ticket pre-flight for it (already-done check, `Touches:` line, size gate; [refine/SKILL.md](../refine/SKILL.md) **Pre-flight**) and, when it passes, move it to Ready instead (`bash "$S/gh-optivem.sh" tickets -C <target clone dir> move <owner/repo>#<N> ready`, placed by priority as refine's apply step does). A ticket that fails the pre-flight (already done, big and so to be split, no Done when) stays in Backlog. `--defer-questions` (called from another skill) and `--unattended` keep filing to Backlog, unless the caller says the ticket is refined.
 2. **Blocked by.** For each blocking issue from the draft, add a native link: `bash "$S/link.sh" blocked-by <owner/repo>#<N> <owner/blocker-repo>#<M>`. For a sub-issue of a parent, use `link.sh sub-issue <owner/parent-repo>#<P> <owner/repo>#<N>` instead.
 
 **Step timings** ([shared-rules.md](../shared-rules.md) → **Step timings**, optivem/claude-skills#644): time each phase with `run-log.sh` (`<scratchpad>/create-run-log.tsv`); the `run-log.sh ... summary` timing line ends the **FYI**.

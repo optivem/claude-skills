@@ -17,6 +17,13 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 f="${@: -1}"
+# gh optivem tickets, as the REST calls below
+case "$*" in
+  "optivem --version") echo "gh-optivem v1.15.2"; exit 0 ;;
+  "optivem tickets status "*) t="${4/\#//issues/}"; exec "$0" api -H "X-GitHub-Api-Version: 2026-03-10" "repos/$t" --jq '.status.name // ""' ;;
+  "optivem tickets move "*) t="${4/\#//issues/}"; case "$5" in done) s=Done ;; ready) s=Todo ;; *) exit 1 ;; esac
+    "$0" api -H "X-GitHub-Api-Version: 2026-03-10" -X PATCH "repos/$t" -f "status=$s" >/dev/null && echo "$4 $s"; exit ;;
+esac
 case "$*" in
   *"repos/o/r/issues/20/dependencies/blocking --jq "*) jq -r "$f" "$STUB_DIR/blocking.json" ;;
   *"repos/o/r/issues/"@(2[1-9]|34)"/dependencies/blocked_by --jq "*) n="$(sed -E 's#.*issues/([0-9]+)/dependencies.*#\1#' <<<"$*")"; jq -r "$f" "$STUB_DIR/blocked-$n.json" ;;

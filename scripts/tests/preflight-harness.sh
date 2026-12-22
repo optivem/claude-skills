@@ -18,19 +18,15 @@ plugin="$tmp/plugin"; mkdir -p "$plugin/.claude-plugin"
 mkdir -p "$plugin/scripts"; cp "$src"/scripts/*.sh "$plugin/scripts/"; cp -r "$src/scripts/migrations" "$plugin/scripts/"; cp -r "$src/config" "$plugin/"  # not scripts/tests: copying it took ~20 s on Windows
 printf '{"version":"9.9.9","repository":"https://github.com/o/r"}\n' > "$plugin/.claude-plugin/plugin.json"
 # Speed (optivem/claude-skills#349): on Windows Git Bash each preflight.sh run costs seconds, mostly in spawning the
-# helper scripts (board.sh, deny-rules.sh, version.sh, migrate.sh, repo-rules.sh, ruleset.sh, pipeline-bug-workflow.sh, gh-optivem.sh).
+# helper scripts (deny-rules.sh, version.sh, migrate.sh, repo-rules.sh, ruleset.sh, pipeline-bug-workflow.sh, gh-optivem.sh).
 # Sections that do not test them run with trivial stand-ins (fast); the sections that do test them put the real
 # scripts back (real <name>...).
-stand_ins="board deny-rules version migrate repo-rules ruleset pipeline-bug-workflow gh-optivem"
+stand_ins="deny-rules version migrate repo-rules ruleset pipeline-bug-workflow gh-optivem"
 realdir="$tmp/real"; mkdir -p "$realdir"
 for s in $stand_ins; do cp "$plugin/scripts/$s.sh" "$realdir/$s.sh"; done
 real() { local s; for s in "$@"; do cp "$realdir/$s.sh" "$plugin/scripts/$s.sh"; done; }
 fast() { local s; for s in "$@"; do
   case "$s" in
-    board) printf '#!/usr/bin/env bash
-case "$*" in *" source") echo board ;; *" find") exit 4 ;; esac
-exit 0
-' ;;
     deny-rules) printf '#!/usr/bin/env bash
 exit 0
 ' ;;

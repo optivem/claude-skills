@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Tests for scripts/started.sh (optivem/claude-skills#807, #808) with board.sh stubbed (OPTIVEM_BOARD_SH): the started
+# Tests for scripts/started.sh (optivem/claude-skills#807, #808) with gh-optivem.sh stubbed (OPTIVEM_GHO_SH): the started
 # epics (in-flight first), their open sub-issues by kind, the started tickets outside any epic, the not-started epics,
-# --refs and --kind, and a failing board.sh. No network. Run: bash scripts/tests/started.test.sh
+# --refs and --kind, and a failing ticket read. No network. Run: bash scripts/tests/started.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 tab=$'\t'
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
-export OPTIVEM_BOARD_SH="$tmp/bin/board.sh"
-cat > "$OPTIVEM_BOARD_SH" <<'SH'
+export OPTIVEM_GHO_SH="$tmp/bin/gho.sh"
+cat > "$OPTIVEM_GHO_SH" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = tickets ] || exit 9; shift
 [ "${1:-}" = -C ] && shift 2
 [ ! -f "$STUB_DIR/fail" ] || exit 1
 case "$1" in
@@ -18,7 +19,7 @@ case "$1" in
   list) cat "$STUB_DIR/list-$2.jsonl" 2>/dev/null ;;
 esac
 SH
-chmod +x "$OPTIVEM_BOARD_SH"
+chmod +x "$OPTIVEM_GHO_SH"
 repo="$tmp/repo"; mkdir -p "$repo"; git -C "$repo" init -q; git -C "$repo" remote add origin https://github.com/o/r.git
 
 cat > "$STUB_DIR/epics.jsonl" <<'J'
@@ -72,5 +73,5 @@ bash "$scripts/started.sh" -C "$repo" --kind refine >/dev/null 2>&1; ck "--kind 
 bash "$scripts/started.sh" -C "$repo" --refs --kind nope >/dev/null 2>&1; ck "bad kind" 2 $?
 : > "$STUB_DIR/epics.jsonl"; : > "$STUB_DIR/list-inProgress.jsonl"; : > "$STUB_DIR/list-inReview.jsonl"
 ck "no epics, no started ticket: no refs" "" "$(bash "$scripts/started.sh" -C "$repo" --refs)"
-touch "$STUB_DIR/fail"; bash "$scripts/started.sh" -C "$repo" >/dev/null 2>&1; ck "board.sh failing: exit 1" 1 $?
+touch "$STUB_DIR/fail"; bash "$scripts/started.sh" -C "$repo" >/dev/null 2>&1; ck "a ticket read failing: exit 1" 1 $?
 echo "started: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

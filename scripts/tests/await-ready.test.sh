@@ -20,10 +20,10 @@ if [ "${STUB_WORK_AT:-0}" -gt 0 ] && [ "$n" -ge "$STUB_WORK_AT" ]; then echo "wo
 echo "no work: no workable ticket in the ready queue"; exit 1
 SH
 printf '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/slept"\n' > "$OPTIVEM_SLEEP"
-# The ready queue (optivem/claude-skills#616): board.sh lists STUB_QUEUE's refs (default o/r#1) as workable; prework.sh
+# The ready queue (optivem/claude-skills#616): gh optivem tickets (stubbed) lists STUB_QUEUE's refs (default o/r#1) as workable; prework.sh
 # gives each ref in STUB_BLOCKED an open blocker and each in STUB_WAITING a `Not before:` release still waiting.
-export OPTIVEM_BOARD_SH="$tmp/board.sh" OPTIVEM_PREWORK_SH="$tmp/prework.sh"
-cat > "$OPTIVEM_BOARD_SH" <<'SH'
+export OPTIVEM_GHO_SH="$tmp/gho.sh" OPTIVEM_PREWORK_SH="$tmp/prework.sh"
+cat > "$OPTIVEM_GHO_SH" <<'SH'
 #!/usr/bin/env bash
 for r in ${STUB_QUEUE:-o/r#1}; do echo "{\"ref\":\"$r\",\"number\":${r##*#},\"workable\":true}"; done
 SH
@@ -37,7 +37,7 @@ for r in "$@"; do
   echo "{\"ref\":\"$r\",\"blockers\":$b,\"not_before\":{\"version\":null,\"repo\":null,\"verdict\":\"$v\"}}"
 done
 SH
-chmod +x "$OPTIVEM_GATE_SH" "$OPTIVEM_SLEEP" "$OPTIVEM_BOARD_SH" "$OPTIVEM_PREWORK_SH"
+chmod +x "$OPTIVEM_GATE_SH" "$OPTIVEM_SLEEP" "$OPTIVEM_GHO_SH" "$OPTIVEM_PREWORK_SH"
 
 run() { rm -f "$tmp/calls" "$tmp/slept" "$tmp/gate.args" "$tmp/prework.args"; out="$(bash "$scripts/await-ready.sh" -C "$tmp" "$@" 2>"$tmp/err")"; rc=$?; }
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s (exit %s, out: %s, err: %s)\n' "$1" "$rc" "$out" "$(cat "$tmp/err")"; fi; }

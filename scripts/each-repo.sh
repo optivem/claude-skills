@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Run one per-repo command for every repo in scope at once, output kept in repo order (optivem/claude-skills#645).
-# Workspace-wide steps used to loop over the repos one at a time (`for r in ...; do board.sh -C ...; done`), each
+# Workspace-wide steps used to loop over the repos one at a time (`for r in ...; do gh-optivem.sh tickets -C ...; done`), each
 # waiting on its own `gh` call: 7 repos took ~12 s where the same reads side by side take ~3 s.
 #
 # Usage: each-repo.sh [-C <clone dir>] [<scope flags>...] [--dir <clone dir>]... [--jobs N] [--timeout S] [--no-prefix] [--in-dir] -- <command> [<arg>...]
 #   The repos: every --dir given (named by the folder), else the repos `scope.sh -C <clone dir> <scope flags>` lists
 #   (`--workspace`, `--scope`, `--repo <name>`...; nothing: the current repo), in that order.
 #   In the command and its args, {dir} is replaced by the repo's clone dir and {repo} by its owner/repo (the folder
-#   name with --dir), e.g. each-repo.sh --workspace -- bash scripts/board.sh -C {dir} list ready
+#   name with --dir), e.g. each-repo.sh --workspace -- bash scripts/gh-optivem.sh tickets -C {dir} list ready
 #   --jobs N     at most N repos at once (default and cap 7: one batch of 7 stays inside the gh rate limit)
 #   --timeout S  stop a repo's command after S seconds (optivem/claude-skills#862): its stderr line is
 #                `each-repo: <repo> timed out after S s` and it counts as failed; the others still run

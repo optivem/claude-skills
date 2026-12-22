@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/gate.sh (optivem/claude-skills#491) with board.sh, priority.sh, next-refine.sh and triage-set.sh
+# Tests for scripts/gate.sh (optivem/claude-skills#491) with gh-optivem.sh, priority.sh, next-refine.sh and triage-set.sh
 # stubbed (OPTIVEM_*_SH): exit 0 on work, 1 on none, 3 on any error (never read as "no work"), 2 on bad arguments.
 # No network. Run: bash scripts/tests/gate.test.sh
 set -uo pipefail
@@ -8,10 +8,10 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
 export HOME="$tmp/home"; mkdir -p "$HOME"
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
-export OPTIVEM_BOARD_SH="$tmp/bin/board.sh" OPTIVEM_PRIORITY_SH="$tmp/bin/priority.sh" \
+export OPTIVEM_GHO_SH="$tmp/bin/gho.sh" OPTIVEM_PRIORITY_SH="$tmp/bin/priority.sh" \
   OPTIVEM_NEXT_REFINE_SH="$tmp/bin/next-refine.sh" OPTIVEM_TRIAGE_SET_SH="$tmp/bin/triage-set.sh"
 
-cat > "$OPTIVEM_BOARD_SH" <<'SH'
+cat > "$OPTIVEM_GHO_SH" <<'SH'
 #!/usr/bin/env bash
 [ -z "${STUB_BOARD_RC:-}" ] || exit "$STUB_BOARD_RC"
 cat "$STUB_DIR/ready.jsonl"

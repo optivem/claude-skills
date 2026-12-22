@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The plugin's one door to gh-optivem (`gh optivem`): the minimum version it needs, the sync of one clone and the command
-# that commits in one.
+# The plugin's one door to gh-optivem (`gh optivem`): the minimum version it needs, the sync of one clone, the command
+# that commits in one, and the tickets' statuses.
 #
 # Usage: gh-optivem.sh check
 #          Prints `gh-optivem <version> (<minimum> or newer is needed)`, exit 0; exit 1 with the fix (the install or upgrade
@@ -25,14 +25,24 @@
 #          no workspace works too, from any directory. Exit 1 when gh-optivem is needed and `check` fails, on a
 #          detached HEAD (also a stopped rebase; the commit would be lost at the next checkout), or for a linked
 #          worktree, which `--repo` does not take.
+#        gh-optivem.sh tickets [-C <clone>] [-R <owner/repo>] list|status|move|epics <arguments>
+#          `gh optivem tickets` (its `--help` documents each command, the output and the --json fields) for the clone's repo
+#          (default: the current directory's; -R overrides it). In short: `list <status|intake> [--json]` (in work order),
+#          `status <issue>` (empty line: none set), `move <issue> <status>`, `epics [<owner/repo>...] [--json]`; a status is
+#          backlog, ready (= Todo), inProgress, inReview or done. `list` and `epics` leave out the tickets with a label of
+#          the clone's `ignoreLabels` setting (optivem/claude-skills#846). `check` runs first: an older gh-optivem answers a
+#          command it does not know with its help and exit 0. What can't be read is never an empty list: exit 1 with the
+#          reason, 5 when the repo isn't attached to this (cloud) session, 124 when the command took longer than
+#          OPTIVEM_GH_TIMEOUT seconds (default 60, 0: no limit; optivem/claude-skills#861).
 #
 # Exit codes besides those: 1 not a git clone or the settings can't be read, 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The oldest gh-optivem that has every command and flag the plugin calls: raise it with the first call that needs more.
 MIN_VERSION=1.15.2
+. "$here/lib.sh"
 
-usage() { sed -n '5,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 check() {
   local out ver
@@ -112,11 +122,79 @@ commit_cmd() {
   printf 'gh optivem commit --yes%s --repo %q --workspace=%q\n' "$flags" "$top" "$wd"
 }
 
+# The open tickets of repo $1 with a label of the JSON array $2, as a JSON array of refs.
+ignored_refs() {
+  local l n refs=""
+  while IFS= read -r l; do
+    n="$(ghs api -X GET --paginate "repos/$1/issues" -f state=open -f labels="$l" -f per_page=100 --jq '.[].number')" || return
+    refs+="$n"$'\n'
+  done < <(jqr '.[]' <<<"$2")
+  jq -Rnc --arg r "$1" '[inputs | rtrimstr("\r") | select(. != "") | "\($r)#\(.)"]' <<<"$refs"
+}
+
+tickets() {
+  local dir=. slug="" verb a json=false need=false words=0 il='[]' o e rc=0 rows r refs all='[]'
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
+      -R) [ -n "${2:-}" ] || usage; slug="$2"; shift 2 ;;
+      *) break ;;
+    esac
+  done
+  verb="${1:-}"
+  case "$verb" in list|status|move|epics) ;; *) usage ;; esac
+  shift
+  for a in "$@"; do
+    case "$a" in --json) json=true ;; -*) ;; *) words=$((words + 1)) ;; esac
+    if [[ "$a" =~ ^#?[0-9]+$ ]]; then need=true; fi   # a bare number is an issue of the clone's repo
+  done
+  case "$verb:$words" in list:*|epics:0) need=true ;; esac
+  check >/dev/null || return 1
+  if $need && [ -z "$slug" ]; then
+    slug="$(repo_of "$dir")" && [ -n "$slug" ] || die "could not resolve the GitHub repo of '$dir' (run it in a clone, or pass -R owner/repo)"
+  fi
+  case "$verb" in list|epics) il="$(ignore_labels "$dir")" || return 1 ;; esac
+  set -- "$verb" "$@" ${slug:+--repo "$slug"}
+  [ "$il" = '[]' ] || $json || set -- "$@" --json
+  o="$(mktemp)"; e="$(mktemp)"; trap "rm -f '$errf' '$o' '$e'" EXIT
+  gh_time_limit
+  gh_t optivem tickets "$@" >"$o" 2>"$e" </dev/null || rc=$?
+  if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$OPTIVEM_GH_TIMEOUT" != 0 ]; }; then
+    echo "optivem: gh timed out after ${OPTIVEM_GH_TIMEOUT}s (${slug:-no repo}): gh optivem tickets $*; retry, or raise OPTIVEM_GH_TIMEOUT" >&2
+    return 124
+  fi
+  tr -d '\r' <"$e" >&2   # why it failed, or a warning (no epic order)
+  if [ "$rc" -ne 0 ]; then
+    if grep -q "$unattached" "$e"; then
+      echo "optivem: the repository isn't attached to this session; attach it to the session (add_repo) and retry" >&2; return 5
+    fi
+    return 1
+  fi
+  if [ "$il" = '[]' ]; then tr -d '\r' <"$o"; return; fi
+  rows="$(jq -cs . <"$o")" || { echo "optivem: gh optivem tickets $verb did not print JSON" >&2; return 1; }
+  if [ "$verb" = list ]; then
+    jqr --argjson j "$json" --argjson il "$il" 'map(select(any(.labels[]; ascii_downcase | IN($il[])) | not))
+      | to_entries[] | .value + {order: (.key + 1)} | if $j then tojson else "\(.ref) #\(.number) \(.title)" end' <<<"$rows"
+    return
+  fi
+  for r in $(jqr 'map(.ref | sub("#.*"; "")) | unique[]' <<<"$rows"); do
+    refs="$(ignored_refs "$r" "$il")" || die "could not read which tickets of $r have an ignored label"
+    all="$(jq -nc --argjson a "$all" --argjson n "$refs" '$a + $n')"
+  done
+  jqr --argjson all "$all" --argjson j "$json" 'map(select(.ref | IN($all[]) | not))
+    | ([.[] | select(.in_progress + .in_review > 0) | .ref] | .[0]) as $fly | .[] | . + {in_flight: (.ref == $fly)}
+    | if $j then tojson
+      else "\(.ref) \(.priority) \(.title) | " + (if .total == 0 then "0 / 0, not split yet"
+        else "\(.closed) / \(.total) done | \(.ready) ready | \(.in_progress) in progress | \(.blocked) blocked" end)
+        + (if .in_flight then " | in flight" else "" end) end' <<<"$rows"
+}
+
 mode="${1:-}"; [ $# -eq 0 ] || shift
 case "$mode" in
   check) [ $# -eq 0 ] || usage; check ;;
   sync) [ $# -le 1 ] || usage; sync "${1:-.}" ;;
   sync-check) [ $# -le 1 ] || usage; resolve "${1:-.}" ;;
   commit-cmd) commit_cmd "$@" ;;
+  tickets) tickets "$@" ;;
   *) usage ;;
 esac

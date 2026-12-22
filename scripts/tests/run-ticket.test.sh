@@ -200,16 +200,17 @@ for n in 11 13 15; do printf '{"state":"open","body":"## Done when\\n- ok","assi
 printf '{"state":"open","body":"just an idea","assignees":[{"login":"me"}]}' > "$STUB_DIR/issue-12.json"
 printf '{"state":"closed","body":"x","assignees":[]}' > "$STUB_DIR/issue-17.json"
 printf '{"state":"open","body":"x","assignees":[]}' > "$STUB_DIR/issue-16.json"
-cat > "$tmp/bin/board.sh" <<'SH'
+cat > "$tmp/bin/gho.sh" <<'SH'
 #!/usr/bin/env bash
+[ "${1:-}" = tickets ] || exit 9; shift
 while [ $# -gt 0 ]; do case "$1" in -C) shift 2 ;; *) break ;; esac; done
 case "$1" in
-  get) if [ "$2" = o/r#15 ]; then echo Todo; else echo "In progress"; fi ;;
+  status) if [ "$2" = o/r#15 ]; then echo Todo; else echo "In progress"; fi ;;
   move) echo "$2 $3" >> "$STUB_DIR/moves"; echo "$2 $3" ;;
   *) exit 1 ;;
 esac
 SH
-chmod +x "$tmp/bin/board.sh"; export OPTIVEM_BOARD_SH="$tmp/bin/board.sh"
+chmod +x "$tmp/bin/gho.sh"; export OPTIVEM_GHO_SH="$tmp/bin/gho.sh"
 git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "Add C (o/r#13)"
 git -C "$tmp/clone" update-ref refs/remotes/origin/main HEAD
 s13="$(git -C "$tmp/clone" log --format=%h -n1)"

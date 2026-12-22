@@ -329,10 +329,10 @@ cat > "$tmp/bin/stub-sync.sh" <<'SH'
 case "$1" in *slow) sleep 3; echo "slow: up to date" ;; *bad) echo "bad: rebase conflict, aborted" >&2; exit 1 ;; *) echo "${1##*/}: up to date" ;; esac
 SH
 printf '#!/usr/bin/env bash\necho "o/r#7 Pipeline red: ci"\necho "args: $*"\n' > "$tmp/bin/stub-pbugs.sh"
-printf '#!/usr/bin/env bash\necho "{\\"number\\":1,\\"workable\\":true}"\n' > "$tmp/bin/stub-board.sh"
+printf '#!/usr/bin/env bash\necho "{\\"number\\":1,\\"workable\\":true}"\n' > "$tmp/bin/stub-gho.sh"
 printf '#!/usr/bin/env bash\n[ "${1:-}" = --check ] || exit 1\nif [ -f "%s/stale" ]; then echo "optivem plugin 1.0.0 is loaded (2.0.0 installed): a newer version is out"; exit 3; fi\n' "$tmp/st" > "$tmp/bin/stub-version.sh"
 export OPTIVEM_VERSION_SH="$tmp/bin/stub-version.sh"
-export OPTIVEM_SYNC_SH="$tmp/bin/stub-sync.sh" OPTIVEM_PIPELINE_BUGS_SH="$tmp/bin/stub-pbugs.sh" OPTIVEM_BOARD_SH="$tmp/bin/stub-board.sh"
+export OPTIVEM_SYNC_SH="$tmp/bin/stub-sync.sh" OPTIVEM_PIPELINE_BUGS_SH="$tmp/bin/stub-pbugs.sh" OPTIVEM_GHO_SH="$tmp/bin/stub-gho.sh"
 res="$tmp/st/start.jsonl"
 bash "$scripts/prework.sh" --start "$res" "$tmp/st/fast" "$tmp/st/slow" "$tmp/st/bad" >/dev/null 2>&1 & spid=$!
 w="$(bash "$scripts/prework.sh" --wait "$res" "$tmp/st/fast")"; rc=$?

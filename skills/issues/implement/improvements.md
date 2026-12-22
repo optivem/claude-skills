@@ -6,7 +6,7 @@ The shared rule for every optivem skill. Read it as soon as a run notes its firs
 
 Note each gap with one line and carry on as usual. A gap is:
 
-- a fallback path (`board.sh` exit 3/4/5 and the like), a script error, a refused command, an instruction you found unclear;
+- a fallback path (`gh-optivem.sh tickets` exit 5 and the like), a script error, a refused command, an instruction you found unclear;
 - a step the user had to do by hand that the skill could have done;
 - the user had to **correct** the skill or **add an instruction** it should have known ("no, the other repo", "don't ask me that", "you forgot X"): quote the gist and say what the skill should do instead;
 - **avoidable token waste**: a large file re-read, a worker started cold for a tiny change, a big report kept in context. Name the step, the rough cost (the reported tokens, when there are any) and the cheaper way;

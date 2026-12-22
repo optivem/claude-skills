@@ -35,7 +35,7 @@ Each `red ... untracked` line becomes a pipeline Bug first, without asking: foll
 
 ## 3. Fix each Bug with the user
 
-One Bug at a time, oldest first. Claim it (`bash "$S/issue.sh" claim <ref>`; exit 4, taken by another run: skip it with that reason) and move it to In progress (`bash "$S/board.sh" -C <clone> move <ref> inProgress`).
+One Bug at a time, oldest first. Claim it (`bash "$S/issue.sh" claim <ref>`; exit 4, taken by another run: skip it with that reason) and move it to In progress (`bash "$S/gh-optivem.sh" tickets -C <clone> move <ref> inProgress`).
 
 1. **Diagnose** before any change: write the `## Diagnosis` section into the Bug (`bash "$S/issue-body.sh" <ref> --append-section <file>`, the file's first line `## Diagnosis`): the failing job and step and the first real error (`bash "$S/repo.sh" run-log <owner/repo> <run-id>`), the root cause at `file:line` or in the workflow, reproduced locally or not, and the fix.
 2. **Fix what can be fixed here**:
