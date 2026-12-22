@@ -82,7 +82,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:update` | Update the optivem plugin to the latest version |
 | `/optivem:version` | Show the optivem plugin version and whether an update waits |
 
-Plus one agent, `implementer`, that implements one lane of tickets on behalf of `/optivem:implement`.
+Plus two agents that `/optivem:implement` starts: `implementer`, which implements one lane of tickets, and `reviewer`, which reviews its commits read-only before they are pushed.
 
 ## Build a workspace dashboard
 

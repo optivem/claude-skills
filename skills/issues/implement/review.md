@@ -1,0 +1,8 @@
+# implement: the review agent (start, save, re-review)
+
+Read this before the first review of a run (**Review gate** and **Large-change review** in [work.md](work.md), optivem/claude-skills#930). The reviewer's own rules, its default model and its turn limit are in `agents/reviewer.md` (the one source; never repeat them in the prompt).
+
+- **Start**: this session starts it, never the worker that wrote the change: an `Agent` with `subagent_type: "optivem:reviewer"`, never worktree isolation. Its prompt holds only the brief that file lists: the clone, each ticket (ref, title, Done when, `## Decisions`, how to read its change), the focus and the results directory (`<scratchpad>/results`).
+- **Model**: the default (Sonnet), so no `model`; `model: "opus"` only for a **risky** ticket (mail or messages to real people, joining, migrating or deleting data, money, security), because a problem missed there can't be undone. A lane with both kinds: its risky tickets get a review agent of their own.
+- **Save its review**: it has no `Edit` or `Write` tool and returns the review. Per ticket, write the review file's part to `<scratchpad>/results/<owner>-<repo>-<N>.review.md` and post the short summary (the count line without the local path, and the important findings) as a comment on the ticket (`gh issue comment <N> -R <owner/repo> --body-file <file>`). A return without a review for a ticket is not a pass: continue the agent and ask for it.
+- **Who re-reviews a fix**: the same reviewer, continued (`SendMessage` with the fix's commit range), because it knows its own findings; a fresh one only when the fix rewrites the change, or when the first can't be continued any more (say so under FYI).
