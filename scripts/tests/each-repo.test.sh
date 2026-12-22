@@ -9,18 +9,27 @@ pass=0; fail=0
 ok() { if [ "$2" = 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
 eq() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; printf '  want: %s\n  got:  %s\n' "$2" "$3"; fi; }
 for r in a b c; do mkdir -p "$tmp/$r"; done
-# a slow first repo: its output still comes first
+# a slow first repo: its output still comes first. With MEET set, each repo marks that it started and ends only once
+# all three have (up to 60 s): run one after another they fail, so passing proves the overlap, however loaded the
+# machine is (optivem/claude-skills#942).
 cat > "$tmp/cmd.sh" <<'SH'
 #!/usr/bin/env bash
+if [ -n "${MEET:-}" ]; then
+  : > "$MEET/$2"; SECONDS=0
+  while met=("$MEET"/*); [ "${#met[@]}" -lt 3 ]; do
+    [ "$SECONDS" -lt 60 ] || { echo "$2: the other repos did not start" >&2; exit 1; }
+    sleep 0.1
+  done
+fi
 case "$1" in */a) sleep 3 ;; */b) sleep 2 ;; */c) sleep 1 ;; esac
 echo "in $(basename "$1") as $2"
 SH
 er() { bash "$scripts/each-repo.sh" --dir "$tmp/a" --dir "$tmp/b" --dir "$tmp/c" "$@"; }
 
-s=$(date +%s); out="$(er -- bash "$tmp/cmd.sh" {dir} {repo} | tr -d '\r')"; rc=$?; e=$(date +%s)
-ok "all pass: exit 0" "$rc"
+mkdir "$tmp/meet"
+out="$(MEET="$tmp/meet" er -- bash "$tmp/cmd.sh" {dir} {repo} | tr -d '\r')"; rc=$?
+ok "side by side: all three repos started before any ended, exit 0" "$rc"
 eq "repo order kept, prefixed, {dir} and {repo} filled in" "$(printf 'a\tin a as a\nb\tin b as b\nc\tin c as c')" "$out"
-ok "side by side: 6 s of sleeps take under 5 s" "$([ $((e - s)) -lt 5 ] && echo 0 || echo 1)"
 
 eq "--no-prefix: raw output" "$(printf 'in a as a\nin b as b\nin c as c')" "$(er --no-prefix -- bash "$tmp/cmd.sh" {dir} {repo} | tr -d '\r')"
 

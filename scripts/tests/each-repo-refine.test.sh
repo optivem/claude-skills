@@ -31,21 +31,27 @@ esac
 jq -cr "$filter" <<<"$data"
 SH
 chmod +x "$tmp/bin/gh"
-# gh-optivem.sh tickets: one backlog ticket per clone, after a 2 s wait (so a loop over 3 clones takes 15 s).
+# gh-optivem.sh tickets -C <clone> ...: one backlog ticket per clone. It answers only once all three clones' calls have
+# started (up to 60 s): a loop over the clones fails, so passing proves the overlap, however loaded the machine is
+# (optivem/claude-skills#942).
+mkdir "$tmp/meet"
 cat > "$tmp/gho.sh" <<'SH'
-sleep 5
+: > "$MEET/$(basename "$3")"; SECONDS=0
+while met=("$MEET"/*); [ "${#met[@]}" -lt 3 ]; do
+  [ "$SECONDS" -lt 60 ] || { echo "gho stub: the other repos did not start" >&2; exit 1; }
+  sleep 0.1
+done
 echo '{"number":1,"title":"t","priority":"P2","created_at":"2026-01-01T00:00:00Z","workable":true,"labels":[]}'
 SH
 echo 'while [ $# -gt 0 ]; do [ "$1" = --out ] && : > "$2"; shift; done' > "$tmp/priority.sh"
 echo ':' > "$tmp/fingerprints.sh"
 export PATH="$tmp/bin:$PATH" OPTIVEM_GHO_SH="$tmp/gho.sh" OPTIVEM_PRIORITY_SH="$tmp/priority.sh" OPTIVEM_FINGERPRINTS_SH="$tmp/fingerprints.sh"
-export HOME="$tmp" USERPROFILE="$tmp"
+export HOME="$tmp" USERPROFILE="$tmp" MEET="$tmp/meet"
 er() { bash "$scripts/each-repo.sh" --dir "$tmp/a" --dir "$tmp/b" --dir "$tmp/c" --timeout 120 --no-prefix -- "$@"; }
 
-s=$(date +%s); out="$(er bash "$scripts/next-refine.sh" -C {dir} --with-skipped --skip-unchanged 2>"$tmp/err" | tr -d '\r')"; rc=$?; e=$(date +%s)
-ok "next-refine: exit 0" "$rc"
+out="$(er bash "$scripts/next-refine.sh" -C {dir} --with-skipped --skip-unchanged 2>"$tmp/err" | tr -d '\r')"; rc=$?
+ok "next-refine: side by side (every repo's call started before any answered), exit 0" "$rc"
 eq "next-refine: each repo's own ref, in repo order" "$(printf 'o/a#1\tP2\tt\no/b#1\tP2\tt\no/c#1\tP2\tt')" "$out"
-ok "next-refine: side by side (3 x 5 s waits take under 15 s)" "$([ $((e - s)) -lt 15 ] && echo 0 || echo 1)"
 
 out="$(er bash "$scripts/topics.sh" -C {dir} 2>"$tmp/err" | cut -f1,2 | tr -d '\r')"
 eq "topics: each repo's own ref" "$(printf 'o/a#2\tdecision\no/b#2\tdecision\no/c#2\tdecision')" "$out"

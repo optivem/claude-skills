@@ -37,21 +37,31 @@ jobs=$((10#$jobs)); [ "$jobs" -gt 0 ] || { echo "run.sh: --jobs needs a positive
 
 all_tests() { local f; for f in "$tests_dir"/*.test.sh; do [ -f "$f" ] && echo "scripts/tests/${f##*/}"; done; }
 
-# The tests for one repo-relative path, one per line.
+# The tests for one repo-relative path, one per line; run from $repo. A process start costs tens of milliseconds on
+# Windows and a change has tens of paths, so this starts one grep per path, never one per path and test file
+# (optivem/claude-skills#942). $covers is every test's `# Covers:` prefixes, "<test><TAB><prefix>" lines, read once.
 tests_for() {
-  local p="$1" name stem t pat prefix
+  local p="$1" name pat="" i c t prefix
   name="${p##*/}"
-  case "$p" in scripts/tests/*.test.sh) [ -f "$repo/$p" ] && echo "$p" ;; esac
-  case "$p" in scripts/*.sh) stem="${name%.sh}"; [ -f "$tests_dir/$stem.test.sh" ] && echo "scripts/tests/$stem.test.sh" ;; esac
-  if [ "$name" = SKILL.md ]; then local d="${p%/SKILL.md}"; pat="${d##*/}/SKILL.md"; else pat="$name"; fi
-  pat="$(printf '%s' "$pat" | sed 's/[][\.*^$/]/\\&/g')"
-  for t in "$tests_dir"/*.test.sh; do
-    [ -f "$t" ] || continue
-    if grep -qE "(^|[^A-Za-z0-9_.-])$pat" "$t"; then echo "scripts/tests/${t##*/}"; continue; fi
-    while read -r prefix; do
-      case "$p" in "$prefix"*) echo "scripts/tests/${t##*/}"; break ;; esac
-    done < <(sed -n 's/^# Covers: //p' "$t" | tr ' ' '\n' | sed '/^$/d')
+  case "$p" in scripts/tests/*.test.sh) [ -f "$p" ] && echo "$p" ;; esac
+  case "$p" in scripts/*.sh) t="scripts/tests/${name%.sh}.test.sh"; [ -f "$t" ] && echo "$t" ;; esac
+  if [ "$name" = SKILL.md ]; then t="${p%/SKILL.md}"; name="${t##*/}/SKILL.md"; fi
+  for ((i = 0; i < ${#name}; i++)); do
+    c="${name:i:1}"
+    case "$c" in '['|']'|'\'|.|'*'|^|'$') pat+="\\$c" ;; *) pat+="$c" ;; esac
   done
+  grep -lE -- "(^|[^A-Za-z0-9_.-])$pat" scripts/tests/*.test.sh
+  [ $? -le 1 ] || { echo "run.sh: grep failed while selecting the tests for $1" >&2; return 2; }
+  while IFS=$'\t' read -r t prefix; do
+    [ -n "$prefix" ] || continue
+    case "$p" in "$prefix"*) echo "$t" ;; esac
+  done <<<"$covers"
+}
+select_tests() {  # the tests for the given paths, sorted, each once
+  cd "$repo" || return 2
+  covers="$(awk '/^# Covers: / { sub(/\r$/, ""); for (i = 3; i <= NF; i++) print FILENAME "\t" $i }' scripts/tests/*.test.sh)" || return 2
+  local p
+  for p in "$@"; do tests_for "${p#./}" || return 2; done | sort -u
 }
 
 case "$mode" in
@@ -59,8 +69,8 @@ case "$mode" in
   changed)
     git -C "$repo" rev-parse --verify -q "$base" >/dev/null || { echo "run.sh: unknown base: $base" >&2; exit 2; }
     mapfile -t paths < <({ git -C "$repo" diff --name-only "$base" --; git -C "$repo" ls-files --others --exclude-standard; } | sort -u)
-    selected="$(for p in "${paths[@]}"; do tests_for "$p"; done | sort -u)" ;;
-  for) selected="$(for p in "${paths[@]}"; do tests_for "${p#./}"; done | sort -u)" ;;
+    selected="$(select_tests "${paths[@]}")" || exit 2 ;;
+  for) selected="$(select_tests "${paths[@]}")" || exit 2 ;;
 esac
 if [ -z "$selected" ]; then
   [ "$mode" = all ] && { echo "run.sh: no test files in scripts/tests" >&2; exit 1; }

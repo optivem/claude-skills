@@ -32,6 +32,11 @@ out="$(bash "$run" --list --for scripts/b.sh)"
 check "b.sh: its test by name" '[ "$out" = scripts/tests/b.test.sh ]'
 out="$(bash "$run" --list --for skills/x/foo/SKILL.md)"
 check "a skill: the test that covers skills/" '[ "$out" = scripts/tests/scan.test.sh ]'
+# A path with a folder in its pattern (a SKILL.md) prints no grep warning (optivem/claude-skills#942).
+printf '#!/usr/bin/env bash\n# reads skills/x/foo/SKILL.md\n' >"$r/scripts/tests/named.test.sh"
+out="$(bash "$run" --list --for ./skills/x/foo/SKILL.md 2>&1)"
+check "a skill named by a test: both selected, no warning" '[ "$out" = "$(printf "scripts/tests/named.test.sh\nscripts/tests/scan.test.sh")" ]'
+rm -f "$r/scripts/tests/named.test.sh"
 out="$(bash "$run" --list --for README.md)"
 check "nothing selected" '[ "$out" = "no tests for the changed files" ]'
 
