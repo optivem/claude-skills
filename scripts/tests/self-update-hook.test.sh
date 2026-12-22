@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/self-update-hook.sh and the update lock in scripts/version.sh (optivem/claude-skills#158).
-# No network: claude and curl are stubbed on PATH. Run: bash scripts/tests/self-update-hook.test.sh
+# No network: claude, curl and gh are stubbed on PATH. Run: bash scripts/tests/self-update-hook.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -12,6 +12,21 @@ check() { if eval "$2"; then ok; else no "$1"; fi; }
 export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
 unset CLAUDE_CONFIG_DIR
 s="$HOME/.claude/settings.json"
+# gh is stubbed for the whole file, so no run installs or upgrades the computer's own gh-optivem
+# (optivem/claude-skills#941): `extension list` prints $tmp/gh-list (none: not installed), install and upgrade are only
+# recorded in $tmp/gh-calls, every other call fails.
+mkdir -p "$tmp/bin" "$tmp/ghdata"; export GH_DATA_DIR="$tmp/ghdata"   # where version.sh looks for a dev link
+cat > "$tmp/bin/gh" <<SH
+#!/usr/bin/env bash
+case "\$1 \${2:-}" in
+  "extension list") cat "$tmp/gh-list" 2>/dev/null; exit 0 ;;
+  "extension install") echo "install \$3" >> "$tmp/gh-calls"; printf 'gh optivem\toptivem/gh-optivem\tv1.15.2\n' > "$tmp/gh-list" ;;
+  "extension upgrade") echo "upgrade \$3" >> "$tmp/gh-calls"; echo 'upgraded from v1.0.0 to v1.15.2' ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$tmp/bin/gh"; export PATH="$tmp/bin:$PATH"
+check "gh is the stub" '[ "$(command -v gh)" = "$tmp/bin/gh" ]'
 count() { jq '[.hooks.SessionStart[]?.hooks[]?.command | select(contains("claude-skills/scripts/version.sh"))] | length' "$s"; }
 
 # --check on a fresh home: not installed
@@ -113,6 +128,14 @@ esac
 SH
 out="$(PATH="$tmp/bin:$PATH" bash "$cache/scripts/version.sh" update)"
 check "update: prints old, installed and path" 'printf "%s\n" "$out" | grep -qx "old=2.0.0" && printf "%s\n" "$out" | grep -qx "installed=2.1.0" && printf "%s\n" "$out" | grep -qx "path=$tmp/new"'
+
+# version.sh update keeps gh-optivem current: installs it when missing, upgrades an old one (optivem/claude-skills#501).
+rm -f "$tmp/gh-list" "$tmp/gh-calls"
+out="$(PATH="$tmp/bin:$PATH" bash "$cache/scripts/version.sh" update)"
+check "update: installs a missing gh-optivem" '[ "$(cat "$tmp/gh-calls")" = "install optivem/gh-optivem" ] && printf "%s\n" "$out" | grep -qx "gh-optivem: installed v1.15.2"'
+rm -f "$tmp/gh-calls"; printf 'gh optivem\toptivem/gh-optivem\tv1.0.0\n' > "$tmp/gh-list"
+out="$(PATH="$tmp/bin:$PATH" bash "$cache/scripts/version.sh" update)"
+check "update: upgrades an old gh-optivem" '[ "$(cat "$tmp/gh-calls")" = "upgrade optivem" ] && printf "%s\n" "$out" | grep -q "^gh-optivem: v1.0.0 .* v1.15.2$"'
 
 # Computer self-update (optivem/claude-skills#167): no CLAUDE_CODE_REMOTE, the hook still updates a stale install.
 mkdir -p "$cache/config" && cp "$scripts/config.sh" "$cache/scripts/" && cp "$scripts/../config/"*.json "$cache/config/"
