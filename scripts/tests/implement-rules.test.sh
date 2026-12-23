@@ -319,6 +319,12 @@ has "pipelines: --ignore-pipeline keeps the setup gate" '`--ignore-pipeline` doe
 has "SKILL.md names the schedule table before the workers start" 'run `bash "$S/progress.sh" <state file> --schedule' "$impl/SKILL.md"
 has "SKILL.md: the table is in the message, only then the workers" "put its output in the message text, and only then start the workers" "$impl/SKILL.md"
 
+# optivem/claude-skills#945: a running run adds newly refined tickets by itself whenever a worker returns.
+has "SKILL.md points to the look at each worker return" "**Newly refined tickets**: its \`start\` now, its \`look\` at each return" "$impl/SKILL.md"
+has "schedule: the look runs whenever a worker returns" "**Look** each time a worker returns" "$impl/schedule.md"
+has "schedule: a run with refs keeps to its tickets" 'start --seen <file> --fixed' "$impl/schedule.md"
+has "schedule: a push never waits for a ticket that joins" "**Work already committed or being pushed never waits for them**" "$impl/schedule.md"
+
 # optivem/claude-skills#909: the design gate for a ticket that changes a boundary.
 has "refine flags a boundary ticket" "**Design gate**" "$refine/SKILL.md"
 has "refine: no match, no design question" "or no match: no design question" "$refine/SKILL.md"

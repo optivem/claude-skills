@@ -142,7 +142,7 @@ Two sessions by role, which meet only through the ready queue (optivem/claude-sk
 | You are | Use |
 |---|---|
 | Away (overnight, all day) | the scheduled loops: `/optivem:setup --loops` |
-| At the keyboard | `/optivem:implement` (ends when the ready queue is done; `--loop` to keep waiting) |
+| At the keyboard | `/optivem:implement` (ends when the ready queue is done; tickets you refine meanwhile join it by themselves; `--loop` to keep waiting) |
 
 Three scheduled loops can run the board for you on your own computer, each a local job that wakes up on a timer: **triage** daily, **refine** hourly (only while the ready queue holds fewer than `readyTarget` tickets) and **implement** every 15 minutes (the `loopMinutes` setting changes them). Each wake-up first asks a free `gh` check whether its queue has work and starts a windowless `claude -p` only then, so an idle wake-up costs no tokens. The loops hand work to each other only through the tickets: triage writes its findings on a ticket, refine readies it, implement works it. What needs you (a question, a `human` ticket) waits on its ticket for `/optivem:unblock` and `/optivem:refine`.
 
