@@ -91,4 +91,13 @@ ok "fresh --only: just the named numbers ($out)" "$([ "$(grep -c '^fresh' <<<"$o
 out="$(bash "$scripts/triage-set.sh" fresh -C "$f" --list "$tmp/list" --ref origin/nope 2>&1)"; rc=$?
 ok "fresh: a missing ref fails ($rc)" "$([ "$rc" -eq 1 ]; echo $?)"
 
+# cost (optivem/claude-skills#946): said only for 10 or more In review tickets; one with an open line needs a code read.
+for i in $(seq 1 12); do jq -nc --argjson n "$i" '{number: $n}'; done > "$tmp/inrev"
+{ echo "reviewed #1 abc1234 2/2"; echo "met #1 a | evidence: b"; echo "reviewed #2 abc1234 1/2"; echo "unreviewed #3 no review record"; } > "$tmp/checked"
+cost() { out="$(bash "$scripts/triage-set.sh" cost -C "$f" --in-review "$tmp/inrev" --checked "$tmp/checked" "$@" 2>&1)"; rc=$?; }
+cost; ok "cost: 12 In review, 1 from its record, 11 to read ($rc: $out)" "$([ "$rc" -eq 0 ] && [ "$out" = "cost: 12 In review tickets: 1 close from their recorded review, 11 need a code read, about 121k tokens" ]; echo $?)"
+cost --only "1 2 3"; ok "cost: fewer than 10 of the set: no output ($rc: $out)" "$([ "$rc" -eq 0 ] && [ -z "$out" ]; echo $?)"
+mkdir -p "$f/.github/workflows"; echo 'run: gh optivem tickets acceptance --done' > "$f/.github/workflows/deploy.yml"; git -C "$f" add -A; gc 2026-12-07T10:00:00Z deploy
+cost; ok "cost: names the repo's own step that closes tickets ($out)" "$(grep -qx 'close-step: .github/workflows/deploy.yml' <<<"$out"; echo $?)"
+
 printf 'triage-set.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

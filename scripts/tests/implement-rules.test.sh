@@ -325,6 +325,14 @@ has "schedule: the look runs whenever a worker returns" "**Look** each time a wo
 has "schedule: a run with refs keeps to its tickets" 'start --seen <file> --fixed' "$impl/schedule.md"
 has "schedule: a push never waits for a ticket that joins" "**Work already committed or being pushed never waits for them**" "$impl/schedule.md"
 
+# optivem/claude-skills#946: implement records its review per Done-when line, and triage reuses it.
+has "reviewer returns each Done-when line with its evidence" "<the line, copied word for word> | evidence:" "$src/agents/reviewer.md"
+has "implement records the review with the script" 'bash "$S/review-record.sh" write' "$impl/review.md"
+has "implement posts the record again after a fix" "write and post it again with all the ticket's commits" "$impl/review.md"
+has "triage reuses the recorded review" 'bash "$S/review-record.sh" check' "$src/skills/issues/triage/SKILL.md"
+has "triage: an unreviewed ticket is still checked line by line" "checked line by line against the code" "$src/skills/issues/triage/SKILL.md"
+has "triage says the cost of many In review tickets first" 'bash "$S/triage-set.sh" cost' "$src/skills/issues/triage/SKILL.md"
+
 # optivem/claude-skills#909: the design gate for a ticket that changes a boundary.
 has "refine flags a boundary ticket" "**Design gate**" "$refine/SKILL.md"
 has "refine: no match, no design question" "or no match: no design question" "$refine/SKILL.md"

@@ -4,6 +4,7 @@
 # Usage: triage-set.sh anchor -C <dir> [--tracking <owner/repo>] [--now <iso>]   print the mode and anchor
 #        triage-set.sh record -C <dir> --full|--pass [--now <iso>]               record that a pass ran
 #        triage-set.sh fresh -C <dir> --list <file> [--ref <ref>] [--only "<N>..."]  tickets nothing changed since filing
+#        triage-set.sh cost -C <dir> --in-review <file> --checked <file> [--only "<N>..."]  what many In review tickets will cost
 # The last pass is the repo variable OPTIVEM_LAST_TRIAGE (`<last pass>,<last full pass>`, ISO UTC), so every
 # computer sees it. `--tracking`: the repo holding the `Implement run` issues (default: the clone's repo; `none`: no
 # such issues). `anchor` prints `mode=full|incremental`, `anchor=<what>`, `since=<iso>` (incremental only) and
@@ -15,15 +16,21 @@
 # that exist on <ref>, globs allowed), or, when it names none, when <ref> has no commit at all since its filing. Such a
 # ticket is still-valid without a code read: nothing has changed under it since it was written.
 #
+# `cost` (optivem/claude-skills#946, local only): --in-review is the output of `gh-optivem.sh tickets list inReview --json`,
+# --checked that of `review-record.sh check`. With 10 or more In review tickets (of --only) it prints
+# `cost: <M> In review tickets: <K> close from their recorded review, <J> need a code read, about <T>k tokens` (11k a
+# ticket, measured on 78 tickets on 2026-12-22), and `close-step: <files>` when a workflow or shell script of the repo itself
+# moves or closes tickets (at most 5): running that step may close them without a triage. Fewer: no output.
+#
 # Exit codes: 0 ok, 1 failure (the variable could not be written), 2 bad arguments, 5 repo not attached to this session.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
-case "$cmd" in anchor|record|fresh) ;; *) usage ;; esac
-dir=.; tracking=""; now=""; kind=""; list=""; ref=""; only=""
+case "$cmd" in anchor|record|fresh|cost) ;; *) usage ;; esac
+dir=.; tracking=""; now=""; kind=""; list=""; ref=""; only=""; inreview=""; checked=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
@@ -31,11 +38,32 @@ while [ $# -gt 0 ]; do
     --now) [ $# -ge 2 ] || usage; now="$2"; shift 2 ;;
     --full|--pass) kind="${1#--}"; shift ;;
     --list) [ $# -ge 2 ] || usage; list="$2"; shift 2 ;;
+    --in-review) [ $# -ge 2 ] || usage; inreview="$2"; shift 2 ;;
+    --checked) [ $# -ge 2 ] || usage; checked="$2"; shift 2 ;;
     --ref) [ $# -ge 2 ] || usage; ref="$2"; shift 2 ;;
     --only) [ $# -ge 2 ] || usage; only=" $(tr ',#' '  ' <<<"$2") "; shift 2 ;;
     *) usage ;;
   esac
 done
+if [ "$cmd" = cost ]; then
+  [ -n "$inreview" ] && [ -n "$checked" ] || usage
+  [ -r "$inreview" ] && [ -r "$checked" ] || die "cannot read $inreview or $checked"
+  nums="$(jq -r .number "$inreview" | tr -d '\r')" || die "$inreview is not the output of gh-optivem.sh tickets list inReview --json"
+  m=0 k=0
+  for n in $nums; do
+    [ -z "$only" ] || [[ "$only" == *" $n "* ]] || continue
+    m=$((m + 1))
+    # every line met: `reviewed #N <shas> <T>/<T>`
+    ! tr -d '\r' <"$checked" | awk -v r="#$n" '$1 == "reviewed" && $2 == r { split($4, a, "/"); f = (a[1] > 0 && a[1] == a[2]) } END { exit !f }' || k=$((k + 1))
+  done
+  [ "$m" -ge 10 ] || exit 0
+  echo "cost: $m In review tickets: $k close from their recorded review, $((m - k)) need a code read, about $(((m - k) * 11))k tokens"
+  rc=0
+  steps="$(git -C "$dir" grep -lE 'gh issue close|state=closed|tickets acceptance|tickets move .*(done|inAcceptance)' HEAD -- '.github/workflows' '*.sh' ':!*test*')" || rc=$?
+  [ "$rc" -le 1 ] || die "could not search $dir for a step that closes tickets (git grep exit $rc)"
+  [ -z "$steps" ] || echo "close-step: $(tr -d '\r' <<<"$steps" | sed 's/^HEAD://' | awk 'NR <= 5 { printf "%s%s", (NR > 1 ? ", " : ""), $0 }')"
+  exit 0
+fi
 if [ "$cmd" = fresh ]; then
   [ -n "$list" ] || usage
   [ -r "$list" ] || die "cannot read the issue list $list"

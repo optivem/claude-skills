@@ -40,9 +40,12 @@ Review each ticket against its own Done when. Return the text below and nothing 
 important <file>:<line> <what> - <why>
 ```
 
-then the **review file**'s content, findings only:
+then the **review file**'s content: each Done-when line with its evidence, then the findings only:
 
 ```
-Done when: <each line: met | not met | can't tell: <line>>
-Findings: none | one per line: important|minor <file>:<line> <what is wrong> - <why it matters>
+Done when:
+- <met | not met | can't tell>: <the line, copied word for word> | evidence: <file:line, the test that covers it, or a command and its output; not met or can't tell: what is missing>
+Findings: none | one per line below it: important|minor <file>:<line> <what is wrong> - <why it matters>
 ```
+
+One line per Done-when line, on one line each, in the ticket's own words: a script records them on the ticket and `/optivem:triage` closes it from them without reading the code again (optivem/claude-skills#946). So **met** needs evidence you saw in this review, never an inference; when you can't show it, it is **can't tell**.
