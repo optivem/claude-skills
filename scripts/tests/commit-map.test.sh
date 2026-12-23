@@ -32,5 +32,10 @@ cd "$tmp/work" && g commit -q --allow-empty -m "fourth (o/r#4)" && git push -q o
 out="$(bash "$scripts/commit-map.sh" -C "$tmp/clone" --repo o/r 2>&1)"
 ok "behind=1 after a new commit on origin (got: $(head -1 <<<"$out"))" "$([ "$(head -1 <<<"$out")" = "ref=origin/main behind=1" ]; echo $?)"
 ok "the new commit is in the map" "$(grep -qP '^#4\t.* fourth' <<<"$out"; echo $?)"
+# A failed fetch (optivem/claude-skills#946): never read as current. The commits known so far are still printed.
+git -C "$tmp/clone" config --unset-all url."$tmp/origin.git".insteadOf
+out="$(GIT_ALLOW_PROTOCOL=file bash "$scripts/commit-map.sh" -C "$tmp/clone" --repo o/r 2>"$tmp/err")"; rc=$?
+ok "a failed fetch: behind=unknown, exit 0, said on stderr (got: $(head -1 <<<"$out"))" "$([ "$rc" -eq 0 ] && [ "$(head -1 <<<"$out")" = "ref=origin/main behind=unknown" ] && grep -q 'fetch' "$tmp/err"; echo $?)"
+ok "a failed fetch: the map of the last fetched commits" "$(grep -q '^#1' <<<"$out"; echo $?)"
 echo "commit-map: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -7,7 +7,7 @@
 #   --repo       the clone's owner/repo (default: from its origin remote)
 #   --since      only commits after this time (the incremental pass's `since=`); default: all of the branch
 # Output: a first line `ref=origin/<branch> behind=<N>` (N commits origin has that the clone's HEAD lacks; behind=0 is
-# current; `behind=unknown` when the fetch or the ref failed), then one line per ticket `#<N><TAB><sha7> <subject>[; <sha7> <subject>...]`,
+# current; `behind=unknown` when the fetch or the ref failed: the map then holds only what was fetched before, so it never proves that no later commit exists), then one line per ticket `#<N><TAB><sha7> <subject>[; <sha7> <subject>...]`,
 # newest commit first. Only a bare `#N` or this repo's own `<owner/repo>#N` counts, never another repo's `<owner>/<other>#N`.
 # Exit codes: 0 ok, 2 bad arguments.
 set -euo pipefail
@@ -25,11 +25,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$repo" ] || repo="$(repo_of "$dir" 2>/dev/null || true)"
-git -C "$dir" fetch -q origin 2>/dev/null || true
+fetched=true
+ferr="$(git -C "$dir" fetch -q origin 2>&1)" || { fetched=false; echo "optivem: git fetch origin failed in $dir (the map below may miss newer commits): $(head -n1 <<<"$ferr" | tr -d '\r')" >&2; }
 branch="$(git -C "$dir" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | tr -d '\r' || true)"
 [ -n "$branch" ] || branch=origin/main
 if ! git -C "$dir" rev-parse -q --verify "$branch" >/dev/null 2>&1; then echo "ref=$branch behind=unknown"; exit 0; fi
 behind="$(git -C "$dir" rev-list --count "HEAD..$branch" 2>/dev/null | tr -d '\r' || echo unknown)"
+$fetched || behind=unknown
 echo "ref=$branch behind=${behind:-unknown}"
 args=(log "$branch" --format=$'%x01%h %s%x02%B%x03')
 [ -z "$since" ] || args+=(--since="$since")

@@ -29,8 +29,19 @@ git init -q --bare "$tmp/origin.git"; git -C "$tmp/origin.git" symbolic-ref HEAD
 c="$tmp/clone"; git init -q "$c"; git -C "$c" checkout -q -b main
 git -C "$c" config user.name t; git -C "$c" config user.email t@t; git -C "$c" config commit.gpgsign false
 git -C "$c" remote add origin https://github.com/o/r.git
-fetched() { git -C "$c" push -q "$tmp/origin.git" +main:main && git -C "$c" fetch -q "$tmp/origin.git" "+refs/heads/main:refs/remotes/origin/main"; }
-export GIT_ALLOW_PROTOCOL=file   # commit-map.sh's own fetch must not reach the network
+fetched() { git -C "$c" push -q "$tmp/origin.git" +main:main; }   # pushed: the script's own fetch gets it
+# That fetch reads the local bare repo, through a git wrapper, so `git remote get-url` still gives the github.com URL.
+# $STUB/offline: it fails.
+export REAL_GIT="$(command -v git)" ORIGIN="$tmp/origin.git" GIT_ALLOW_PROTOCOL=file
+cat > "$tmp/bin/git" <<'SH2'
+#!/usr/bin/env bash
+if [[ " $* " == *" fetch "* ]]; then
+  [ ! -f "$STUB/offline" ] || { echo "fatal: unable to access origin" >&2; exit 128; }
+  exec "$REAL_GIT" -c "url.$ORIGIN.insteadOf=https://github.com/o/r.git" "$@"
+fi
+exec "$REAL_GIT" "$@"
+SH2
+chmod +x "$tmp/bin/git"
 commit() { printf '%s\n' "$2" >> "$c/$1"; git -C "$c" add -A; git -C "$c" commit -q -m "$3"; git -C "$c" rev-parse HEAD; }
 
 commit base.txt base "base" >/dev/null
@@ -102,6 +113,44 @@ cp "$tmp/good.md" "$tmp/comment.md"; commit z.sh z "Unrelated" >/dev/null; fetch
 ok "a later commit that does not name it changes nothing" "$([ "$rc" -eq 0 ] && [[ "$out" == "reviewed #9 "* ]]; echo $?)"
 l9="$(commit a.sh later "Retry less (o/r#9)")"; fetched; check
 ok "a later commit naming it: unreviewed" "$(is 0 "unreviewed #9 a commit naming it was not reviewed: ${l9:0:7}")"
+
+# Review of #946: a wrong close must not be possible.
+# try <N> <body> <review>: a new ticket with one reviewed commit, its record posted; the check's output in $out
+try() { printf '%b' "$2" > "$tmp/body-$1"; local s; s="$(commit "f$1" x "Work (o/r#$1)")"; fetched; rm -f "$tmp/comment.md" "$tmp/comments-$1"
+  printf '%b' "$3" > "$tmp/review.md"; write "o/r#$1" --commits "$s"; wrc=$rc; [ "$wrc" -ne 0 ] || post "$1" OWNER; issues "$1"; check; }
+has() { grep -qxF -- "$1" <<<"$out"; echo $?; }
+unrev() { [ "$rc" -eq 0 ] && [[ "$out" == "unreviewed #$1 "*"$2"* ]]; echo $?; }
+one='Done when:\n- met: A | evidence: f:1\nFindings: none\n'
+try 20 '## Done when\n- A\n\n### API\n- B\n' "$one"; ok "criteria under a sub-heading are read" "$(has "open #20 B | not in the review")"
+try 21 '## Done when\n- A\n\n**Tests**\n- B\n\n**Also:** C\n' "$one"
+ok "criteria after a bold label are read" "$([ "$(has "open #21 B | not in the review")" = 0 ] && grep -q '^open #21 .*C' <<<"$out"; echo $?)"
+try 22 '## Done when\n- A\n\n## Notes\nx\n\n## Done when (round 2)\n- B\n' "$one"; ok "a second Done when section is read" "$(has "open #22 B | not in the review")"
+try 23 '**Done when**\n- A\n**The CLI**\n- B\n**Steps**\n- not a criterion\n' "$one"
+ok "a bold Done when: read past a bold label, up to a section it knows" "$([ "$(has "open #23 B | not in the review")" = 0 ] && ! grep -q 'not a criterion' <<<"$out"; echo $?)"
+try 24 '## Done when\n- A\n```\nB\n```\n' "$one"; ok "text in a code block of the section is not dropped" "$(grep -q '^open #24 .*B' <<<"$out"; echo $?)"
+try 25 '## Done when\n- A\n\n## Decisions\n- Done when: also B\n' "$one"; ok "a Done when stated elsewhere: unreviewed" "$(unrev 25 "outside its Done when section")"
+try 26 '## Done when\n- A\n' 'Done when:\n- met: A | evidence: f:1\n- not met: B | evidence: no code\nFindings: none\n'
+ok "a line not met that matches no Done-when line: unreviewed" "$(unrev 26 "B")"
+try 27 '## Done when\n- A\n' 'Done when:\n- not met: A | evidence: no\n- met: A | evidence: f:1\nFindings: none\n'
+ok "the same line met and not met: open" "$([ "$(grep -c '^met' <<<"$out")" -eq 0 ] && grep -q '^open #27 A' <<<"$out"; echo $?)"
+for f in '  important f:1 x - y' '- **important** f:1 x - y' 'Important f:1 x - y' '* important: f:1 x - y'; do
+  try 28 '## Done when\n- A\n' "Done when:\\n- met: A | evidence: f:1\\nFindings:\\n$f\\n"
+  ok "an important finding is counted however it is written: $f" "$([ "$wrc" -eq 0 ] && [ "$(unrev 28 "1 important")" = 0 ]; echo $?)"
+done
+# badly <what> <review>: write fails and writes nothing
+badly() { printf '%b' "$2" > "$tmp/review.md"; rm -f "$tmp/comment.md"; write o/r#28 --commits HEAD; ok "write fails: $1" "$([ "$rc" -eq 1 ] && [ ! -f "$tmp/comment.md" ] && [ -s "$tmp/err" ]; echo $?)"; }
+m='Done when:\n- met: A | evidence: f:1\n'
+badly "a finding that does not parse" "${m}Findings:\\nf:1 swallows an error\\n"
+badly "text on the Findings line that is not none" "${m}Findings: 1 important, see above\\n"
+badly "none, then a finding" "${m}Findings: none\\nimportant f:1 x - y\\n"
+badly "an empty Findings" "${m}Findings:\\n"
+badly "a Done-when line that does not parse" "Done when:\\n- met: A | evidence: f:1\\n- **not met**: B\\nFindings: none\\n"
+badly "the count line names an important finding the list lacks" "o/r#28 review: 1 important, 0 minor, x\\n${m}Findings: none\\n"
+printf 'no criteria\n' > "$tmp/body-28"; printf '%b' "$one" > "$tmp/review.md"; write o/r#28 --commits HEAD
+ok "write: a ticket without a Done when: exit 1, says to post the plain summary" "$([ "$rc" -eq 1 ] && grep -q 'plain' "$tmp/err"; echo $?)"
+try 29 '## Done when\n- A\n\nTouches: o/other#3\n' "$one"; ok "a ticket naming another repo: unreviewed" "$(unrev 29 "o/other")"
+touch "$tmp/offline"; cp "$tmp/body-29" "$tmp/body-30"; issues 9 30; check; rm "$tmp/offline"
+ok "a failed fetch: no record is used, a ticket no known commit names is said too, exit 1" "$([ "$rc" -eq 1 ] && [ "$(grep -c '^unreviewed ' <<<"$out")" -eq 2 ] && ! grep -q '^reviewed\|^met' <<<"$out"; echo $?)"
 
 # Errors and edges.
 printf '## Done when\n- x\n' > "$tmp/body-11"; echo '[]' > "$tmp/comments-11"; issues 11; check

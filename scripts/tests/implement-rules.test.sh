@@ -332,6 +332,8 @@ has "implement records the review with the script" 'bash "$S/review-record.sh" w
 has "implement posts the record again after a fix" "write and post it again with all the ticket's commits" "$impl/review.md"
 has "triage reuses the recorded review" 'bash "$S/review-record.sh" check' "$src/skills/issues/triage/SKILL.md"
 has "triage: an unreviewed ticket is still checked line by line" "checked line by line against the code" "$src/skills/issues/triage/SKILL.md"
+has "review.md: a ticket without a Done when gets the plain summary" "**A ticket without a Done when**" "$impl/review.md"
+has "triage: a failed fetch proves nothing done" "uses no fresh list and calls no ticket **proven done**" "$src/skills/issues/triage/SKILL.md"
 has "triage says the cost of many In review tickets first" 'bash "$S/triage-set.sh" cost' "$src/skills/issues/triage/SKILL.md"
 
 # optivem/claude-skills#909: the design gate for a ticket that changes a boundary.
