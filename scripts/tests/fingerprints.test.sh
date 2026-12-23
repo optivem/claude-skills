@@ -75,6 +75,17 @@ J
 out="$(fp unchanged --skill refine --list "$tmp/list3.jsonl")"
 ok "unchanged for refine returns the stored questions" "$(jq -e -s 'length == 2 and .[0].number == 2 and .[0].questions[0].t == "Which scope?" and (.[1].questions == [])' <<<"$out" >/dev/null; echo $?)"
 
+# An empty --numbers is "none", not "no filter" (optivem/claude-skills#943): refine passes it when every candidate moved to
+# ready. Without the flag the whole list is stored (triage's use, tested above).
+export STUB_VAR="$val2"; : > "$tmp/writes"
+out="$(fp record --skill refine --list "$tmp/list1.jsonl" --numbers "" --now 2026-12-10T08:00:00Z)"
+val3="$(sed -n 's/.*-f value=//p' "$tmp/writes")"
+ok "refine record with an empty --numbers: nothing stored, recorded=0 ($out)" "$([ "$out" = recorded=0 ] && jq -e '.refine == {at: "2026-12-10T08:00:00Z", f: {}}' <<<"$val3" >/dev/null; echo $?)"
+ok "empty --numbers: the triage section stays as it was" "$([ "$(jq -cS .triage <<<"$val3")" = "$(jq -cS .triage <<<"$val2")" ]; echo $?)"
+: > "$tmp/writes"
+out="$(fp record --skill refine --list "$tmp/list1.jsonl")"
+ok "no --numbers: the whole list is stored ($out)" "$([ "$out" = recorded=3 ]; echo $?)"
+
 # over the 48 KB limit: not written
 : > "$tmp/writes"; export STUB_VAR=""
 for i in $(seq 1 2500); do printf '{"number":%d,"title":"t%d","body":"b","comments":0}\n' "$i" "$i"; done > "$tmp/big.jsonl"

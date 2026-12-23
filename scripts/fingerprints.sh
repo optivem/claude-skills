@@ -5,7 +5,7 @@
 #          the one the skill stored at its last pass
 #        fingerprints.sh record --skill triage|refine -C <dir> --list <file> [--numbers 1,2,3] [--questions <file>] [--now <iso>]
 #          store the fingerprints of the list's issues (only --numbers when given: refine stores the candidates left in
-#          the backlog) and the skill's record time; --questions: a JSON object {"<number>": [{"s":"later|deferred|open","t":"<question>"}]}
+#          the backlog; an empty value stores none, optivem/claude-skills#943) and the skill's record time; --questions: a JSON object {"<number>": [{"s":"later|deferred|open","t":"<question>"}]}
 #          kept next to the fingerprint (refine's pending questions)
 # <file> is the output of `priority.sh open-list --body` (it carries title, body and `comments`). The fingerprint is a short
 # hash of title + body + comment count: labels, assignees and board status are not part of it, so the plugin's own
@@ -22,13 +22,13 @@ usage() { sed -n '3,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 case "$cmd" in unchanged|record) ;; *) usage ;; esac
-dir=.; skill=""; list=""; numbers=""; qfile=""; now=""
+dir=.; skill=""; list=""; numbers=""; only=false; qfile=""; now=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
     --skill) [ $# -ge 2 ] || usage; skill="$2"; shift 2 ;;
     --list) [ $# -ge 2 ] || usage; list="$2"; shift 2 ;;
-    --numbers) [ $# -ge 2 ] || usage; numbers="$2"; shift 2 ;;
+    --numbers) [ $# -ge 2 ] || usage; numbers="$2"; only=true; shift 2 ;;
     --questions) [ $# -ge 2 ] || usage; qfile="$2"; shift 2 ;;
     --now) [ $# -ge 2 ] || usage; now="$2"; shift 2 ;;
     *) usage ;;
@@ -76,11 +76,11 @@ unchanged)
 record)
   q="{}"; [ -z "$qfile" ] || q="$(tr -d '\r' <"$qfile")"
   printf '%s\n' "$q" >"$qf"
-  new="$(jq -c -R -s --arg s "$skill" --arg at "$now" --arg nums "$numbers" --slurpfile qq "$qf" --slurpfile st "$sfile" '
+  new="$(jq -c -R -s --arg s "$skill" --arg at "$now" --arg nums "$numbers" --argjson only "$only" --slurpfile qq "$qf" --slurpfile st "$sfile" '
     $qq[0] as $q | $st[0] as $store
-    | ($nums | split(",") | map(select(length > 0))) as $only
+    | ($nums | split(",") | map(select(length > 0))) as $keep
     | (split("\n") | map(select(length > 0) | split("\t"))
-       | map(select(($only | length) == 0 or (.[0] as $n | $only | index($n) != null)))
+       | map(select(($only | not) or (.[0] as $n | $keep | index($n) != null)))
        | map({key: .[0], value: ({h: .[1]} + (if ($q[.[0]] // []) | length > 0 then {q: $q[.[0]]} else {} end))}) | from_entries) as $f
     | $store | .[$s] = {at: $at, f: $f}' <<<"$hashes")"
   if [ "${#new}" -gt 48000 ]; then
