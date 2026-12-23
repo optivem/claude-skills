@@ -143,7 +143,7 @@ if [ "$cmd" = write ]; then
     # indented, bulleted, bold or capitalised: still a finding
     awk '{ sub(/^[ \t]*([-*+][ \t]+)?/, ""); w = $1; gsub(/[*_:]/, "", w); w = tolower(w)
       if (w == "important" || w == "minor") { sub(/^[^ \t]+[ \t]*/, ""); $0 = w " " $0 } print }' "$tmp/text" >"$tmp/findings"
-    bad="$(grep -vE '^(important|minor) [^[:space:]]' "$tmp/findings" | head -n1)"
+    bad="$({ grep -vE '^(important|minor) [^[:space:]]' "$tmp/findings"; grep -iE '[;|,][[:space:]]*[*_]*(important|minor)[*_:]* [^[:space:]]+:[0-9]' "$tmp/findings"; } | head -n1)"
     [ -z "$bad" ] || die "$review has a finding that is not 'important|minor <file>:<line> <what> - <why>', one per line: $bad; $ask"
   fi
   imp="$(grep -c '^important ' "$tmp/findings")"; min="$(grep -c '^minor ' "$tmp/findings")"

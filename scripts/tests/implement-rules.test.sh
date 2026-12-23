@@ -334,6 +334,7 @@ has "triage reuses the recorded review" 'bash "$S/review-record.sh" check' "$src
 has "triage: an unreviewed ticket is still checked line by line" "checked line by line against the code" "$src/skills/issues/triage/SKILL.md"
 has "review.md: a ticket without a Done when gets the plain summary" "**A ticket without a Done when**" "$impl/review.md"
 has "triage: a failed fetch proves nothing done" "uses no fresh list and calls no ticket **proven done**" "$src/skills/issues/triage/SKILL.md"
+has "triage: the classifier is given the failed-fetch rule too (Process step 4)" "never **proven done** in a repo whose \`commit-map.sh\` line says \`behind=unknown\`" <(sed -n '/^## Process/,/^## Output/p' "$src/skills/issues/triage/SKILL.md")
 has "triage says the cost of many In review tickets first" 'bash "$S/triage-set.sh" cost' "$src/skills/issues/triage/SKILL.md"
 
 # optivem/claude-skills#909: the design gate for a ticket that changes a boundary.

@@ -143,6 +143,7 @@ m='Done when:\n- met: A | evidence: f:1\n'
 badly "a finding that does not parse" "${m}Findings:\\nf:1 swallows an error\\n"
 badly "text on the Findings line that is not none" "${m}Findings: 1 important, see above\\n"
 badly "none, then a finding" "${m}Findings: none\\nimportant f:1 x - y\\n"
+badly "two findings on one line" "${m}Findings:\\nminor f:1 x - y; important g:2 z - w\\n"
 badly "an empty Findings" "${m}Findings:\\n"
 badly "a Done-when line that does not parse" "Done when:\\n- met: A | evidence: f:1\\n- **not met**: B\\nFindings: none\\n"
 badly "the count line names an important finding the list lacks" "o/r#28 review: 1 important, 0 minor, x\\n${m}Findings: none\\n"
