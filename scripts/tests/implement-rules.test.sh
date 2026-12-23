@@ -324,6 +324,7 @@ has "SKILL.md points to the look at each worker return" "**Newly refined tickets
 has "schedule: the look runs whenever a worker returns" "**Look** each time a worker returns" "$impl/schedule.md"
 has "schedule: a run with refs keeps to its tickets" 'start --seen <file> --fixed' "$impl/schedule.md"
 has "schedule: a push never waits for a ticket that joins" "**Work already committed or being pushed never waits for them**" "$impl/schedule.md"
+has "schedule: the judgment checks the script leaves are named" "\`duplicate_of\`, and its \`Touches:\`" "$impl/schedule.md"
 
 # optivem/claude-skills#946: implement records its review per Done-when line, and triage reuses it.
 has "reviewer returns each Done-when line with its evidence" "<the line, copied word for word> | evidence:" "$src/agents/reviewer.md"

@@ -75,6 +75,23 @@ left${T}o/a#25${T}Out${T}blocked by a ticket outside this run: o/z#1
 add${T}o/a#26${T}Chain
 left${T}o/a#27${T}Draft${T}not refined: its design note is a draft")"
 
+# The rest of prework.md's skip list (review of optivem/claude-skills#945): an unreadable wait and an archived repo are never
+# added; a blocker the ticket's Decisions call stale does not hold it; an open other repo is a hint for the caller.
+{ t o/a#50 U; t o/a#51 V; t o/a#52 Arch; t o/a#53 Stale; t o/a#54 Mixed; t o/a#55 Other; } > "$tmp/ready-a"
+echo '{"not_before":{"version":null,"verdict":"unknown"}}' > "$tmp/pw-50"
+echo '{"not_before":{"version":"3.1.0","verdict":"unknown"}}' > "$tmp/pw-51"
+echo '{"other_repos":["o/old","o/z"],"archived_repos":["o/old"]}' > "$tmp/pw-52"
+echo '{"blocked_kind":"needs-you","blocker_kinds":[{"ref":"o/a#90","kind":"needs-you"}],"stale_blockers":[{"blocker":"o/a#90","line":"no longer waits on #90"}]}' > "$tmp/pw-53"
+echo '{"blocked_kind":"needs-you","blocker_kinds":[{"ref":"o/a#90","kind":"needs-you"},{"ref":"o/a#91","kind":"parked"}],"stale_blockers":[{"blocker":"o/a#90","line":"x"}]}' > "$tmp/pw-54"
+echo '{"other_repos":["o/z"],"archived_repos":[]}' > "$tmp/pw-55"
+look
+ok "an unknown wait and an archived repo are left out with the reason; a stale blocker is no block" "$(is 0 "left${T}o/a#50${T}U${T}waits on a release that could not be read (its Not before line names no version)
+left${T}o/a#51${T}V${T}waits on release 3.1.0, and whether it is out could not be read
+left${T}o/a#52${T}Arch${T}its work is in an archived repo: o/old
+add${T}o/a#53${T}Stale
+left${T}o/a#54${T}Mixed${T}blocked by o/a#91 (parked)
+add${T}o/a#55${T}Other")"
+
 # The run's own tickets: queued is not new; one it marked stuck that comes back is named, not worked again.
 printf 'l\to/a#30\tX\topus\tsmall\tqueued\n\to/a#31\tY\topus\tsmall\tstuck\n' >> "$tmp/state"
 { t o/a#30 X; t o/a#31 Y; } > "$tmp/ready-a"; look

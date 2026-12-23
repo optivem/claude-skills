@@ -138,8 +138,11 @@ if [ -s "$tmp/candidates" ]; then
   # shellcheck disable=SC2046
   bash "$prework_sh" -C "${dirs[0]}" $(cat "$tmp/candidates") >"$tmp/prework" 2>"$tmp/preerr" || prc=$?
   tr -d '\r' <"$tmp/prework" | grep '^{' >"$seen.prework.jsonl" || true
-  # What prework.md leaves out without judgment, from the ticket's line.
+  # What prework.md leaves out without judgment, from the ticket's line. The rest of its checks stay with the caller
+  # (schedule.md -> Newly refined tickets): duplicate_of, shipped, other_repos, stale_blockers, open questions with Decisions.
   jq -r --arg repos "$repos" '($repos | split("\n") | map(select(. != "") | ascii_downcase)) as $run
+    | ([.stale_blockers[]?.blocker]) as $stale   # a Decisions line says it no longer waits on them: no block (prework.md)
+    | ([.blocker_kinds[]? | select(.ref as $r | $stale | index($r) | not)]) as $bk
     | [.ref, (if has("error") then "failed" else "ok" end),
        (if has("error") then .error
         elif .state != "open" then "it is \(.state)"
@@ -151,11 +154,15 @@ if [ -s "$tmp/candidates" ]; then
         elif .design == "draft" then "not refined: its design note is a draft"
         elif .done_when != true then "not refined: no Done when"
         elif ((.open_questions // 0) > 0 and .decisions != true) then "not refined: \(.open_questions) open questions"
-        elif (.blocked_kind | IN("needs-you", "needs-refining", "parked"))
-          then "blocked by \([.blocker_kinds[]? | select(.kind | IN("needs-you", "needs-refining", "parked")) | "\(.ref) (\(.kind))"] | join(", "))"
-        elif any(.blocker_kinds[]?; .kind == "queue-wait" and ((.ref | split("#")[0] | ascii_downcase) as $r | $run | index($r) | not))
-          then "blocked by a ticket outside this run: \([.blocker_kinds[] | select(.kind == "queue-wait") | .ref] | join(", "))"
+        elif any($bk[]; .kind | IN("needs-you", "needs-refining", "parked"))
+          then "blocked by \([$bk[] | select(.kind | IN("needs-you", "needs-refining", "parked")) | "\(.ref) (\(.kind))"] | join(", "))"
+        elif (($stale | length) == 0 and (.blocked_kind // "none" | IN("needs-you", "needs-refining", "parked"))) then "blocked (\(.blocked_kind))"
+        elif any($bk[]; .kind == "queue-wait" and ((.ref | split("#")[0] | ascii_downcase) as $r | $run | index($r) | not))
+          then "blocked by a ticket outside this run: \([$bk[] | select(.kind == "queue-wait") | .ref] | join(", "))"
         elif .not_before.verdict == "waiting" then "waiting on release \(.not_before.version)"
+        elif .not_before.verdict == "unknown" then (if .not_before.version then "waits on release \(.not_before.version), and whether it is out could not be read"
+          else "waits on a release that could not be read (its Not before line names no version)" end)
+        elif ((.archived_repos // []) | length) > 0 then "its work is in an archived repo: \(.archived_repos | join(", "))"
         elif .unlinked_spike then "its spike is not filed or linked"
         else "" end | gsub("[\t\r\n]"; " "))] | @tsv' "$seen.prework.jsonl" 2>"$tmp/jqerr" | tr -d '\r' >"$tmp/verdicts" \
     || die "could not read the pre-work lines: $(head -n1 "$tmp/jqerr")"
