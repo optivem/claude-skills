@@ -5,7 +5,7 @@
 #
 # Usage: ruleset.sh [--check] [clone-dir...]   (default: the current directory's repo)
 #   (default)  create or update the ruleset (POST/PUT repos/<owner>/<repo>/rulesets)
-#   --check    read-only: report whether the ruleset is there
+#   --check    read-only: report whether the ruleset is there (in any position; any other flag: exit 2, nothing runs)
 # One line per repo: `ok ruleset <slug>: ...`, `info ruleset <slug>: ...` (nothing to do or not possible here: report
 # it once, ask nothing) or `warn ruleset <slug>: ...` (--check: missing). Exit 1 when a gh call fails (the message names it).
 # Setting `allowedBranches` (globs, e.g. ["rehearsal/*"]) is written into the ruleset's exclude list next to ~DEFAULT_BRANCH.
@@ -14,8 +14,16 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 name="optivem: trunk only (no branches besides the default)"
-check=false
-[ "${1:-}" = "--check" ] && { check=true; shift; }
+check=false dirs=()
+# Every argument is read before anything runs, so a flag after the clone can't turn a read into a write (#936).
+for a in "$@"; do
+  case "$a" in
+    --check) check=true ;;
+    -*) echo "optivem: ruleset.sh: unknown option $a; usage: ruleset.sh [--check] [clone-dir...]" >&2; exit 2 ;;
+    *) dirs+=("$a") ;;
+  esac
+done
+set -- ${dirs[@]+"${dirs[@]}"}
 [ "$#" -gt 0 ] || set -- "."
 
 # The body is built per repo: its `allowedBranches` patterns (optivem/claude-skills#426) join ~DEFAULT_BRANCH in the exclude

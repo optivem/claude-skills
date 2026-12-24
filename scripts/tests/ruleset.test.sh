@@ -47,6 +47,13 @@ check "--check, none: warn line, nothing written" 'grep -q "^warn ruleset o/r: n
 STUB_RULESET_ID=42 run --check
 check "--check, present: ok line, nothing written" 'grep -qx "ok ruleset o/r: present (id 42)" <<<"$out" && ! grep -q -- "--input" "$tmp/gh.log"'
 
+out="$(: > "$tmp/gh.log"; bash "$src/scripts/ruleset.sh" "$repo" --check 2>&1)"; rc=$?
+check "--check after the clone: read-only, nothing written, exit 0" 'grep -q "^warn ruleset o/r: no branch ruleset" <<<"$out" && ! grep -q -- "--input" "$tmp/gh.log" && [ $rc -eq 0 ]'
+run --chek
+check "unknown flag: exit 2 with the usage line, no gh call" '[ $rc -eq 2 ] && [ ! -s "$tmp/gh.log" ] && grep -q "unknown option --chek" <<<"$out"'
+out="$(: > "$tmp/gh.log"; bash "$src/scripts/ruleset.sh" "$repo" --dry-run 2>&1)"; rc=$?
+check "unknown flag after the clone: exit 2, no gh call" '[ $rc -eq 2 ] && [ ! -s "$tmp/gh.log" ]'
+
 STUB_FAIL=1 run
 check "write refused: exit 1 with a message naming the repo" '[ $rc -eq 1 ] && grep -q "creating the ruleset on o/r failed" <<<"$out"'
 
