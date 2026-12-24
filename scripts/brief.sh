@@ -3,7 +3,8 @@
 # Usage: brief.sh commit-cmd -C <clone> --lanes <N> [--owner "<who>"]
 #   Prints the commit instruction for the brief, from the clone's effective settings (config.sh):
 #     commit: <command>   `commitCommand`, or `gh optivem commit` (gh-optivem.sh commit-cmd), always with --yes, plus
-#                          --no-push   when reviewGate isn't `none`, or 2+ lanes share the clone (also with a custom command)
+#                          --no-push   when reviewGate isn't `none`, 2+ lanes share the clone, or it is a lane's own
+#                          clone (lane-clone.sh; `--lanes 1`; optivem/claude-skills#959); also with a custom command
 #                          --files-only   when 2+ lanes share the clone
 #                          --repo <clone top>   always, as an absolute path (never `.`): `--paths` is repo-scoped, and a
 #                          custom command has reported `0 committed` for a relative one (optivem/claude-skills#242)
@@ -25,9 +26,11 @@
 #                          + lint + its own tests, the unit suite runs once per clone right before each push; `lane` the
 #                          same, once per lane at its end; `ticket` the full gate per ticket
 # Usage: brief.sh groups --workers <N>|auto [--used <N>]   (optivem/claude-skills#579)
-#   Splits one clone's tickets into parallel worker groups. Stdin: one ticket per line in solve order,
+#   Splits one repo's tickets into parallel worker groups, each for a clone of its own. Stdin: one ticket per line in solve order,
 #   `<ref><TAB><size><TAB><file> <file>...` (size small|medium|big, ~10/30/90 min, or minutes; the files it will edit,
-#   without the small edits deferred to the final pass). Tickets that share a file stay in one group, in order; the
+#   without the small edits deferred to the final pass). A shared file does not tie tickets together, since each group has
+#   its own clone (optivem/claude-skills#959); the same named part of it does, `<file>::<part>` on both lines, and so
+#   does any other common `::` entry, e.g. `::12` on a ticket and the one it is blocked by. Tied tickets stay in one group, in order; the
 #   groups are packed onto at most N workers, the longest first onto the least loaded, so the longest worker is as short
 #   as it can be. Prints `group <k> ~<min> min: <ref> <ref>...` per worker (refs in solve order), and first a
 #   `fallback:` line when a ticket names no files: then every ticket is one group, run in order.
@@ -78,7 +81,7 @@ groups() { # brief.sh groups --workers <N>|auto [--used <N>]: stdin `<ref><TAB><
       if ($3 ~ /^[ ]*$/) unknown = unknown (unknown == "" ? "" : " ") $1
       g3 = $3; gsub(/,/, " ", g3); m = split(g3, f, " ")
       for (i = 1; i <= m; i++) {
-        if (f[i] == "") continue
+        if (f[i] !~ /::/) continue
         if (f[i] in owner) { a = find(owner[f[i]]); b = find(n); if (a != b) { if (a < b) p[b] = a; else p[a] = b } }
         else owner[f[i]] = n
       }
@@ -129,6 +132,9 @@ custom="$(cfg commitCommand)" review="$(cfg reviewGate)" stack="$(cfg localStack
 units="$(cfg gateUnits | tr -d '\r[:space:]')"
 nopush=no; [ "$review" = none ] || nopush=yes
 [ "$lanes" -lt 2 ] || nopush=yes
+# A lane's own clone (lane-clone.sh, optivem/claude-skills#959) cannot push: its commits are picked into the main clone.
+gd="$(git -C "$clone" rev-parse --absolute-git-dir)" || { echo "optivem: brief.sh: $clone is not a git clone" >&2; exit 1; }
+own=no; [ ! -f "$gd/optivem-lane" ] || { own=yes; nopush=yes; }
 # A custom command must list every flag the brief needs in its `--help` (10 s probe), else `gh optivem commit` takes its place
 # (gh-optivem v1.7.1 rejected --no-push, optivem/claude-skills#573).
 note="" flags=() default=()
@@ -150,7 +156,8 @@ cmd="$(bash "$here/gh-optivem.sh" commit-cmd ${default[@]+"${default[@]}"} ${fla
 echo "commit: $cmd"
 [ -z "$note" ] || echo "note: $note"
 if [ "$review" = none ]; then echo "review: no"; else echo "review: yes"; fi
-if [ "$nopush" = yes ]; then echo "local: the commit stays local (--no-push); the orchestrator pushes"; else echo "local: the commit is pushed by the commit command"; fi
+if [ "$own" = yes ]; then echo "local: this clone is the lane's own and cannot push: the commit stays local (--no-push), the orchestrator picks it into the main clone and pushes from there"
+elif [ "$nopush" = yes ]; then echo "local: the commit stays local (--no-push); the orchestrator pushes"; else echo "local: the commit is pushed by the commit command"; fi
 [ "$lanes" -lt 2 ] || echo "lanes: list files, never a directory, in --paths; before each commit run git diff -- <file> for every file you list: a hunk you did not write is another lane's, so stop and report it, never commit it (optivem/claude-skills#817); the index is shared too: stage a new or deleted file only in the same command line as its commit, and commit only while git diff --cached --name-only lists nobody else's files, else wait and check again (optivem/claude-skills#957)"
 case "$stack" in
   run) echo "gate: run the full gate, including local system-test stacks" ;;

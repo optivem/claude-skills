@@ -50,6 +50,10 @@ b 2
 check "two lanes: --no-push --files-only even with reviewGate none" 'is "$(gho " --no-push --files-only")" && grep -q "^lanes:" <<<"$out"'
 check "two lanes: the lanes line tells the worker to check git diff -- <file> before each commit (optivem/claude-skills#817)" 'grep -q "^lanes: .*git diff -- <file>.*another lane" <<<"$out"'
 check "two lanes: a new or deleted file is staged only with its own commit, on an index nobody else staged in (optivem/claude-skills#957)" 'grep -q "^lanes: .*stage a new or deleted file only in the same command line as its commit.*git diff --cached --name-only" <<<"$out"'
+# A lane's own clone (lane-clone.sh, optivem/claude-skills#959): --no-push also with one lane and no review gate.
+echo x >"$tmp/clone/.git/optivem-lane"; b 1
+check "a lane's own clone: --no-push, no --files-only, and why" 'is "$(gho " --no-push")" && grep -q "^local: this clone is the lane.s own and cannot push" <<<"$out" && ! grep -q "^lanes:" <<<"$out"'
+rm "$tmp/clone/.git/optivem-lane"
 # Fake custom commit commands: one whose --help lists --no-push and --files-only, one that lists neither
 # (gh-optivem v1.7.1 rejected --no-push, optivem/claude-skills#573).
 printf '#!/usr/bin/env bash\necho "usage: full [--repo r] [--no-push] [--files-only] [--yes]"\n' >"$tmp/full.sh"
@@ -79,17 +83,21 @@ check "bad --lanes: exit 2" '[ $? -eq 2 ]'
 bash "$scripts/brief.sh" nope >/dev/null 2>&1
 check "unknown subcommand: exit 2" '[ $? -eq 2 ]'
 
-# groups (optivem/claude-skills#579): tickets sharing a file stay in one group, in order; groups packed onto N workers
+# groups (optivem/claude-skills#579, #959): tickets naming the same part of a file stay in one group, in order; a shared file alone does not tie them; groups packed onto N workers
 # by their estimates; a ticket with no files falls back to one group.
 g() { out="$(printf "$1" | bash "$scripts/brief.sh" groups --workers "$2" 2>"$tmp/err")"; rc=$?; }
-g 'a#1\tmedium\tskills/x/SKILL.md\na#2\tsmall\tREADME.md\na#3\tsmall\tskills/x/SKILL.md scripts/y.sh\na#4\tbig\tscripts/z.sh\na#5\tsmall\tscripts/y.sh\n' 4
-check "groups: shared files join, ticket order kept" 'grep -q "^group [0-9] ~50 min: a#1 a#3 a#5$" <<<"$out"'
+g 'a#1\tmedium\tskills/x/SKILL.md::a\na#2\tsmall\tREADME.md\na#3\tsmall\tskills/x/SKILL.md::a scripts/y.sh::b\na#4\tbig\tscripts/z.sh\na#5\tsmall\tscripts/y.sh::b\n' 4
+check "groups: the same part joins, ticket order kept" 'grep -q "^group [0-9] ~50 min: a#1 a#3 a#5$" <<<"$out"'
 check "groups: one worker per disjoint group, no more than needed" '[ "$(grep -c "^group" <<<"$out")" -eq 3 ] && grep -q "~90 min: a#4$" <<<"$out" && grep -q "~10 min: a#2$" <<<"$out"'
 g 'a#1\tmedium\tf1\na#2\tmedium\tf2\na#3\tsmall\tf3\na#4\tsmall\tf4\na#5\t20\tf5\n' 2
 check "groups: packed onto 2 workers, balanced by estimate" '[ "$(grep -c "^group" <<<"$out")" -eq 2 ] && grep -q "^group 1 ~50 min: a#1 a#5$" <<<"$out" && grep -q "^group 2 ~50 min: a#2 a#3 a#4$" <<<"$out"'
 g 'a#1\tsmall\tf1\na#2\tsmall\t\na#3\tsmall\tf3\n' 3
 check "groups: a ticket with no files: fallback, one group in order" 'grep -q "^fallback: no files known for a#2" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -eq 1 ] && grep -q "^group 1 ~30 min: a#1 a#2 a#3$" <<<"$out"'
-g 'a#1\tsmall\tf1,f2\na#2\tsmall\tf3\na#3\tsmall\tf2 f4\n' 3
+g 'a#1\tbig\tf1\na#2\tbig\tf1\na#3\tbig\tf1::x\na#4\tbig\tf1::y\n' 4
+check "groups: a shared file alone, or another part of it, ties nothing (optivem/claude-skills#959)" '[ "$(grep -c "^group" <<<"$out")" -eq 4 ]'
+g 'a#1\tbig\tf1\na#2\tbig\tf2 ::1\na#3\tbig\tf3\na#4\tbig\tf4 ::1\n' 4
+check "groups: a common :: entry ties a ticket to its blocker" '[ "$(grep -c "^group" <<<"$out")" -eq 3 ] && grep -q "a#2 a#4$" <<<"$out"'
+g 'a#1\tsmall\tf1,f2::p\na#2\tsmall\tf3\na#3\tsmall\tf2::p f4\n' 3
 check "groups: a comma-separated file list is split like a space-separated one" 'grep -q "^group [0-9] ~20 min: a#1 a#3$" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -eq 2 ]'
 printf 'a#1\tsmall\tf1\n' | bash "$scripts/brief.sh" groups >/dev/null 2>&1
 check "groups without --workers: exit 2" '[ $? -eq 2 ]'

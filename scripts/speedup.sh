@@ -8,9 +8,10 @@
 #   --tickets     one tab-separated line per ticket: `<ref>  <files, space-separated>  <blocked-by refs, space-separated>
 #                 [<build unit>]  [after <refs>]` (files: the ticket's Touches, repo-relative, globs allowed; `-` for none)
 #                 (a glob or a directory covers the files under it; a ticket with no known files, `-`, is never moved
-#                 to a second clone). Every queued or running ticket of the state file needs a line: a missing one fails.
-#                 A file may name the part the ticket changes, `<file>::<part>` (e.g. `scripts/x.sh::parse`): the file
-#                 counts as shared, the part only says that own-checkout is possible
+#                 to another lane). Every queued or running ticket of the state file needs a line: a missing one fails.
+#                 A file may name the part the ticket changes, `<file>::<part>` (e.g. `scripts/x.sh::parse`). Every lane
+#                 works in its own clone (lane-clone.sh, optivem/claude-skills#959), so a shared file alone holds nothing:
+#                 two tickets may not run at the same time only when both name the same part of a file (or `after`)
 #                 `after <refs>` (with or without the build unit column before it): tickets of the state file this one must
 #                 follow by a decision, with no blocked-by link; it holds every move as a blocked-by link does. A ref not in
 #                 the state file fails
@@ -41,35 +42,33 @@
 # the others say `saves` when they do), `held <move> <refs>: <why>` for a move the computer has no room for now, or one
 # `speedup none: <why>` line, and last, while a ticket is open, one result line (optivem/claude-skills#944):
 #   split-result: split <what>; saves ~<min> (~<before> -> ~<after>); the critical path (or the worker cap) limits the gain: <its tickets>
-#   split-result: nothing split: <no file-disjoint ticket is queued | the computer is full or has room for too few more | the critical path, its tickets>
-# The three split moves are printed only when they save at least 5 minutes, and never add workers above the
+#   split-result: nothing split: <every queued ticket is held (a link, an order, the same part of a file, unknown files; never a shared file alone) | the computer is full or has room for too few more | the critical path, its tickets>
+# Below, "the same part" is the same named part of a file, or unknown files. The three split moves are printed only when they save at least 5 minutes, and never add workers above the
 # cap, counted over all batches. Moves:
-#   second-clone  a lane of a later batch none of whose tickets is blocked by a ticket outside it, sharing no file with
-#                 the open lanes of the earlier batches: start it now in a second clone
+#   start-lane    a lane of a later batch none of whose tickets is blocked by a ticket outside it, changing no part of a
+#                 file that the open lanes of the earlier batches change too: start it now, in its own clone
 #   split-units   a lane whose open tickets span several build units: one lane per unit, a dependent starting when its
 #                 blocker is committed
 #   split-long    a lane at least 2x the next-longest lane of its batch that split-units does not shorten, whose tickets fall into
-#                 groups sharing no file and no blocked-by link: one worker per group
-#   split-queued  queued tickets of any lane that share no file and no blocked-by link with the open tickets ahead of them
+#                 groups sharing no part of a file and no blocked-by link: one worker per group
+#   split-queued  queued tickets of any lane that share no part of a file and no blocked-by link with the open tickets ahead of them
 #                 there, share none with any other lane, and wait for no unfinished ticket elsewhere, in any batch: a new worker takes them, with the later tickets that share
-#                 files only with them. Judged together over all lanes (four equal lanes only get shorter together), with
-#                 the fewest new workers. `<ref> then waits for <refs>`: a ticket that stays shares a file or a link with a
+#                 a part only with them. Judged together over all lanes (four equal lanes only get shorter together), with
+#                 the fewest new workers. `<ref> then waits for <refs>`: a ticket that stays shares a part or a link with a
 #                 moved one, and starts only after that one's commit
 #   review-now    a committed ticket with no review started, whatever its lane is still doing
-#   hand-over     a queued ticket, or a committed one waiting for its review fixes, in a busy lane, sharing no file with a
+#   hand-over     a queued ticket, or a committed one waiting for its review fixes, in a busy lane, sharing no part with a
 #                 running ticket's open files nor with a later ticket of its lane, while a worker is idle: that worker takes it
-#   own-checkout  a queued ticket that shares files with the tickets before it only in different, named parts: start it in
-#                 its own checkout, the change there small and separate
-#   split-seam    a queued ticket held only by shared files, when each running ticket it shares one with has already made a
+#   split-seam    a queued ticket held only by the same parts, when each running ticket it shares one with has already made a
 #                 separate file: start it in new files against a short fixed contract
 #   push-now      a repo whose commits all passed review while other tickets of it are still open: test and push them now
 #   early-sweep   commits no full test run covers yet (not when push-now tests them): run it on a clean copy of HEAD
 #   prepare-release  a repo with only running tickets left next to its committed ones: start its closing work
 #   close-out     a repo whose tickets are all pushed: run its end-of-run checks now
 # A queued ticket is moved only when nothing blocks it (a blocker committed in this run no longer does), its files are
-# known, and it shares no file with a running or fixing ticket, a ticket before it in the state file, or one just moved
-# (own-checkout and split-seam: only as described), and no later ticket of its lane, which that lane's worker would start
-# next, shares a file with it (own-checkout and split-seam: the same part of a file, or an unnamed one). Never printed for a ticket that shares an open file otherwise.
+# known, and it shares no part of a file with a running or fixing ticket, a ticket before it in the state file, or one
+# just moved (split-seam: only as described), and no later ticket of its lane, which that lane's worker would start next,
+# shares one with it. A move that shares a file names it, `shares <file> with <refs>`: the change there stays small.
 # Exit codes: 0 ok, 1 a malformed input, a ticket missing from --tickets or a gate.sh error, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -170,23 +169,47 @@ function shares(a, b,   ga, gb, pa, pb) {
   if (gb) { pb = lit(b); return pb == a || index(pb, a "/") == 1 }
   return 0
 }
-# how two file lists meet: 0 no shared file, 1 a shared file, 2 shared only in different named parts of the same files
-function meet(x, y,   fx, fy, nx, ny, a, b, px, py, hit) {
-  nx = split(x, fx, " "); ny = split(y, fy, " "); hit = 0
+# two file lists name the same part of a shared file: what two lanes, each in its own clone, may not both change
+function meet(x, y,   fx, fy, nx, ny, a, b, px, py) {
+  nx = split(x, fx, " "); ny = split(y, fy, " ")
   for (a = 1; a <= nx; a++) for (b = 1; b <= ny; b++) {
-    if (!shares(fx[a], fy[b])) continue
     px = index(fx[a], "::"); py = index(fy[b], "::")
-    if (!px || !py || substr(fx[a], 1, px - 1) != substr(fy[b], 1, py - 1) || substr(fx[a], px) == substr(fy[b], py)) return 1
-    hit = 2
+    if (px && py && substr(fx[a], px) == substr(fy[b], py) && shares(fx[a], fy[b])) return 1
   }
-  return hit
+  return 0
+}
+# a file is one of a list, or covered by it, whatever the part
+function cover(f, y,   fy, ny, b) { ny = split(y, fy, " "); for (b = 1; b <= ny; b++) if (shares(f, fy[b])) return 1; return 0 }
+# `; shares <file> with <refs>` for the files that the tickets of refs share with open tickets that are not among them
+function also(refs,   a, c, i, q, fx, fy, nx, ny, x, y, f, by, ord2, no, out) {
+  c = split(refs, a, ","); no = 0; split("", by)
+  for (i = 1; i <= c; i++) for (q = 1; q <= n; q++) {
+    if (index("," refs ",", "," ref[q] ",") || !(open[q] || fixing(q)) || repo(ref[q]) != repo(a[i])) continue
+    nx = split(tf[a[i]], fx, " "); ny = split(held(q), fy, " ")
+    for (x = 1; x <= nx; x++) for (y = 1; y <= ny; y++) if (shares(fx[x], fy[y])) {
+      f = fx[x]; sub(/::.*$/, "", f); if (!(f in by)) ord2[++no] = f
+      if (index(" " by[f] ",", " " ref[q] ",") == 0) by[f] = by[f] (by[f] == "" ? "" : ", ") ref[q]
+    }
+  }
+  out = ""; for (i = 1; i <= no; i++) out = out (out == "" ? "; shares " : ", ") ord2[i] " with " by[ord2[i]]
+  return out
 }
 # a committed ticket whose review fix is being worked, and a ticket a worker is on now: it runs, or its fix is being worked
 function fixing(p) { return (st[p] == "committed" || st[p] == "reviewing") && (ref[p] in review) && review[ref[p]] == "fixing" }
 function active(p) { return st[p] == "running" || fixing(p) }
+# the `open` files of ticket p: one without a part stands for the parts the tickets file names in it
+function parts(p, list,   f, fx, nf, nx, i, k, hit, out) {
+  nf = split(list, f, " "); nx = split(tf[ref[p]], fx, " "); out = ""
+  for (i = 1; i <= nf; i++) {
+    hit = 0
+    if (index(f[i], "::") == 0) for (k = 1; k <= nx; k++) if (index(fx[k], "::") && shares(f[i], fx[k])) { hit = 1; out = out " " fx[k] }
+    if (!hit) out = out " " f[i]
+  }
+  return substr(out, 2)
+}
 # the files a ticket holds: what an active one still has open when that is known, else all its files
 function held(p) { return (active(p) && (ref[p] in aopen)) ? aopen[ref[p]] : tf[ref[p]] }
-# ticket p shares a file with a review fix being worked, or may (unknown files)
+# ticket p changes the same part as a review fix being worked, or may (unknown files)
 function onfix(p,   q) {
   for (q = 1; q <= n; q++) if (q != p && fixing(q) && repo(ref[q]) == repo(ref[p]) && (tf[ref[p]] == "" || (held(q) == "" && !(ref[q] in aopen)) || meet(tf[ref[p]], held(q)))) return 1
   return 0
@@ -210,23 +233,19 @@ function own(p,   nll, nlb) {
   copy(ll, nll); copy(lb, nlb); nll[lane[p]] -= est[p]; nll[SUBSEP "own"] = est[p]; nlb[SUBSEP "own"] = first
   return base - total(nlb, nll)
 }
-function where(p,   q, s) {
-  for (q = 1; q <= n; q++) if (st[q] == "running" && repo(ref[q]) == repo(ref[p]) && (tu[ref[q]] == tu[ref[p]] || tu[ref[q]] == "full" || tu[ref[p]] == "full")) return " (in a second clone: a running ticket holds its build unit)"
-  return ""
-}
 function say(move, who, why, saves, adds) {
   if (adds && noroom) { printf "held %s %s: %s; the computer has no room for more jobs now\n", move, who, why; nheld++; return }
   printf "speedup %s %s: %s%s\n", move, who, why, (saves > 0 ? ", saves ~" fmt(saves) : ""); moves++
 }
 # --- split-queued (optivem/claude-skills#944) ---
-# two tickets of one repo share a file, or may (unknown files)
-function samefile(a, b) { return repo(ref[a]) == repo(ref[b]) && (tf[ref[a]] == "" || tf[ref[b]] == "" || meet(tf[ref[a]], tf[ref[b]]) > 0) }
-# ticket p shares a file with an open ticket of another lane, whatever its batch: a new worker would start p beside it
-function elsewhere(p,   q) { for (q = 1; q <= n; q++) if (open[q] && lane[q] != lane[p] && samefile(p, q)) return 1; return 0 }
-# two tickets that may not run at the same time: a blocked-by or `after` link, or a shared file
+# two tickets of one repo change the same part of a file, or may (unknown files)
+function samepart(a, b) { return repo(ref[a]) == repo(ref[b]) && (tf[ref[a]] == "" || tf[ref[b]] == "" || meet(tf[ref[a]], tf[ref[b]])) }
+# ticket p changes the same part as an open ticket of another lane, whatever its batch: a new worker would start p beside it
+function elsewhere(p,   q) { for (q = 1; q <= n; q++) if (open[q] && lane[q] != lane[p] && samepart(p, q)) return 1; return 0 }
+# two tickets that may not run at the same time: a blocked-by or `after` link, or the same part of a file
 function conflict(a, b) {
   if (index(" " tb[ref[a]] " ", " " ref[b] " ") || index(" " tb[ref[b]] " ", " " ref[a] " ")) return 1
-  return samefile(a, b)
+  return samepart(a, b)
 }
 # ticket p stays in its lane whatever is ahead of it there: a new worker starts now, also on a ticket of a later batch
 function stays(p) { return st[p] != "queued" || moved[p] || tf[ref[p]] == "" || onfix(p) || waits(p) || elsewhere(p) }
@@ -282,7 +301,7 @@ function pack(K,   i, g, w, m, best, keep, nm, mg, mw, tried, pick, got, l, old,
   return span(K)
 }
 # split-queued for batch b: prints its moves, returns the length of the batch after them
-function splitbatch(b,   i, j, k, l, p, q, g, c, w, v, K, bestk, bv, ub, refs, second, lanes, wt, who, h, free) {
+function splitbatch(b,   i, j, k, l, p, q, g, c, w, v, K, bestk, bv, ub, refs, lanes, wt, who, h, free) {
   xl = 0; ng3 = 0; split("", grp); split("", gm); split("", gt); split("", ge3); split("", gl3); split("", sm); split("", seq)
   for (j = 1; j <= nl; j++) { l = order[j]; if (ll[l] > 0 && nowb[l] == b) xn[++xl] = l }
   for (j = 1; j <= xl; j++) {
@@ -313,12 +332,11 @@ function splitbatch(b,   i, j, k, l, p, q, g, c, w, v, K, bestk, bv, ub, refs, s
   bv = pack(bestk)
   for (j = 1; j <= xl; j++) if ((xn[j] in unitlen) && len[xn[j]] > unitlen[xn[j]]) { capped = 1; if (free > 0) tight = free }
   for (w = 1; w <= bestk; w++) {
-    refs = ""; lanes = ""; second = ""; wt = ""
+    refs = ""; lanes = ""; wt = ""
     for (j = 1; j <= xl; j++) for (i = 1; i <= sm[xn[j]]; i++) {
       p = seq[xn[j], i]
       if (grp[p] && on[grp[p]] == w) {
         if (index(", " lanes ", ", ", " xn[j] ", ") == 0) lanes = lanes (lanes == "" ? "" : ", ") xn[j]
-        if (second == "") second = where(p)
       } else if (!(grp[p] && on[grp[p]])) {
         who = ""; for (k = 1; k < i; k++) { q = seq[xn[j], k]; if (grp[q] && on[grp[q]] == w && conflict(p, q)) who = who (who == "" ? "" : ",") ref[q] }
         if (who != "") wt = wt "; " ref[p] " then waits for " who
@@ -326,7 +344,7 @@ function splitbatch(b,   i, j, k, l, p, q, g, c, w, v, K, bestk, bv, ub, refs, s
     }
     refs = wchain[w]; gsub(/ -> /, ",", refs)
     if (refs == "") continue
-    say("split-queued", refs, "queued in lane " lanes " but sharing no file and no blocked-by link with the tickets ahead, start a new worker on them in this order" second wt, 0, 0)
+    say("split-queued", refs, "queued in lane " lanes " but sharing no part of a file and no blocked-by link with the tickets ahead, start a new worker on them in this order, in its own clone" also(refs) wt, 0, 0)
     did = did (did == "" ? "" : ", ") refs " to a new worker"; mark(refs); addworkers(b, 1)
   }
   crit = crit (crit == "" || topchain == "" ? "" : " -> ") topchain
@@ -378,6 +396,7 @@ END {
     if (e != "") { printf "optivem: speedup.sh: %s line %d: %s\n", actname, al[i], e > "/dev/stderr"; exit 1 }
   }
   for (p = 1; p <= n; p++) if (fixing(p) && !(ref[p] in known)) { printf "optivem: speedup.sh: %s (its review fix is being worked) has no line in the tickets file\n", ref[p] > "/dev/stderr"; exit 1 }
+  for (w in aopen) aopen[w] = parts(idx[w], aopen[w])
   for (l in ll) if (ll[l] > 0) any = 1
   if (!any) print "critical-path ~0m: nothing open"
   moves = 0
@@ -404,7 +423,7 @@ END {
     fixheld = 0; outside = 0; shared = 0
     for (i = 1; i <= m; i++) if (st[ti[i]] == "queued") { if (onfix(ti[i])) fixheld = 1; if (waits(ti[i])) outside = 1; if (elsewhere(ti[i])) shared = 1 }
     if (fixheld) continue
-    # move 1: a later-batch lane with no blocker outside it and no shared file with the earlier open lanes
+    # move 1: a later-batch lane with no blocker outside it and no shared part with the earlier open lanes
     if (lb[l] > first) {
       free = 1; why = ""
       for (i = 1; i <= m && free; i++) {
@@ -412,24 +431,22 @@ END {
         for (q = 1; q <= nb2; q++) { o = bl[q]; if (!(o in idx) || (!finished(idx[o]) && (lane[idx[o]] != l || !open[idx[o]]))) { free = 0; why = ref[ti[i]] " is blocked by " o } }
       }
       for (i = 1; i <= m && free; i++) {
-        nf = split(tf[ref[ti[i]]], fa, " ")
-        if (nf == 0) { free = 0; break }   # unknown files: it may share one
+        if (tf[ref[ti[i]]] == "") { free = 0; break }   # unknown files: it may share a part
         for (p = 1; p <= n && free; p++) {
           if (!open[p] || lb[lane[p]] >= lb[l] || repo(ref[p]) != repo(ref[ti[i]])) continue
-          ng = split(tf[ref[p]], fb, " ")
-          for (q = 1; q <= nf && free; q++) for (r = 1; r <= ng && free; r++) if (shares(fa[q], fb[r])) { free = 0 }
+          if (samepart(ti[i], p)) free = 0
         }
       }
       if (free) {
         copy(lb, nlb); nlb[l] = first; s = base - total(nlb, ll)
-        if (s > 0 && room[first] < 1) { printf "held second-clone %s: lane %s (batch %d) is free to start now; the computer has no room for more workers now\n", refs, l, lb[l]; nheld++; capped = 1 }
-        else if (s > 0) { addworkers(first, 1); room[lb[l]]++; nowb[l] = first; did = did (did == "" ? "" : ", ") "lane " l " started now"; printf "speedup second-clone %s: lane %s (batch %d) waits on no blocked-by link and shares no file with the earlier batches, start it now in a second clone, saves ~%s\n", refs, l, lb[l], fmt(s); moves++; mark(refs) }
+        if (s > 0 && room[first] < 1) { printf "held start-lane %s: lane %s (batch %d) is free to start now; the computer has no room for more workers now\n", refs, l, lb[l]; nheld++; capped = 1 }
+        else if (s > 0) { addworkers(first, 1); room[lb[l]]++; nowb[l] = first; did = did (did == "" ? "" : ", ") "lane " l " started now"; printf "speedup start-lane %s: lane %s (batch %d) waits on no blocked-by link and shares no part of a file with the earlier batches, start it now in its own clone%s, saves ~%s\n", refs, l, lb[l], also(refs), fmt(s); moves++; mark(refs) }
       }
     }
     # move 2: a lane spanning several build units; its longest chain is the same-unit order plus its blocked-by links
     split("", us); nu = 0
     for (i = 1; i <= m; i++) { u = tu[ref[ti[i]]]; if (u != "" && u != "full" && !(u in us)) { us[u] = 1; nu++ } }
-    if (nu >= 2 && !shared) {   # shared: one of its files is open in another lane
+    if (nu >= 2 && !shared) {   # shared: another open lane changes the same part
       split("", fin); split("", lastu); longest = 0; barrier = 0; split("", uc); ulong = ""
       for (i = 1; i <= m; i++) {
         # a ticket on the full gate (or with no unit) waits for the lane so far, and the rest wait for it
@@ -445,8 +462,8 @@ END {
       if (s >= minsave && nu - 1 > avail(lb[l])) unitlen[l] = longest   # no room: split-queued below may still help
       else if (s >= minsave) { addworkers(lb[l], nu - 1); fixlen[l] = longest; fixchain[l] = ulong; did = did (did == "" ? "" : ", ") "lane " l " into " nu " build units"; printf "speedup split-units %s: lane %s spans %d build units, one lane per unit, a dependent starting when its blocker is committed, saves ~%s\n", refs, l, nu, fmt(s); moves++; mark(refs); continue }
     }
-    # move 3: a lane at least 2x the next-longest of its batch, split into groups sharing no file and no blocked-by link
-    # (not with a ticket that waits on another lane or shares a file with one: a group of its own would start it at once)
+    # move 3: a lane at least 2x the next-longest of its batch, split into groups sharing no part of a file and no blocked-by link
+    # (not with a ticket that waits on another lane or shares a part with one: a group of its own would start it at once)
     next2 = 0; for (k in ll) if (k != l && lb[k] == lb[l] && ll[k] > next2) next2 = ll[k]
     if (m >= 2 && !outside && !shared && ll[l] >= 2 * next2) {
       split("", grp); for (i = 1; i <= m; i++) grp[i] = i
@@ -456,9 +473,7 @@ END {
           if (grp[i] == grp[k]) continue
           link = 0; a = ref[ti[i]]; c = ref[ti[k]]
           if (index(" " tb[a] " ", " " c " ") || index(" " tb[c] " ", " " a " ")) link = 1
-          nf = split(tf[a], fa, " "); ng = split(tf[c], fb, " ")
-          for (q = 1; q <= nf && !link; q++) for (r = 1; r <= ng && !link; r++) if (shares(fa[q], fb[r])) link = 1
-          if (!link && (nf == 0 || ng == 0)) link = 1   # a ticket with no known files is kept with the others
+          if (!link && samepart(ti[i], ti[k])) link = 1   # also a ticket with no known files: it is kept with the others
           if (link) { g = grp[k]; for (r = 1; r <= m; r++) if (grp[r] == g) grp[r] = grp[i]; changed = 1 }
         }
       } while (changed)
@@ -471,7 +486,7 @@ END {
           fixchain[l] = ""; for (g in gl) if (gl[g] == longest) break
           for (i = 1; i <= m; i++) if (grp[i] == g) fixchain[l] = fixchain[l] (fixchain[l] == "" ? "" : " -> ") ref[ti[i]]
           addworkers(lb[l], ng2 - 1); fixlen[l] = longest; did = did (did == "" ? "" : ", ") "lane " l " into " ng2 " groups"
-          printf "speedup split-long %s: lane %s is ~%s, at least 2x the next-longest of batch %d (~%s), and splits into %d groups sharing no file, one worker per group, saves ~%s\n", refs, l, fmt(ll[l]), lb[l], fmt(next2), ng2, fmt(s); moves++; mark(refs) }
+          printf "speedup split-long %s: lane %s is ~%s, at least 2x the next-longest of batch %d (~%s), and splits into %d groups sharing no part of a file, one worker per group, each in its own clone, saves ~%s\n", refs, l, fmt(ll[l]), lb[l], fmt(next2), ng2, fmt(s); moves++; mark(refs) }
       }
     }
   }
@@ -491,42 +506,37 @@ END {
   for (p = 1; p <= n; p++) {
     fixes = (st[p] == "committed" || st[p] == "reviewing") && review[ref[p]] == "fixes"
     if (moved[p] || tf[ref[p]] == "" || !(st[p] == "queued" || fixes) || blocked(p)) continue
-    worst = 0; seam = ""; behind = ""; noseam = 0; later = 0; laterpart = 0
+    same = 0; seam = ""; behind = ""; noseam = 0; later = 0
     for (q = 1; q <= n; q++) {
       if (q == p || repo(ref[q]) != repo(ref[p])) continue
-      # a later ticket of the same lane sharing a file: the busy worker would start it next, on the same file
-      if (st[q] == "queued" && (q > p || fixes) && lane[q] == lane[p] && (tf[ref[q]] == "" || meet(tf[ref[p]], tf[ref[q]]))) {
-        later = 1; if (tf[ref[q]] == "" || meet(tf[ref[p]], tf[ref[q]]) == 1) laterpart = 1
-      }
+      # a later ticket of the same lane on the same part: the busy worker would start it next
+      if (st[q] == "queued" && (q > p || fixes) && lane[q] == lane[p] && samepart(p, q)) later = 1
       # held by: a running or fixing ticket, one just moved, and (for a queued one) an open ticket before it
       if (!(active(q) || moved[q] || (st[q] == "queued" && q < p && !fixes))) continue
-      if (held(q) == "" && !(active(q) && (ref[q] in aopen))) { worst = 1; noseam = 1; continue }   # unknown files: it may share one
-      m = meet(tf[ref[p]], held(q))
-      if (m == 0) continue
+      if (held(q) == "" && !(active(q) && (ref[q] in aopen))) { same = 1; noseam = 1; continue }   # unknown files: it may share a part
+      if (!meet(tf[ref[p]], held(q))) continue
+      same = 1
       behind = behind (behind == "" ? "" : ", ") ref[q]
-      if (m == 1) worst = 1; else if (worst == 0) worst = 2
       # a seam: a file the running ticket made and no longer has open, outside the files of the queued one
       g = ""
       if (st[q] == "running" && (ref[q] in made)) {
         c = split(made[ref[q]], fm, " ")
         for (i = 1; i <= c && g == ""; i++) {
-          if (meet(fm[i], tf[ref[p]])) continue
+          if (cover(fm[i], tf[ref[p]])) continue
           taken = 0
-          for (k = 1; k <= n; k++) if (active(k) && repo(ref[k]) == repo(ref[p]) && (k != q || (ref[k] in aopen)) && meet(fm[i], held(k))) taken = 1
+          for (k = 1; k <= n; k++) if (active(k) && repo(ref[k]) == repo(ref[p]) && (k != q || (ref[k] in aopen)) && cover(fm[i], held(k))) taken = 1
           if (!taken) g = fm[i]
         }
       }
       if (g == "") noseam = 1; else seam = seam (seam == "" ? "" : ", ") g " from " ref[q]
     }
-    if (worst == 0) {
+    if (!same) {
       if ((lane[p] in busy) && idle > 0 && !later) {
-        say("hand-over", ref[p], (fixes ? "its review fixes wait" : "it waits") " in lane " lane[p] " behind " busy[lane[p]] " but shares no open file, give it to an idle worker" where(p), own(p), 1)
+        say("hand-over", ref[p], (fixes ? "its review fixes wait" : "it waits") " in lane " lane[p] " behind " busy[lane[p]] " but changes no part that is open, give it to an idle worker, in its own clone" also(ref[p]), own(p), 1)
         idle--; moved[p] = 1
       }
-    } else if (!fixes && worst == 2 && !laterpart) {
-      say("own-checkout", ref[p], "it touches the same file as " behind " in a different part, start it in its own checkout, its change there small and separate", own(p), 1); moved[p] = 1
-    } else if (!fixes && worst == 1 && !noseam && seam != "" && !laterpart) {
-      say("split-seam", ref[p], "only shared files hold it behind " behind ", which has already made " seam ": fix a short contract, then start it in new files", own(p), 1); moved[p] = 1
+    } else if (!fixes && !noseam && seam != "" && !later) {
+      say("split-seam", ref[p], "only the same part of a file holds it behind " behind ", which has already made " seam ": fix a short contract, then start it in new files", own(p), 1); moved[p] = 1
     }
   }
   for (p = 1; p <= n; p++) {
@@ -556,7 +566,7 @@ END {
     if (did != "") print "split-result: split " did "; saves ~" fmt(base - after3) " (~" fmt(base) " -> ~" fmt(after3) "); " (capped ? "the worker cap limits the gain (" ENVIRON["CAPLINE"] "), the critical path is now " crit : "the critical path limits the gain: " crit)
     else if (capped && !tight) print "split-result: nothing split: the computer is full, no room for another worker (" (noroom ? "room no in the activity file" : ENVIRON["CAPLINE"]) ")"
     else if (tight) print "split-result: nothing split: the room for " tight " more would not save " minsave " minutes (" ENVIRON["CAPLINE"] "), the critical path is " crit
-    else if (!free3) print "split-result: nothing split: no file-disjoint ticket is queued behind another"
+    else if (!free3) print "split-result: nothing split: every queued ticket is held by a blocked-by link, an order, the same part of a file, or unknown files"
     else print "split-result: nothing split: the critical path cannot get at least " minsave " minutes shorter: " crit " (~" fmt(after3) ")"
   }
 }' "$filled" "$rows" "$act"

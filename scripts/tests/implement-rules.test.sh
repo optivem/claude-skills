@@ -377,18 +377,22 @@ has "reviewer returns the review, writes no file" "you write no file, the orches
 # optivem/claude-skills#925: the speed-up check runs when progress.sh says it is due; its moves and what never runs in parallel.
 has "SKILL.md: run the check when it is due" 'prints `speed-up check due: ...`' "$impl/SKILL.md"
 has "schedule.md: the due line is acted on at once" "Run the check **now**, before anything else" "$impl/schedule.md"
-for m in review-now hand-over own-checkout split-seam early-sweep push-now prepare-release close-out; do
+for m in review-now hand-over split-seam early-sweep push-now prepare-release close-out; do
   has "schedule.md: what to do for $m" "- \`$m <" "$impl/schedule.md"
   has "speedup.sh prints $m" "say(\"$m\"" "$src/scripts/speedup.sh"
 done
-has "schedule.md: a moved ticket leaves its lane first" "**First, take the ticket out of its lane** (\`hand-over\`, \`own-checkout\`, \`split-seam\`" "$impl/schedule.md"
-has "schedule.md: own-checkout takes it out of its lane" "\`own-checkout <ref>\`: out of its lane first (above)" "$impl/schedule.md"
+has "schedule.md: a moved ticket leaves its lane first" "**First, take the ticket out of its lane** (\`hand-over\`, \`split-seam\`" "$impl/schedule.md"
+has "work.md: every lane its own clone (optivem/claude-skills#959)" "**every lane works in its own clone**, from the first schedule on" "$impl/work.md"
+has "work.md: how a lane's clone is made" 'bash "$S/lane-clone.sh" make -C <main clone>' "$impl/work.md"
+has "work.md: a pick conflict is never resolved by hand" "makes that ticket stuck, never resolved by hand" "$impl/work.md"
+has "work.md: a clone is deleted only after the push" "**Delete** each clone after its commits are pushed" "$impl/work.md"
+if grep -rqE "own-checkout|second-clone|Second checkout|second clone" "$impl" "$src/agents/implementer.md" "$src/docs/how-it-works.md"; then fail=$((fail + 1)); echo "FAIL: an old rule about a second clone is left"; else pass=$((pass + 1)); fi
 has "schedule.md: split-seam takes it out of its lane" "Then take it out of its lane (above)" "$impl/schedule.md"
 has "schedule.md: an order from ## Decisions goes in the tickets file" "one more column, \`after <refs>\`, on the ticket that must wait" "$impl/schedule.md"
 has "schedule.md: a review fix being worked is written down" "\`review <ref> fixing\` right before a worker (or this session) starts on those fixes" "$impl/schedule.md"
 has "schedule.md: a split-seam starts with a contract" "the names, the signatures, and who owns which file" "$impl/schedule.md"
 has "schedule.md: a conflict is never resolved automatically" "never resolve it automatically" "$impl/schedule.md"
-has "schedule.md: the never-parallelize list" "**Never in parallel**: two workers on the same file in one checkout, or on the same function anywhere; a ticket whose blocker is not committed; a second run on a shared test stack" "$impl/schedule.md"
+has "schedule.md: the never-parallelize list" "**Never in parallel**: two workers on the same file in one clone, or on the same part of a file anywhere; a ticket whose blocker is not committed; a second run on a shared test stack" "$impl/schedule.md"
 has "schedule.md: reviews and tests are never thinned out" "Reviews and tests are never skipped or thinned out to save time" "$impl/schedule.md"
 
 # optivem/claude-skills#944: queued file-disjoint tickets go to new workers without the user asking, up to the computer's cap.

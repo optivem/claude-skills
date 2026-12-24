@@ -211,8 +211,8 @@ out="$(bash "$scripts/progress.sh" "$tmp/s2" --now 5 --tail 0 --estimates 5,15,4
 check "--estimates: the size estimates in minutes (5m + 45m)" '[ "$out" = "Progress · Verdict: running, 0 of 3 done (0%), ~50m left, on pace" ]'
 bash "$scripts/progress.sh" "$tmp/s2" --estimates 5,15 >/dev/null 2>&1
 check "bad --estimates: exit 2" '[ $? -eq 2 ]'
-grep -q "Speed-up check" "$skills/implement/SKILL.md" && grep -q "plain second clone" "$skills/implement/work.md"
-check "implement names the speed-up check and the second clone (optivem/claude-skills#828)" '[ $? -eq 0 ]'
+grep -q "Speed-up check" "$skills/implement/SKILL.md" && grep -q "a plain clone per lane" "$skills/implement/work.md"
+check "implement names the speed-up check and the lane clones (optivem/claude-skills#828, #959)" '[ $? -eq 0 ]'
 
 # Tokens per kind from the run log (optivem/claude-skills#924), printed as token-budget.sh --split words them.
 export HOME="$tmp/home"; mkdir -p "$HOME" "$tmp/repo"; git -C "$tmp/repo" init -q; cd "$tmp/repo"

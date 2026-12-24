@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for speedup.sh (optivem/claude-skills#857) on fixture state files: each move (second-clone, split-units,
+# Tests for speedup.sh (optivem/claude-skills#857) on fixture state files: each move (start-lane, split-units,
 # split-long) with its saving, a blocked later lane left alone, and `speedup none` when nothing shortens the run; the
 # moves on committed work and busy lanes, and no move on overlapping files (optivem/claude-skills#925).
 # Run: bash scripts/tests/speedup.test.sh
@@ -10,32 +10,35 @@ pass=0; fail=0
 export HOME="$tmp/home"; mkdir -p "$HOME"
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n' "$1"; fi; }
 row() { printf '%s\t%s\tt\tsonnet\t%s\tqueued\t-\t-\t-\t\t%s\n' "$1" "$2" "$3" "$4"; }
+# Two lanes, each in its own clone, only hold each other on the same part of a file (optivem/claude-skills#959), so every
+# file of the tickets file gets the part `p`, unless it names one or plain=1: "shares a file" below means that part.
+part() { [ -z "${plain:-}" ] || return 0; awk -F'\t' -v OFS='\t' '$2 !~ /^[ -]*$/ { n = split($2, f, " "); $2 = ""; for (i = 1; i <= n; i++) $2 = $2 (i > 1 ? " " : "") f[i] (f[i] ~ /::/ ? "" : "::p") } { print }' "$tmp/tickets" > "$tmp/tickets.p"; mv "$tmp/tickets.p" "$tmp/tickets"; }
 # --workers: never the load of this computer (cap: what the run may use)
-run() { out="$(bash "$scripts/speedup.sh" "$tmp/state" --tickets "$tmp/tickets" --workers "${cap:-8}" "$@" 2>&1)"; rc=$?; }
+run() { part; out="$(bash "$scripts/speedup.sh" "$tmp/state" --tickets "$tmp/tickets" --workers "${cap:-8}" "$@" 2>&1)"; rc=$?; }
 
-# second-clone: lane b (batch 2) waits on nothing and shares no file with batch 1; lane c is blocked by o/r#1.
+# start-lane: lane b (batch 2) waits on nothing and shares no file with batch 1; lane c is blocked by o/r#1.
 { row a o/r#1 big 1; row b o/r#2 medium 2; row c o/r#3 small 2; } > "$tmp/state"
 printf 'o/r#1\tscripts/a.sh\t-\no/r#2\tscripts/b.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
 run
 ok "critical path: batch 1 then batch 2, ~2h ($out)" "$(grep -qx 'critical-path ~2h 0m: a (batch 1, ~1h 30m) -> b (batch 2, ~30m)' <<<"$out"; echo $?)"
-ok "second-clone: lane b starts now, saves ~20m ($out)" "$(grep -q '^speedup second-clone o/r#2: lane b (batch 2) .*saves ~20m$' <<<"$out"; echo $?)"
-ok "second-clone: the blocked lane c is not moved" "$(! grep -q 'second-clone o/r#3' <<<"$out"; echo $?)"
+ok "start-lane: lane b starts now, saves ~20m ($out)" "$(grep -q '^speedup start-lane o/r#2: lane b (batch 2) .*saves ~20m$' <<<"$out"; echo $?)"
+ok "start-lane: the blocked lane c is not moved" "$(! grep -q 'start-lane o/r#3' <<<"$out"; echo $?)"
 
-# second-clone refused when the later lane shares a file with batch 1.
+# start-lane refused when the later lane shares a file with batch 1.
 printf 'o/r#1\tscripts/a.sh\t-\no/r#2\tscripts/a.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
-run; ok "second-clone: a shared file keeps it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
+run; ok "start-lane: a shared file keeps it in its batch ($out)" "$(! grep -q 'start-lane' <<<"$out"; echo $?)"
 printf 'o/r#1\tscripts/*.sh\t-\no/r#2\tscripts/b.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
-run; ok "second-clone: a glob covering its file keeps it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
+run; ok "start-lane: a glob covering its file keeps it in its batch ($out)" "$(! grep -q 'start-lane' <<<"$out"; echo $?)"
 printf 'o/r#1\tscripts\t-\no/r#2\tscripts/b.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
-run; ok "second-clone: a directory covering its file keeps it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
+run; ok "start-lane: a directory covering its file keeps it in its batch ($out)" "$(! grep -q 'start-lane' <<<"$out"; echo $?)"
 printf 'o/r#1\tscripts\t-\no/r#2\tscripts/*.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
-run; ok "second-clone: its glob under an earlier directory keeps it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
+run; ok "start-lane: its glob under an earlier directory keeps it in its batch ($out)" "$(! grep -q 'start-lane' <<<"$out"; echo $?)"
 printf 'o/r#1\tscripts/*.sh\t-\no/r#2\tscripts\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
-run; ok "second-clone: its directory holding an earlier glob keeps it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
+run; ok "start-lane: its directory holding an earlier glob keeps it in its batch ($out)" "$(! grep -q 'start-lane' <<<"$out"; echo $?)"
 printf 'o/r#1\tdocs\t-\no/r#2\tscripts/*.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
-run; ok "second-clone: a glob outside the earlier directory still moves ($out)" "$(grep -q 'second-clone o/r#2' <<<"$out"; echo $?)"
+run; ok "start-lane: a glob outside the earlier directory still moves ($out)" "$(grep -q 'start-lane o/r#2' <<<"$out"; echo $?)"
 printf 'o/r#1\tscripts/a.sh\t-\no/r#2\t-\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
-run; ok "second-clone: unknown files keep it in its batch ($out)" "$(! grep -q 'second-clone' <<<"$out"; echo $?)"
+run; ok "start-lane: unknown files keep it in its batch ($out)" "$(! grep -q 'start-lane' <<<"$out"; echo $?)"
 printf 'o/r#1\tscripts/a.sh\t-\no/r#3\tscripts/c.sh\to/r#1\n' > "$tmp/tickets"
 run; ok "a ticket missing from --tickets fails ($rc $out)" "$([ "$rc" -eq 1 ] && grep -q 'o/r#2 .*no line in the tickets file' <<<"$out"; echo $?)"
 
@@ -142,10 +145,13 @@ yes "close-out: also when nothing is open any more" '^speedup close-out o/r: '; 
 # of another repo, keeps split-long from offering the same split.
 { st a o/r#1 running; st '' o/r#2 queued; st b o/r#3 done abc; size=big st d o/s#9 running; } > "$tmp/state"
 files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
-act; run; yes "hand-over: to the idle worker, in a second clone (one build unit)" '^speedup hand-over o/r#2: .*behind o/r#1 .*idle worker \(in a second clone'
+act; run; yes "hand-over: to the idle worker, in its own clone" '^speedup hand-over o/r#2: .*behind o/r#1 .*idle worker, in its own clone$'
 act 'idle|0'; run; no "hand-over: not without an idle worker" 'hand-over'
 files 'o/r#1|a.sh|-' 'o/r#2|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
-act; run; no "hand-over: no move when the files overlap" 'speedup (hand-over|own-checkout|split-seam)'
+act; run; no "hand-over: no move when the parts overlap" 'speedup (hand-over|split-seam)'
+plain=1; files 'o/r#1|a.sh|-' 'o/r#2|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+run; yes "hand-over: a shared file alone does not hold it, and is named" '^speedup hand-over o/r#2: .*in its own clone; shares a.sh with o/r#1$'; plain=
+files 'o/r#1|a.sh|-' 'o/r#2|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
 act 'open|o/r#1|z.sh'; run; yes "hand-over: the running ticket no longer has the shared file open" '^speedup hand-over o/r#2: '
 files 'o/r#1|a.sh|-' 'o/r#2|-|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
 act; run; no "hand-over: not with unknown files" 'hand-over'
@@ -163,20 +169,33 @@ act 'review|o/r#1|fixes'; run; yes "hand-over: review fixes" '^speedup hand-over
 files 'o/r#1|b.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
 run; no "hand-over: not review fixes in a file the running ticket has open" 'hand-over'
 
-# own-checkout: the same file in different named parts; the same part, or an unnamed one: no move.
-{ st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"
+# Own clones (optivem/claude-skills#959): only the same named part of a file holds a ticket; a shared file never does alone.
+{ st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"; act
 files 'o/r#1|x.sh::parse a.sh|-' 'o/r#2|x.sh::print|-'
-act; run; yes "own-checkout: different parts of one file" '^speedup own-checkout o/r#2: .*same file as o/r#1 in a different part'
-files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::parse|-'; run; no "own-checkout: not in the same part" 'speedup (own-checkout|hand-over|split-seam)'
-files 'o/r#1|x.sh|-' 'o/r#2|x.sh::print|-'; run; no "own-checkout: not with an unnamed part" 'speedup (own-checkout|hand-over|split-seam)'
-files 'o/r#1|x.sh::parse a.sh|-' 'o/r#2|x.sh::print a.sh|-'; run; no "own-checkout: not when another file is shared too" 'speedup (own-checkout|hand-over|split-seam)'
-{ st a o/r#1 running; st '' o/r#2 queued; st '' o/r#3 queued; } > "$tmp/state"
-files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::print|-' 'o/r#3|x.sh::print|-'
-run; no "own-checkout: not when a later ticket of the lane changes the same part" 'speedup (own-checkout|hand-over|split-seam)'
-files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::print|-' 'o/r#3|x.sh::help|-'
-run; yes "own-checkout: a later ticket of the lane on another part does not hold it" '^speedup own-checkout o/r#2: '
-files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::print|-' 'o/r#3|-|-'
-run; no "own-checkout: not with a later ticket whose files are unknown" 'speedup (own-checkout|hand-over|split-seam)'
+run; yes "own clone: another part of the file is free" '^speedup split-long o/r#1,o/r#2: .*2 groups .*each in its own clone'
+plain=1; files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-'
+run; yes "own clone: tickets that only share a file are split" '^split-result: split lane a into 2 groups; saves ~30m '
+files 'o/r#1|scripts|-' 'o/r#2|scripts/*.sh|-'
+run; yes "own clone: a shared directory or glob does not hold either" '^split-result: split lane a into 2 groups'
+files 'o/r#1|x.sh|-' 'o/r#2|x.sh::print|-'
+run; yes "own clone: a part one of them does not name is free" '^split-result: split lane a'
+files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::parse|-'
+run; no "own clone: not with the same part" 'speedup (split|hand-over)'
+files 'o/r#1|x.sh::parse|-' 'o/r#2|y.sh::parse|-'
+run; yes "own clone: the same part name in another file is free" '^split-result: split lane a'
+files 'o/r#1|x.sh|-' 'o/r#2|x.sh|o/r#1'
+run; no "own clone: a blocked-by link still holds" 'speedup split'
+files 'o/r#1|x.sh|-' 'o/r#2|-|-'
+run; no "own clone: unknown files still hold" 'speedup split'
+{ st a o/r#1 running '' 1; st b o/r#2 queued '' 2; } > "$tmp/state"
+files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-'
+run; yes "own clone: a later lane on the same file starts now, the file named" '^speedup start-lane o/r#2: .*in its own clone; shares x.sh with o/r#1, saves ~30m$'
+{ st a o/r#1 running; st '' o/r#2 queued; st b o/r#3 running; st '' o/r#4 queued; } > "$tmp/state"
+files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-' 'o/r#3|x.sh|-' 'o/r#4|x.sh|-'
+run; yes "own clone: four tickets on one file, two new workers" '^split-result: split o/r#2 to a new worker, o/r#4 to a new worker; saves ~30m '
+cap=2; run; no "own clone: the worker cap still holds" 'speedup (split|hand-over|start-lane)'
+yes "own clone: and the result says so" '^split-result: nothing split: the computer is full'
+cap=8; plain=
 
 # split-seam: the running ticket made the shared part in a file of its own.
 { st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"
@@ -198,12 +217,12 @@ files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after o/r#1' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'; r
 files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after o/r#3' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'; run; yes "after: a committed ticket no longer holds it" '^speedup hand-over o/r#2: '
 files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|u|after o/r#1' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'; run; no "after: also behind the build unit column" 'hand-over'
 { st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"
-files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::print|-|after o/r#1'; run; no "after: no own-checkout" 'speedup .*o/r#2'
+files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::print|-|after o/r#1'; run; no "after: also with another part" 'speedup .*o/r#2'
 files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-|after o/r#1'; act 'made|o/r#1|lib.sh' 'open|o/r#1|x.sh'; run; no "after: no split-seam" 'speedup .*o/r#2'
 act
 { st a o/r#1 running '' 1; st b o/r#2 queued '' 2; } > "$tmp/state"
-files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-'; run; yes "after: without it, second-clone" 'second-clone o/r#2'
-files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after o/r#1'; run; no "after: no second-clone" 'second-clone'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-'; run; yes "after: without it, start-lane" 'start-lane o/r#2'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-|after o/r#1'; run; no "after: no start-lane" 'start-lane'
 { st a o/r#1 queued; st '' o/r#2 queued; } > "$tmp/state"
 files 'o/r#1|a.sh|-|u' 'o/r#2|b.sh|-|v'; run; yes "after: without it, split-units" 'split-units o/r#1,o/r#2'
 files 'o/r#1|a.sh|-|u' 'o/r#2|b.sh|-|v|after o/r#1'; run; no "after: no split-units" 'speedup split'
@@ -222,7 +241,7 @@ files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#4|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
 act 'review|o/r#1|passed'; run; yes "fixing: without it, the queued ticket on its file moves" '^speedup hand-over o/r#4: '
 act 'review|o/r#1|fixing'; run; no "fixing: no move for it, nor for a queued ticket on its file" 'speedup .*o/r#(1|4)'
 files 'o/r#1|x.sh::parse|-' 'o/r#2|b.sh|-' 'o/r#4|x.sh::print|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
-run; yes "fixing: another part of its file can go to its own checkout" '^speedup own-checkout o/r#4: .*same file as o/r#1 '
+run; yes "fixing: another part of its file is free" '^speedup hand-over o/r#4: .*; shares x.sh with o/r#1$'
 files 'o/r#2|b.sh|-' 'o/r#4|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'; run
 ok "fixing: a ticket with no line in --tickets fails ($rc $out)" "$([ "$rc" -eq 1 ] && grep -q 'o/r#1 .*no line in the tickets file' <<<"$out"; echo $?)"
 { st a o/r#1 committed abc; st b o/r#2 running; st '' o/r#4 queued; size=big st d o/s#9 running; } > "$tmp/state"
@@ -230,8 +249,8 @@ files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#4|e.sh|-' 'o/s#9|d.sh|-'
 act 'review|o/r#1|fixing'; run; no "fixing: its worker is not idle" 'hand-over'
 { st c o/r#1 committed abc 1; st a o/r#2 running '' 1; st b o/r#4 queued '' 2; } > "$tmp/state"
 files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#4|a.sh|-'
-act 'review|o/r#1|passed'; run; yes "fixing: without it, second-clone" 'second-clone o/r#4'
-act 'review|o/r#1|fixing'; run; no "fixing: no second-clone on its file" 'second-clone'
+act 'review|o/r#1|passed'; run; yes "fixing: without it, start-lane" 'start-lane o/r#4'
+act 'review|o/r#1|fixing'; run; no "fixing: no start-lane on its file" 'start-lane'
 { st c o/r#1 committed abc; st a o/r#2 queued; st '' o/r#4 queued; } > "$tmp/state"
 act 'review|o/r#1|passed'; run; yes "fixing: without it, split-long" 'split-long o/r#2,o/r#4'
 act 'review|o/r#1|fixing'; run; no "fixing: no split-long on its file" 'speedup split'
@@ -256,7 +275,7 @@ four() { local l i; for l in 1 2 3 4; do size=small st "l$l" "o/r#${l}1" running
 four > "$tmp/state"; act
 for l in 1 2 3 4; do for i in 1 2 3; do printf 'o/r#%s%s\tf%s%s.sh\t-\n' "$l" "$i" "$l" "$i"; done; done > "$tmp/tickets"
 cap=8; run
-yes "four equal lanes: two new workers take one queued ticket of each" '^speedup split-queued o/r#12,o/r#32: queued in lane l1, l3 but sharing no file and no blocked-by link with the tickets ahead, start a new worker .*in a second clone'
+yes "four equal lanes: two new workers take one queued ticket of each" '^speedup split-queued o/r#12,o/r#32: queued in lane l1, l3 but sharing no part of a file and no blocked-by link with the tickets ahead, start a new worker .*in its own clone$'
 ok "four equal lanes: no more workers than needed ($out)" "$([ "$(grep -c '^speedup split-queued' <<<"$out")" -eq 2 ]; echo $?)"
 yes "the result: what was split and the saving" '^split-result: split o/r#12,o/r#32 to a new worker, o/r#22,o/r#42 to a new worker; saves ~10m \(~30m -> ~20m\); '
 yes "the cap is printed" '^workers 8: '
@@ -270,7 +289,7 @@ act; run --estimates 2,30,90; no "a saving under 5 minutes: no split" 'speedup s
 yes "a saving under 5 minutes: the result names the critical path" '^split-result: nothing split: the critical path cannot get at least 5 minutes shorter: o/r#11 -> o/r#12 -> o/r#13 \(~6m\)$'
 sed 's/^o\/r#\(.\).\tf[^\t]*/&/; s/\tf\(.\).\.sh/\tf\1.sh/' "$tmp/tickets" > "$tmp/t2"; mv "$tmp/t2" "$tmp/tickets"
 run; no "each lane on one file: no split" 'speedup split'
-yes "each lane on one file: the result says so" '^split-result: nothing split: no file-disjoint ticket is queued'
+yes "each lane on one file: the result says so" '^split-result: nothing split: every queued ticket is held by '
 
 # Two lanes near each other: a chain of tickets sharing files moves whole; the fewest workers are used.
 { st a o/r#1 running; st '' o/r#2 queued; st '' o/r#3 queued; st b o/r#4 running; st '' o/r#5 queued; } > "$tmp/state"
@@ -330,7 +349,7 @@ files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|o/r#2' 'o/r#4|d.sh|-' 'o/r#5|d.s
 run; no "a stuck blocker in the lane: no split-queued" 'speedup split'
 { st a o/r#1 running '' 1; st b o/r#2 stuck '' 2; st '' o/r#3 queued; } > "$tmp/state"
 files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|o/r#2'
-run; no "a stuck blocker in the lane: no second-clone" 'second-clone'
+run; no "a stuck blocker in the lane: no start-lane" 'start-lane'
 # A ticket others wait for may move: they wait for its commit wherever it is made.
 { st a o/r#1 running '' 1; st '' o/r#2 queued; st b o/r#3 queued '' 2; } > "$tmp/state"
 files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|o/r#2'
