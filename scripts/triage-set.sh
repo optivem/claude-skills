@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Which issues does a triage pass re-read? The anchor is this repo's last triage pass, whatever ran since: an
 # implement run never moves it (optivem/claude-skills#950). A full pass is due when the last full pass is over `triage.fullPassDays` (default 7) days old (optivem/claude-skills#420, #548).
-# Usage: triage-set.sh anchor -C <dir> [--tracking <owner/repo>] [--now <iso>]   print the mode and anchor
-#        triage-set.sh record -C <dir> --full|--pass [--now <iso>]               record that a pass ran
+# Usage: triage-set.sh anchor -C <dir> [--now <iso>]                             print the listing time, mode and anchor
+#        triage-set.sh record -C <dir> --full|--pass --listed <iso>              record that a pass ran
 #        triage-set.sh fresh -C <dir> --list <file> [--ref <ref>] [--only "<N>..."]  tickets nothing changed since filing
 #        triage-set.sh cost -C <dir> --in-review <file> --checked <file> [--only "<N>..."]  what many In review tickets will cost
 # The last pass is the repo variable OPTIVEM_LAST_TRIAGE (`<last pass>,<last full pass>`, ISO UTC), so every
-# computer sees it. `--tracking <repo>`: accepted and ignored (callers still pass it). `anchor` prints `mode=full|incremental`, `anchor=<what>`, `since=<iso>` (incremental only) and
-# `note=<why>`; an unreadable variable is a full pass, said in `note`, never an error. REST only.
+# computer sees it. `anchor` prints `listed=<iso>` (now: run it before listing the issues), `mode=full|incremental`, `anchor=<what>`,
+# `since=<iso>` (incremental only) and `note=<why>`; an unreadable variable is a full pass, said in `note`, never an error. REST only.
+# `record --listed` takes that `listed=` time, not the time the pass ends, so a ticket changed while the pass ran is in the
+# next triage set (optivem/claude-skills#967).
 #
 # `fresh` (optivem/claude-skills#848, local git only, no gh call; run after commit-map.sh fetched): for each issue of
 # the `priority.sh open-list` file (outside accounts skipped; `--only`: just those numbers), prints `fresh #<N> <why>`
@@ -29,11 +31,11 @@ usage() { sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; 
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 case "$cmd" in anchor|record|fresh|cost) ;; *) usage ;; esac
-dir=.; now=""; kind=""; list=""; ref=""; only=""; inreview=""; checked=""
+dir=.; now=""; kind=""; listed=""; list=""; ref=""; only=""; inreview=""; checked=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
-    --tracking) [ $# -ge 2 ] || usage; shift 2 ;;
+    --listed) [ $# -ge 2 ] || usage; listed="$2"; shift 2 ;;
     --now) [ $# -ge 2 ] || usage; now="$2"; shift 2 ;;
     --full|--pass) kind="${1#--}"; shift ;;
     --list) [ $# -ge 2 ] || usage; list="$2"; shift 2 ;;
@@ -117,9 +119,10 @@ read_var
 case "$cmd" in
 record)
   [ -n "$kind" ] || usage
-  last_pass="$now"; last_full="${var#*,}"
+  [ -n "$listed" ] && epoch "$listed" >/dev/null || { echo "optivem: triage-set.sh record needs --listed <iso>, the listed= time anchor printed before the pass listed the issues" >&2; exit 2; }
+  last_pass="$listed"; last_full="${var#*,}"
   [ "$var" != "${var#*,}" ] || last_full=""
-  [ "$kind" != full ] || last_full="$now"
+  [ "$kind" != full ] || last_full="$listed"
   [ "$varerr" -eq 0 ] || echo "optivem: OPTIVEM_LAST_TRIAGE could not be read; recording this pass over it" >&2
   val="$last_pass,$last_full"
   if [ -n "$var" ]; then m=PATCH; p="repos/$repo/actions/variables/OPTIVEM_LAST_TRIAGE"; else m=POST; p="repos/$repo/actions/variables"; fi
@@ -129,6 +132,7 @@ record)
   echo "recorded=$val"
   ;;
 anchor)
+  echo "listed=$now"
   last_pass=""; last_full=""
   if [ -n "$var" ]; then last_pass="${var%%,*}"; last_full="${var#*,}"; [ "$var" != "$last_full" ] || last_full=""; fi
   for v in "$last_pass" "$last_full"; do

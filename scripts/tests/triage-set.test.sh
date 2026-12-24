@@ -48,7 +48,7 @@ export STUB_IMPL="2026-12-08T06:00:00Z"
 anchor; ok "older implement run: the triage pass stays the anchor" "$(has 'anchor=last triage pass'; echo $?)"
 export STUB_IMPL="2026-12-08T10:30:00Z"
 anchor; ok "newer implement run: the last triage pass stays the anchor (optivem/claude-skills#950) ($out)" "$(has 'anchor=last triage pass' && has since=2026-12-08T09:00:00Z; echo $?)"
-anchor --tracking o/h; ok "--tracking is still accepted ($rc)" "$([ "$rc" -eq 0 ] && has 'anchor=last triage pass'; echo $?)"
+anchor --tracking o/h; ok "--tracking is gone (optivem/claude-skills#967) ($rc)" "$([ "$rc" -eq 2 ]; echo $?)"
 
 # triage.fullPassDays (optivem/claude-skills#548): the setting moves the weekly full pass
 mkdir -p "$tmp/clone/.claude"
@@ -63,11 +63,25 @@ anchor; ok "a bad fullPassDays is an error naming the setting (rc $rc)" "$([ "$r
 rm "$tmp/clone/.claude/optivem.json"
 
 : > "$tmp/writes"; export STUB_VAR=""
-out="$(bash "$scripts/triage-set.sh" record -C "$tmp/clone" --full --now 2026-12-08T12:00:00Z 2>&1)"
+out="$(bash "$scripts/triage-set.sh" record -C "$tmp/clone" --full --listed 2026-12-08T12:00:00Z 2>&1)"
 ok "record --full, none yet: POST with both times ($out)" "$(grep -q -- '-X POST' "$tmp/writes" && has recorded=2026-12-08T12:00:00Z,2026-12-08T12:00:00Z; echo $?)"
 : > "$tmp/writes"; export STUB_VAR="2026-12-08T09:00:00Z,2026-12-03T09:00:00Z"
-out="$(bash "$scripts/triage-set.sh" record -C "$tmp/clone" --pass --now 2026-12-08T12:00:00Z 2>&1)"
+out="$(bash "$scripts/triage-set.sh" record -C "$tmp/clone" --pass --listed 2026-12-08T12:00:00Z 2>&1)"
 ok "record --pass: PATCH, the full time kept ($out)" "$(grep -q -- '-X PATCH' "$tmp/writes" && has recorded=2026-12-08T12:00:00Z,2026-12-03T09:00:00Z; echo $?)"
+
+# The pass time is when the issues were listed, not when the pass ended (optivem/claude-skills#967): a ticket changed
+# while the pass ran (10:30, between the listing at 10:00 and the record at 12:00) is in the next triage set.
+export STUB_VAR="2026-12-08T09:00:00Z,2026-12-03T09:00:00Z"
+listed="$(bash "$scripts/triage-set.sh" anchor -C "$tmp/clone" --now 2026-12-08T10:00:00Z | sed -n 's/^listed=//p')"
+ok "anchor prints the listing time ($listed)" "$([ "$listed" = 2026-12-08T10:00:00Z ]; echo $?)"
+: > "$tmp/writes"
+out="$(bash "$scripts/triage-set.sh" record -C "$tmp/clone" --pass --listed 2026-12-08T10:00:00Z --now 2026-12-08T12:00:00Z 2>&1)"
+ok "record --pass stores the listing time ($out)" "$(has recorded=2026-12-08T10:00:00Z,2026-12-03T09:00:00Z; echo $?)"
+export STUB_VAR="${out#recorded=}"
+anchor; since="$(sed -n 's/^since=//p' <<<"$out")"
+ok "a ticket changed during the pass is after the next since ($since)" "$([ -n "$since" ] && [[ 2026-12-08T10:30:00Z > "$since" ]]; echo $?)"
+out="$(bash "$scripts/triage-set.sh" record -C "$tmp/clone" --pass 2>&1)"; rc=$?
+ok "record without --listed is refused ($rc: $out)" "$([ "$rc" -eq 2 ] && grep -q -- '--listed' <<<"$out"; echo $?)"
 
 # fresh (optivem/claude-skills#848): a ticket no commit since its filing touches (its named files, or any commit when it
 # names none) is printed; one a later commit touched is not. Local git only: the gh stub fails on any call.

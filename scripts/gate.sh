@@ -72,9 +72,7 @@ none() { echo "no work: $*"; exit 1; }
 
 case "$loop" in
   triage)
-    tracking="$(bash "$here/config.sh" --get homeRepo "$dir" | tr -d '\r')" || fail "could not read the homeRepo setting"
-    args=(anchor -C "$dir"); [ -z "$tracking" ] || args+=(--tracking "$tracking")
-    anchor="$(bash "$triage_set_sh" "${args[@]}" | tr -d '\r')" || fail "could not read the last triage pass (triage-set.sh failed)"
+    anchor="$(bash "$triage_set_sh" anchor -C "$dir" | tr -d '\r')" || fail "could not read the last triage pass (triage-set.sh failed)"
     grep -qx 'mode=full' <<<"$anchor" && work "a full triage pass is due"
     since="$(sed -n 's/^since=//p' <<<"$anchor")"
     [ -n "$since" ] || fail "triage-set.sh gave no anchor time"
