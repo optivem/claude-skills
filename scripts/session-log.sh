@@ -17,8 +17,9 @@
 # A fail that record-error.sh counts as a plugin error also has `script` and `error` (the script's own error line,
 # cleaned); a heavy line has `skill`, the plugin skill running then (the last /optivem:<skill> prompt or Skill call;
 # another slash command clears it), when there is one (optivem/claude-skills#913).
-# A serious error is shown to the user during the session (optivem/claude-skills#641): a fail whose output has the
-# script's own error line ("optivem: ..." or "<script>.sh: ..."), not a usage error (exit 2) or a GitHub 404/422, prints
+# A serious error is shown to the user during the session (optivem/claude-skills#641): a fail that record-error.sh counts
+# as a plugin error (the same rule, optivem/claude-skills#933: not a usage error, a GitHub 404/422/5xx, a test summary or
+# a refused claim of a taken ticket) prints
 # {"systemMessage": "optivem: plugin script <script>.sh failed: <its error line>"} (paths cleaned). Nothing else prints.
 #
 # Usage: session-log.sh < hook-input.json      (registered in hooks/hooks.json)
@@ -101,19 +102,12 @@ emit() { # <kind> [<tokens> [<more fields as a JSON object>]]
     + (if $n == "" then {} else {tokens: ($n | tonumber)} end) + $more' <<<"$input" >>"$log" 2>/dev/null
 }
 
-warn() { # <error output>: show a serious plugin script failure to the user now (optivem/claude-skills#641)
-  local names own line
-  names="$(cd "$here" && ls -1 *.sh 2>/dev/null | sed 's/\.sh$//' | paste -sd'|' -)"
-  own="^[[:space:]]*(optivem|${names:-optivem})(\.sh)?: "
-  line="$(printf '%s\n' "$1" | tr -d '\r' | grep -E "$own" | tail -n 1)"
-  [ -n "$line" ] || return 0
-  printf '%s\n' "$1" | grep -Eiq 'exit code:? *2[[:space:]]*$' && return 0
-  printf '%s\n' "$1" | grep -Eq '\((HTTP )?(404|422)\)' && return 0
-  jq -nc --arg l "$line" --argjson ctx "$(ctx)" "$cleandefs"'
-    ($l | sub("^\\s+"; "")) as $l
+warn() { # <record-error.sh --entry fields>: show a serious plugin script failure to the user now (optivem/claude-skills#641)
+  # Nothing to show when record-error.sh counts no plugin error: one rule for both (optivem/claude-skills#933).
+  jq -c '(.error // "" | sub("^\\s+"; "")) as $l | select($l != "")
     | ($l | capture("^(?<s>[A-Za-z0-9_-]+)\\.sh: ").s // null) as $s
-    | {systemMessage: ("optivem: plugin script " + (if $s then $s + ".sh " else "" end) + "failed: "
-        + ($l | .[0:300] | clean))}' 2>/dev/null
+    | {systemMessage: ("optivem: plugin script " + (if $s then $s + ".sh " else "" end) + "failed: " + ($l | .[0:300]))}' \
+    <<<"$1" 2>/dev/null
 }
 
 [ -z "${refused_mode:-}" ] || { emit refused; exit 0; }
@@ -139,7 +133,7 @@ case "$event" in
         # The script and its own error line, decided and cleaned as the error log does.
         more="$(bash "$here/record-error.sh" --entry <<<"$input" 2>/dev/null \
           | jq -c '{script, error} | with_entries(select((.value // "") != ""))' 2>/dev/null)"
-        emit fail "" "$more"; warn "$err"
+        emit fail "" "$more"; warn "$more"
       fi
     fi ;;
   PostToolUse)

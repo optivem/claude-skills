@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for the live warning of scripts/session-log.sh (optivem/claude-skills#641): a failed plugin script whose output
 # has its own error line prints a systemMessage for the user, with home paths cleaned; a usage error (exit 2), a GitHub
-# 404/422, a failure without the script's own error line, a non-plugin failure and other events print nothing.
+# 404/422/5xx, a test summary, a refused claim of a taken ticket (optivem/claude-skills#933), a failure without the script's own error line, a non-plugin failure and other events print nothing.
 # Run: bash scripts/tests/session-log-warn.test.sh
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,6 +26,14 @@ out="$(fails s3 "$pc" "$(printf 'status.sh: unknown argument: --x\nExit code 2')
 check "usage error (exit 2): nothing shown" '[ -z "$out" ]'
 out="$(fails s4 "$pc" "$(printf 'Exit code 1\nstatus.sh: issue not found (HTTP 404)')")"
 check "GitHub 404: nothing shown" '[ -z "$out" ]'
+out="$(fails s8 "$pc" "$(printf 'Exit code 1\nstatus.test: 3 passed, 1 failed')")"
+check "a test summary: nothing shown" '[ -z "$out" ]'
+out="$(fails s9 'bash "$S/issue.sh" claim a/b#1 --run a/b#2' "$(printf 'Exit code 4\noptivem: a/b#1 is taken: run a/b#3 holds it; skip it')")"
+check "a taken claim: nothing shown" '[ -z "$out" ]'
+out="$(fails s10 "$pc" "$(printf 'Exit code 1\nstatus.sh: gh failed (HTTP 502)')")"
+check "GitHub 5xx: nothing shown" '[ -z "$out" ]'
+out="$(fails s11 "$pc" "$(printf 'Exit code 1\nstatus.sh: broken\nstatus.test: 3 passed, 1 failed')")"
+check "a real error beside a summary line still warns" '[ "$(jq -r .systemMessage <<<"$out")" = "optivem: plugin script status.sh failed: status.sh: broken" ]'
 out="$(fails s5 "$pc; diff a b" "$(printf 'Exit code 1\n< a\n> b')")"
 check "no error line of the script: nothing shown" '[ -z "$out" ]'
 out="$(fails s6 "npm test" "$(printf 'Exit code 1\noptivem: not ours')")"
