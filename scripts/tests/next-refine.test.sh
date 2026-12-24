@@ -144,7 +144,7 @@ o/r#1${tab}P2${tab}one"
 printf 'o/x#50\tTodo\t\n' > "$STUB_DIR/blockers-5"; run; want "a Ready blocker in another repo blocks outside the scope" "o/r#4${tab}P0${tab}four
 o/r#6${tab}P1${tab}six
 o/r#1${tab}P2${tab}one"
-OPTIVEM_REFINE_SCOPE="o/x" run; want "a Ready blocker in another repo chains when both repos are in scope" "o/r#4${tab}P0${tab}four
+run --run-repos o/r,o/x; want "a Ready blocker in another repo of the run chains (--run-repos, optivem/claude-skills#927)" "o/r#4${tab}P0${tab}four
 o/r#6${tab}P1${tab}six
 o/r#1${tab}P2${tab}one
 o/r#5${tab}P2${tab}five"

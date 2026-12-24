@@ -80,6 +80,7 @@ export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
 git init -q "$tmp/ws/one" && git -C "$tmp/ws/one" remote add origin https://github.com/o/one.git
 out="$(bash "$scripts/each-repo.sh" -C "$tmp/ws/one" -- echo {repo} | tr -d '\r')"
 eq "the scope's repos, named owner/repo" "$(printf 'o/one\to/one')" "$out"
+eq "{repos}: every repo of the run, comma-separated" "$(printf 'x a,b,c\nx a,b,c\nx a,b,c')" "$(er --no-prefix -- echo x {repos} | tr -d '\r')"
 
 echo "each-repo: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

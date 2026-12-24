@@ -7,7 +7,7 @@
 #   The repos: every --dir given (named by the folder), else the repos `scope.sh -C <clone dir> <scope flags>` lists
 #   (`--workspace`, `--scope`, `--repo <name>`...; nothing: the current repo), in that order.
 #   In the command and its args, {dir} is replaced by the repo's clone dir and {repo} by its owner/repo (the folder
-#   name with --dir), e.g. each-repo.sh --workspace -- bash scripts/gh-optivem.sh tickets -C {dir} list ready
+#   name with --dir), {repos} by every repo of the run, comma-separated, e.g. each-repo.sh --workspace -- bash scripts/gh-optivem.sh tickets -C {dir} list ready
 #   --jobs N     at most N repos at once (default and cap 7: one batch of 7 stays inside the gh rate limit)
 #   --timeout S  stop a repo's command after S seconds (optivem/claude-skills#862): its stderr line is
 #                `each-repo: <repo> timed out after S s` and it counts as failed; the others still run
@@ -57,11 +57,12 @@ else
   [ ${#names[@]} -gt 0 ] || { echo "each-repo: the scope has no repos" >&2; exit 3; }
 fi
 
+all_repos="$(IFS=,; echo "${names[*]}")"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 run_one() { # <index>
   local i="$1" a cmd=()
   shift
-  for a in "$@"; do a="${a//\{dir\}/${paths[$i]}}"; a="${a//\{repo\}/${names[$i]}}"; cmd+=("$a"); done
+  for a in "$@"; do a="${a//\{repos\}/$all_repos}"; a="${a//\{dir\}/${paths[$i]}}"; a="${a//\{repo\}/${names[$i]}}"; cmd+=("$a"); done
   if $indir; then cd "${paths[$i]}" || { echo "each-repo: no such folder: ${paths[$i]}" > "$tmp/$i.err"; echo 1 > "$tmp/$i.rc"; return; }; fi
   ${tmo[@]+"${tmo[@]}"} "${cmd[@]}" > "$tmp/$i.out" 2> "$tmp/$i.err" < /dev/null
   echo $? > "$tmp/$i.rc"

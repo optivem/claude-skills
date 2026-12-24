@@ -9,9 +9,9 @@
 # (optivem/claude-skills#906), one call at a time per candidate; with each-repo.sh's cap of 7 repos that is at most 28
 # requests at once, under GitHub's limit of 100 concurrent requests. The cut comes after the drop. Whether an open blocker
 # blocks is the shared blocker-kind rule (blocker-kind.sh, optivem/claude-skills#812): a queue wait (Ready or In progress,
-# a chain, optivem/claude-skills#736) and a live check never block; a repo outside the run (this clone's repo plus the
-# comma-separated env OPTIVEM_REFINE_SCOPE) is the rule's `outside`.
-# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped] [--to-target] [--skip-unchanged] [--started]
+# a chain, optivem/claude-skills#736) and a live check never block; a repo outside the run (this clone's repo plus
+# --run-repos) is the rule's `outside`.
+# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped] [--to-target] [--skip-unchanged] [--started] [--run-repos <list>]
 #   -C <dir>    the clone (default: the current directory)
 #   --top <N>   at most N tickets (overrides refineLimit)
 #   --with-skipped  also print the dropped tickets, after the others, with a 4th column: "skipped: <reason>"
@@ -21,6 +21,7 @@
 #               the repo isn't attached (gh optivem tickets exit 5) the ready queue can't be counted: the cut is readyTarget.
 #   --started   (optivem/claude-skills#808) only the started work: the candidates that `started.sh --refs --kind refine`
 #               lists (the started epics' open sub-issues to refine, in-flight epic first); the rest are dropped before any read
+#   --run-repos <owner/repo,...>  the other repos of the run (optivem/claude-skills#927): a queue wait there does not block
 #   --skip-unchanged  (optivem/claude-skills#547) set aside the candidates whose title, body and comment count are the
 #               same as when refine last stored them (`fingerprints.sh unchanged --skill refine`; labels, assignees and
 #               status don't count; one `priority.sh open-list --body` read, no call per ticket). One that waits for
@@ -44,7 +45,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
-usage() { sed -n '14,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '14,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"          # stubs in scripts/tests/next-refine.test.sh
@@ -52,7 +53,7 @@ priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 fingerprints_sh="${OPTIVEM_FINGERPRINTS_SH:-$here/fingerprints.sh}"
 started_sh="${OPTIVEM_STARTED_SH:-$here/started.sh}"
 
-dir=. top="" skipped=false totarget=false skipunch=false started=false
+dir=. top="" skipped=false totarget=false skipunch=false started=false run_repos=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage ;;
@@ -62,6 +63,7 @@ while [ $# -gt 0 ]; do
     --to-target) totarget=true; shift ;;
     --skip-unchanged) skipunch=true; shift ;;
     --started) started=true; shift ;;
+    --run-repos) [ -n "${2:-}" ] || usage; run_repos="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -209,7 +211,7 @@ read_candidate() {
   if [ "${nb:-0}" -gt 0 ] 2>/dev/null; then
     bl="$(ghs api --paginate "repos/$r/issues/$n/dependencies/blocked_by" \
       --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\(.status.name // "")\t\([.labels[]?.name] | join(","))"' | tr -d '\r' \
-      | jq -Rsc --arg r "$r" --arg sc "${OPTIVEM_REFINE_SCOPE:-}" "$bk_defs"'
+      | jq -Rsc --arg r "$r" --arg sc "$run_repos" "$bk_defs"'
           ($sc | split(",") | map(select(. != "")) + [$r]) as $scope
           | split("\n") | map(select(. != "") | split("\t") | {ref: .[0], status: (.[1] // ""), labels: ((.[2] // "") | split(",") | map(select(. != ""))),
               outside: ((.[0] | sub("#.*"; "")) as $br | $scope | index($br) == null)})
@@ -248,7 +250,7 @@ facts="$(jq -c "select([$waits] | length == 0)" <<<"$facts" | tr -d '\r')" || di
 [ -z "$back" ] || unch+="${unch:+$'\n'}$back"
 
 # Drop split parents and blocked tickets, transitively, then cut. A blocker the shared rule says does not block (a
-# queue wait in a repo of the run: this clone's, plus OPTIVEM_REFINE_SCOPE, comma-separated; or a live check) is left
+# queue wait in a repo of the run: this clone's, plus --run-repos; or a live check) is left
 # out (optivem/claude-skills#736, #812).
 jq -r -s --arg top "$top" --argjson sk "$skipped" '
   . as $c | ($c | map(.ref)) as $all
