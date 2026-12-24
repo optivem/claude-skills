@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compare a stage's measured tokens with its budget (optivem/claude-skills#403), for the hand-back.
-# Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>] [--bare <N>]
+# Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>] [--bare <N>] [--in-session-repos <N>]
 #        token-budget.sh --run-tokens <run log>   the run's measured tokens so far (optivem/claude-skills#566)
 #        token-budget.sh --split <run log> [--tickets <N>]   an implement run's tokens per kind, checked (#924)
 #   <tokens>: the measured tokens (an `Agent` result's count, a cycle log; `45k` and `45000` both work);
@@ -8,6 +8,9 @@
 #   `--subagents <N>`: it ran in N subagents, each start-up budgeted (optivem/claude-skills#610; --subagent is N=1).
 #   `--bare <N>` (refine only, optivem/claude-skills#891): N of the <units> are bare reports (no text, only an image),
 #   budgeted at the `tokenBudgets.bare` allowance (default 4k) instead of the refine one.
+#   `--in-session-repos <N>` (triage only, not with --subagent, optivem/claude-skills#948): the pass ran in the calling
+#   session over N repos; with N above 1 the budget adds `tokenBudgets.triagePass` (default 18k), the reads of every
+#   repo in scope that hardly depend on the number of tickets.
 # Budget = units x per-ticket tokens (+ N x the start-up tokens), from the `tokenBudgets` setting
 #   (optivem/claude-skills#548; defaults: triage 1k per ticket in the triage set, refine 2k per ticket, implement
 #   100k per ticket (an initial estimate, to calibrate once cycle spend is recorded, optivem/claude-skills#412),
@@ -32,7 +35,7 @@
 # Without --split or --run-tokens, prints one plain-terms line ending in `within budget`, `over budget` (up to 2x) or `OVER 2x: file a plugin gap`.
 # Exit codes: 0 within 2x, 1 over 2x (the caller proposes or files a plugin-gap ticket), 2 bad arguments.
 set -euo pipefail
-usage() { sed -n '3,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 # The rows of a run log, CR and blank lines dropped, in the format run-log.sh writes: <epoch> TAB start|end TAB <ticket>
 # TAB <step> TAB <result> TAB <tokens or empty>[ TAB <agent id>]. An unreadable log or any other row: exit 2, never skipped.
 rows() {
@@ -123,17 +126,19 @@ if [ "${1:-}" = --split ]; then
 fi
 [ $# -ge 3 ] || usage
 stage="$1"; tok="$2"; units="$3"; shift 3
-sub=0 bare=0
+sub=0 bare=0 repos=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --subagent) sub=1; shift ;;
     --subagents) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; sub="$2"; shift 2 ;;
     --bare) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; bare="$2"; shift 2 ;;
+    --in-session-repos) [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage; repos="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
 case "$stage" in triage|refine|implement) ;; *) usage ;; esac
 [ "$bare" -eq 0 ] || [ "$stage" = refine ] || usage
+[ "$repos" -eq 0 ] || { [ "$stage" = triage ] && [ "$sub" -eq 0 ]; } || usage
 budget_of() { setting "tokenBudgets.$1"; }  # the tokenBudgets setting (defaults 1000, 2000, 100000, 30000)
 per="$(budget_of "$stage")"; startup="$(budget_of subagent)"
 [ "$per" -ge 1 ] || { echo "optivem: the tokenBudgets.$stage setting must be 1 or more" >&2; exit 2; }
@@ -141,7 +146,8 @@ case "$tok" in *[kK]) tok="${tok%[kK]}"; [[ "$tok" =~ ^[0-9]+$ ]] || usage; tok=
 [[ "$tok" =~ ^[0-9]+$ ]] && [[ "$units" =~ ^[0-9]+$ ]] && [ "$units" -ge 1 ] || usage
 [ "$bare" -le "$units" ] || usage
 bper=0; [ "$bare" -eq 0 ] || bper="$(budget_of bare)"
-budget=$(((units - bare) * per + bare * bper + sub * startup))
+fixed=0; [ "$repos" -le 1 ] || fixed="$(budget_of triagePass)"
+budget=$(((units - bare) * per + bare * bper + sub * startup + fixed))
 r=$((tok * 10 / budget))
 x="$((r / 10)).$((r % 10))x"
 if [ "$tok" -gt $((budget * 2)) ]; then v='OVER 2x: file a plugin gap'; rc=1

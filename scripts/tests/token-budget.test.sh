@@ -51,6 +51,19 @@ run refine 10k 5 --bare 6; ok "more bare than tickets: exit 2" "$([ $rc -eq 2 ];
 run triage 10k 5 --bare 1; ok "--bare is refine only: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run refine 10k 5 --bare; ok "--bare without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 
+# --in-session-repos <N> (optivem/claude-skills#948): an in-session triage over several repos adds the fixed 18k.
+run triage 34k 13 --in-session-repos 8; ok "34k for 13 in session over 8 repos (budget 31k): within 2x ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~31k"*"over budget" ]]; echo $?)"
+run triage 29k 9 --in-session-repos 8; ok "29k for 9 in session over 8 repos (budget 27k): within 2x ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~27k"*"over budget" ]]; echo $?)"
+run triage 63k 13 --in-session-repos 8; ok "a real overrun is still over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
+run triage 34k 13 --in-session-repos 1; ok "one repo: no fixed part ($out)" "$([ $rc -eq 1 ] && [[ "$out" == *"budget of ~13k"* ]]; echo $?)"
+run triage 68k 5 --subagent; ok "a subagent pass is judged as before: budget 35k ($out)" "$([[ "$out" == *"budget of ~35k"* ]]; echo $?)"
+run triage 9k 9 --in-session-repos 8 --subagent; ok "--in-session-repos with --subagent: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run refine 9k 9 --in-session-repos 8; ok "--in-session-repos is triage only: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run triage 9k 9 --in-session-repos; ok "--in-session-repos without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+echo '{"tokenBudgets":{"triagePass":0}}' > "$tmp/repo/.claude/optivem.json"
+run triage 34k 13 --in-session-repos 8; ok "triagePass 0: 34k for 13 is over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
+rm "$tmp/repo/.claude/optivem.json"
+
 # tokenBudgets setting (optivem/claude-skills#548): a changed budget changes the verdict
 echo '{"tokenBudgets":{"triage":4000,"subagent":10000}}' > "$tmp/repo/.claude/optivem.json"
 run triage 8k 5;           ok "triage budget 4000: 8k for 5 is within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"within budget" ]]; echo $?)"

@@ -393,6 +393,11 @@
           "minimum": 1,
           "description": "Per ticket in the triage set"
         },
+        "triagePass": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Fixed part added once to a triage pass that classifies in the calling session over several repos"
+        },
         "bare": {
           "type": "integer",
           "minimum": 1,
