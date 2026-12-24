@@ -95,8 +95,8 @@
 #    ticket no longer waits on: "no longer waits on / wait on / blocked by / depends on", "not blocked by", "doesn't
 #    wait on", "does not wait on" followed in the same clause by the blocker (`#M` for the ticket's own repo, or
 #    owner/repo#M, or its URL): remove the link with `gh-optivem.sh tickets unlink`, commenting that line),
-#    "unclear_blockers":[{"blocker","line"}] (a Decisions line that names an open blocker without saying so: ask, never
-#    remove); both [] for an outside account's ticket
+#    "unclear_blockers":[{"blocker","line"}] (a Decisions line that names an open blocker without saying so, nor that the
+#    ticket still waits on it, is blocked by it or is parked until it (optivem/claude-skills#952): ask, never remove); both [] for an outside account's ticket
 #    "unlinked_spike":null|"<line>" (optivem/claude-skills#919: a `## Decisions` line says a spike comes first and no
 #    blocked-by link, open or closed, is to a `spike` ticket: file it and link it, never work the ticket as it is; null
 #    for a spike ticket itself and an outside account's ticket)
@@ -446,12 +446,16 @@ one() {
         | "(\\b" + ($br | esc) + "#" + $bn + "|github\\.com/" + ($br | esc) + "/issues/" + $bn
           + (if $br == $own then "|(?<![A-Za-z0-9_./-])#" + $bn else "" end) + ")(?![0-9])";
       def dropped: "(no longer (waits?|waiting|blocked|depends?|depending)|not blocked|(doesn.t|does not|don.t|do not) wait|not waiting)[[:space:]]+(on|for|by)\\b((?!;|\\. | but | still ).){0,80}?";
-    # A line that says the blocker holds this ticket up confirms the wait (optivem/claude-skills#780): not unclear.
-    def confirms: test("\\b(blocks? this|still blocked by|waits? (on|for)|waiting (on|for)|still waits?)\\b"; "i")
-      and (test("(\\bnot\\b|n.t\\b|no longer)[[:space:]]+(block|wait|still)"; "i") | not);
+    # A line that says the blocker holds this ticket up confirms the wait (optivem/claude-skills#780, #952): not unclear.
+    # "blocked by", "waits until" and "parked until" count only when the blocker follows in the same clause; a negated
+    # line never confirms, and a question is judged by the answer after its "?".
+    def confirms($re): sub("^.*[?]([[:space:]]+|$)"; "")
+      | (test("\\b(blocks? this|still blocked by|waits? (on|for)|waiting (on|for)|still waits?)\\b"; "i")
+         or test("\\b(blocked (by|on)|(waits?|waiting|on hold) until|park(ed)?( this( ticket)?| it)? (until|till))\\b((?!;|[.] | but ).){0,160}?" + $re; "i"))
+        and (test("(\\bnot\\b|n[\u0027\u2019]t\\b|no longer|\\bnever\\b|no need to)([[:space:]]+[a-z]+)?[[:space:]]+(block|wait|still|park|on hold)"; "i") | not);
     ([$blockers[] as $b | refre($b) as $re
         | ([$dl[] | select(test(dropped + $re; "i"))] | .[0]) as $s
-        | ([$dl[] | select(test($re; "i")) | select(confirms | not)] | .[0]) as $m
+        | ([$dl[] | select(test($re; "i")) | select(confirms($re) | not)] | .[0]) as $m
         | if $s != null then {k: "stale", blocker: $b, line: ($s | .[0:300])}
           elif $m != null then {k: "unclear", blocker: $b, line: ($m | .[0:300])} else empty end]) as $bl
     # A decision that sends a spike first (optivem/claude-skills#919): read from the answer, after the `?` of the question;

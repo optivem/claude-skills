@@ -138,6 +138,8 @@ Not before: 2.1.0
   repos/o/r/issues/18) issue 18 $'## Done when\n- ok\n\n## Decisions\n- No longer waits on #254 (the user, 2026-12-09)\n- Not blocked by `o/other#7`; still blocked by #300\n- See o/r#3010 for the history\n- (draft) no longer waits on #301\n' open "" '[]' '[]' ;;
   repos/o/r/issues/40) issue 40 $'## Done when\n- ok\n\n## Decisions\n- #14 blocks this (the user, 2026-12-09)\n- This waits on #15\n- Still blocked by #16\n- See #17 too\n' open "" '[]' '[]' ;;
   repos/o/r/issues/40/dependencies/blocked_by) echo '[14,15,16,17]' | jq -c '[.[] | {state:"open",number:.,repository_url:"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/97) issue 97 $'## Done when\n- ok\n\n## Decisions\n- This ticket is blocked by #14 (the user, 2026-12-09)\n- Wait: park until the shared parser rewrite (#15) is picked up\n- Parked until #16 ships\n- It waits until #17 is done\n- See #20 for the history\n- No longer waits on #21\n- No longer blocked by #22\n- This ticket is not blocked by #23\n- It isn\'t blocked by #24\n- Is it blocked by #25? No\n- Not actually parked until #26\n- Blocked by #14; see #27\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/97/dependencies/blocked_by) echo '[14,15,16,17,20,21,22,23,24,25,26,27]' | jq -c '[.[] | {state:"open",number:.,repository_url:"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
   repos/o/r/issues/7[5-9]) n="${path##*/}"; l='[]'
     case "$n" in
       75|76) d='- which store?: file a spike first (2026-12-22)' ;;
@@ -254,6 +256,10 @@ ok "#18 unclear_blockers: #300 named without saying so; #301 only in a draft lin
 ok "#1 no Decisions: both empty" "$([ "$(field 2 '[(.stale_blockers|length),(.unclear_blockers|length)]|join("|")')" = '0|0' ]; echo $?)"
 run 40
 ok "#40 a 'blocks this' / 'waits on' / 'still blocked by' line confirms the wait: only #17 is unclear (got $(field 1 -c .unclear_blockers))" "$([ "$(field 1 '[.unclear_blockers[].blocker]|join(",")')" = 'o/r#17' ]; echo $?)"
+# A line that says the ticket is blocked by, waits on or is parked until the blocker confirms the wait (optivem/claude-skills#952).
+run 97
+ok "#97 'no longer waits on / blocked by' and 'not blocked by' stay stale (got $(field 1 -c .stale_blockers))" "$([ "$(field 1 '[.stale_blockers[].blocker]|join(",")')" = 'o/r#21,o/r#22,o/r#23' ]; echo $?)"
+ok "#97 confirmed waits are not unclear; a bare mention, a negation or a question still is (got $(field 1 -c '[.unclear_blockers[].blocker]'))" "$([ "$(field 1 '[.unclear_blockers[].blocker]|join(",")')" = 'o/r#20,o/r#24,o/r#25,o/r#26,o/r#27' ]; echo $?)"
 # A spike a decision names but nothing links (optivem/claude-skills#919).
 run 75 76 77 78 79
 ok "#75 'file a spike first' with no link is flagged (got $(field 1 .unlinked_spike))" "$([ "$(field 1 '.unlinked_spike')" = 'which store?: file a spike first (2026-12-22)' ]; echo $?)"
