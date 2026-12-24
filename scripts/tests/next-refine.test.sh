@@ -220,6 +220,35 @@ big="$(head -c 40000 /dev/zero | tr '\0' 'x')"
 echo "{\"number\":2,\"questions\":[{\"s\":\"later\",\"t\":\"$big\"}]}" > "$STUB_DIR/unchanged.jsonl"
 run --skip-unchanged; rc_is 0 "--skip-unchanged with over 32k characters of stored questions"
 [ "$(grep -c "o/r#2${tab}P0${tab}two${tab}unchanged${tab}" <<<"$out")" -eq 1 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: busy repo: #2 is still set aside as unchanged"; }
+# An unchanged ticket that waits for nobody is a candidate again (optivem/claude-skills#962): a Done when, no open or
+# stored question, no draft design, no Not before line, no open blocker (also not a queue wait) and no open sub-issue.
+cp "$STUB_DIR/open-list.jsonl" "$STUB_DIR/open-list.keep"
+for n in 1 2 4 5 6; do echo "{\"number\":$n,\"body\":\"## Done when\n\n- a test passes\"}"; done > "$STUB_DIR/open-list.jsonl"
+for n in 1 2 4 5 6; do echo "{\"number\":$n,\"questions\":[]}"; done > "$STUB_DIR/unchanged.jsonl"
+run --skip-unchanged; rc_is 0 "complete unchanged tickets"; want "complete and waiting for nobody: candidates again" "$all"
+run --skip-unchanged --top 2; want "they count for the cut" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two"
+cat > "$STUB_DIR/open-list.jsonl" <<'J'
+{"number":1,"body":"## Done when\n\n- x\n\nNot before: o/x 2.0.0"}
+{"number":2,"body":"## Why\n\nno criteria"}
+{"number":4,"body":"**Done when:** the script exits 0"}
+{"number":5,"body":"## Done when\n\n- x"}
+{"number":6,"body":"## Done when\n\n- x"}
+J
+echo '{"number":1,"questions":[]}
+{"number":2,"questions":[]}
+{"number":4,"questions":[]}
+{"number":5,"questions":[]}
+{"number":6,"questions":[{"s":"deferred","t":"Which scope?"}]}' > "$STUB_DIR/unchanged.jsonl"
+q6='[{"s":"deferred","t":"Which scope?"}]'
+echo "0 1" > "$STUB_DIR/issue-5"; printf 'o/r#80\tReady\t\n' > "$STUB_DIR/blockers-5"
+run --skip-unchanged; rc_is 0 "waiting unchanged tickets"
+want "no Done when, Not before, a stored question or an open blocker: still unchanged" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two${tab}unchanged${tab}[]\no/r#6${tab}P1${tab}six${tab}unchanged${tab}${q6}\no/r#1${tab}P2${tab}one${tab}unchanged${tab}[]\no/r#5${tab}P2${tab}five${tab}unchanged${tab}[]"
+echo "2 0" > "$STUB_DIR/issue-5"; rm "$STUB_DIR/blockers-5"; echo '{"number":5,"questions":[]}' > "$STUB_DIR/unchanged.jsonl"
+run --skip-unchanged; want "a split parent stays unchanged" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two\no/r#6${tab}P1${tab}six\no/r#1${tab}P2${tab}one\no/r#5${tab}P2${tab}five${tab}unchanged${tab}[]"
+rm "$STUB_DIR/issue-5"
+echo '{"number":5,"body":"## Design\n\nDesign status: draft (2026-01-01)\n\n## Done when\n\n- x"}' > "$STUB_DIR/open-list.jsonl"
+run --skip-unchanged; want "a draft design waits for its approval" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two\no/r#6${tab}P1${tab}six\no/r#1${tab}P2${tab}one\no/r#5${tab}P2${tab}five${tab}unchanged${tab}[]"
+mv "$STUB_DIR/open-list.keep" "$STUB_DIR/open-list.jsonl"
 rm "$STUB_DIR/unchanged.jsonl"
 
 # stuck (optivem/claude-skills#624): implement couldn't work it, so refine takes it (not workable for implement); a stuck

@@ -23,7 +23,9 @@
 #               lists (the started epics' open sub-issues to refine, in-flight epic first); the rest are dropped before any read
 #   --skip-unchanged  (optivem/claude-skills#547) set aside the candidates whose title, body and comment count are the
 #               same as when refine last stored them (`fingerprints.sh unchanged --skill refine`; labels, assignees and
-#               status don't count; one `priority.sh open-list --body` read, no call per ticket). They skip the
+#               status don't count; one `priority.sh open-list --body` read, no call per ticket). One that waits for
+#               nobody (a Done when, no stored or open question, no draft design, no `Not before:` line, no open blocker
+#               or sub-issue) stays a candidate (optivem/claude-skills#962). The others skip the
 #               per-candidate reads and the cut, and are printed last with a 4th column `unchanged` and a 5th, the
 #               questions stored for them (a JSON array of {"s": "later|deferred|open", "t": text}). A list or
 #               fingerprint read that fails sets nothing aside (stderr says so).
@@ -42,7 +44,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
-usage() { sed -n '14,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '14,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"          # stubs in scripts/tests/next-refine.test.sh
@@ -122,11 +124,8 @@ lst="$(mktemp)"; trap 'rm -f "$lst"' EXIT
 haslist=false
 bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null 2>&1 && haslist=true
 
-# Tickets whose questions wait for the sitting's topics (optivem/claude-skills#565): refine --unattended wrote unticked
-# `## Open questions` items that no `## Decisions` line answers; every pass would re-read them, so they are dropped here.
-# The rule is prework.sh's open_questions. A list that can't be read drops nothing.
-if $haslist; then
-  waiting="$(jq -r -s '
+# How a ticket body is read: its lines, a section under a heading, and the bullet forms.
+body_defs='
     def lines: (.body // "") | gsub("\r"; "") | split("\n");
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     def section($l; t): ([$l | to_entries[] | select(.value | heading(t)) | .key] | .[0]) as $i
@@ -135,7 +134,13 @@ if $haslist; then
           | ([range(0; $rest | length) | select($rest[.] | test("^(#{1,6}[[:space:]]|[*][*][^*]+[*][*]:?[[:space:]]*$)"))] | .[0]) as $stop
           | (if $stop == null then $rest else $rest[:$stop] end) end;
     def bullet: "^[[:space:]]*[-*][[:space:]]+";
-    def norm: ascii_downcase | gsub("[*`]"; "") | gsub("^[[:space:]]+|[[:space:]]+$"; "");
+    def norm: ascii_downcase | gsub("[*`]"; "") | gsub("^[[:space:]]+|[[:space:]]+$"; "");'
+
+# Tickets whose questions wait for the sitting's topics (optivem/claude-skills#565): refine --unattended wrote unticked
+# `## Open questions` items that no `## Decisions` line answers; every pass would re-read them, so they are dropped here.
+# The rule is prework.sh's open_questions. A list that can't be read drops nothing.
+if $haslist; then
+  waiting="$(jq -r -s "$body_defs"'
     .[] | select(.body != null) | lines as $l
     | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
     | (section($l; "open questions")
@@ -158,13 +163,26 @@ unch=""
 if $skipunch; then
   if $haslist && fp="$(bash "$fingerprints_sh" unchanged --skill refine -C "$dir" --list "$lst" 2>/dev/null | tr -d '\r')"; then
     if [ -n "$fp" ]; then
+      # A checked ticket that waits for nobody is a candidate again (optivem/claude-skills#962): no stored question, a
+      # Done when, no draft design and no `Not before:` line (open questions were dropped above; open blockers and
+      # sub-issues are known only after the first pass). Else one stored by mistake stays in the backlog for good.
+      complete="$(jq -r -s "$body_defs"'
+        .[] | select(.body != null) | lines as $l
+        | select((section($l; "done when") | any(test("[^[:space:]]")))
+            or ([$l[] | select(heading("done when"))
+                 | sub("^(#{2,}[[:space:]]*done when|[*][*][[:space:]]*done when[[:space:]]*:?[[:space:]]*[*][*]:?)"; ""; "i")
+                 | select(test("[^[:space:]:]"))] | length > 0))
+        | select((section($l; "design") | map(select(test("[^[:space:]]"))) | (.[0] // "") | norm | test("^design status:[[:space:]]*draft")) | not)
+        | select(any($l[]; norm | test("^not before:")) | not)
+        | .number' "$lst" | tr -d '\r')" || die "could not read the ticket bodies (jq failed)"
       fpmap="$(jq -c -s 'map({key: (.number | tostring), value: .questions}) | from_entries' <<<"$fp")" || die "could not read the fingerprints (jq failed)"
       # The map goes to jq as a file, never as an argument (Windows' ~32k command-line limit, optivem/claude-skills#845).
       fpf="$(mktemp)"; if command -v cygpath >/dev/null 2>&1; then fpf="$(cygpath -m "$fpf")"; fi
       printf '%s\n' "$fpmap" >"$fpf"
-      split="$(jq -c -s --arg r "$repo" --slurpfile fpa "$fpf" '
-        $fpa[0] as $fp |
+      split="$(jq -c -s --arg r "$repo" --arg done "$complete" --slurpfile fpa "$fpf" '
+        $fpa[0] as $fp | ($done | split("\n") | map(select(. != ""))) as $done |
         map(. + {n: (.ref | sub(".*#"; "")), u: ((.ref | sub("#.*"; "")) == $r and ($fp[(.ref | sub(".*#"; ""))] != null))})
+        | map(if .u and ($fp[.n] == []) and (.n | IN($done[])) then . + {u: false, again: true} else . end)
         | {rest: map(select(.u | not) | del(.n, .u)),
            unch: map(select(.u) | [.ref, .priority, .title, "unchanged", ($fp[.n] | tojson)] | @tsv)}' <<<"$cands" | tr -d '\r')" \
         || { rm -f "$fpf"; die "could not read the ticket list (jq failed)"; }
@@ -199,7 +217,7 @@ read_candidate() {
           | {all: map(.ref), chain: map(select(blocker_kind | blocks_kind | not) | .ref)}')" \
       || die "could not read the blockers of $ref"
   fi
-  jq -c --argjson b "$bl" --arg s "${subs:-0}" '. + {subs: ($s | tonumber), blockers: ($b.all - $b.chain)}' <<<"$c" >"$2" \
+  jq -c --argjson b "$bl" --arg s "${subs:-0}" '. + {subs: ($s | tonumber), blockers: ($b.all - $b.chain), open_blockers: ($b.all | length)}' <<<"$c" >"$2" \
     || die "could not read $ref (jq failed)"
 }
 reads=4  # candidates read at once
@@ -221,6 +239,13 @@ for ((i = 0; i < ${#cand[@]}; i += reads)); do
 done
 facts=""
 for k in "${!cand[@]}"; do facts+="$(cat "$fdir/$k")"$'\n' || die "could not read the first pass's result of candidate $((k + 1))"; done
+
+# A checked ticket taken again that has an open blocker (also a queue wait) or open sub-issues does wait: it stays
+# `unchanged`, with no question.
+waits='select(.again == true and (.subs > 0 or .open_blockers > 0))'
+back="$(jq -r "$waits"' | [.ref, .priority, .title, "unchanged", "[]"] | @tsv' <<<"$facts" | tr -d '\r')" || die "could not read the ticket list (jq failed)"
+facts="$(jq -c "select([$waits] | length == 0)" <<<"$facts" | tr -d '\r')" || die "could not read the ticket list (jq failed)"
+[ -z "$back" ] || unch+="${unch:+$'\n'}$back"
 
 # Drop split parents and blocked tickets, transitively, then cut. A blocker the shared rule says does not block (a
 # queue wait in a repo of the run: this clone's, plus OPTIVEM_REFINE_SCOPE, comma-separated; or a live check) is left
