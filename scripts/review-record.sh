@@ -55,12 +55,20 @@ patch_of() { git -C "$dir" diff-tree -p --root --no-color "$1" | git patch-id --
 # stdin: an issue body; prints its Done-when lines, one per line: bullets and checkboxes stripped, a wrapped line joined. A
 # section is a `##` heading, up to the next heading of its level or higher, or a bold `**Done when**` line (text on it counts), up
 # to the next heading or a bold label of a known section; there may be several. Nothing in one is dropped: an unusual line comes
-# out as a line, so the worst case is one more line to check. Exit 3: a line outside every section also starts with "Done when" or
+# out as a line, so the worst case is one more line to check. The one exception (optivem/claude-skills#951): after bullets, a
+# separate paragraph that only names related tickets (an optional "Related:", "See also:" or "Povezano:" and refs). Exit 3: a line outside every section also starts with "Done when" or
 # "Acceptance criteria", so criteria may be missing here.
 done_when() {
   tr -d '\r' | awk '
     function put(t) { gsub(/[ \t]+/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t); if (t != "") { print t; had = 1 } }
-    function flush() { put(cur); cur = "" }
+    function only_related(t) {
+      gsub(/[*_]/, "", t); sub(/^[ \t]+/, "", t)
+      sub(/^((R|r)elated( (tickets|issues))?|(S|s)ee also|(P|p)ovezano|(П|п)овезано)[ \t]*:[ \t]*/, "", t)
+      if (!gsub(/(https:\/\/github\.com\/[A-Za-z0-9_.\/-]+\/(issues|pull)\/|([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#)[0-9]+/, " ", t)) return 0
+      gsub(/[ \t,;.]+/, " ", t); gsub(/ (and|i|и) /, " ", t)
+      return t ~ /^ *$/
+    }
+    function flush() { if (!(para && only_related(cur))) put(cur); cur = ""; para = 0 }
     function sub_end() { flush(); if (pend != "" && !had) put(pend); pend = "" }
     # what stands behind "done when" on its own line; a bare colon or a (note) is no criterion
     function rest_of(t) { sub(/^[ \t]*:?[ \t]*/, "", t); return t ~ /^(\([^)]*\))?[ \t]*:?[ \t]*$/ ? "" : t }
@@ -68,11 +76,11 @@ done_when() {
     /^[ \t]*```/ { fence = !fence; if (on) cur = cur " " $0; next }
     fence && on { cur = cur " " $0; next }
     !fence && l ~ /^##+[ \t]*done when/ {
-      sub_end(); match(s, /^#+/); lvl = RLENGTH; on = 1; bold = 0
+      sub_end(); match(s, /^#+/); lvl = RLENGTH; on = 1; bold = 0; bullets = blank = 0
       put(rest_of(substr(s, index(l, "done when") + 9))); next
     }
     !fence && l ~ /^\*\*[ \t]*done when[^*]*\*\*/ {
-      sub_end(); on = 1; bold = 1; e = index(substr(s, 3), "**") + 2
+      sub_end(); on = 1; bold = 1; bullets = blank = 0; e = index(substr(s, 3), "**") + 2
       put(rest_of(substr(s, index(l, "done when") + 9, e - index(l, "done when") - 9)))
       cur = rest_of(substr(s, e + 2)); next
     }
@@ -86,11 +94,15 @@ done_when() {
       if (l ~ /^(done[ -]when|acceptance criteria)/) doubt = 1
       next
     }
-    s ~ /^[ \t]*$/ { flush(); next }
+    s ~ /^[ \t]*$/ { flush(); blank = 1; next }
     {
       t = $0
-      if (t ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { flush(); sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", t); sub(/^\[[ xX]\][ \t]*/, "", t) }
-      else if (t ~ /^[ \t]*\*\*/) flush()
+      if (t ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { flush(); bullets = 1; sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", t); sub(/^\[[ xX]\][ \t]*/, "", t) }
+      else {
+        if (t ~ /^[ \t]*\*\*/) flush()
+        if (blank && bullets && cur == "") para = 1
+      }
+      blank = 0
       cur = cur " " t
     }
     END { sub_end(); if (doubt) exit 3 }'

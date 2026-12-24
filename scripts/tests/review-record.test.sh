@@ -153,6 +153,16 @@ try 29 '## Done when\n- A\n\nTouches: o/other#3\n' "$one"; ok "a ticket naming a
 touch "$tmp/offline"; cp "$tmp/body-29" "$tmp/body-30"; issues 9 30; check; rm "$tmp/offline"
 ok "a failed fetch: no record is used, a ticket no known commit names is said too, exit 1" "$([ "$rc" -eq 1 ] && [ "$(grep -c '^unreviewed ' <<<"$out")" -eq 2 ] && ! grep -q '^reviewed\|^met' <<<"$out"; echo $?)"
 
+# A trailing related-tickets paragraph is not a condition (optivem/claude-skills#951).
+n=30
+for r in 'Повезано: #757.' 'Related: #757.' '**Related:** #757, o/r#758 and #759' 'See also:\n#757' '#757.'; do
+  n=$((n + 1)); try $n "## Done when\n\n- A\n\n$r\n" "$one"; ok "a related-tickets paragraph after bullets is left out: $r" "$(is 0 "reviewed #$n $(git -C "$c" rev-parse --short=7 HEAD) 1/1"$'\n'"met #$n A | evidence: f:1")"
+done
+for r in 'It logs each retry.' 'Related: #757 is closed.' 'Also fix: #757.' 'Related: the export of #757.' '- Related: #757.'; do
+  n=$((n + 1)); try $n "## Done when\n\n- A\n\n$r\n" "$one"; ok "anything else after bullets is still checked: $r" "$(has "open #$n ${r#- } | not in the review")"
+done
+try 50 '## Done when\nA\n\nRelated: #757.\n' "$one"; ok "no bullets: every paragraph is checked" "$(has "open #50 Related: #757. | not in the review")"
+
 # Errors and edges.
 printf '## Done when\n- x\n' > "$tmp/body-11"; echo '[]' > "$tmp/comments-11"; issues 11; check
 ok "a ticket no commit names: no line" "$(is 0 "")"
