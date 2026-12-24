@@ -65,6 +65,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:fix-pipelines` | Get the red pipelines green, pairing with you until they are; `--repo`, `--workspace`, `--run` |
 | `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--loop`, `--ignore-pipeline`, `--top`, `--started`, `--pipelines`, `--finish`, `--abandon` |
 | `/optivem:kickoff` | Start a greenfield product from an idea; `--mockups` |
+| `/optivem:monitor` | Watch running pipelines and say when they finish; `--repo`, `--run` |
 | `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket |
 | `/optivem:progress` | Show where the work stands, read-only, from any session; `--repo` |
 | `/optivem:refine` | Get work ready: research what waits on your judgment, check the top backlog tickets (Done when, size, questions, splits), ask every question at once, apply the answers, move tickets to ready; `--repo`, `--label`, `--workspace`, `--top`, `--started`, `--unattended` |

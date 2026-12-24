@@ -83,6 +83,7 @@ Which one when:
   Sort the backlog, set priorities         /optivem:triage
   Decisions and questions, get it ready    /optivem:refine
   Get red pipelines green, with you        /optivem:fix-pipelines
+  Watch running pipelines                  /optivem:monitor
   Do the work (unattended)                 /optivem:implement
   Where things stand (started work)        /optivem:progress
   Where given tickets stand                /optivem:progress <ref>...
