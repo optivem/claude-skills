@@ -8,20 +8,31 @@
 #          The installed dependencies the gate needs are copied: each untracked node_modules or vendor folder of the main
 #          clone with a tracked lock file in a folder above it. Fails when one cannot be copied: a Python environment, a
 #          folder with absolute links, a lock file with uncommitted changes. --skip-deps copies none: install them yourself.
+#          The clone's marker records what was copied (the folders, the settings file), for `delete`.
 #          Checks the free disk space first: the clone and the copies must leave 2 GB free.
 #          Prints `clone: <path>`, `branch: <name>`, `deps: <folders copied, or none>`, a `note:` line per lock file with
-#          nothing installed beside it, then the lines of `brief.sh commit-cmd` for the worker's brief.
+#          nothing installed beside it and per requirements.txt with an environment beside it, then the lines of
+#          `brief.sh commit-cmd` for the worker's brief.
 #          A failed make removes the folder it had created.
 #        lane-clone.sh pick -C <into clone> <from clone> <sha>...
 #          Cherry-picks these commits, in this order: from a lane's clone into the main clone once their review passed, or
 #          into a lane's clone (from the main clone or another lane's) before a ticket that builds on them. Prints
 #          `picked <sha> <new sha> <subject>` or `already <sha> <subject>` each. A conflict: the pick is aborted, prints
 #          `conflict <sha> <subject>: <files>`, exit 6; the commits before it stay, the ones after it are not tried.
-#        lane-clone.sh delete -C <main clone> <lane clone>
+#          A commit that is in the history while its change is no longer in the files (reverted) is not picked again:
+#          prints `reverted <sha> <subject>`, exit 5, and stops the same way. When later commits changed the same lines,
+#          a revert cannot be told apart and the commit counts as `already`.
+#        lane-clone.sh delete -C <main clone> [--discard-ignored] <lane clone>
 #          Deletes a clone that `make` made (its marker names this folder and this main clone), and nothing else. Refuses,
-#          exit 3, while it has uncommitted files, a stash, or a commit that is not in the main clone's pushed history
-#          (compared by patch, since a picked commit has a new SHA). Prints `deleted <path>`.
-# Exit codes: 0 ok, 1 a failure (disk space, dependencies, git), 2 bad arguments, 3 delete refused, 6 a conflict.
+#          exit 3, while it has uncommitted files (whatever git is configured to hide), a stash, or a commit that is not
+#          in the main clone's pushed history (compared by patch, since a picked commit has a new SHA). The commits of
+#          the lane's HEAD reflog count too (one left on a detached HEAD), except one that was replaced: amended away
+#          (`git commit --amend`), or rewritten under the same author, author date and subject (a rebase). A commit
+#          dropped with `git reset` still counts.
+#          Refuses, exit 3, naming them, while it has ignored files other than what `make` copied there (the dependency
+#          folders, the unchanged .claude/optivem.json). Build output is ignored too: look at the list, and only when all
+#          of it may go, pass --discard-ignored, which prints `discarded <path>` each and deletes. Prints `deleted <path>`.
+# Exit codes: 0 ok, 1 a failure (disk space, dependencies, git), 2 bad arguments, 3 delete refused, 5 reverted, 6 a conflict.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n 's/^#  *\(Usage: \)*\(lane-clone\.sh \)/\2/p' "${BASH_SOURCE[0]}" >&2; exit 2; }
@@ -43,14 +54,22 @@ has_lock() {
 node_locks="package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb"
 # Sets deps (the folders to copy, one per line) and notes.
 find_deps() {
-  local others d l dir names installed links
+  local tracked others d l dir names installed links
   deps=""; notes=""
-  locks="$(git -C "$main" ls-files | grep -E '(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|composer\.lock|Gemfile\.lock|poetry\.lock|uv\.lock|Pipfile\.lock)$' || true)"
+  tracked="$(git -C "$main" -c core.quotePath=false ls-files)" || die "git ls-files failed in $main (see above), so its lock files cannot be found"
+  locks="$(grep -E '(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|composer\.lock|Gemfile\.lock|poetry\.lock|uv\.lock|Pipfile\.lock)$' <<<"$tracked")" || [ $? -eq 1 ] || die "cannot search the files of $main for lock files"
+  while IFS= read -r l; do
+    case "$l" in requirements.txt|*/requirements.txt) ;; *) continue ;; esac
+    dir="${l%requirements.txt}"
+    for d in .venv venv; do
+      if [ -d "$main/$dir$d" ]; then notes="${notes}note: $l has $dir$d beside it in the main clone, which is not copied; a gate that needs it must create it in the lane's clone first"$'\n'; fi
+    done
+  done <<<"$tracked"
   [ -n "$locks" ] || return 0
   while IFS= read -r l; do
     git -C "$main" diff --quiet HEAD -- "$l" || die "$l has uncommitted changes in $main, so its installed dependencies may not match the commit the lane starts from; commit it, or use --skip-deps and install them in the lane's clone"
   done <<<"$locks"
-  others="$(git -C "$main" -c core.quotePath=false ls-files -o --directory | sed -n 's|/$||p')"
+  others="$(git -C "$main" -c core.quotePath=false ls-files -o --directory | sed -n 's|/$||p')" || die "git ls-files failed in $main (see above), so its dependency folders cannot be found"
   while IFS= read -r d; do
     case "$d" in
       node_modules|*/node_modules) has_lock "$d" $node_locks || continue ;;
@@ -89,7 +108,7 @@ check_space() { # $1 = the folder the clone goes into
   [ "$free" -ge $((need + reserve_kb)) ] || die "too little disk space in $1: the clone needs ~$((need / 1024)) MB and 2048 MB must stay free, but only $((free / 1024)) MB is free; delete old clones or free some space, then try again"
 }
 make_clone() {
-  local dir="" run="" lane="" skip=false url repo branch path key v d head
+  local dir="" run="" lane="" skip=false url repo branch path key v d head settings=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -C) [ $# -ge 2 ] || usage; main="$2"; shift 2 ;;
@@ -130,6 +149,7 @@ make_clone() {
   # A settings file the main clone does not track would silently change the commit command: take it along, out of git's sight.
   if [ -f "$main/.claude/optivem.json" ] && [ ! -e "$path/.claude/optivem.json" ]; then
     mkdir -p "$path/.claude"; cp "$main/.claude/optivem.json" "$path/.claude/optivem.json"; echo "/.claude/optivem.json" >>"$path/.git/info/exclude"
+    settings="$(git hash-object --no-filters "$path/.claude/optivem.json")" || die "cannot read $path/.claude/optivem.json"
   fi
   while IFS= read -r d; do
     [ -n "$d" ] || continue
@@ -137,6 +157,10 @@ make_clone() {
   done <<<"$deps"
   path="$(top_of "$path")"
   printf 'path\t%s\nmain\t%s\nbranch\t%s\nrun\t%s\n' "$path" "$main" "$branch" "$run" >"$(marker_of "$path")"
+  if [ -n "$settings" ]; then printf 'settings\t%s\n' "$settings" >>"$(marker_of "$path")"; fi
+  while IFS= read -r d; do
+    if [ -n "$d" ]; then printf 'dep\t%s\n' "$d" >>"$(marker_of "$path")"; fi
+  done <<<"$deps"
   v="$(bash "$here/brief.sh" commit-cmd -C "$path" --lanes 1)" || die "brief.sh commit-cmd failed for $path (see above)"
   trap - EXIT
   echo "clone: $path"; echo "branch: $branch"
@@ -144,6 +168,14 @@ make_clone() {
   else echo "deps: $(if [ -n "$deps" ]; then paste -sd ' ' - <<<"$deps"; else echo none; fi)"; fi
   printf '%s' "$notes"
   printf '%s\n' "$v"
+}
+# $1 = a clone, $2 = a commit in its history: would applying it again cleanly change the files? A conflict: cannot tell.
+reverted() {
+  local out rc=0 head
+  out="$(git -C "$1" merge-tree --write-tree --merge-base="$2~1" HEAD "$2")" || rc=$?
+  [ "$rc" -le 1 ] || die "git merge-tree failed in $1 (see above; it needs git 2.40 or newer)"
+  head="$(git -C "$1" rev-parse 'HEAD^{tree}')"
+  [ "$rc" -eq 0 ] && [ "${out%%$'\n'*}" != "$head" ]
 }
 pick() {
   local into="" from="" gd marker sha full subject files new out record=""
@@ -165,6 +197,7 @@ pick() {
   for sha in "$@"; do
     full="$(git -C "$from" rev-parse "$sha^{commit}")"; subject="$(git -C "$from" log -1 --format=%s "$full")"
     if git -C "$into" merge-base --is-ancestor "$full" HEAD || [ "$(git -C "$into" cherry HEAD "$full" "$full~1" | cut -c1)" = "-" ]; then
+      if reverted "$into" "$full"; then echo "reverted $sha $subject: it is in the history of $into, but its change is no longer in the files; not picked again"; exit 5; fi
       echo "already $sha $subject"; continue
     fi
     if ! out="$(git -C "$into" -c rerere.enabled=false cherry-pick "$full" 2>&1)"; then
@@ -186,22 +219,62 @@ pushed() {
   [ "$(git -C "$main" rev-list --parents -n 1 "$1" | wc -w)" -eq 2 ] || return 1
   [ "$(git -C "$main" cherry "$up" "$1" "$1~1" | cut -c1)" = "-" ]
 }
+# Sets ignored: what git ignores in the lane, apart from what `make` copied there (its marker), one path per line.
+find_ignored() {
+  local kept="" d h entry inner
+  while IFS= read -r d; do if [ -n "$d" ]; then kept="$kept$d/"$'\n'; fi; done <<<"$(field "$marker" dep)"
+  h="$(field "$marker" settings)"
+  if [ -n "$h" ] && [ -f "$lane/.claude/optivem.json" ]; then
+    d="$(git hash-object --no-filters "$lane/.claude/optivem.json")" || die "cannot read $lane/.claude/optivem.json"
+    [ "$d" != "$h" ] || kept="$kept.claude/optivem.json"$'\n'
+  fi
+  entry="$(git -C "$lane" -c core.quotePath=false ls-files -o -i --exclude-standard --directory --no-empty-directory)" || die "cannot list the ignored files of $lane"
+  ignored=""
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    # a folder holding a copied dependency folder, or the settings file, is listed file by file
+    if [[ "$d" == */ ]] && K="$kept.claude/optivem.json" P="$d" awk 'BEGIN { n = split(ENVIRON["K"], k, "\n"); for (i = 1; i <= n; i++) if (k[i] != ENVIRON["P"] && index(k[i], ENVIRON["P"]) == 1) exit 0; exit 1 }'; then
+      inner="$(git -C "$lane" -c core.quotePath=false ls-files -o -i --exclude-standard -- ":(literal)$d")" || die "cannot list the ignored files of $lane"
+    else inner="$d"; fi
+    inner="$(K="$kept" awk 'BEGIN { n = split(ENVIRON["K"], k, "\n") }
+      { for (i = 1; i <= n; i++) if (k[i] != "" && ($0 == k[i] || (k[i] ~ /\/$/ && index($0, k[i]) == 1))) next; print }' <<<"$inner")" || die "cannot filter the ignored files of $lane"
+    if [ -n "$inner" ]; then ignored="$ignored${ignored:+$'\n'}$inner"; fi
+  done <<<"$entry"
+}
 delete_clone() {
-  local lane marker tips sha new left="" list
-  [ "${1:-}" = -C ] && [ $# -eq 3 ] || usage
-  main="$(top_of "$2")"; lane="$(top_of "$3")"; marker="$(marker_of "$lane")"
+  local lane marker tips sha new left="" list discard=false reflog amended live ids ignored
+  [ "${1:-}" = -C ] && [ $# -ge 3 ] || usage
+  main="$2"; shift 2
+  if [ "$1" = --discard-ignored ]; then discard=true; shift; fi
+  [ $# -eq 1 ] || usage
+  main="$(top_of "$main")"; lane="$(top_of "$1")"; marker="$(marker_of "$lane")"
   [ -f "$marker" ] && [ "$marker" = "$lane/.git/optivem-lane" ] || die "$lane was not made by lane-clone.sh make, so it is not deleted" 3
   [ "$(field "$marker" path)" = "$lane" ] || die "$lane is not the folder its marker names ($(field "$marker" path)), so it is not deleted" 3
   [ "$(field "$marker" main)" = "$main" ] && [ "$lane" != "$main" ] || die "$lane belongs to $(field "$marker" main), not to $main, so it is not deleted" 3
-  list="$(git -C "$lane" status --porcelain)" || die "cannot read the status of $lane"
+  # both flags, so that no setting of the user (status.showUntrackedFiles, diff.ignoreSubmodules) hides a file
+  list="$(git -C "$lane" -c core.quotePath=false status --porcelain --untracked-files=normal --ignore-submodules=none)" || die "cannot read the status of $lane"
   [ -z "$list" ] || die "$lane has uncommitted files, so it is not deleted: $(cut -c4- <<<"$list" | paste -sd ' ' -)" 3
   [ -z "$(git -C "$lane" stash list)" ] || die "$lane has a stash, so it is not deleted" 3
   up="$(git -C "$main" rev-parse --verify -q '@{u}')" || die "$main has no upstream branch, so what is pushed cannot be told; $lane is not deleted"
   tips="$( { git -C "$lane" rev-parse HEAD; git -C "$lane" for-each-ref --format='%(objectname)' refs/heads; } | sort -u)"
-  for sha in $tips; do git -C "$main" fetch -q --no-tags "$lane" "$sha" || die "cannot read the commits of $lane"; done
-  # shellcheck disable=SC2086  # one word per tip
-  list="$(git -C "$main" rev-list $tips --not --remotes=origin)" || die "cannot list the commits of $lane"
+  # the reflog, newest first: the entry after a "commit (amend)" one is the commit that was amended away
+  reflog="$(git -C "$lane" log -g --format='%H %gs' HEAD)" || die "cannot read the reflog of $lane"
+  amended="$(awk 'drop { print $1 } { drop = /^[0-9a-f]+ commit \(amend\)/ }' <<<"$reflog")"
+  list="$( { echo "$tips"; cut -d ' ' -f 1 <<<"$reflog"; } | sort -u)"
+  # shellcheck disable=SC2086  # one word per commit
+  git -C "$main" fetch -q --no-tags "$lane" $list || die "cannot read the commits of $lane"
+  # shellcheck disable=SC2086
+  live="$(git -C "$main" rev-list $tips --not --remotes=origin)" || die "cannot list the commits of $lane"
+  # shellcheck disable=SC2086
+  list="$(git -C "$main" rev-list $list --not --remotes=origin)" || die "cannot list the commits of $lane"
+  # shellcheck disable=SC2086
+  ids="$(git -C "$main" log --format='%an%x09%ae%x09%at%x09%s' $tips "$up")" || die "cannot list the commits of $lane"
   for sha in $list; do
+    if ! grep -qx "$sha" <<<"$live"; then   # only the reflog has it: was it replaced?
+      if grep -qx "$sha" <<<"$amended"; then continue; fi
+      new="$(git -C "$main" log -1 --format='%an%x09%ae%x09%at%x09%s' "$sha")"
+      if grep -qxF -- "$new" <<<"$ids"; then continue; fi
+    fi
     if pushed "$sha"; then continue; fi
     # A pick beside another change can differ in its context lines: then the commit it became counts.
     new=""; if [ -f "$marker-picked" ]; then new="$(sed -n "s/^$sha	//p" "$marker-picked" | tail -n 1)"; fi
@@ -209,6 +282,11 @@ delete_clone() {
     left="$left"$'\n'"  $(git -C "$main" log -1 --format='%h %s' "$sha")"
   done
   [ -z "$left" ] || die "$lane has commits that are not pushed from $main yet, so it is not deleted:$left" 3
+  find_ignored
+  if [ -n "$ignored" ]; then
+    $discard || die "$lane has ignored files that deleting would lose, so it is not deleted; look at them, and pass --discard-ignored only when all may go:"$'\n'"$(sed 's/^/  /' <<<"$ignored")" 3
+    sed 's/^/discarded /' <<<"$ignored"
+  fi
   rm -rf -- "$lane" && [ ! -e "$lane" ] || die "$lane could not be deleted completely (is a program still using it?)"
   echo "deleted $lane"
 }

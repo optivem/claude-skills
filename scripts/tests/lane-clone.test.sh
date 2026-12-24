@@ -91,6 +91,46 @@ e="$tmp/sp/shop-3"; mv "$e" "$tmp/sp/moved"; lc delete -C "$m" "$tmp/sp/moved"; 
 git clone -q "$tmp/shop.git" "$tmp/main2"; mv "$tmp/sp/moved" "$e"; lc delete -C "$tmp/main2" "$e"; kept "delete: never another main clone's" "$e"
 mkdir -p "$m/sub"; lc delete -C "$m" "$m/sub"; kept "delete: never a folder inside the main clone" "$m/sub"
 lc delete -C "$m" "$tmp/nowhere"; ok "delete: a missing folder fails" "$([ "$rc" -eq 1 ]; echo $?)"
+# pick: a change that was picked and then reverted never passes as "already" (#959)
+git -C "$m" revert --no-edit HEAD >/dev/null; five="$(git -C "$m" log -1 --skip=1 --format=%h)"
+lc pick -C "$m" "$d" "$s5"
+ok "pick: a reverted commit: exit 5, not picked again" "$([ "$rc" -eq 5 ] && [ ! -e "$m/five.txt" ]; echo $?)"; has "pick: and says so" "^reverted $s5 five \(o/r#5\)"
+sed -i.bak 's/^late$/LATE/' "$m/a.txt"; rm "$m/a.txt.bak"; git -C "$m" commit -qm "later (o/r#6)" a.txt
+lc pick -C "$m" "$d" "$s3"; ok "pick: one a later commit built on is there already" "$([ "$rc" -eq 0 ] && grep -q "^already $s3 " <<<"$out"; echo $?)"
+git -C "$m" push -q
+
+# delete: what git status hides, and what only the reflog knows (#959)
+mkdir -p "$m/.claude"; echo '{}' > "$m/.claude/optivem.json"
+git clone -q "$tmp/shop.git" "$m/lib" && git -C "$m" add lib 2>/dev/null && git -C "$m" commit -qm lib && git -C "$m" push -q
+mk 5; f="$tmp/sp/shop-5"
+git -C "$f" config status.showUntrackedFiles no; echo new > "$f/unseen.txt"
+lc delete -C "$m" "$f"; kept "delete: an untracked file the user's config hides" "$f"; has "delete: names it" 'uncommitted files.*unseen.txt'
+mk 6; f="$tmp/sp/shop-6"
+git -C "$f" config diff.ignoreSubmodules all; git clone -q "$tmp/shop.git" "$f/lib"; git -C "$f/lib" -c user.name=a -c user.email=a@b commit -q --allow-empty -m inner
+lc delete -C "$m" "$f"; kept "delete: a submodule change the user's config hides" "$f"
+mk 7; f="$tmp/sp/shop-7"
+mkdir -p "$f/vendor"; echo result > "$f/vendor/result.txt"; echo '{"x":1}' > "$f/.claude/optivem.json"
+lc delete -C "$m" "$f"; kept "delete: not with ignored files" "$f"; has "delete: names the ignored folder" '^  vendor/'; has "delete: and a changed settings copy" '^  \.claude/optivem\.json$'
+ok "delete: what make copied is not named" "$(! grep -q node_modules <<<"$out"; echo $?)"
+lc delete -C "$m" --discard-ignored "$f"; ok "delete: --discard-ignored deletes" "$([ "$rc" -eq 0 ] && [ ! -e "$f" ]; echo $?)"; has "delete: lists what it discarded" '^discarded vendor/'
+mk 8; f="$tmp/sp/shop-8"
+lc delete -C "$m" "$f"; ok "delete: only what make put there needs no flag" "$([ "$rc" -eq 0 ] && [ ! -e "$f" ]; echo $?)"
+mk 9; f="$tmp/sp/shop-9"
+git -C "$f" switch -q --detach; echo left > "$f/detached.txt"; commit "$f" "detached (o/r#7)"; git -C "$f" switch -q o-home-311-9
+lc delete -C "$m" "$f"; kept "delete: a commit left on a detached HEAD" "$f"; has "delete: names it" 'detached \(o/r#7\)'
+mk 10; f="$tmp/sp/shop-10"
+echo one > "$f/am.txt"; commit "$f" "draft"; echo two > "$f/am.txt"; git -C "$f" add am.txt; git -C "$f" commit -q --amend -m "amended (o/r#8)"
+echo base > "$m/base.txt"; git -C "$m" add base.txt; git -C "$m" commit -qm base; git -C "$f" fetch -q "$m" HEAD
+echo r > "$f/re.txt"; commit "$f" "rebased (o/r#9)"; git -C "$f" rebase -q FETCH_HEAD
+lc pick -C "$m" "$f" "$(git -C "$f" rev-parse HEAD~1)" "$(git -C "$f" rev-parse HEAD)"; git -C "$m" push -q
+lc delete -C "$m" "$f"; ok "delete: amended and rebased away commits do not block" "$([ "$rc" -eq 0 ] && [ ! -e "$f" ]; echo $?)"
+
+# make: a failing git ls-files is not "no lock files"; an environment without a lock file is said
+mkdir -p "$tmp/bad"; printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = ls-files ] && exit 128; done\nexec "%s" "$@"\n' "$(command -v git)" > "$tmp/bad/git"; chmod +x "$tmp/bad/git"
+PATH="$tmp/bad:$PATH" mk 11; ok "deps: a failing git ls-files fails" "$([ "$rc" -eq 1 ] && [ ! -e "$tmp/sp/shop-11" ]; echo $?)"; has "deps: and says so" 'git ls-files failed'
+git -C "$m" rm -q uv.lock; echo x > "$m/requirements.txt"; git -C "$m" add requirements.txt; git -C "$m" commit -qm req; mkdir -p "$m/.venv"; echo x > "$m/.venv/x"
+mk 11; ok "deps: an environment without a lock file goes on" "$rc"; has "deps: and is said" '^note: requirements.txt has \.venv beside it'
+
 lc; ok "no command: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"; mk x; ok "a bad --lane: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 
 echo "lane-clone.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
