@@ -106,6 +106,16 @@ STUB_OTHER_RELEASE=nightly-build run --wait --timeout 0 --interval 1 x/y 1.0.0
 ok "wait, unreadable release tag: exit 4 at once (got $rc: $out)" "$([ "$rc" -eq 4 ] && [ -z "$out" ]; echo $?)"
 export STUB_OTHER_RELEASE=""
 
+# No GitHub release, only prefixed tags (optivem/claude-skills#932): one component is compared, several are named.
+STUB_RELEASE="" STUB_TAGS=$'meta-v1.0.9\nmeta-v1.0.10\nmeta-v1.0.11-rc.1\nnightly-2' run 1.0.10
+ok "no release, one prefix: its highest version (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$out" = 'released 1.0.10 (latest 1.0.11-rc.1)' ]; echo $?)"
+STUB_RELEASE="" STUB_TAGS=$'meta-v1.0.9\nmeta-1.0.10' run 1.0.11
+ok "no release, one prefix with and without v: waiting on it (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$out" = 'waiting on release 1.0.11 (latest 1.0.10)' ]; echo $?)"
+STUB_RELEASE="" STUB_TAGS=$'api-v1.2.0\nweb-v3.0.0\napi-v1.3.0' run 2.0.0
+ok "no release, several prefixes: exit 4 naming each one's highest tag (got $rc: $out)" "$([ "$rc" -eq 4 ] && [ -z "$out" ] && grep -q "'api-v1.3.0'" "$tmp/err" && grep -q "'web-v3.0.0'" "$tmp/err" && ! grep -q "api-v1.2.0" "$tmp/err"; echo $?)"
+STUB_RELEASE="" STUB_TAGS=$'v2.0.0\nweb-v3.0.0' run 2.0.0
+ok "no release, an unprefixed tag wins as before (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$out" = 'released 2.0.0 (latest 2.0.0)' ]; echo $?)"
+
 STUB_UNATTACHED=1 run 1.0.0
 ok "repo not attached: exit 5 with the attach hint (got $rc)" "$([ "$rc" -eq 5 ] && grep -q "attach it to the session" "$tmp/err"; echo $?)"
 

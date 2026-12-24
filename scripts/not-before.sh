@@ -3,7 +3,8 @@
 # Usage: not-before.sh [-C <dir>] [<owner/repo>] [<version>]   compare <version> with the repo's released version
 #        <issue body> | not-before.sh [-C <dir>]  read it from the body's `Not before: [<owner/repo>] <version>` line
 #        not-before.sh [-C <dir>] --wait [--interval S] [--timeout S] [<owner/repo>] [<version>]   (or a body on stdin)
-# The released version is the repo's latest GitHub release, else its highest semver tag, else the version file of
+# The released version is the repo's latest GitHub release, else its highest semver tag (only prefixed tags: those of
+# their one prefix; several prefixes fail, exit 4, naming them, optivem/claude-skills#932), else the version file of
 # the clone (.claude-plugin/plugin.json, package.json or VERSION). The repo is <owner/repo> when given (a version of
 # another repo, e.g. `Not before: optivem/gh-optivem 1.7.0`, optivem/claude-skills#595; its version file is read
 # only when it is the clone's repo), else the clone's origin remote (-C, default: the current directory). REST only.
@@ -26,7 +27,7 @@
 # exit 1 still waiting.
 #
 # Exit codes: 0 no marker or released, 1 waiting on the release, 2 bad arguments, 3 the release failed or will not
-# come (--wait), 4 the latest release's tag has no readable version, 5 the repo isn't attached to this session (cloud session): attach it.
+# come (--wait), 4 the latest release's tag has no readable version, or only tags of several prefixes, 5 the repo isn't attached to this session (cloud session): attach it.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -141,10 +142,24 @@ if [ -n "$current" ]; then
 fi
 if [ -z "$current" ]; then
   best=""
+  local t v p
+  local -A top=() top_tag=()   # per prefix of a prefixed tag: its highest version and that version's tag
   while IFS= read -r t; do
-    [[ "$t" =~ ^${semver_re}$ ]] || continue
-    if [ -z "$best" ] || [ "$(cmp "$t" "$best")" = 1 ]; then best="$t"; fi
+    v="$(tag_version "$t")"
+    [ -n "$v" ] || continue
+    if [[ "$t" =~ ^${semver_re}$ ]]; then
+      if [ -z "$best" ] || [ "$(cmp "$v" "$best")" = 1 ]; then best="$v"; fi
+    else
+      p="${t%"$v"}"; p="${p%v}"
+      if [ -z "${top[$p]:-}" ] || [ "$(cmp "$v" "${top[$p]}")" = 1 ]; then top[$p]="$v"; top_tag[$p]="$t"; fi
+    fi
   done < <(gh_or_5 api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' || true)
+  # No unprefixed version tag: the one prefix there is; several are several components, and the marker names none.
+  if [ -z "$best" ] && [ "${#top[@]}" -gt 1 ]; then
+    echo "optivem: $repo has no release and version tags of several prefixes, which can't be compared: $(printf "'%s'\n" "${top_tag[@]}" | sort | paste -sd' ' -)" >&2
+    exit 4
+  fi
+  if [ -z "$best" ] && [ "${#top[@]}" -eq 1 ]; then best="${top[*]}"; fi
   current="$best"
 fi
 if [ -z "$current" ] && [ "$repo" = "$own" ]; then
