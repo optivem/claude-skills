@@ -3,7 +3,12 @@
 # Done-when line against the code; its comment on the ticket records each line with its evidence and the reviewed commits, so
 # a later triage closes the ticket from that record instead of reading the code again.
 #
-# Usage: review-record.sh write -C <clone> <owner/repo#N> --review <review file> --commits "<sha>..." --out <comment file>
+# Usage: review-record.sh save --handback <file> --results <dir> <owner/repo#N>...
+#          the reviewer's hand-back (agents/reviewer.md → Return), saved as it came, becomes one review file per named ticket,
+#          <dir>/<owner>-<repo>-<N>.review.md, printed `saved <ref>: <I> important, <M> minor, <file>` (optivem/claude-skills#956).
+#          Free text around the reviews is left out. It exits 1, naming the ticket and the line, and leaves no review file of
+#          the named tickets, when a review does not parse, counts other findings than it lists, or a named ticket has none
+#        review-record.sh write -C <clone> <owner/repo#N> --review <review file> --commits "<sha>..." --out <comment file>
 #          make the comment to post on the ticket from the saved review (agents/reviewer.md → Return). --commits: every commit
 #          of the ticket that was reviewed, fixes included. Prints `recorded <ref>: <K> of <T> Done-when lines met` and one
 #          `open <line> | <why>` per line triage will still have to check, e.g. a line the review did not copy word for word
@@ -23,30 +28,36 @@
 # Only commits in the ticket's own repo (the clone) are looked at, so a ticket whose body names another repo (`owner/repo#N` or a
 # github.com URL) is `unreviewed`; one that names it any other way (a bare repo name) is not recognised.
 #
-# Exit codes: 0 ok, 1 failure (write: a review that does not parse, or a ticket without a Done when; check: origin or a ticket's
+# Exit codes: 0 ok, 1 failure (save: see above; write: a review that does not parse, or a ticket without a Done when; check: origin or a ticket's
 # comments could not be read, the lines say so, the others hold), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '6,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
 cmd="${1:-}"; [ $# -eq 0 ] || shift
-case "$cmd" in write|check) ;; *) usage ;; esac
-dir="" ref="" review="" commits="" out="" list="" only=""
+case "$cmd" in save|write|check) ;; *) usage ;; esac
+dir="" ref="" review="" commits="" out="" list="" only="" handback="" results="" refs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
+    --handback) [ -n "${2:-}" ] || usage; handback="$2"; shift 2 ;;
+    --results) [ -n "${2:-}" ] || usage; results="$2"; shift 2 ;;
     --review) [ -n "${2:-}" ] || usage; review="$2"; shift 2 ;;
     --commits) [ -n "${2:-}" ] || usage; commits="$2"; shift 2 ;;
     --out) [ -n "${2:-}" ] || usage; out="$2"; shift 2 ;;
     --list) [ -n "${2:-}" ] || usage; list="$2"; shift 2 ;;
     --only) [ $# -ge 2 ] || usage; only=" $(tr ',#' '  ' <<<"$2") "; shift 2 ;;
     -*) usage ;;
-    *) [ -z "$ref" ] || usage; ref="$1"; shift ;;
+    *) [ -n "$1" ] || usage; refs+=("$1"); ref="$1"; shift ;;
   esac
 done
-[ -n "$dir" ] || usage
+if [ "$cmd" = save ]; then
+  [ -n "$handback" ] && [ -n "$results" ] && [ ${#refs[@]} -gt 0 ] && [ -z "$dir$review$commits$out$list$only" ] || usage
+else
+  [ -n "$dir" ] && [ -z "$handback$results" ] && [ ${#refs[@]} -le 1 ] || usage
+fi
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp" "$errf"' EXIT
 
 # The patch id of a commit (empty: no change of its own, e.g. a merge).
@@ -134,6 +145,99 @@ compare() {
       for (t in verdict) if (verdict[t] != "met" && !(t in body)) print "stray " verdict[t] ": " t
     }'
 }
+
+if [ "$cmd" = save ]; then
+  for r in "${refs[@]}"; do
+    [[ "$r" =~ ^[^/[:space:]]+/[^#[:space:]]+#[0-9]+$ ]] || { echo "optivem: '$r' is not an issue ref (owner/repo#N)" >&2; exit 2; }
+  done
+  [ -r "$handback" ] || die "cannot read the hand-back $handback"
+  mkdir -p "$results" || die "could not create $results"
+  # An earlier review of these tickets must not pass for this one when this one fails.
+  files=()
+  for r in "${refs[@]}"; do f="${r//[\/#]/-}.review.md"; files+=("$f"); rm -f "$results/$f" || die "could not remove $results/$f"; done
+  mkdir "$tmp/save" || die "could not create $tmp/save"
+  tr -d '\r' <"$handback" | awk -v refs="${refs[*]}" -v outdir="$tmp/save" '
+    function fail(line, who, why) { printf "line %d: %s%s\n", line, (who == "" ? "" : who ": "), why; bad = 1; exit 1 }
+    # a finding as write reads it: indented, bulleted, bold or capitalised is still one
+    function finding(x,   w) {
+      sub(/^[ \t]*([-*+][ \t]+)?/, "", x); w = x; sub(/[ \t].*/, "", w); gsub(/[*_:]/, "", w); w = tolower(w)
+      if (w != "important" && w != "minor") return ""
+      sub(/^[^ \t]+[ \t]*/, "", x); return w " " x
+    }
+    function close_block(   f, file) {
+      if (cur == "") return
+      if (state == "head" || state == "done") fail(at, cur, "the review has no Done when: and Findings: lines: ask the reviewer for it in the format of agents/reviewer.md (Return)")
+      if (state == "find" && !ni && !nm) fail(at, cur, "the review has an empty Findings: write none or the findings")
+      if (ni != wi || nm != wm) fail(at, cur, "the review line counts " wi " important, " wm " minor, but " ni " important, " nm " minor are listed under Findings:")
+      file = outdir "/" name[tolower(cur)]
+      printf "%s\nDone when:\n%sFindings:%s\n", head, verdicts, (ni + nm ? "\n" substr(list, 1, length(list) - 1) : " none") > file
+      close(file)
+      saved[tolower(cur)] = sprintf("%d important, %d minor", ni, nm)
+      cur = ""
+    }
+    function take(x,   f, l) {
+      l = tolower(x)
+      if (x ~ /^[ \t]*$/) return
+      f = finding(x)
+      if (state == "find") {
+        if (!ni && !nm && l ~ /^[ \t]*none[.]?[ \t]*$/) { state = "after"; return }
+        if (f ~ /^(important|minor) [^ \t]/) {
+          if (l ~ /[;|,][ \t]*[*_]*(important|minor)[*_:]* [^ \t]+:[0-9]/) fail(NR, cur, "two findings on one line: " x)
+          if (f ~ /^important /) ni++; else nm++
+          list = list x "\n"; return
+        }
+        if (!ni && !nm) fail(NR, cur, "not none and not a finding (important|minor <file>:<line> <what> - <why>): " x)
+        state = "after"; return
+      }
+      if (f ~ /^(important|minor) [^ \t]+:[0-9]/) fail(NR, cur, "a finding behind the end of the findings list: " x)
+    }
+    BEGIN { n = split(refs, want, " "); for (i = 1; i <= n; i++) { name[tolower(want[i])] = want[i] ".review.md"; gsub(/[\/#]/, "-", name[tolower(want[i])]) } }
+    {
+      h = $0; sub(/^[ \t#>*`_-]+/, "", h); gsub(/[*`]/, "", h)
+      if (h ~ /^[^ \/]+\/[^ #]+#[0-9]+ review:/) {
+        r = h; sub(/ .*/, "", r)
+        close_block()
+        if (h !~ /^[^ ]+ review: [0-9]+ important, [0-9]+ minor/) fail(NR, r, "the review line is not <ref> review: <I> important, <M> minor, <file>")
+        if (!(tolower(r) in name)) fail(NR, r, "a review for a ticket that was not named")
+        if (tolower(r) in saved) fail(NR, r, "a second review of the same ticket")
+        split(h, p, " "); wi = p[3] + 0; wm = p[5] + 0
+        cur = r; at = NR; head = h; state = "head"; verdicts = list = ""; ni = nm = 0
+        next
+      }
+      if (state == "" || state == "after") {
+        if ($0 ~ /^Done when:[ \t]*$/) fail(NR, cur, "a Done when: with no <ref> review: line above it")
+        if (state == "after") take($0)
+        next
+      }
+      if (state == "head") {
+        if ($0 ~ /^Done when:[ \t]*$/) state = "done"
+        else if ($0 ~ /^Findings:/) fail(NR, cur, "Findings: with no Done when: above it")
+        next
+      }
+      if (state == "done") {
+        if ($0 ~ /^Findings:/) {
+          if (verdicts == "") fail(NR, cur, "no Done-when lines between Done when: and Findings:")
+          state = "find"; x = $0; sub(/^Findings:/, "", x); take(x)
+        } else if ($0 ~ /^[ \t]*- (met|not met|can.t tell): /) verdicts = verdicts $0 "\n"
+        else if ($0 !~ /^[ \t]*$/) fail(NR, cur, "not a Done-when line (- met|not met|can\047t tell: <line> | evidence: <evidence>): " $0)
+        next
+      }
+      take($0)
+    }
+    END {
+      if (bad) exit 1
+      close_block()
+      if (bad) exit 1
+      for (i = 1; i <= n; i++) if (!(tolower(want[i]) in saved)) fail(NR, want[i], "no review in the hand-back: ask the reviewer for it")
+      for (i = 1; i <= n; i++) print "saved " want[i] ": " saved[tolower(want[i])]
+    }' >"$tmp/saved" || die "$handback $(tail -n1 "$tmp/saved")"
+  i=0
+  while IFS= read -r line; do
+    mv "$tmp/save/${files[$i]}" "$results/${files[$i]}" || die "could not write $results/${files[$i]}"
+    echo "$line, $results/${files[$i]}"; i=$((i + 1))
+  done <"$tmp/saved"
+  exit 0
+fi
 
 if [ "$cmd" = write ]; then
   [ -n "$ref" ] && [ -n "$review" ] && [ -n "$commits" ] && [ -n "$out" ] && [ -z "$list$only" ] || usage

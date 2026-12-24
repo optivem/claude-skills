@@ -17,7 +17,7 @@ Your prompt names:
 - the clone path and, for each ticket to review (a lane's tickets together, optivem/claude-skills#550), its ref, title, written **Done when** (the spec) and `## Decisions` lines;
 - how to read the change: a commit range (`git -C <clone> diff <sha>~1 <sha>`; a ticket with several commits: `<first>~1..<last>`) or, for an inline ticket before its commit, `git -C <clone> diff -- <files>` plus the new files;
 - the focus: `code`, or `code+security`;
-- the results directory, where the orchestrator saves your review as `<owner>-<repo>-<N>.review.md`.
+- the results directory, where a script saves your review as `<owner>-<repo>-<N>.review.md`.
 
 When you are continued with a fix to one of your findings, read the fix's diff once, not the ticket, these rules or the first diff again (you still have them; optivem/claude-skills#940). Read another file only when that diff can't answer a question. Check that the fix resolves the finding and breaks nothing else (a new bug in the fix is a finding like any other), and return that ticket's review again in full, in the same format.
 
@@ -33,7 +33,7 @@ When you are continued with a fix to one of your findings, read the fix's diff o
 
 ## Return
 
-Review each ticket against its own Done when. Return the text below and nothing else, no summary of the change: you write no file, the orchestrator saves it. Per ticket, first the **short summary**, one line plus one line per important finding:
+Review each ticket against its own Done when. Return the text below and nothing else, no summary of the change: you write no file, the orchestrator saves it. It runs `review-record.sh save` on your text, which leaves out free text around the reviews and refuses it all when a ticket's review is in another form or its first line counts other findings than `Findings:` lists. Per ticket, first the **short summary**, one line plus one line per important finding:
 
 ```
 <owner/repo#N> review: <I> important, <M> minor, <results dir>/<owner>-<repo>-<N>.review.md

@@ -163,6 +163,34 @@ for r in 'It logs each retry.' 'Related: #757 is closed.' 'Also fix: #757.' 'Rel
 done
 try 50 '## Done when\nA\n\nRelated: #757.\n' "$one"; ok "no bullets: every paragraph is checked" "$(has "open #50 Related: #757. | not in the review")"
 
+# save: the reviewer's hand-back as one review file per ticket (optivem/claude-skills#956).
+r="$tmp/results"
+save() { printf '%b' "$1" > "$tmp/back.md"; shift; out="$(bash "$scripts/review-record.sh" save --handback "$tmp/back.md" --results "$r" "$@" 2>"$tmp/err")"; rc=$?; }
+a='o/r#60 review: 1 important, 1 minor, x/o-r-60.review.md\nimportant f:1 x - y\n\nDone when:\n- met: A | evidence: f:1\nFindings:\nimportant f:1 x - y\n- **minor** g:2 z - w\n'
+b='**o/r#61 review: 0 important, 0 minor, x/o-r-61.review.md**\n\n```\nDone when:\n- met: B | evidence: f:2\nFindings: none\n```\n'
+save "Here are both.\\n\\n$a\\nI also looked at the tests.\\n\\n$b\\nLet me know if you want more.\\n" o/r#60 o/r#61
+ok "save: one file per ticket" "$(is 0 "saved o/r#60: 1 important, 1 minor, $r/o-r-60.review.md"$'\n'"saved o/r#61: 0 important, 0 minor, $r/o-r-61.review.md")"
+ok "save: the file holds the review, free text left out" "$([ "$(cat "$r/o-r-60.review.md")" = "$(printf 'o/r#60 review: 1 important, 1 minor, x/o-r-60.review.md\nDone when:\n- met: A | evidence: f:1\nFindings:\nimportant f:1 x - y\n- **minor** g:2 z - w')" ] && [ "$(tail -n1 "$r/o-r-61.review.md")" = "Findings: none" ]; echo $?)"
+printf '## Done when\n- A\n' > "$tmp/body-60"; rm -f "$tmp/comment.md"
+out="$(bash "$scripts/review-record.sh" write -C "$c" o/r#60 --review "$r/o-r-60.review.md" --commits HEAD --out "$tmp/comment.md" 2>"$tmp/err")"; rc=$?
+ok "save: write takes the saved file" "$(is 0 "recorded o/r#60: 1 of 1 Done-when lines met")"
+# unsaved <what> <error text> <hand-back>: exit 1, names it, and no review file of the named tickets is left
+unsaved() { save "$3" o/r#60 o/r#61
+  ok "save fails: $1" "$([ "$rc" -eq 1 ] && grep -qF -- "$2" "$tmp/err" && [ ! -e "$r/o-r-60.review.md" ] && [ ! -e "$r/o-r-61.review.md" ]; echo $?)"; }
+h='o/r#61 review: 0 important, 0 minor, x\nDone when:\n- met: B | evidence: f:2\n'
+unsaved "a named ticket has no review" "o/r#61: no review" "$a"
+unsaved "a Done-when line that does not parse" "line 4: o/r#61" "o/r#61 review: 0 important, 0 minor, x\\nDone when:\\n- met: B | evidence: f:2\\nB2 is fine too\\nFindings: none\\n$a"
+unsaved "no Findings line" "o/r#61" "$a$h"
+unsaved "an empty Findings" "o/r#61" "$a${h}Findings:\\n"
+unsaved "a finding that does not parse" "o/r#61" "$a${h}Findings:\\nf:1 swallows an error\\n"
+unsaved "two findings on one line" "o/r#61" "${a}o/r#61 review: 0 important, 1 minor, x\\nDone when:\\n- met: B | evidence: f:2\\nFindings:\\nminor f:1 x - y; important g:2 z - w\\n"
+unsaved "none, then a finding" "o/r#61" "$a${h}Findings: none\\n\\nimportant f:1 x - y\\n"
+unsaved "a finding behind free text" "o/r#60" "${h}Findings: none\\n${a}Also:\\nminor h:3 more - x\\n"
+unsaved "fewer findings listed than counted" "o/r#61" "${a}o/r#61 review: 0 important, 2 minor, x\\nDone when:\\n- met: B | evidence: f:2\\nFindings:\\nminor f:1 x - y\\n\\nf:2 and another\\n"
+unsaved "a header without the counts" "o/r#61" "${a}o/r#61 review: fine\\n"
+unsaved "a review for a ticket not named" "o/r#62" "$a${h}Findings: none\\n${h//61/62}Findings: none\\n"
+unsaved "a Done when with no review line above it" "line 1" "Done when:\\n- met: B | evidence: f:2\\nFindings: none\\n$a"
+
 # Errors and edges.
 printf '## Done when\n- x\n' > "$tmp/body-11"; echo '[]' > "$tmp/comments-11"; issues 11; check
 ok "a ticket no commit names: no line" "$(is 0 "")"
