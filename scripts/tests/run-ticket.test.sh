@@ -134,6 +134,30 @@ run add o/hq#77 "o/r#9 New one"
 ok "exit 0 (got $rc)" "$rc"
 ok "appended" "$(bodyhas '- [ ] o/r#9 New one' patched)"
 
+# The item goes at the end of the `## Tickets` checklist, not after the sections that follow it, which the next write
+# replaces (optivem/claude-skills#966).
+case="add before a Progress section"
+printf 'Run kind: implement\r\n\r\n## Tickets\r\n- [ ] o/r#5 Export retry\r\n\r\n## Progress\r\n\r\nold table\r\n' > "$STUB_DIR/body"
+run add o/hq#77 'o/r#9 New \one'
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "at the end of the checklist" "$([ "$(tr -d '\r' < "$STUB_DIR/patched")" = "$(printf '%s\n' 'Run kind: implement' '' '## Tickets' '- [ ] o/r#5 Export retry' '- [ ] o/r#9 New \one' '' '## Progress' '' 'old table')" ]; echo $?)"
+# The next progress write replaces the section; the item is still there and can be ticked.
+awk '/^## Progress/ { print; print ""; print "new table"; exit } { print }' "$STUB_DIR/patched" > "$STUB_DIR/body"
+run tick o/hq#77 o/r#9 done
+ok "ticked after the section was replaced (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "the ticked item" "$(bodyhas '- [x] o/r#9 New \one - done' patched)"
+case="add to an empty checklist"
+printf '## Tickets\n\n## Run log\nx\n' > "$STUB_DIR/body"
+run add o/hq#77 "o/r#9 New one"
+ok "under the heading" "$([ "$(tr -d '\r' < "$STUB_DIR/patched")" = "$(printf '%s\n' '## Tickets' '- [ ] o/r#9 New one' '' '## Run log' 'x')" ]; echo $?)"
+case="add without a Tickets section"
+printf 'Run kind: implement\n\n## Progress\nx\n' > "$STUB_DIR/body"
+run add o/hq#77 "o/r#9 New one"
+ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
+ok "says why" "$(grep -q '## Tickets' "$tmp/err"; echo $?)"
+ok "no PATCH" "$([ ! -f "$STUB_DIR/patched" ]; echo $?)"
+printf 'Run kind: refine\n\n## Tickets\n- [ ] o/r#5 Export retry\n' > "$STUB_DIR/body"
+
 case="close with summary"
 run close o/hq#77 --summary "3 of 4 done"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"

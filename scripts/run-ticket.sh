@@ -3,7 +3,7 @@
 # listing the run's tickets as a checklist. implement, refine and unblock share it.
 # Usage: run-ticket.sh [-C <dir>] open <kind> [--repo <owner/repo>] [--session <id>] [--computer <name>]
 #                      [--item "<owner/repo#N> <title>"]...
-#        run-ticket.sh [-C <dir>] add <run> "<owner/repo#N> <title>"
+#        run-ticket.sh [-C <dir>] add <run> "<owner/repo#N> <title>"   at the end of the `## Tickets` checklist
 #        run-ticket.sh [-C <dir>] comment <run> <ticket>        post `In run <run>` on the ticket and `Started <ticket>` on
 #                                                               the run ticket (the heartbeat at each ticket start)
 #        run-ticket.sh [-C <dir>] heartbeat <run>               write `Heartbeat <time>` on the run ticket: a run whose workers run
@@ -202,9 +202,14 @@ case "$cmd" in
     check_ref "$1"; check_ref "${2%% *}"
     repo="${1%%#*}" num="${1#*#}"
     body="$(ghs api "repos/$repo/issues/$num" --jq '.body // ""')" || die "could not read the run ticket $1"
-    [ -z "$body" ] || body+=$'\n'
-    body+="- [ ] $2"
-    ghs api -X PATCH "repos/$repo/issues/$num" -f "body=$body" >/dev/null || die "could not update the run ticket $1"
+    # At the end of the `## Tickets` checklist: the sections after it are replaced by later writes (optivem/claude-skills#966).
+    new="$(ADD_ITEM="- [ ] $2" awk '
+      { line[NR] = $0 }
+      !head && /^## Tickets[[:space:]]*$/ { head = NR; last = NR; next }
+      head && !closed { if (/^## /) closed = 1; else if (/[^[:space:]]/) last = NR }
+      END { if (!head) exit 3; for (i = 1; i <= NR; i++) { print line[i]; if (i == last) print ENVIRON["ADD_ITEM"] } }' <<<"$(tr -d '\r' <<<"$body")")" \
+      || die "the run ticket $1 has no \`## Tickets\` section to add to; put the heading back above its checklist"
+    ghs api -X PATCH "repos/$repo/issues/$num" -f "body=$new" >/dev/null || die "could not update the run ticket $1"
     echo "added ${2%% *} to $1"
     ;;
   comment)
