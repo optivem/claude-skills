@@ -42,6 +42,7 @@ issue() { printf '{"number":%s,"title":"%s","labels":[%s],"created_at":"%s"%s}' 
   issue 529 2026-12-17T12:00:00Z; printf ,
   issue 20 2026-12-21T12:00:00Z '' ',"pull_request":{}'; printf ,
   issue 21 2026-12-21T12:00:00Z '{"name":"run"}'; printf ,
+  issue 22 2026-12-21T12:00:00Z '{"name":"Pending-Verification"}'; printf ,   # waits for its reporter (optivem/claude-skills#960)
   issue 30 2026-03-28T23:30:00Z; printf ,   # 2026-03-29 00:30 CET: the 23-hour day
   issue 31 2026-03-29T21:30:00Z; printf ,   # 2026-03-29 23:30 CEST
   issue 32 2026-03-29T22:30:00Z; printf ,   # 2026-03-30 00:30 CEST
@@ -97,6 +98,7 @@ go badwords last 0 weeks
 wait
 go ghfail GH_FAIL=1 today
 go label --label BUG yesterday
+go pendingnum 21-22
 go top --top 1 yesterday
 go nolabel --label nope today
 go refs '#9' '#3' other#2 https://github.com/o/x/issues/7 today
@@ -106,6 +108,7 @@ wait
 # Order: P1 first, then oldest.
 eq "today starts at local midnight, full refs printed" "o/r#3" "$(out today)"
 eq "yesterday, a ticket filed just after local midnight included" "4 1" "$(nums yesterday)"
+eq "a pending-verification ticket is matched by no number range (exit 4)" "4:" "$(rc pendingnum):$(nums pendingnum)"
 eq "a date" "2" "$(nums date)"
 eq "a date range, both ends included" "4 514 528 2 1" "$(nums range)"
 eq "#A..#B" "514 528" "$(nums hashes)"

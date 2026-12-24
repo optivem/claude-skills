@@ -14,7 +14,7 @@
 #     #514..#528 | 514-528           numbered from the first to the last, both included
 #   or a plain ref: #12, <repo>#12, <owner>/<repo>#12, an issue URL (printed as <owner>/<repo>#12; no filter applies).
 #   Days are the machine's local days (TZ is honoured), a 23 or 25 hour day of a daylight-saving change included.
-#   Selectors match the open issues (no pull requests, no `run` tickets, no ignoreLabels ones) of the repos in scope:
+#   Selectors match the open issues (no pull requests, no `run` or `pending-verification` tickets, no ignoreLabels ones) of the repos in scope:
 #   the flags as scope.sh reads them; none: the current repo, or the repos of its own scope.json.
 #   --label  keep the matches carrying the label (repeatable: all of them)
 #   --top    at most N matches, by priority label (P0 first, none = P2), then oldest
@@ -165,7 +165,7 @@ if [ ${#selectors[@]} -gt 0 ]; then
       || die "could not list the open issues of $r (gh api failed)"
     [ -n "$issues" ] || continue
     rows="$(jq -r --argjson want "$want" '
-      select((.labels | index("run") | not)
+      select((.labels | any(IN("run", "pending-verification")) | not)
         and ((.title // "") | test("^(implement|refine|unblock) run [0-9]{4}-[0-9]{2}-[0-9]{2}"; "i") | not)
         and (($want - .labels) | length) == 0)
       | [.number, .created_at, ((.labels | map(select(test("^p[0-3]$"))) | sort | first // "p2") | ltrimstr("p"))] | @tsv' <<<"$issues" | tr -d '\r')" \

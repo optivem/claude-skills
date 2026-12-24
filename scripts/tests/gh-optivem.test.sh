@@ -137,6 +137,30 @@ STUB_TICKETS_OUT="$p"$'\n'"$w" run tickets -C "$tmp/t" list ready --json
 check "tickets list --json: a ticket waiting for its reporter is left out" '[ "$rc" -eq 0 ] && [ "$out" = "$w" ]'
 STUB_TICKETS_OUT="$p" run tickets -C "$tmp/t" list inReview --json
 check "tickets list --json: only such tickets: no output, exit 0" '[ "$rc" -eq 0 ] && [ -z "$out" ]'
+# Nor does it count as started work: out of its epic's in_review count, so the next epic is the one in flight.
+mkdir -p "$tmp/pend"; cat > "$tmp/pend/gh" <<SH
+#!/usr/bin/env bash
+if [ "\${1:-}" = api ]; then
+  echo "\$*" >> "$tmp/pend.log"; [ -z "\${STUB_PEND_FAIL:-}" ] || { echo "gh: HTTP 500" >&2; exit 1; }
+  while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || f="\$2"; shift; done
+  jq -r "\$f" <<<'[{"number":1,"parent_issue_url":"https://api.github.com/repos/o/r/issues/30"},{"number":4,"parent_issue_url":null}]'; exit
+fi
+exec "$tmp/bin/gh" "\$@"
+SH
+chmod +x "$tmp/pend/gh"
+epic() { printf '{"ref":"o/r#%s","title":"e%s","priority":"P2","total":3,"closed":0,"ready":1,"in_progress":%s,"in_review":%s,"blocked":0,"in_flight":%s}\n' "$1" "$1" "$2" "$3" "$4"; }
+flags() { jq -r '"\(.ref) \(.in_review) \(.in_flight)"' <<<"$out" | tr -d '\r' | tr '\n' ' '; }
+epics="$(epic 30 0 1 true; epic 40 1 0 false)"
+PATH="$tmp/pend:$PATH" STUB_TICKETS_OUT="$epics" run tickets -C "$tmp/t" epics --json
+check "tickets epics: an epic whose only started ticket waits for its reporter is not in flight; the next one is, and comes first" '[ "$rc" -eq 0 ] && [ "$(flags)" = "o/r#40 0 true o/r#30 0 false " ]'
+PATH="$tmp/pend:$PATH" STUB_TICKETS_OUT="$epics" run tickets -C "$tmp/t" epics
+check "tickets epics, text: the same" '[ "$rc" -eq 0 ] && [ "$out" = "o/r#40 P2 e40 | 0 / 3 done | 1 ready | 1 in progress | 0 blocked | in flight"$'"'\n'"'"o/r#30 P2 e30 | 0 / 3 done | 1 ready | 0 in progress | 0 blocked" ]'
+PATH="$tmp/pend:$PATH" STUB_TICKETS_OUT="$(epic 30 0 2 true)" run tickets -C "$tmp/t" epics --json
+check "tickets epics: another ticket in review still counts" '[ "$rc" -eq 0 ] && [ "$(flags)" = "o/r#30 1 true " ]'
+PATH="$tmp/pend:$PATH" STUB_PEND_FAIL=1 STUB_TICKETS_OUT="$epics" run tickets -C "$tmp/t" epics --json
+check "tickets epics: those tickets unreadable is exit 1, said" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"could not read the pending-verification tickets of o/r"* ]]'
+rm -f "$tmp/pend.log"; PATH="$tmp/pend:$PATH" STUB_TICKETS_OUT="$(epic 40 1 0 true)" run tickets -C "$tmp/t" epics --json
+check "tickets epics: nothing in review, no extra call" '[ "$rc" -eq 0 ] && [ "$(flags)" = "o/r#40 0 true " ] && [ ! -e "$tmp/pend.log" ]'
 run tickets; check "tickets with no command: exit 2" '[ "$rc" -eq 2 ]'
 
 echo "gh-optivem: $pass passed, $fail failed"
