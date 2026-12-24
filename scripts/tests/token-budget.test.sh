@@ -146,4 +146,12 @@ chmod 600 "$s"
 run --split "$s"; ok "missing figures and high reviews: exit 1" "$([ $rc -eq 1 ]; echo $?)"
 has "the offer's title claims only the recorded figures" 'Offer: a ticket to investigate the token usage, "Token usage: implement run within budget on the recorded figures only, reviews 41% of the recorded tokens", with these figures (created only on your yes)'
 
+# A continued agent whose new total is not logged (optivem/claude-skills#963) is named, never counted at its old total.
+{ line o/r#1 work 59000 w1; line o/r#1 review 41000 r1; printf '1\tstart\to/r#1\treview\t\t\tr1\n'; } > "$s"
+run --split "$s"; ok "continued with no new total: exit 0" "$rc"
+has "continued: left out of its kind" "Tokens by kind: workers 59k (100%, 1 agent), reviews 0 (0%, 0 agents), pre-work 0 (0%, 0 agents); 59k in all for 1 ticket(s) against a budget of ~100k"
+has "continued: named" "No figure for 1 step: review o/r#1 (continued, its new total not logged); the total is at least this, so no average per ticket"
+line o/r#1 review 45000 r1 >> "$s"
+run --split "$s"; hasnt "continued, then its new total logged: nothing missing" "No figure"
+
 printf 'token-budget.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

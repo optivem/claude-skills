@@ -127,5 +127,24 @@ has "--total takes the agents once too" "orchestrator 95k (the session total 300
 has "the table keeps both of the agent's rows" "| fixed | 140000 |" "$(al render)"
 al end gate pass --agent >/dev/null 2>&1; ok "--agent without an id: exit 2" "$([ $? -eq 2 ] && echo 0 || echo 1)"
 
+# A `work` step is a worker (optivem/claude-skills#963), and a continued agent (`start ... --agent <id>`) whose new total
+# is not logged is named, never counted at its old total.
+clog="$tmp/continued.tsv"
+cl() { bash "$scripts/run-log.sh" --file "$clog" "$@"; }
+cl end work "done" 5000 --ticket o/r#1 --agent w1
+cl end review "ok" 9000 --ticket o/r#1 --agent r1
+has "a work step is under workers" "workers 5k (1), review agents 9k (1), read-only subagents 0 (0)" "$(cl tokens)"
+cl start review --ticket o/r#1 --agent r1; ok "start --agent exits 0" $?
+got="$(cl tokens --total 100000)"
+has "continued, no new total: left out" "review agents 0 (0)" "$got"
+has "continued, no new total: named" "no new total for a continued agent: review o/r#1 (r1)" "$got"
+has "continued, no new total: the orchestrator is not measured" "orchestrator not measured" "$got"
+cl end review "ok" --ticket o/r#1 --agent r1
+has "ended with no figure: still named" "no new total for a continued agent: review o/r#1 (r1)" "$(cl tokens)"
+cl end review "ok" 11000 --ticket o/r#1 --agent r1
+got="$(cl tokens)"
+has "the new total counts" "review agents 11k (1)" "$got"
+hasnt "the new total logged: nothing to name" "no new total" "$got"
+
 echo "run-log: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

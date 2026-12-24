@@ -23,7 +23,7 @@
 #   Tokens by kind: workers <n> (<share>, <agents>), reviews ..., pre-work ...; <total> in all[, ~<n> per ticket] for <N>
 #     ticket(s) against a budget of <N x tokenBudgets.implement>
 #   No figure for <K> step(s): <names>; ...   only when a finished agent step (worker, inline, review, subagent ...) has
-#     no token count: the total is then a lower bound and no average per ticket is given
+#     no token count, or an agent was continued (`run-log.sh start --agent`) and its new total is not logged (#963): the total is then a lower bound and no average per ticket is given
 #   Token verdict: within budget | over budget (<x>x)[; reviews <share>, above the <limit>% limit]   (nothing recorded:
 #     not measured)
 #   Main causes: ... and Offer: ...   only over the budget, or with reviews above the `reviewSharePercent` setting
@@ -72,8 +72,8 @@ if [ "${1:-}" = --split ]; then
     function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t + 0 }
     function pct(t) { return sprintf("%.0f%%", t * 100 / sum) }
     function part(c, label) { return label " " k(t[c]) " (" pct(t[c]) ", " n[c] + 0 " agent" (n[c] == 1 ? "" : "s") ")" }
-    $2 != "end" { next }
-    $6 ~ /^[0-9]+$/ || $4 == "worker" || $4 == "work" || $4 == "inline" || $4 == "review" || $4 ~ /^subagent / {
+    $2 != "end" && $7 == "" { next }
+    $2 == "start" || $6 ~ /^[0-9]+$/ || $4 == "worker" || $4 == "work" || $4 == "inline" || $4 == "review" || $4 ~ /^subagent / {
       c = ($4 == "worker" || $4 == "work" || $4 == "inline") ? "w" : ($4 == "review") ? "r" : "p"
       id = $7 != "" ? $7 : "line " NR   # an agent id: only its last total counts (optivem/claude-skills#874)
       if (!(id in kind)) { ids[++m] = id; name[id] = $4 }
@@ -82,11 +82,13 @@ if [ "${1:-}" = --split ]; then
         if (!((id, $3) in named)) { named[id, $3] = 1; name[id] = name[id] " " $3 }
         if (c != "p" && !($3 in seen)) { seen[$3] = 1; worked++ }
       }
-      if ($6 ~ /^[0-9]+$/) tot[id] = $6
+      if ($2 == "end" && $6 ~ /^[0-9]+$/) { tot[id] = $6; delete stale[id] }
+      else if ($2 == "start" || (id in tot)) stale[id] = 1
     }
     END {
       for (i = 1; i <= m; i++) {
         id = ids[i]
+        if (id in stale) { delete tot[id]; name[id] = name[id] " (continued, its new total not logged)" }
         if (id in tot) { t[kind[id]] += tot[id]; n[kind[id]]++; sum += tot[id] }
         else { miss++; missing = missing (missing == "" ? "" : ", ") name[id] }
       }

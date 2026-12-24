@@ -5,7 +5,7 @@
 # is a file in the run's scratchpad; GitHub keeps it (no copy is kept after the run): the full log as the `## Run log`
 # section of the run ticket's body, each ticket's own part as a comment on that ticket.
 #
-# Usage: run-log.sh --file <log> start <step> [--ticket <owner/repo#N>]
+# Usage: run-log.sh --file <log> start <step> [--ticket <owner/repo#N>] [--agent <id>]
 #        run-log.sh --file <log> end <step> <result> [<tokens>] [--ticket <owner/repo#N>] [--agent <id>]
 #        run-log.sh --file <log> render [--ticket <owner/repo#N>]
 #        run-log.sh --file <log> post <run ref>        write the full log as the run ticket's `## Run log` section
@@ -22,11 +22,13 @@
 # summary prints the one-line timing every skill puts in its report's FYI (optivem/claude-skills#644), e.g.
 # `Time: 2m 10s; slowest: pipeline-bug check 38s, board read 25s, labels 12s` (the total from the first to the last
 # line, then the --top slowest finished steps, default 3, with their ticket in brackets when they have one).
-# tokens sums the logged token counts per kind (optivem/claude-skills#674): `workers` (steps worker, inline),
+# tokens sums the logged token counts per kind (optivem/claude-skills#674): `workers` (steps worker, work, inline),
 # `review agents` (review), `read-only subagents` (every other step with a count, e.g. `subagent research`), each with
 # its agent count. A resumed agent's total already includes its earlier work, so end every agent step with
 # --agent <its id>: an agent logged more than once counts once, by its last total (optivem/claude-skills#874; a line
-# with no id counts on its own). With --total (the session's total, e.g. claude -p's JSON) the `orchestrator` is the rest, else
+# with no id counts on its own). `start <step> --agent <id>` records that an agent is being continued
+# (optivem/claude-skills#963): until its new total is logged, the line names it and leaves its old total out, and the
+# orchestrator is `not measured`. With --total (the session's total, e.g. claude -p's JSON) the `orchestrator` is the rest, else
 # `orchestrator not measured`; --cost adds the session's cost. render prints the same line under the total.
 # Tests set RUN_LOG_NOW to an epoch second to fix the clock, RUN_LOG_ISSUE_BODY to stand in for issue-body.sh.
 #
@@ -60,17 +62,25 @@ clean() { printf '%s' "$1" | tr '\t\r\n' '   '; }
 kinds() {
   awk -F'\t' -v total="$total" -v cost="$cost" '
     function k(n) { return n >= 1000 ? sprintf("%dk", int(n / 1000 + 0.5)) : n "" }
+    $7 != "" && ($2 == "start" || $6 !~ /^[0-9]+$/ && ($7 in tot)) {   # continued: its total is out of date
+      if (!($7 in stale)) late[++l] = $7
+      stale[$7] = $4 ($3 == "-" ? "" : " " $3)
+    }
     $2 == "end" && $6 ~ /^[0-9]+$/ {
-      c = ($4 == "worker" || $4 == "inline") ? "w" : ($4 == "review") ? "r" : "s"
+      c = ($4 == "worker" || $4 == "work" || $4 == "inline") ? "w" : ($4 == "review") ? "r" : "s"
       id = $7 != "" ? $7 : "line " NR   # an agent id: only its last total counts
       kind[id] = c; tot[id] = $6
+      delete stale[id]
     }
     END {
+      for (i = 1; i <= l; i++) { id = late[i]; if (!(id in stale) || (id in named)) continue
+        named[id] = 1; delete tot[id]; old = old (old == "" ? "" : ", ") stale[id] " (" id ")" }
       for (id in tot) { t[kind[id]] += tot[id]; n[kind[id]]++; sum += tot[id] }
       line = "Tokens by kind: workers " k(t["w"] + 0) " (" n["w"] + 0 "), review agents " k(t["r"] + 0) " (" n["r"] + 0 "), read-only subagents " k(t["s"] + 0) " (" n["s"] + 0 ")"
-      if (total != "") line = line ", orchestrator " k(total > sum ? total - sum : 0) " (the session total " k(total) " minus the agents)"
+      if (total != "" && old == "") line = line ", orchestrator " k(total > sum ? total - sum : 0) " (the session total " k(total) " minus the agents)"
       else line = line ", orchestrator not measured"
       if (cost != "") line = line "; cost $" cost " for the session"
+      if (old != "") line = line "; no new total for a continued agent: " old
       print line
     }' "$file"
 }
@@ -147,7 +157,7 @@ case "$cmd" in
   start)
     [ ${#args[@]} -eq 2 ] || usage
     mkdir -p "$(dirname "$file")"
-    printf '%s\tstart\t%s\t%s\t\t\n' "$(now)" "$(clean "$ticket")" "$(clean "${args[1]}")" >> "$file" ;;
+    printf '%s\tstart\t%s\t%s\t\t%s\n' "$(now)" "$(clean "$ticket")" "$(clean "${args[1]}")" "${agent:+$'\t'$(clean "$agent")}" >> "$file" ;;
   end)
     [ ${#args[@]} -ge 3 ] && [ ${#args[@]} -le 4 ] || usage
     tokens="${args[3]:-}"
