@@ -23,6 +23,11 @@
 #     (nothing queued or running: `Progress · Verdict: finished, N of M done (x%)`)
 #   Source: <--source, default: state file> · updated <age> ago     (the newest start or end in the file)
 #   Needs your attention: nothing | one `- <ref> <title>: <status>` line per blocked or stuck ticket, and a stalled line
+#   Speed-up: (optivem/claude-skills#972) before the Parallel line, the last speed-up check: `<result> (checked <age>
+#     ago)`; `no check yet` when speedup.sh never ran; while the due line below applies, `WARNING, check overdue by
+#     <time> (<what changed>); last check <age> ago: <result>`, or `WARNING, no check yet, overdue by <time>` once a
+#     ticket has started. <time>: since the first start or end after the last check; with none, `at least` the time
+#     since the state file was written. Read-only: it never runs speedup.sh
 #   Now: the running tickets, `- <ref> <title> (lane: <lane>, <model>), running <elapsed> of ~<estimate>`
 #   while a ticket is queued or running, `Parallel: N clones, N lanes running, N waiting (after <refs>)`: the lanes with
 #     a running ticket, the clones those work in, and the lanes with only queued tickets left, with what they wait for
@@ -134,8 +139,7 @@ if [ "$counts" -eq 1 ]; then
 fi
 # What changed since speedup.sh last checked this state (empty: nothing, or no ticket left to schedule).
 due=""
-if [ "$summary$workers$schedule" != 000 ]; then
-  due="$(tr -d '\r' <"$f" | SPEEDUP_STATE="$f.speedup" awk -F'\t' '
+due="$(tr -d '\r' <"$f" | SPEEDUP_STATE="$f.speedup" awk -F'\t' '
     function v(x) { return x == "" ? "none" : x }
     function add(t) { if (++c <= 5) out = out (out == "" ? "" : ", ") t }
     BEGIN {
@@ -159,7 +163,15 @@ if [ "$summary$workers$schedule" != 000 ]; then
       if (c > 5) out = out " and " c - 5 " more"
       if (c > 0) print out
     }')"
+# The last speed-up check (optivem/claude-skills#972): when, and what it found (speedup.sh writes both).
+checked_at="" checked_result=""
+if [ -f "$f.speedup.result" ]; then
+  IFS=$'\t' read -r checked_at checked_result < <(tr -d '\r' <"$f.speedup.result") || true
+  [[ "$checked_at" =~ ^[0-9]+$ ]] || { echo "optivem: progress.sh: $f.speedup.result is malformed; run speedup.sh again" >&2; exit 1; }
+# (|| true above: a file with no newline or no line is judged by the check on the time)
+elif [ -f "$f.speedup" ]; then checked_result="checked, result not recorded"
 fi
+written="$(date -r "$f" +%s)"
 # The tokens per kind, as token-budget.sh words them (full report only); a failure is shown in the report, never dropped.
 split=""
 if [ "$summary$workers$schedule" = 000 ]; then
@@ -169,7 +181,7 @@ if [ "$summary$workers$schedule" = 000 ]; then
     [ "$src" -le 1 ] || split="Tokens by kind: could not be read (${split//$'\n'/ })"
   fi
 fi
-tr -d '\r' <"$f" | TOKEN_SPLIT="$split" SPEEDUP_DUE="$due" awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v schedule="$schedule" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
+tr -d '\r' <"$f" | TOKEN_SPLIT="$split" SPEEDUP_DUE="$due" SPEEDUP_AT="$checked_at" SPEEDUP_RESULT="$checked_result" STATE_WRITTEN="$written" awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v schedule="$schedule" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
 function dur(s) { s = int(s); if (s < 0) s = 0; return s >= 3600 ? int(s / 3600) "h " int((s % 3600) / 60) "m" : int(s / 60) "m" }
 function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
 /^#/ || /^[ \t]*$/ { next }
@@ -318,6 +330,21 @@ function workertable(   i, j, l, nl, ln, home, s, tk, mo, msee, scnt, e, fs, fe,
   printf "| **Total** |  |  |  | ~%s | %s |  |\n", dur(wall(0)), el
 }
 function duelines(gap) { if (ENVIRON["SPEEDUP_DUE"] != "") print gap "speed-up check due: " ENVIRON["SPEEDUP_DUE"] }
+function speedline(   res, at, since, i, late_by) {
+  res = ENVIRON["SPEEDUP_RESULT"]; at = ENVIRON["SPEEDUP_AT"]
+  if (ENVIRON["SPEEDUP_DUE"] == "") {
+    if (res == "") return "Speed-up: no check yet"
+    return "Speed-up: " res (at == "" ? "" : " (checked " dur(now - at) " ago)")
+  }
+  # Overdue since the first start or end after the last check; with none, at least since the state file was written.
+  for (i = 1; i <= n; i++) {
+    if (t0s[i] != "" && t0s[i] > at + 0 && (since == "" || t0s[i] < since)) since = t0s[i]
+    if (t1s[i] != "" && t1s[i] > at + 0 && (since == "" || t1s[i] < since)) since = t1s[i]
+  }
+  if (res == "") return "Speed-up: " (since == "" ? "no check yet" : "WARNING, no check yet, overdue by " dur(now - since))
+  late_by = since != "" ? dur(now - since) : "at least " dur(now - ENVIRON["STATE_WRITTEN"])
+  return "Speed-up: WARNING, check overdue by " late_by " (" ENVIRON["SPEEDUP_DUE"] "); last check" (at == "" ? "" : " " dur(now - at) " ago") ": " res
+}
 END {
   if (bad) exit 1
   if (schedule) { if (n == 0) print "Progress · Schedule: no run in progress"; else { scheduletable(); duelines("\n") } exit 0 }
@@ -352,7 +379,9 @@ END {
       printf "- %s %s (lane: %s, %s), running %s of ~%s\n", ref[i], title[i], lane[i], model[i], el[i] == "" ? "0m" : dur(el[i]), dur(estof(i))
   }
   print ""
-  if (left > 0) { print parallel(); print "" }
+  print speedline()
+  if (left > 0) print parallel()
+  print ""
   many = nclones > 1
   print "| Lane |" (many ? " Clone |" : "") " Ticket | Title | Status | Estimate | Elapsed | Tokens | Commit |"
   print "|---|" (many ? "---|" : "") "---|---|---|---|---|---|---|"

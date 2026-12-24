@@ -296,4 +296,24 @@ check "folded lane with no start: no actual time" 'grep -qx "| b: 14 done | r-2 
 grep -qF "Copy the table as printed" "$skills/progress/SKILL.md"
 check "progress SKILL.md: the table is copied as printed" '[ $? -eq 0 ]'
 
+# The Speed-up line of the full report (optivem/claude-skills#972): no check yet, a saving, no saving, overdue.
+{ row "a" o/r#1 "First" sonnet small queued "" "" - ""
+  row "b" o/r#2 "Second" sonnet small queued "" "" - "" 2; } >"$tmp/sp"
+printf 'o/r#1\ta.sh\t-\no/r#2\tb.sh\t-\n' >"$tmp/sp.tickets"
+speed() { bash "$scripts/progress.sh" "$tmp/sp" --now "$1" | grep '^Speed-up: '; }
+spcheck() { OPTIVEM_NOW="$1" bash "$scripts/speedup.sh" "$tmp/sp" --tickets "$tmp/sp.tickets" --workers 4 --start >/dev/null; }
+check "speed-up line: no check yet" '[ "$(speed 1000)" = "Speed-up: no check yet" ]'
+spcheck 1000
+check "speed-up line: a result with a saving, and its age" '[ "$(speed 1300)" = "Speed-up: split lane b started now, saves ~10m (checked 5m ago)" ]'
+sed -i 's/\tqueued\t\t\t-\t\t2$/\trunning\t1600\t\t-\t\t2/' "$tmp/sp"
+check "speed-up line: overdue since the first change after the check" '[ "$(speed 2320)" = "Speed-up: WARNING, check overdue by 12m (o/r#2 queued -> running); last check 22m ago: split lane b started now, saves ~10m" ]'
+sed -i 's/\trunning\t1600\t/\tblocked\t\t/' "$tmp/sp"; touch -d @2000 "$tmp/sp"
+check "speed-up line: overdue with no start or end to date it" '[ "$(speed 2300 | sed "s/ (.*//")" = "Speed-up: WARNING, check overdue by at least 5m" ]'
+rm "$tmp/sp.speedup" "$tmp/sp.speedup.result"; sed -i 's/\tblocked\t\t/\trunning\t1600\t/' "$tmp/sp"
+check "speed-up line: never checked and started, overdue" '[ "$(speed 2200)" = "Speed-up: WARNING, no check yet, overdue by 10m" ]'
+printf 'o/r#1\ta.sh\t-\no/r#2\ta.sh::x\t-\n' >"$tmp/sp.tickets"; sed -i 's/\trunning\t1600\t/\tqueued\t\t/; s/\t2$//' "$tmp/sp"
+printf 'o/r#1\ta.sh::x\t-\no/r#2\ta.sh::x\t-\n' >"$tmp/sp.tickets"; spcheck 3000
+check "speed-up line: no saving, with why" '[[ "$(speed 3060)" == "Speed-up: none, "*" (checked 1m ago)" ]]'
+check "speed-up line: progress stays read-only" '[ "$(cut -f1 "$tmp/sp.speedup.result")" = 3000 ]'
+
 echo "progress.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

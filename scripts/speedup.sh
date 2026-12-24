@@ -36,7 +36,9 @@
 #                   release <owner/repo>                its closing work was started
 #                   closeout <owner/repo>               its end-of-run checks were started
 # A successful run stores the state it checked (each ticket's status, commit and lane) in <state-file>.speedup, which
-# progress.sh compares to print `speed-up check due`.
+# progress.sh compares to print `speed-up check due`, and its result in <state-file>.speedup.result
+# (`<epoch><tab><result>`: what was split or could move and the minutes saved, or `none, <why>`;
+# optivem/claude-skills#972), which progress.sh's `Speed-up:` line shows.
 # Prints `critical-path ~<total>: <lane> (batch <b>, ~<min>) -> ...` (the longest lane of each batch, batches in order)
 # and `workers <cap>: <why>` (worker-cap.sh's line, also when the load cannot be read and 4 is used), then one `speedup <move> <refs>: <why>[, saves ~<min>]` line per move (the first three only when they shorten the total;
 # the others say `saves` when they do), `held <move> <refs>: <why>` for a move the computer has no room for now, or one
@@ -97,7 +99,7 @@ done
 [ -r "$tickets" ] || { echo "optivem: cannot read the tickets file $tickets" >&2; exit 1; }
 
 # Fill in the build unit column: gateUnits (with -C), else one unit for the whole repo.
-filled="$(mktemp)"; rows="$(mktemp)"; act="$(mktemp)"; snap=""; trap 'rm -f "$filled" "$rows" "$act" ${snap:+"$snap"}' EXIT
+filled="$(mktemp)"; rows="$(mktemp)"; act="$(mktemp)"; snap=""; report="$(mktemp)"; trap 'rm -f "$filled" "$rows" "$act" "$report" ${snap:+"$snap"}' EXIT
 # One copy of the state for the whole check, so the state stored at the end is the one that was checked.
 tr -d '\r' <"$state" >"$rows"
 if [ -e "$state.activity" ]; then tr -d '\r' <"$state.activity" >"$act"; fi
@@ -604,7 +606,20 @@ END {
     else if (!free3) print "split-result: nothing split: every queued ticket is held by a blocked-by link, an order, the same part of a file, or unknown files"
     else print "split-result: nothing split: the critical path cannot get at least " minsave " minutes shorter: " crit " (~" fmt(after3) ")"
   }
-}' "$filled" "$rows" "$act"
+}' "$filled" "$rows" "$act" >"$report" || { cat "$report"; exit 1; }
+cat "$report"
+
+# The result in one line, for progress.sh's `Speed-up:` line.
+result="$(awk '
+  function saved(l) { return match(l, /, saves ~([0-9]+h )?[0-9]+m/) ? substr(l, RSTART, RLENGTH) : "" }
+  /^speedup none: / { why = substr($0, 15); next }
+  /^speedup / { m = substr($0, 9); m = substr(m, 1, index(m, ": ") - 1); moves = moves (moves == "" ? "" : "; ") m saved($0) }
+  /^split-result: nothing split: / { why = substr($0, 30) }
+  /^split-result: split / { split_ = substr($0, 15); sub(/ \(~.*/, "", split_); sub(/; saves ~/, ", saves ~", split_) }
+  END { print split_ != "" ? split_ : moves != "" ? moves : "none, " why }' "$report")"
+snap="$(mktemp "$state.speedup.XXXXXX")"
+printf '%s\t%s\n' "${OPTIVEM_NOW:-$(date +%s)}" "$result" >"$snap"
+mv -f "$snap" "$state.speedup.result"; snap=""
 
 # The state just checked, for progress.sh (written last, so a failed check never counts as one).
 snap="$(mktemp "$state.speedup.XXXXXX")"
