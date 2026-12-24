@@ -47,7 +47,11 @@ issue() { printf '{"number":%s,"title":"%s","labels":[%s],"created_at":"%s"%s}' 
   issue 32 2026-03-29T22:30:00Z; printf ,   # 2026-03-30 00:30 CEST
   issue 40 2026-10-24T22:30:00Z; printf ,   # 2026-10-25 00:30 CEST: the 25-hour day
   issue 41 2026-10-25T22:30:00Z; printf ,   # 2026-10-25 23:30 CET
-  issue 42 2026-10-25T23:30:00Z             # 2026-10-26 00:30 CET
+  issue 42 2026-10-25T23:30:00Z; printf ,   # 2026-10-26 00:30 CET
+  # The ends of the periods (optivem/claude-skills#965), noon UTC.
+  for p in 60:2026-12-24 61:2026-12-16 62:2026-12-10 63:2026-12-09 64:2026-11-24 65:2026-11-23 66:2026-12-25 70:2026-02-28 71:2026-02-27; do
+    issue "${p%:*}" "${p#*:}T12:00:00Z"; [ "$p" = 71:2026-02-27 ] || printf ,
+  done
   printf ']'; } > "$tmp/issues.json"
 
 # The read-only cases run side by side (a script start costs a second or two on Windows), then are checked in order.
@@ -71,8 +75,25 @@ go plainnums 514-528
 go spring 2026-03-29
 go autumn 2026-10-25
 go empty 2026-01-01
-bads=('last week' 2026-02-30 2026-12-21..2026-12-18 528-514 12)
+bads=(last 'last 0 weeks' 'last 2 foos' 'last 2' 2026-02-30 2026-12-21..2026-12-18 528-514 12)
 for i in "${!bads[@]}"; do go "bad$i" "${bads[i]}"; done
+# Periods, from 2026-12-24 noon and 2026-03-31 noon.
+dec=OPTIVEM_NOW=1798110000 mar=OPTIVEM_NOW=1774951200
+go week $dec week
+go fortnight $dec fortnight
+go month $dec month
+go lastweek $dec last week
+go lastfortnight $dec 'last fortnight'
+go lastmonth $dec last month
+go weeks2 $dec last 2 weeks
+go days1 $dec last 1 day
+go days14 $dec 'last 14 days'
+go week1 $dec last 1 week
+go months1 $dec last 1 months
+go clamp $mar month
+go mixed $dec --top 2 '#9' last 1 day 529-529
+go midnight last 1 day
+go badwords last 0 weeks
 wait
 go ghfail GH_FAIL=1 today
 go label --label BUG yesterday
@@ -106,6 +127,27 @@ eq "--label and no match: exit 4" "4" "$(rc nolabel)"
 eq "selectors combine with plain refs, each once" "$(printf 'o/r#9\no/r#3\no/other#2\no/x#7')" "$(out refs)"
 eq "plain refs stay when a selector matches nothing" "o/r#9" "$(out kept)"
 
+w="4 529 514 528 2 1 3 60"; f="4 62 61 529 514 528 2 1 3 60"; m="4 64 63 62 61 529 514 528 2 1 3 60"
+eq "week: 7 days back to today, both ends included" "$w" "$(nums week)"
+eq "fortnight" "$f" "$(nums fortnight)"
+eq "month: the same day a month back" "$m" "$(nums month)"
+eq "last week is week" "$w" "$(nums lastweek)"
+eq "last fortnight, one quoted argument" "$f" "$(nums lastfortnight)"
+eq "last month" "$m" "$(nums lastmonth)"
+eq "last 2 weeks equals fortnight" "$f" "$(nums weeks2)"
+eq "last 14 days, one quoted argument" "$f" "$(nums days14)"
+eq "last 1 week" "$w" "$(nums week1)"
+eq "last 1 months" "$m" "$(nums months1)"
+eq "last 1 day: nothing created yesterday, today only" "60" "$(nums days1)"
+eq "a month back from 2026-03-31 starts on 2026-02-28" "70 30 31 32" "$(nums clamp | tr ' ' '\n' | grep -E '^(30|31|32|70|71)$' | tr '\n' ' ' | sed 's/ $//')"
+eq "periods combine with refs, selectors and --top" "o/r#9 o/r#529 o/r#60" "$(out mixed | tr '\n' ' ' | sed 's/ $//')"
+eq "periods end on the local day" "4 1 3" "$(nums midnight)"
+eq "the resolved range goes to stderr" "last 2 weeks: 2026-12-10..2026-12-24" "$(tr -d '\r' < "$tmp/weeks2.err")"
+eq "month's range" "month: 2026-02-28..2026-03-31" "$(tr -d '\r' < "$tmp/clamp.err")"
+eq "the local day, just after midnight" "last 1 day: 2026-12-21..2026-12-22" "$(tr -d '\r' < "$tmp/midnight.err")"
+eq "an invalid period typed as words: exit 2" "2" "$(rc badwords)"
+ok "the periods are named among the accepted forms" "$(grep -qF 'last <N> days|weeks|months' "$tmp/badwords.err"; echo $?)"
+
 git init -q "$tmp/s"; git -C "$tmp/s" remote add origin https://github.com/o/s.git
 go repo --repo o/s today; wait
 eq "--repo picks the repos" "o/s#5" "$(out repo)"
@@ -117,7 +159,8 @@ eq "the repo's own scope.json gives the repos, an uncloned one too" "$(printf 'o
 for s in refine implement triage progress unblock; do
   f="$src/skills/issues/$s/SKILL.md"
   body="$(awk '/^## Input/{f=1;next} /^## /{f=0} f' "$f")"
-  for form in select-tickets.sh '`today`' '`yesterday`' '`2026-12-21`' '`2026-12-18..2026-12-21`' '`#514..#528`' '`514-528`'; do
+  for form in select-tickets.sh '`today`' '`yesterday`' '`2026-12-21`' '`2026-12-18..2026-12-21`' '`#514..#528`' '`514-528`' \
+              '`week`' '`fortnight`' '`month`' '`last week|fortnight|month`' '`last N days|weeks|months`'; do
     ok "$s Input documents $form" "$(grep -qF -- "$form" <<<"$body"; echo $?)"
   done
 done

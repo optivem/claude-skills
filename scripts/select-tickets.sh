@@ -6,6 +6,11 @@
 #     today | yesterday              created on that day
 #     2026-12-21                     created on that date
 #     2026-12-18..2026-12-21         created from the first date to the last, both included
+#     week | fortnight | month       created from 7 days, 14 days or a month ago to today, both included
+#     last week|fortnight|month      the same (optivem/claude-skills#965)
+#     last <N> days|weeks|months     the same, N of them back from today (N: 1 to 9999; singular too)
+#                                    A month back to a day that month lacks means its last day. The words are separate
+#                                    arguments or one quoted one; the dates used are printed on stderr.
 #     #514..#528 | 514-528           numbered from the first to the last, both included
 #   or a plain ref: #12, <repo>#12, <owner>/<repo>#12, an issue URL (printed as <owner>/<repo>#12; no filter applies).
 #   Days are the machine's local days (TZ is honoured), a 23 or 25 hour day of a daylight-saving change included.
@@ -22,7 +27,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 gh_time_limit
 
-forms='today, yesterday, a date (2026-12-21), a date range (2026-12-18..2026-12-21), a number range (#514..#528 or 514-528), or a ref (#12, <repo>#12, <owner>/<repo>#12, an issue URL)'
+forms='today, yesterday, a date (2026-12-21), a date range (2026-12-18..2026-12-21), a period ending today (week, fortnight, month, last week|fortnight|month, last <N> days|weeks|months), a number range (#514..#528 or 514-528), or a ref (#12, <repo>#12, <owner>/<repo>#12, an issue URL)'
 usage() { sed -n '4p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 bad() { echo "optivem: $1; accepted forms: $forms" >&2; exit 2; }
 
@@ -50,10 +55,56 @@ today=""
 # OPTIVEM_NOW (epoch seconds) replaces the clock in the tests.
 local_today() { [ -n "$today" ] || today="$("$DATE" ${OPTIVEM_NOW:+-d "@$OPTIVEM_NOW"} +%F)" || die "could not read the clock"; }
 
-# Every token is read before any call, so a typo fails fast. dates: "<from> <to>"; nums: "<from> <to>".
-dates=() nums=() refs=() selectors=()
-d='[0-9]{4}-[0-9]{2}-[0-9]{2}'
+# <N> months before today, on the same day of the month or, where that month lacks it, its last day.
+months_ago() {
+  local y m d total last
+  IFS=- read -r y m d <<<"$today"
+  total=$((10#$y * 12 + 10#$m - 1 - $1)); y=$((total / 12)); m=$((total % 12 + 1))
+  last="$("$DATE" -u -d "$(printf '%04d-%02d-01' "$y" "$m") +1 month -1 day" +%d)" || return 1
+  [ $((10#$d)) -le $((10#$last)) ] || d="$last"
+  printf '%04d-%02d-%02d\n' "$y" "$m" $((10#$d))
+}
+# period <words as typed> <N> <day|week|month>: the dates from N units ago to today.
+period() {
+  local from n="$2" unit="$3"
+  local_today
+  [ "$unit" != week ] || { n=$((n * 7)); unit=day; }
+  if [ "$unit" = month ]; then from="$(months_ago "$n")" || die "could not compute '$1'"
+  else from="$("$DATE" -u -d "$today -$n day" +%F)" || die "could not compute '$1'"
+  fi
+  dates+=("$from $today"); selectors+=("$1"); resolved+=("$1: $from..$today")
+}
+
+# A period typed as one quoted argument is the same words as typed apart; no ref or selector has a space.
+words=()
+set -f
 for t in "${tokens[@]}"; do
+  if [[ "$t" =~ [^[:space:]] ]]; then words+=($t); else words+=("$t"); fi
+done
+set +f
+
+# Every token is read before any call, so a typo fails fast. dates: "<from> <to>"; nums: "<from> <to>".
+dates=() nums=() refs=() selectors=() resolved=()
+d='[0-9]{4}-[0-9]{2}-[0-9]{2}'
+i=0
+while [ "$i" -lt ${#words[@]} ]; do
+  t="${words[i]}"; i=$((i + 1))
+  case "$t" in
+    week) period week 1 week; continue ;;
+    fortnight) period fortnight 2 week; continue ;;
+    month) period month 1 month; continue ;;
+    last)
+      a="${words[i]:-}" b="${words[i + 1]:-}"
+      case "$a" in
+        week) period "last week" 1 week; i=$((i + 1)) ;;
+        fortnight) period "last fortnight" 2 week; i=$((i + 1)) ;;
+        month) period "last month" 1 month; i=$((i + 1)) ;;
+        *)
+          [[ "$a" =~ ^[1-9][0-9]{0,3}$ && "$b" =~ ^(day|week|month)s?$ ]] || bad "'last${a:+ $a}${b:+ $b}' is not a period"
+          period "last $a $b" "$a" "${b%s}"; i=$((i + 2)) ;;
+      esac
+      continue ;;
+  esac
   if [ "$t" = today ]; then local_today; dates+=("$today $today")
   elif [ "$t" = yesterday ]; then local_today
     y="$("$DATE" -u -d "$today -1 day" +%F)" || die "could not compute yesterday"; dates+=("$y $y")
@@ -73,6 +124,7 @@ for t in "${tokens[@]}"; do
   fi
   selectors+=("$t")
 done
+[ ${#resolved[@]} -eq 0 ] || printf '%s\n' "${resolved[@]}" >&2
 
 current=""
 current_repo() { [ -n "$current" ] || current="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its origin remote"; }
