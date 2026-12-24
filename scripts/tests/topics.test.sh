@@ -56,6 +56,7 @@ cat > "$STUB_DIR/issues.json" <<'JSON'
  {"number":12,"title":"crlf","body":"## Open questions\r\n- [ ] q\r\n","labels":[],"assignees":[],"created_at":"2026-01-12T00:00:00Z","updated_at":"2026-01-12T00:00:00Z"},
  {"number":13,"title":"a pr","body":"## Open questions\n- [ ] q","labels":[],"assignees":[],"pull_request":{"url":"x"},"created_at":"2026-01-13T00:00:00Z","updated_at":"2026-01-13T00:00:00Z"},
  {"number":14,"title":"decision with questions","body":"## Open questions\n  * [ ] indented star item","labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-01-14T00:00:00Z","updated_at":"2026-01-14T00:00:00Z"},
+ {"number":17,"title":"waits for its reporter","body":"## Open questions\n- [ ] q","labels":[{"name":"pending-verification"}],"assignees":[],"created_at":"2026-01-17T00:00:00Z","updated_at":"2026-01-17T00:00:00Z"},
  {"number":15,"title":"spike with a question","body":"## Open questions\n- [ ] q","labels":[{"name":"spike"}],"assignees":[],"created_at":"2026-01-15T00:00:00Z","updated_at":"2026-01-15T00:00:00Z"},
  {"number":16,"title":"stale label","body":"## Decisions\n- No longer a decision: worked as a normal ticket","labels":[{"name":"decision"}],"assignees":[],"created_at":"2026-01-16T00:00:00Z","updated_at":"2026-01-16T00:00:00Z"},
  {"number":17,"title":"Decide: stale title, one question","body":"## Decisions\r\n- No longer a decision\r\n\r\n## Open questions\r\n- [ ] q","labels":[],"assignees":[],"created_at":"2026-01-17T00:00:00Z","updated_at":"2026-01-17T00:00:00Z"},

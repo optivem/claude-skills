@@ -105,7 +105,7 @@ for d in "${dirs[@]}"; do
     jq -r '[.ref, ((.title // "") | gsub("[\t\r\n]"; " ")),
         (if .workable == true then "-"
          else ((.labels // []) | map(ascii_downcase)) as $l
-           | ([("deferred", "stuck", "human", "decision", "epic", "run") as $x | select($l | index($x)) | $x] | .[0]) as $lab
+           | ([("deferred", "stuck", "human", "decision", "epic", "run", "pending-verification") as $x | select($l | index($x)) | $x] | .[0]) as $lab
            | if $lab then "labelled \($lab)"
              elif ((.assignees // []) | length) > 0 then "assigned to \(.assignees | map(.login? // .) | join(", "))"
              elif .parent == true then "a parent with open sub-issues"

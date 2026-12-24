@@ -28,6 +28,7 @@ eq "$(link '{"status":{"name":"In progress"},"labels":[]}')" queue-wait "an In p
 # live-check: never blocks, even though a live check is a human ticket.
 eq "$(link '{"status":"Backlog","labels":["human","live-check","deferred"]}')" live-check "a live-check blocker is a live check"
 eq "$(link '{"status":"Backlog","labels":["live-check"],"state":"CLOSED"}')" closed "a closed link never counts"
+eq "$(link '{"status":"In review","labels":["pending-verification"]}')" live-check "a ticket waiting for its reporter never blocks (optivem/claude-skills#960)"
 # An array gives one line per link.
 eq "$(link '[{"status":"Todo","labels":[]},{"status":"Backlog","labels":[]}]' | tr '\n' ' ')" "queue-wait needs-refining " "one kind per link"
 

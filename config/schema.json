@@ -59,6 +59,12 @@
       "default": 4,
       "description": "Hours a stuck ticket (label stuck) may stay stuck, counted from its last Stuck: or Not refined: comment, before the dashboard puts it at the top of Needs your attention and the dashboard shows it yellow (optivem/claude-skills#717)."
     },
+    "verificationWaitDays": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 7,
+      "description": "Days a ticket labelled pending-verification may stay without an answer of its reporter before refine, implement and triage name it (optivem/claude-skills#960); it is never closed by itself."
+    },
     "storyWaitDays": {
       "type": "integer",
       "minimum": 1,

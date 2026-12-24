@@ -12,6 +12,7 @@
 #   kind when it is itself blocked, resolved by the caller down the chain, optivem/claude-skills#885).
 # The kinds of one link, first match wins:
 #   live-check      a `live-check` blocker: the code shipped, only a person's check is left; it never blocks
+#                   (the same for `pending-verification`: fixed, waits for its reporter, optivem/claude-skills#960)
 #   parked          a `deferred` (or `parked`) blocker: the work waits on purpose until the user un-defers it
 #   needs-you       a `human` or `decision` blocker, or a stuck one: the user acts next (/optivem:unblock for a human step, /optivem:refine for a question)
 #   needs-refining  a `spike` blocker (its findings refine the ticket it blocks, whatever its status), or one outside
@@ -33,7 +34,7 @@ def blocker_kind:
   ((.labels // []) | map(if type == "object" then (.name // "") else . end | ascii_downcase)) as $l
   | ((.status // "") | if type == "object" then (.name // "") else . end | ascii_downcase) as $s
   | if ((.state // "open") | ascii_downcase) == "closed" then "closed"
-    elif $l | index("live-check") then "live-check"
+    elif any($l[]; IN("live-check", "pending-verification")) then "live-check"
     elif any($l[]; IN("deferred", "parked")) then "parked"
     elif any($l[]; IN("human", "decision", "discussion", "stuck")) or (.stuck // false) or ((.title // "") | test("^Decide:"; "i")) then "needs-you"
     elif any($l[]; . == "spike") or (.outside // false) then "needs-refining"

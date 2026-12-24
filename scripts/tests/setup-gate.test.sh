@@ -54,7 +54,7 @@ chmod +x "$tmp/bin/gh"
 
 ago() { jq -rn --argjson h "$1" 'now - $h * 3600 | floor | todate' | tr -d '\r'; }
 now="$(ago 0)" fresh="$(ago 3)" old="$(ago 480)"
-labels='["P0","P1","P2","P3","decision","spike","human","deferred","live-check","setup","stuck","run"]'
+labels='["P0","P1","P2","P3","decision","spike","human","deferred","live-check","setup","stuck","run","pending-verification"]'
 run() { printf '{"workflow_runs":[{"conclusion":"%s","html_url":"https://x/%s","updated_at":"%s"}]}\n' "$2" "$1" "${3:-$fresh}" >"$STUB/$1.json"; }
 wf() { # <id> <name> <file> [state]
   printf '{"id":%s,"name":"%s","state":"%s","path":".github/workflows/%s"}' "$1" "$2" "${4:-active}" "$3"; }

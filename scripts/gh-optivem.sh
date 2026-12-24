@@ -30,7 +30,8 @@
 #          (default: the current directory's; -R overrides it). In short: `list <status|intake> [--json]` (in work order),
 #          `status <issue>` (empty line: none set), `move <issue> <status>`, `epics [<owner/repo>...] [--json]`; a status is
 #          backlog, ready (= Todo), inProgress, inReview or done. `list` and `epics` leave out the tickets with a label of
-#          the clone's `ignoreLabels` setting (optivem/claude-skills#846). Links, also across repos: `link` or `unlink`
+#          the clone's `ignoreLabels` setting (optivem/claude-skills#846), and `list --json` those labelled
+#          `pending-verification` (optivem/claude-skills#960). Links, also across repos: `link` or `unlink`
 #          `<issue> --blocked-by <issue>` (or `--parent <issue>`; one that is there, or gone, already: nothing to do, exit 0)
 #          and `links <issue>... [--json]` (blockers, parent, sub-issues; one issue costs 4 REST calls: for the blockers of
 #          many issues `issue.sh blockers`). `check` runs first: an older gh-optivem answers a
@@ -45,7 +46,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MIN_VERSION=1.15.2
 . "$here/lib.sh"
 
-usage() { sed -n '5,41p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 check() {
   local out ver
@@ -175,6 +176,13 @@ tickets() {
       echo "optivem: the repository isn't attached to this session; attach it to the session (add_repo) and retry" >&2; return 5
     fi
     return 1
+  fi
+  # A ticket that waits for its reporter is in no list of work (optivem/claude-skills#960): dropped here, so it does not
+  # depend on the installed gh-optivem. Only the JSON lines carry labels; its In review status keeps it out of the others.
+  if [ "$verb" = list ] && { $json || [ "$il" != '[]' ]; } && grep -qi 'pending-verification' "$o"; then
+    rows="$(jq -c 'select([(.labels // [])[] | ascii_downcase] | index("pending-verification") | not)' "$o" | tr -d '\r')" \
+      || { echo "optivem: gh optivem tickets $verb did not print JSON" >&2; return 1; }
+    printf '%s' "${rows:+$rows$'\n'}" > "$o"
   fi
   if [ "$il" = '[]' ]; then tr -d '\r' <"$o"; return; fi
   rows="$(jq -cs . <"$o")" || { echo "optivem: gh optivem tickets $verb did not print JSON" >&2; return 1; }

@@ -44,12 +44,21 @@ for s in intake ready inProgress inReview; do
   items+="$out"$'\n'
 done
 
+# A sub-issue that waits for its reporter (pending-verification) does not start its epic (optivem/claude-skills#960):
+# the lists above leave it out, but the epic's in_review count has it. Read only when some epic has one in review.
+pend=""
+if jq -e -s 'any(.[]; .in_review > 0)' <<<"$epics" >/dev/null; then
+  pend="$(ghs api --paginate "repos/$slug/issues?state=open&labels=pending-verification&per_page=100" \
+    --jq '.[] | select(.pull_request | not) | .parent_issue_url // empty' | tr -d '\r')" || die "could not read the pending-verification tickets of $slug"
+fi
+
 # The epics go to jq as a file, never as an argument: a repo with many epics would pass Windows' ~32k command-line limit
 # ("Argument list too long", optivem/claude-skills#830).
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; if command -v cygpath >/dev/null 2>&1; then work="$(cygpath -m "$work")"; fi
 printf '%s\n' "${epics:-}" >"$work/epics.json"
-jq -r -s --argjson refs "$refs" --arg kind "$kind" --slurpfile epics "$work/epics.json" '
-  def started_epic: (.closed + .in_progress + .in_review) > 0;
+jq -r -s --argjson refs "$refs" --arg kind "$kind" --arg pend "$pend" --slurpfile epics "$work/epics.json" '
+  def started_epic: ("/repos/" + (.ref | sub("#"; "/issues/"))) as $u
+    | (.closed + .in_progress + .in_review - ([$pend | split("\n")[] | select(endswith($u))] | length)) > 0;
   def lbl: [(.labels // [])[] | ascii_downcase];
   def st: ((.status // "") | ascii_downcase);
   def kindof:

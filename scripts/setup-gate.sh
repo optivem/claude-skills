@@ -95,7 +95,7 @@ collect() { # <owner/repo> <clone dir> <work prefix> [<runs file>]
   jq -n -c --arg repo "$repo" --slurpfile prf "$runs" --argjson labels "$labels" --arg check "$check" --arg sonar "$sonar" \
     --argjson errs "$(printf '%s\n' "${errs[@]+"${errs[@]}"}" | jq -R -s 'split("\n") | map(select(length > 0))')" '
     ($prf[0].runs) as $runs
-    | ["p0","p1","p2","p3","decision","spike","human","deferred","live-check","setup","stuck","run"] as $need
+    | ["p0","p1","p2","p3","decision","spike","human","deferred","live-check","setup","stuck","run","pending-verification"] as $need
     | ($runs | map(select(.role == "pipeline"))) as $pl
     | ([$check | capture("unwatched=(?<u>\\[[^]]*\\])").u | (try fromjson catch [])] | first // []) as $unw
     | { repo: $repo, errors: (($prf[0].errors // []) + $errs), watchers: ($runs | map(select(.role == "watcher"))),

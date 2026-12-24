@@ -38,6 +38,16 @@
 #        issue.sh unclaim <ref>              remove the logged-in user from the assignees
 #        issue.sh label <ref> <label>...     add labels
 #        issue.sh unlabel <ref> <label>      remove a label (no error when it is not on the issue)
+#        issue.sh pending-verification <ref> [<login>] [-C <clone>]
+#                                            mark a ticket fixed for a reporter (optivem/claude-skills#960): label it
+#                                            `pending-verification`, assign <login> (default: the issue's author) and set
+#                                            it In review. Refused, nothing changed, when <login> cannot be assigned
+#        issue.sh pending-return <ref> [-C <clone>]   the reporter says it is not fixed: unassign, remove the label and
+#                                            move it to Backlog (triage takes it again)
+#        issue.sh pending-list <owner/repo> [-C <clone>] [--now <iso>]   the labelled open tickets, one line each:
+#                                            `answered <ref> - <title> - @<login> wrote: "<excerpt>" <url>` (a comment of
+#                                            the reporter after the label was set; the excerpt is data), `overdue ...` (no
+#                                            answer for `verificationWaitDays` days) or `waiting ...`. Never closes
 #        issue.sh open-blockers <ref>        numbers of its open blockers (native links), one per line
 #        issue.sh blockers <ref>...          the blockers of many issues in ONE GraphQL call per 80 issues (optivem/claude-skills#393,
 #                                            #777), one line per link: <ref> TAB <blocker owner/repo#N> TAB <open|closed> TAB
@@ -276,6 +286,86 @@ fold_groups() {
     || die "could not read the grouping parents of $repo: $(tr -d '\r' <"$d/err" | head -n1)"
   tr -d '\r' <"$d/out"
 }
+# pending-verification (optivem/claude-skills#960): a ticket fixed for a reporter waits for their answer.
+gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"   # a stub in scripts/tests/issue-pending.test.sh
+pl=pending-verification
+pending_dir=. pending_args=()
+pending_opts() { # <arg>...: -C <clone> and --now <iso> apart from the positional ones
+  pending_now=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -C) [ -n "${2:-}" ] || usage; pending_dir="$2"; shift 2 ;;
+      --now) [ -n "${2:-}" ] || usage; pending_now="$2"; shift 2 ;;
+      -*) usage ;;
+      *) pending_args+=("$1"); shift ;;
+    esac
+  done
+}
+drop_label() {
+  gh api -X DELETE "repos/$repo/issues/$num/labels/$pl" >/dev/null 2>"$errf" || grep -q 'HTTP 404' "$errf" \
+    || { cat "$errf" >&2; die "could not remove the $pl label from $repo#$num"; }
+}
+pending_mark() { # [<login>]
+  local who="${1:-}" me got
+  if [ -z "$who" ]; then
+    me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the logged-in user"
+    who="$(ghs api "repos/$repo/issues/$num" --jq .user.login | tr -d '\r')" || die "could not read $repo#$num"
+    { [ "$who" != "$me" ] && [[ "$who" != *'[bot]' ]]; } \
+      || die "$repo#$num was opened by $who, not by a reporter: name them (issue.sh pending-verification $repo#$num <login>); nothing changed"
+  fi
+  who="${who#@}"
+  if ! (ghs api "repos/$repo/issues/$num/assignees/$who" >/dev/null); then
+    grep -q 'HTTP 404' "$errf" && die "@$who cannot be assigned to $repo#$num (GitHub assigns a collaborator, or someone who commented on it); nothing changed"
+    cat "$errf" >&2; die "could not check whether @$who can be assigned to $repo#$num; nothing changed"
+  fi
+  ghs api -X POST "repos/$repo/issues/$num/labels" -f "labels[]=$pl" >/dev/null || die "could not label $repo#$num $pl"
+  got="$(ghs api -X POST "repos/$repo/issues/$num/assignees" -f "assignees[]=$who" --jq '.assignees[].login' | tr -d '\r')" \
+    || { drop_label; die "could not assign @$who to $repo#$num; the label was removed again"; }
+  grep -qxF -- "${who,,}" <<<"${got,,}" || { drop_label; die "GitHub did not assign @$who to $repo#$num; the label was removed again"; }
+  bash "$gho_sh" tickets -C "$pending_dir" move "$repo#$num" inReview >/dev/null \
+    || die "$repo#$num is labelled and assigned to @$who, but not In review; fix: bash scripts/gh-optivem.sh tickets move $repo#$num inReview"
+  echo "pending $repo#$num (@$who, In review)"
+}
+pending_return() {
+  local who w
+  who="$(ghs api "repos/$repo/issues/$num" --jq '.assignees[].login' | tr -d '\r')" || die "could not read $repo#$num"
+  for w in $who; do
+    ghs api -X DELETE "repos/$repo/issues/$num/assignees" -f "assignees[]=$w" >/dev/null || die "could not unassign @$w from $repo#$num"
+  done
+  drop_label
+  bash "$gho_sh" tickets -C "$pending_dir" move "$repo#$num" backlog >/dev/null || die "could not move $repo#$num to Backlog"
+  echo "returned $repo#$num (Backlog, unassigned, no $pl label)"
+}
+pending_list() {
+  local days now me list j n since who reporters ans title age
+  days="$(bash "$here/config.sh" --get verificationWaitDays "$pending_dir" | tr -d '\r')" || die "could not read the verificationWaitDays setting (config.sh failed)"
+  [[ "$days" =~ ^[1-9][0-9]*$ ]] || die "the verificationWaitDays setting '$days' is not a whole number of days, 1 or more"
+  now="${pending_now:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+  list="$(ghs api --paginate "repos/$repo/issues?state=open&labels=$pl&per_page=100" \
+    --jq '.[] | select(.pull_request | not) | {number, title, who: [.assignees[].login]} | @json' | tr -d '\r')" \
+    || die "could not list the $pl tickets of $repo"
+  [ -n "$list" ] || return 0
+  me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the logged-in user"
+  while IFS= read -r j; do
+    n="$(jqr .number <<<"$j")" title="$(jqr '.title | gsub("[\t\r\n]"; " ")' <<<"$j")"
+    since="$(ghs api --paginate "repos/$repo/issues/$n/events?per_page=100" \
+      --jq ".[] | select(.event == \"labeled\" and .label.name == \"$pl\") | .created_at" | tr -d '\r' | sort | tail -n1)" \
+      || die "could not read the events of $repo#$n"
+    [ -n "$since" ] || die "$repo#$n has the $pl label but no event setting it"
+    # The reporter is the assignee who is not this account; a run's own claim is not an answer.
+    reporters="$(jq -c --arg me "$me" '(.who - [$me]) as $o | if ($o | length) > 0 then $o else .who end' <<<"$j")"
+    who="$(jqr 'map("@" + .) | join(", ") | if . == "" then "nobody (no reporter assigned)" else . end' <<<"$reporters")"
+    ans="$(ghs api --paginate "repos/$repo/issues/$n/comments?per_page=100" \
+      --jq '.[] | {at: .created_at, user: .user.login, url: .html_url, body: (.body // "")} | @json' | tr -d '\r' \
+      | jq -rs --arg since "$since" --argjson r "$reporters" '[.[] | select(.at > $since and (.user as $u | $r | index($u)))] | last
+          | if . == null then "" else "@\(.user) wrote: \"\(.body | gsub("[\u0000-\u001f]+"; " ") | gsub("\""; "\u0027") | .[0:200])\" \(.url)" end' | tr -d '\r')" \
+      || die "could not read the comments of $repo#$n"
+    if [ -n "$ans" ]; then echo "answered $repo#$n - $title - $ans"; continue; fi
+    age="$(jq -rn --arg a "$since" --arg b "$now" '((($b | fromdateiso8601) - ($a | fromdateiso8601)) / 86400) | floor' | tr -d '\r')" || die "could not read the dates of $repo#$n"
+    if [ "$age" -ge "$days" ]; then echo "overdue $repo#$n - $title - no answer from $who for $age days"
+    else echo "waiting $repo#$n - $title - $who, $age days"; fi
+  done <<<"$list"
+}
 need_file() { [ -s "$1" ] || { echo "optivem: file '$1' is missing or empty" >&2; exit 2; }; }
 case "$cmd" in
   body|view) ref_parse "$1"
@@ -296,6 +386,11 @@ case "$cmd" in
   title) [ $# -eq 2 ] || usage; ref_parse "$1"
     ghs api -X PATCH "repos/$repo/issues/$num" -f "title=$2" --jq .title >/dev/null || die "could not rename $repo#$num"; echo "renamed $repo#$num" ;;
   claim) ref_parse "$1"; shift; claim "$@" ;;
+  pending-verification) ref_parse "$1"; shift; pending_opts "$@"; [ ${#pending_args[@]} -le 1 ] || usage
+    pending_mark ${pending_args[@]+"${pending_args[@]}"} ;;
+  pending-return) ref_parse "$1"; shift; pending_opts "$@"; [ ${#pending_args[@]} -eq 0 ] || usage; pending_return ;;
+  pending-list) repo="$1"; shift; pending_opts "$@"; [ ${#pending_args[@]} -eq 0 ] || usage
+    [[ "$repo" =~ ^[^/[:space:]]+/[^/#[:space:]]+$ ]] || usage; pending_list ;;
   unclaim) ref_parse "$1"
     login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
     ghs api -X DELETE "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null || die "could not unclaim $repo#$num"

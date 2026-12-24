@@ -35,6 +35,10 @@ pw() { # <N> <labels json> <refined> <blocked_kind>
 setup() { rm -rf "$STUB"; mkdir -p "$STUB"; }
 run() { bash "$d/epic-next.sh" "$E" 2>"$tmp/err"; }
 
+setup; printf 'o/r#8\n' > "$STUB/expand"
+pw 8 '["pending-verification"]' true none > "$STUB/prework"
+eq "only a ticket waiting for its reporter: no work is named (optivem/claude-skills#960)" "wait o/r#1: o/r#8 waits for its reporter" "$(run)"
+
 setup; printf 'o/r#2\no/r#3\n' > "$STUB/expand"
 { pw 2 '[]' true none; pw 3 '[]' false none; } > "$STUB/prework"
 eq "ready sub-issue: implement the epic" "Next: /clear, then /optivem:implement o/r#1" "$(run)"

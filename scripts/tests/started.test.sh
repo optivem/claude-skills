@@ -88,6 +88,18 @@ ck "--kind implement: unchanged" "o/r#21
 o/r#13
 o/r#42" "$(bash "$scripts/started.sh" -C "$repo" --refs --kind implement)"
 
+# optivem/claude-skills#960: a sub-issue waiting for its reporter is in no list, and does not start its epic.
+mkdir -p "$tmp/bin"; cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in *labels=pending-verification*) echo https://api.github.com/repos/o/r/issues/30 ;; *) exit 1 ;; esac
+SH
+chmod +x "$tmp/bin/gh"
+cp "$STUB_DIR/epics.jsonl" "$STUB_DIR/epics.keep"
+sed -i '/"o\/r#30"/s/"in_review":0/"in_review":1/' "$STUB_DIR/epics.jsonl"
+out="$(PATH="$tmp/bin:$PATH" bash "$scripts/started.sh" -C "$repo")"
+ck "an epic whose only sub-issue in review waits for its reporter is not started" "notstarted${tab}o/r#30${tab}2${tab}untouched epic" "$(grep "o/r#30${tab}" <<<"$out")"
+mv "$STUB_DIR/epics.keep" "$STUB_DIR/epics.jsonl"
+
 : > "$STUB_DIR/epics.jsonl"; : > "$STUB_DIR/list-inProgress.jsonl"; : > "$STUB_DIR/list-inReview.jsonl"
 ck "no epics, no started ticket: no refs" "" "$(bash "$scripts/started.sh" -C "$repo" --refs)"
 touch "$STUB_DIR/fail"; bash "$scripts/started.sh" -C "$repo" >/dev/null 2>&1; ck "a ticket read failing: exit 1" 1 $?

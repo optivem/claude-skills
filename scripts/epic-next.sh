@@ -73,7 +73,7 @@ pw="$(bash "$here/prework.sh" -C "$clone" "${subs[@]}")"; rc=$?
 bad="$(jq -r 'select(.error != null) | .ref' <<<"$pw" | tr -d '\r' | paste -sd' ' -)"
 [ -z "$bad" ] || die "can't read $bad (prework.sh error line); run again"
 
-# Each sub-issue's class, first match wins: closed (skipped), parked (deferred), refine (stuck or not refined), hand (a
+# Each sub-issue's class, first match wins: closed (skipped), wait (pending-verification), parked (deferred), refine (stuck or not refined), hand (a
 # live-check or human sub-issue whose blockers are all closed: a hand-off candidate), you (human or decision, still
 # blocked, or no hand-off), wait (refined work implement skips: ignored label, outside author, orchestrate's, assigned
 # with no stale claim; checked only after the hand and refine classes, so the user's own hand check is never held),
@@ -83,6 +83,7 @@ classes="$(jq -r '
   ((.labels // []) | map(ascii_downcase)) as $l
   | (.blocked_kind // "none") as $b
   | if .state == "closed" then empty
+    elif $l | index("pending-verification") then "wait \(.ref) waits for its reporter"
     elif any($l[]; IN("deferred", "parked")) then "parked \(.ref)"
     elif $l | index("stuck") then "refine \(.ref)"
     elif any($l[]; IN("live-check", "human")) and $b == "none" then "hand \(.ref)"

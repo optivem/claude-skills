@@ -142,6 +142,10 @@ stateDiagram-v2
 
 Labels sit beside the status, not in the flow: `decision` (settled in `/optivem:refine`'s single queue), `human` (closed in `/optivem:unblock`), `deferred` (your choice to postpone it, set only by you; never worked), `stuck` (implement tried and couldn't; `/optivem:refine` takes it) and `spike`. They describe the kind of ticket, not its place in the flow, and GitHub's statuses can't be extended. Repos that used `status: <role>` labels or the `statusSource` / `statuses` settings before: run `/optivem:setup`. To defer a ticket for good, close it as not planned (`/optivem:triage` offers *Defer permanently* when it asks about a ticket); reopen it to bring it back.
 
+## Tickets waiting for their reporter
+
+A ticket fixed for someone else is marked with `issue.sh pending-verification <ref> [<reporter>]`: the label `pending-verification` (setup creates it), the reporter as assignee, the status In review. No skill takes it as work. An answer of the reporter, or none for `verificationWaitDays` days (7), is shown to you by `preflight.sh` and `/optivem:triage`; you close it or send it back with `issue.sh pending-return <ref>`.
+
 ## Rank and priority
 
 **Priority** is a label, `P0` (drop everything), `P1`, `P2` or `P3` (someday); an issue without one counts as `P2`. Statuses have no rank, so a queue's order is the priority label, then oldest, with native blocked-by links first; across repos, `repoPriority` breaks ties.

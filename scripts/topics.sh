@@ -15,7 +15,7 @@
 # A ticket whose `## Decisions` say *No longer a decision* is not a `decision` topic (optivem/claude-skills#366).
 # The body of a ticket opened by an outside account (not OWNER, MEMBER or COLLABORATOR) is never read: it counts as empty
 # (optivem/claude-skills#551), so only its labels and title can make it a topic.
-# Skipped: tickets labelled `spike` (/optivem:implement works those unattended) or `human` (/optivem:unblock does those; it only counts these topics) and tickets assigned to someone else (an unassigned
+# Skipped: tickets labelled `spike` (/optivem:implement works those unattended) or `human` (/optivem:unblock does those; it only counts these topics) or `pending-verification` (waits for its reporter), and tickets assigned to someone else (an unassigned
 # ticket, or one assigned to the gh login, counts). No topics: no output, exit 0.
 # Exit codes: 0 ok, 1 error (a gh call failed: the message says which), 2 bad arguments, 5 not reachable from this
 # session (cloud session blocks).
@@ -54,7 +54,7 @@ topics="$(jq -r --arg me "$me" "$nld_jq"'
       elif ($l | test("^#{1,2}[ \t]")) then .in = false
       elif .in and ($l | test("^[ 	]*[-*][ 	]+[[] []]")) then .n += 1
       else . end) | .n;
-  select((.labels | index("human") | not) and (.labels | index("spike") | not)
+  select((.labels | index("human") | not) and (.labels | index("spike") | not) and (.labels | index("pending-verification") | not)
      and ((.assignees | length) == 0 or (.assignees | index($me) != null)))
   | open_questions as $q
   | [ (if ((any(.labels[]; ascii_downcase | IN("decision", "discussion"))) or (.title | test("^Decide:"))) and (.body | no_longer_decision | not) then "decision" else empty end),

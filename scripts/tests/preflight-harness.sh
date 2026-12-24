@@ -77,6 +77,11 @@ cat > "$tmp/bin/gh" <<'SH'
 case "$*" in
   *graphql*) echo "GraphQL is not available in this session" >&2; exit 1 ;;
   *labels=deferred*) ;;  # migration 003: no deferred tickets
+  # a ticket waiting for its reporter only when STUB_PENDING is set
+  *labels=pending-verification*) [ -z "${STUB_PENDING:-}" ] || echo '{"number":4,"title":"fixed","who":["rep"]}' ;;
+  *repos/a/b/issues/4/events*) echo 2026-01-01T00:00:00Z ;;
+  *repos/a/b/issues/4/comments*) ;;
+  "api user --jq .login") [ -n "${STUB_PENDING:-}" ] && echo t ;;
   *repos/a/b/pulls*) printf '%s
 ' ${STUB_PRS:-} ;;
   *repos/a/b/branches*) printf '%s

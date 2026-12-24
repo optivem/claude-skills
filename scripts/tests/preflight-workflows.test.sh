@@ -76,6 +76,7 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
   *labels=deferred*) ;;
+  *labels=pending-verification*) ;;
   *repos/a/b/labels/deferred*) [ -z "${STUB_PARKED:-}" ] ;;
   *repos/a/b/labels/parked*) [ -n "${STUB_PARKED:-}" ] ;;
   *repos/a/b/labels*) [ -z "${STUB_DRIFT_STATUS:-}" ] || printf '%s

@@ -127,4 +127,9 @@ nr start --seen "$tmp/seen" --from "$tmp/start.jsonl" "$tmp/b"; ok "start: no bo
 look; ok "look without a start: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"
 nr bogus; ok "unknown command: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 
+# optivem/claude-skills#960: a ticket waiting for its reporter is named with that label, never added.
+{ t o/a#1 One; t o/a#28 P '{"workable":false,"labels":["pending-verification"]}'; } > "$tmp/ready-a"
+printf 'clone\t%s\nseen\t*\to/a#1\n' "$(cd "$tmp/a" && pwd)" > "$tmp/seen"; look
+ok "a pending-verification ticket is left out with the reason" "$(is 0 "left${T}o/a#28${T}P${T}labelled pending-verification")"
+
 printf 'new-ready.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

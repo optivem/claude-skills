@@ -130,6 +130,13 @@ check "tickets links: unreadable is exit 1 with the reason, never no blockers" '
 STUB_TICKETS_RC=5 STUB_TICKETS_ERR="ERROR: o/b isn't attached to this session; attach it to the session (add_repo) and retry" run tickets link o/r#5 --blocked-by o/b#7
 check "tickets link: a repo not attached to the cloud session is exit 5, naming it" '[ "$rc" -eq 5 ] && [[ "$err" == *"o/b isn'"'"'t attached"* ]]'
 run tickets acceptance pass; check "tickets: another command is exit 2, not run" '[ "$rc" -eq 2 ] && [[ "$(last)" != *acceptance* ]]'
+# pending-verification (optivem/claude-skills#960): never in a list of work, whatever the installed gh-optivem does.
+p='{"ref":"o/r#1","number":1,"title":"waits","labels":["Pending-Verification"]}'
+w='{"ref":"o/r#2","number":2,"title":"work","labels":[]}'
+STUB_TICKETS_OUT="$p"$'\n'"$w" run tickets -C "$tmp/t" list ready --json
+check "tickets list --json: a ticket waiting for its reporter is left out" '[ "$rc" -eq 0 ] && [ "$out" = "$w" ]'
+STUB_TICKETS_OUT="$p" run tickets -C "$tmp/t" list inReview --json
+check "tickets list --json: only such tickets: no output, exit 0" '[ "$rc" -eq 0 ] && [ -z "$out" ]'
 run tickets; check "tickets with no command: exit 2" '[ "$rc" -eq 2 ]'
 
 echo "gh-optivem: $pass passed, $fail failed"

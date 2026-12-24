@@ -28,6 +28,11 @@ bash "$plugin/scripts/claimed.sh" --own "implement run o/hq#1" -C "$up" >/dev/nu
 out="$(bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
 check "a live run's push hold: an info line, no warn" 'grep -q "^info push-hold a/b: pushes held by implement run o/hq#1 (a live run" <<<"$out" && ! grep -q "^warn push-hold" <<<"$out"'
 rm -f "$up/.git/optivem-owner"
+
+# A ticket waiting for its reporter past verificationWaitDays is named (optivem/claude-skills#960); none: no line.
+check "no pending-verification ticket: no line" '! grep -q "pending-verification" <<<"$out"'
+out="$(STUB_USER=1 STUB_PENDING=1 bash "$plugin/scripts/preflight.sh" "$up" 2>&1)"
+check "no answer for over 7 days: one warn line naming the ticket and the reporter" '[ "$(grep -c "^warn pending-verification " <<<"$out")" -eq 1 ] && grep -q "^warn pending-verification a/b: a/b#4 - fixed - no answer from @rep for [0-9]* days - name it to the user; never close it yourself" <<<"$out"'
 # A linked worktree of a held clone (optivem/claude-skills#823): the hold is read from the common git dir.
 git -C "$up" worktree add -q "$tmp/upwt" -b wt-823 2>/dev/null
 out="$(bash "$plugin/scripts/preflight.sh" "$tmp/upwt" 2>&1)"
