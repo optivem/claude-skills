@@ -16,11 +16,14 @@
 #             tests only) until there is something to report, prints only that and exits. Events: a job of a running run
 #             failed (once per run attempt); a run finished. --state remembers the runs, what was reported and the last
 #             check, so a restart repeats nothing, misses nothing and never checks sooner than the interval.
-#             Exit: 0 reported, runs still going (start it again); 3 nothing is running any more (stop); 4 --max seconds
-#             reached (start again); 5 a repo could not be read 3 checks in a row (stop); 1 could not start or keep
-#             state; 2 bad arguments.
-# Calls per check: one runs list per repo (100 newest runs; pull request runs left out), one jobs list per running run
-# (first 100 jobs), one call per remembered run that left the list. All repos side by side.
+#             A repo that could not be read 3 checks in a row is reported once, kept in --state and dropped from the
+#             watch; the others go on.
+#             Exit: 0 reported, still watching (start it again); 3 nothing is running any more (stop); 4 --max seconds
+#             reached (start again); 5 nothing is left to watch and a repo was dropped as unreadable, so never all
+#             green (stop); 1 could not start or keep state; 2 bad arguments.
+# Calls per check: one runs list per repo (100 newest runs; pull request runs left out), one jobs list per started run
+# that is not completed (running, waiting, or queued again; first 100 jobs), one call per remembered run that left the
+# list. All repos side by side.
 set -uo pipefail
 
 usage() { sed -n '6,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -95,7 +98,8 @@ fi
 [ -z "$run_id" ] || [ ${#repos[@]} -eq 1 ] || { echo "optivem: --run <id> needs one repo; pass the run URL or one --repo" >&2; exit 2; }
 only=false; [ -z "$run_id" ] || only=true
 
-# The state: {started, last, seen: {repo: true}, fails: {repo: n}, runs: {"repo#id": {repo,id,attempt,done,jobfail}}}
+# The state: {started, last, seen: {repo: true}, fails: {repo: n}, gaveup: {repo: why},
+#             runs: {"repo#id": {repo,id,attempt,done,jobfail,ran}}}
 st="$work/state.json"
 if [ -n "$state" ] && [ -s "$state" ]; then
   jq -e '(.runs | type) == "object"' "$state" >/dev/null 2>&1 || { echo "optivem: $state is not a monitor state file; delete it and start again" >&2; exit 1; }
@@ -111,7 +115,8 @@ edit_state() { jq -c "$@" "$st" >"$work/next" && mv "$work/next" "$st" || { echo
 
 norm='def n: {id: (.id | tostring), attempt: (.run_attempt // 1), status, conclusion, event,
   name: (.name // .display_title // "?"), url: .html_url,
-  started: ((.run_started_at // .created_at) | if . then fromdateiso8601 else 0 end)};'
+  started: ((.run_started_at // .created_at) | if . then fromdateiso8601 else 0 end),
+  updated: (.updated_at | if . then fromdateiso8601 else 0 end)};'
 
 # api <i> <path> <out>: one GET; a failure leaves its cause in $work/why.<i> and returns 1.
 api() {
@@ -142,18 +147,23 @@ fetch() {
   fi
   : >"$work/jobs.$i"
   [ "$3" = true ] || return
-  for id in $(jq -r --arg r "$r" --slurpfile s "$st" '.[] | select(.status == "in_progress")
-      | ($s[0].runs["\($r)#\(.id)"]) as $e | select(($e != null and $e.jobfail and $e.attempt == .attempt) | not) | .id' "$work/runs.$i" | tr -d '\r'); do
+  # A run that has started can have a failed job: running, waiting for an approval, or queued or pending again (seen
+  # running before, or updated over a minute after its start). A run that never started gets no jobs call.
+  for id in $(jq -r --arg r "$r" --slurpfile s "$st" '.[] | select(.status != "completed")
+      | ($s[0].runs["\($r)#\(.id)"]) as $e | (if $e != null and $e.attempt == .attempt then $e else {} end) as $e
+      | select(.status == "in_progress" or .status == "waiting" or $e.ran or .updated - .started > 60)
+      | select($e.jobfail | not) | .id' "$work/runs.$i" | tr -d '\r'); do
     api "$i" "repos/$r/actions/runs/$id/jobs?filter=latest&per_page=100" "$work/raw.$i" || return
     jq -r --arg id "$id" 'if (.jobs | type) != "array" then error("no jobs") else . end
       | .jobs[] | select(.conclusion | IN("failure", "timed_out", "startup_failure", "action_required")) | "\($id)\t\(.name)"' \
       "$work/raw.$i" >>"$work/jobs.$i" 2>/dev/null || { echo "could not parse the jobs of run $id" >"$work/why.$i"; return; }
   done
 }
+dropped=()  # by repo index: given up by the watch, not read any more
 fetch_all() {
   local i
   rm -f "$work"/why.* "$work"/runs.* "$work"/jobs.*
-  for i in "${!repos[@]}"; do fetch "$i" "${repos[$i]}" "$1" & done
+  for i in "${!repos[@]}"; do [ -n "${dropped[$i]:-}" ] || fetch "$i" "${repos[$i]}" "$1" & done
   wait
 }
 
@@ -167,7 +177,7 @@ apply() {
     | (.seen[$r] // false) as $seen
     | reduce $runs[0][] as $x ({state: ., events: [], active: 0};
         "\($r)#\($x.id)" as $k | .state.runs[$k] as $e
-        | {repo: $r, id: $x.id, attempt: $x.attempt, done: false, jobfail: false} as $new
+        | {repo: $r, id: $x.id, attempt: $x.attempt, done: false, jobfail: false, ran: false} as $new
         | (if $x.status == "completed" then
              "finished: \($r) \($x.name): \(pstatus($x.status; $x.conclusion)) \($x.url)" as $msg
              | (if $e != null and (($e.done | not) or $x.attempt > $e.attempt) then true
@@ -177,7 +187,8 @@ apply() {
                else (if $report and ($seed | not) then .events += [$msg] else . end)
                  | .state.runs[$k] = ($new + {done: true}) end
            else
-             (if $e == null or $x.attempt > $e.attempt then $new else $e + {done: false} end) as $cur
+             (if $e == null or $x.attempt > $e.attempt then $new else $e + {done: false} end) as $base
+             | ($base + {ran: ($base.ran == true or $x.status == "in_progress")}) as $cur
              | [$failed[] | select(.[0] == $x.id) | .[1]] as $f
              | (if ($f | length) > 0 and ($cur.jobfail | not) then
                   .events += ["job failed: \($r) \($x.name): \($f | join(", ")) (the run goes on) \($x.url)"]
@@ -228,11 +239,30 @@ if [ "$mode" = list ]; then
         grep -qF -- "| $url |" "$work/rows" || echo "| $r | ${wf//|/\\|} | $url | $(bash "$here/pipeline-status.sh" completed failure) (no Bug) | - |" >>"$work/rows"
       elif [[ "$line" =~ ^([^ \#]+)(\#[0-9]+)\ Pipeline\ red:\ (.*)$ ]]; then
         r="${BASH_REMATCH[1]}" ref="${BASH_REMATCH[1]}${BASH_REMATCH[2]}" wf="${BASH_REMATCH[3]}"; red=true
-        if [ -z "${branch[$r]+x}" ]; then branch[$r]="$(gh_t api "repos/$r" --jq .default_branch 2>/dev/null | tr -d '\r')" || branch[$r]=""; fi
-        cur="$(bash "$here/pipeline-status.sh" --current "$r" "$wf" ${branch[$r]:+--branch "${branch[$r]}"})"
-        # A tag-push pipeline has no run on the default branch.
-        [[ "$cur" != *"(no run found)"* ]] || cur="$(bash "$here/pipeline-status.sh" --current "$r" "$wf")"
+        if [ -z "${branch[$r]+x}" ]; then
+          if b="$(gh_t api "repos/$r" --jq .default_branch 2>"$work/br.err" | tr -d '\r')" && [ -n "$b" ] && [ "$b" != null ]; then
+            branch[$r]="$b"
+          else
+            branch[$r]="" rc=1
+            echo "unreadable $r: could not read the default branch: $(tr -d '\r' <"$work/br.err" | grep -m1 . || echo "no answer")" >>"$work/notes"
+          fi
+        fi
+        # Never without the default branch: another branch's run would be shown as this pipeline's.
+        if [ -z "${branch[$r]}" ]; then cur="❓ unknown (could not read the default branch)"$'\t'"-"
+        else
+          cur="$(bash "$here/pipeline-status.sh" --current "$r" "$wf" --branch "${branch[$r]}")"
+          # A tag-push pipeline has no run on the default branch; the run found on any ref is labelled as such, since a
+          # branch pipeline with no run there would show a feature branch's.
+          if [[ "$cur" == *"(no run found)"* ]]; then
+            cur="$(bash "$here/pipeline-status.sh" --current "$r" "$wf")"
+            [[ "$cur" == *"unknown ("* ]] \
+              || cur="❓ unknown (no run on ${branch[$r]}; latest on any ref: ${cur%$'\t'*})"$'\t'"${cur##*$'\t'}"
+          fi
+        fi
         word="${cur%$'\t'*}" url="${cur##*$'\t'}"
+        if [[ "$word" == *"unknown (could not"* ]] && [ -n "${branch[$r]}" ]; then
+          why="${word#*unknown (}"; echo "unreadable $r: $wf: ${why%)}" >>"$work/notes"; rc=1
+        fi
         echo "| $r | ${wf//|/\\|} | $url | $word (Bug $ref) | - |" >>"$work/rows"
       elif [[ "$line" != "nothing to fix:"* ]]; then
         echo "$line" >>"$work/notes"
@@ -255,13 +285,24 @@ if [ "$mode" = list ]; then
 fi
 
 # --------------------------------------------------------------------------------------------------------------- watch
-begin="$(date +%s)"
+begin="$(date +%s)" checked=false
+joined() { local IFS=,; echo "$*" | sed 's/,/, /g'; }
 while :; do
+  # The repos given up (kept in the state, so a restart neither reads nor reports them again).
+  gone="$(jq -r '.gaveup // {} | keys[]' "$st" | tr -d '\r')"
+  dropped=() live=() lost=()
+  for i in "${!repos[@]}"; do
+    if grep -qxF -- "${repos[$i]}" <<<"$gone"; then dropped[$i]=1; lost+=("${repos[$i]}"); else live+=("${repos[$i]}"); fi
+  done
+  if [ ${#live[@]} -eq 0 ]; then
+    echo "Nothing left to watch, and this is not a green result: could not read $(joined "${lost[@]}")."; exit 5
+  fi
   wait_for=$(($(jq -r '.last' "$st" | tr -d '\r') + interval - $(date +%s)))
   [ "$wait_for" -le "$interval" ] || wait_for="$interval"
   [ "$wait_for" -gt 0 ] || wait_for=0
   left=$((max - ($(date +%s) - begin)))
-  if [ "$max" -gt 0 ] && [ "$wait_for" -ge "$left" ]; then
+  # A check that is due runs at least once, however long the start took.
+  if [ "$max" -gt 0 ] && [ "$wait_for" -ge "$left" ] && { $checked || [ "$wait_for" -gt 0 ]; }; then
     # The rest of --max is slept too, so a restart does not spin while it waits for the next check.
     [ "$left" -le 0 ] || sleep "$left"
     echo "Still watching after ${max}s, nothing to report yet."; exit 4
@@ -269,15 +310,19 @@ while :; do
   [ "$wait_for" -le 0 ] || sleep "$wait_for"
 
   fetch_all true
+  checked=true
   events=() active=0 unread=0 gaveup=()
   for i in "${!repos[@]}"; do
     r="${repos[$i]}"
+    [ -z "${dropped[$i]:-}" ] || continue
     if [ -f "$work/why.$i" ]; then
-      unread=$((unread + 1))
       edit_state --arg r "$r" '.fails[$r] = ((.fails[$r] // 0) + 1)'
       if [ "$(jq -r --arg r "$r" '.fails[$r]' "$st" | tr -d '\r')" -ge 3 ]; then
-        gaveup+=("Could not read $r 3 checks in a row: $(head -n1 "$work/why.$i")")
-        edit_state --arg r "$r" 'del(.fails[$r])'
+        why="$(head -n1 "$work/why.$i")"
+        gaveup+=("Could not read $r 3 checks in a row: $why. No longer watched; this is not a green result.")
+        lost+=("$r")
+        edit_state --arg r "$r" --arg w "$why" '.gaveup[$r] = $w | del(.fails[$r])'
+      else unread=$((unread + 1))
       fi
       continue
     fi
@@ -291,12 +336,13 @@ while :; do
   # Printed before the state is saved: a kill between the two repeats an event, never loses one.
   [ ${#events[@]} -eq 0 ] || printf '%s\n' "${events[@]}"
   if printf '%s\n' "${events[@]+"${events[@]}"}" | grep -qE '^job failed: |🔴'; then echo "Next: /optivem:fix-pipelines"; fi
-  if [ ${#gaveup[@]} -gt 0 ]; then
-    printf '%s\n' "${gaveup[@]}"; echo "Stopped watching. This is not a green result."; save; exit 5
-  fi
+  [ ${#gaveup[@]} -eq 0 ] || printf '%s\n' "${gaveup[@]}"
   save
   if [ "$active" -eq 0 ] && [ "$unread" -eq 0 ]; then
-    echo "Nothing is running any more in $(IFS=,; echo "${repos[*]}" | sed 's/,/, /g')."; exit 3
+    if [ ${#lost[@]} -gt 0 ]; then
+      echo "Nothing left to watch, and this is not a green result: could not read $(joined "${lost[@]}")."; exit 5
+    fi
+    echo "Nothing is running any more in $(joined "${repos[@]}")."; exit 3
   fi
-  [ ${#events[@]} -eq 0 ] || { echo "Still running: $active"; exit 0; }
+  [ $((${#events[@]} + ${#gaveup[@]})) -eq 0 ] || { echo "Still running: $active"; exit 0; }
 done

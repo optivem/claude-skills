@@ -12,6 +12,13 @@ mkdir -p "$tmp/bin" "$tmp/d"
 # gh api [-H h] <path>: answers from $D/<repo name>.runs.json, run-<id>.json, jobs-<id>.json; $D/<name>.broken fails.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+# gh run list (pipeline-status.sh --current): cur-branch.json with --branch, else cur-any.json; runlist.broken fails.
+if [ "$1" = run ]; then
+  echo "$*" >> "$D/calls.log"
+  [ ! -f "$D/runlist.broken" ] || { echo "HTTP 503: Unavailable" >&2; exit 1; }
+  f="$D/cur-any.json"; case " $* " in *" --branch "*) f="$D/cur-branch.json" ;; esac
+  cat "$f" 2>/dev/null || echo '[]'; exit 0
+fi
 path=""; jqf=""
 while [ $# -gt 0 ]; do case "$1" in api) shift ;; -H) shift 2 ;; --jq) jqf="$2"; shift 2 ;; *) path="$1"; shift ;; esac; done
 echo "$path" >> "$D/calls.log"
@@ -21,7 +28,7 @@ case "$path" in
   */actions/runs\?*) cat "$D/$name.runs.json" ;;
   */jobs\?*) id="${path%/jobs*}"; cat "$D/jobs-${id##*/}.json" 2>/dev/null || echo '{"jobs":[]}' ;;
   */actions/runs/*) cat "$D/run-${path##*/}.json" ;;
-  *) echo main ;;
+  *) [ ! -f "$D/$name.nobranch" ] || { echo "HTTP 500: no branch" >&2; exit 1; }; echo main ;;
 esac
 SH
 chmod +x "$tmp/bin/gh"
@@ -117,6 +124,41 @@ m watch --run https://github.com/o/a/actions/runs/1 --state "$tmp/s" --max 5
 check "--run: only that run is read and reported" '[ $rc -eq 3 ] && grep -q "^finished: o/a CI: 🟢 passed" <<<"$out" && ! grep -q "runs?" "$D/calls.log"'
 m list --repo o/a --run 1
 check "--run <id>: list shows just that run" '[ $rc -eq 0 ] && grep -q "runs/1 | 🟢 passed" <<<"$out" && [ ! -f "$D/bugs.log" ]'
+
+# list: a red Bug row never shows a status read across branches, and a failed read is never green
+green='[{"status":"completed","conclusion":"success","url":"u-feature","event":"push","createdAt":"2026-01-01T00:00:00Z","startedAt":"2026-01-01T00:00:00Z"}]'
+reset; runs a; echo "o/a#3 Pipeline red: CI" > "$D/bugs.out"; echo "$green" > "$D/cur-any.json"; : > "$D/a.nobranch"
+m list --repo o/a
+check "list: a failed default-branch read is unknown, noted, exit 1" '[ $rc -eq 1 ] && grep -q "| CI | - | ❓ unknown (could not read the default branch) (Bug o/a#3)" <<<"$out" && grep -q "^unreadable o/a: could not read the default branch: HTTP 500" <<<"$out" && ! grep -q passed <<<"$out" && ! grep -q "^run list" "$D/calls.log"'
+rm "$D/a.nobranch"
+m list --repo o/a
+check "list: no run on the default branch: the other run is labelled as any ref, never as the status" '[ $rc -eq 0 ] && grep -q "| u-feature | ❓ unknown (no run on main; latest on any ref: 🟢 passed) (Bug o/a#3)" <<<"$out"'
+: > "$D/runlist.broken"
+m list --repo o/a
+check "list: unreadable runs of a Bug row: note and exit 1" '[ $rc -eq 1 ] && grep -q "^unreadable o/a: CI: could not read the runs: HTTP 503" <<<"$out" && grep -q "not a green result" <<<"$out"'
+
+# watch: jobs of a started run that is waiting or queued again
+reset; runs a "$(run_json 1 waiting)" "$(run_json 2 queued)"
+echo '{"jobs":[{"name":"test","conclusion":"failure"}]}' > "$D/jobs-1.json"
+w --max 1
+check "watch: a failed job of a waiting run is reported" '[ $rc -eq 0 ] && grep -q "^job failed: o/a CI: test" <<<"$out"'
+check "watch: no jobs call for a queued run that has not started" '! grep -q "runs/2/jobs" "$D/calls.log"'
+reset; runs a "$(run_json 1 in_progress)"
+w --max 1
+runs a "$(run_json 1 queued)"; echo '{"jobs":[{"name":"test","conclusion":"failure"}]}' > "$D/jobs-1.json"
+w --max 1
+check "watch: a run that ran and is queued again has its jobs read" '[ $rc -eq 0 ] && grep -q "^job failed: o/a CI: test" <<<"$out"'
+
+# watch: one unreadable repo is given up alone
+reset; runs a "$(run_json 1 in_progress)"; : > "$D/b.broken"
+m watch --repo o/a --repo o/b --state "$tmp/s" --max 30
+check "watch: an unreadable repo is reported as given up while the others go on" '[ $rc -eq 0 ] && grep -q "^Could not read o/b 3 checks in a row: HTTP 502" <<<"$out" && grep -q "not a green result" <<<"$out"'
+: > "$D/calls.log"
+m watch --repo o/a --repo o/b --state "$tmp/s" --max 1
+check "watch: a restart neither repeats it nor reads it again" '[ $rc -eq 4 ] && ! grep -q "o/b" <<<"$out" && ! grep -q "repos/o/b" "$D/calls.log"'
+runs a "$(run_json 1 completed success)"
+m watch --repo o/a --repo o/b --state "$tmp/s" --max 5
+check "watch: the others finished: never reported as all green" '[ $rc -eq 5 ] && grep -q "^finished: o/a CI: 🟢 passed" <<<"$out" && grep -q "not a green result.*o/b" <<<"$out"'
 
 # arguments
 m watch --repo o/a --state "$tmp/s" --interval 60
