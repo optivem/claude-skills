@@ -14,7 +14,8 @@
 #     review: yes|no       `Review gate: yes` in the brief (reviewGate isn't `none`)
 #     local: <sentence>    the line to copy into the brief: the commit stays local (--no-push) or not
 #     lanes: <sentence>    only with 2+ lanes: tell the worker to list files, never a directory, in --paths, and to check
-#                          git diff -- <file> before each commit for hunks it did not write (optivem/claude-skills#817)
+#                          git diff -- <file> before each commit for hunks it did not write (optivem/claude-skills#817),
+#                          and to keep its staged files out of another lane's commit (optivem/claude-skills#957)
 #     gate: <sentence>     the localStackGate line: `ci` (default) skip local system-test stacks, `run` run the full gate
 #     triggerWorkflows: false   only when that setting is false: a prod stage or release workflow run defers like a release
 #                          (optivem/claude-skills#607; true, the default: no line, workflow runs are a default)
@@ -150,7 +151,7 @@ echo "commit: $cmd"
 [ -z "$note" ] || echo "note: $note"
 if [ "$review" = none ]; then echo "review: no"; else echo "review: yes"; fi
 if [ "$nopush" = yes ]; then echo "local: the commit stays local (--no-push); the orchestrator pushes"; else echo "local: the commit is pushed by the commit command"; fi
-[ "$lanes" -lt 2 ] || echo "lanes: list files, never a directory, in --paths; before each commit run git diff -- <file> for every file you list: a hunk you did not write is another lane's, so stop and report it, never commit it (optivem/claude-skills#817)"
+[ "$lanes" -lt 2 ] || echo "lanes: list files, never a directory, in --paths; before each commit run git diff -- <file> for every file you list: a hunk you did not write is another lane's, so stop and report it, never commit it (optivem/claude-skills#817); the index is shared too: stage a new or deleted file only in the same command line as its commit, and commit only while git diff --cached --name-only lists nobody else's files, else wait and check again (optivem/claude-skills#957)"
 case "$stack" in
   run) echo "gate: run the full gate, including local system-test stacks" ;;
   *) echo "gate: skip every local system-test stack run (Docker, --sample): run the compile, lint and test parts only (the tests: line says which tests, when); CI acceptance is the check" ;;

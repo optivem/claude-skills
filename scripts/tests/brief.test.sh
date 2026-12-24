@@ -49,6 +49,7 @@ check "reviewGate none, one lane: gh optivem commit, pushed" 'is "$(gho "")" && 
 b 2
 check "two lanes: --no-push --files-only even with reviewGate none" 'is "$(gho " --no-push --files-only")" && grep -q "^lanes:" <<<"$out"'
 check "two lanes: the lanes line tells the worker to check git diff -- <file> before each commit (optivem/claude-skills#817)" 'grep -q "^lanes: .*git diff -- <file>.*another lane" <<<"$out"'
+check "two lanes: a new or deleted file is staged only with its own commit, on an index nobody else staged in (optivem/claude-skills#957)" 'grep -q "^lanes: .*stage a new or deleted file only in the same command line as its commit.*git diff --cached --name-only" <<<"$out"'
 # Fake custom commit commands: one whose --help lists --no-push and --files-only, one that lists neither
 # (gh-optivem v1.7.1 rejected --no-push, optivem/claude-skills#573).
 printf '#!/usr/bin/env bash\necho "usage: full [--repo r] [--no-push] [--files-only] [--yes]"\n' >"$tmp/full.sh"
