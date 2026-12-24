@@ -13,17 +13,22 @@
 #   repo in scope that hardly depend on the number of tickets.
 # Budget = units x per-ticket tokens (+ N x the start-up tokens), from the `tokenBudgets` setting
 #   (optivem/claude-skills#548; defaults: triage 1k per ticket in the triage set, refine 2k per ticket, implement
-#   100k per ticket (an initial estimate, to calibrate once cycle spend is recorded, optivem/claude-skills#412),
+#   650k per ticket in processed tokens (below), measured on three runs, optivem/claude-skills#964),
 #   subagent 30k), read in the current directory's repo.
-# --run-tokens sums the tokens column of implement's run log (run-log.sh: every `end` line's token count, the `Agent`
-#   results' actual totals; an agent logged more than once, because it was resumed, counts once by its last total, by its
-#   id in the line's 7th field, optivem/claude-skills#874) and prints that one number (0 when none is logged yet; exit 1 when the log is missing), so
-#   the loop's budget stop (await-ready.sh --tokens) reads a measured per-run count, not an estimate.
-# --split (optivem/claude-skills#924) reads the run log's agent steps, each agent once by its last total, and prints:
+# An implement run's figures (--run-tokens, --split and so the `implement` budget) are processed tokens weighted by price
+# (optivem/claude-skills#964), not the `Agent` result's count in the run log, which is the agent's context size at its last
+# request. Each agent of the log (the line's 7th field) is read from its own transcript, `agent-<id>.jsonl` under
+# $OPTIVEM_TRANSCRIPTS, else ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects: every request once, in input-token
+# equivalents (input 1, cache write 1.25 or 2 for the 1-hour cache, cache read 0.1, output 5). A step with no agent id or
+# no transcript on this computer has no figure: it is named, never replaced by its context size.
+# --run-tokens prints the sum of those (0 when no agent is logged yet; a missing figure is said on stderr, the sum then
+#   a lower bound; exit 1 when the log is missing), so the loop's budget stop (await-ready.sh --tokens) reads a measured
+#   per-run count, not an estimate.
+# --split (optivem/claude-skills#924) reads the run log's agent steps, each agent once, and prints:
 #   Tokens by kind: workers <n> (<share>, <agents>), reviews ..., pre-work ...; <total> in all[, ~<n> per ticket] for <N>
-#     ticket(s) against a budget of <N x tokenBudgets.implement>
+#     ticket(s) against a budget of <N x tokenBudgets.implement>; processed tokens weighted by price
 #   No figure for <K> step(s): <names>; ...   only when a finished agent step (worker, inline, review, subagent ...) has
-#     no token count, or an agent was continued (`run-log.sh start --agent`) and its new total is not logged (#963): the total is then a lower bound and no average per ticket is given
+#     no agent id or no transcript: the total is then a lower bound and no average per ticket is given
 #   Token verdict: within budget | over budget (<x>x)[; reviews <share>, above the <limit>% limit]   (nothing recorded:
 #     not measured)
 #   Main causes: ... and Offer: ...   only over the budget, or with reviews above the `reviewSharePercent` setting
@@ -49,11 +54,47 @@ rows() {
     }
     { print }' <<<"$raw" || exit 2
 }
+# The price-weighted tokens of one request (the weights of skill-timings.sh, kept equal by the test).
+weighted_jq='def weighted:
+  (.cache_creation_input_tokens // 0) as $write | ([.cache_creation.ephemeral_1h_input_tokens // 0, $write] | min) as $hour
+  | (.input_tokens // 0) + 1.25 * ($write - $hour) + 2 * $hour + 0.1 * (.cache_read_input_tokens // 0)
+    + 5 * (.output_tokens // 0);'
+# `<agent id> TAB <processed tokens>` for each agent of the rows on stdin that has a transcript with a request in it.
+processed() {
+  local logs="${OPTIVEM_TRANSCRIPTS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}" ids id n files
+  ids="$(awk -F'\t' 'NF == 7 && $7 != "" && !seen[$7]++ { print $7 }')"
+  command -v jq >/dev/null 2>&1 || { echo "optivem: jq is needed to read the agents' transcripts" >&2; exit 2; }
+  shopt -s nullglob
+  for id in $ids; do
+    [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || continue
+    files=("$logs"/*/*/subagents/agent-"$id".jsonl)
+    [ ${#files[@]} -gt 0 ] || continue
+    n="$(cat "${files[@]}" | jq -nR "$weighted_jq"'
+      reduce (inputs | fromjson? | objects) as $o ({};
+        if $o.type == "assistant" and ($o.message.usage? != null) and $o.message.model != "<synthetic>"
+        then ($o.message.id // $o.requestId // $o.uuid) as $r | .[$r] = ([.[$r] // 0, ($o.message.usage | weighted)] | max)
+        else . end)
+      | if length == 0 then empty else add | round end' | tr -d '\r')" \
+      || { echo "optivem: could not read the transcript of agent $id" >&2; exit 2; }
+    [ -z "$n" ] || printf '%s\t%s\n' "$id" "$n"
+  done
+  shopt -u nullglob
+}
 if [ "${1:-}" = --run-tokens ]; then
   [ $# -eq 2 ] || usage
   [ -f "$2" ] || { echo "optivem: no run log at $2" >&2; exit 1; }
   log="$(rows "$2")" || exit 2
-  awk -F'\t' '$2 == "end" && $6 ~ /^[0-9]+$/ { tot[$7 != "" ? $7 : "line " NR] = $6 } END { for (id in tot) t += tot[id]; print t + 0 }' <<<"$log"; exit 0
+  proc="$(processed <<<"$log")" || exit 2
+  PROC="$proc" awk -F'\t' '
+    BEGIN { m = split(ENVIRON["PROC"], l, "\n"); for (i = 1; i <= m; i++) if (split(l[i], f, "\t") == 2) tot[f[1]] = f[2] }
+    $7 != "" { if ($7 in tot) used[$7] = 1; else gone[$7] = 1; next }
+    $2 == "end" && ($6 != "" || $4 == "worker" || $4 == "work" || $4 == "inline" || $4 == "review") { gone["line " NR] = 1 }
+    END {
+      for (id in used) t += tot[id]
+      for (id in gone) miss++
+      if (miss) print "optivem: no processed-token figure for " miss " agent step(s) (no agent id, or no transcript on this computer): the total is at least this" > "/dev/stderr"
+      printf "%d\n", t
+    }' <<<"$log"; exit 0
 fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 setting() {  # a whole-number setting, read in the current repo
@@ -68,10 +109,12 @@ if [ "${1:-}" = --split ]; then
   per="$(setting tokenBudgets.implement)"; limit="$(setting reviewSharePercent)"
   [ "$per" -ge 1 ] || { echo "optivem: the tokenBudgets.implement setting must be 1 or more" >&2; exit 2; }
   [ "$limit" -le 100 ] || { echo "optivem: the reviewSharePercent setting '$limit' is over 100" >&2; exit 2; }
-  awk -F'\t' -v per="$per" -v limit="$limit" -v tickets="${4:-0}" '
+  proc="$(processed <<<"$log")" || exit 2
+  PROC="$proc" awk -F'\t' -v per="$per" -v limit="$limit" -v tickets="${4:-0}" '
     function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t + 0 }
     function pct(t) { return sprintf("%.0f%%", t * 100 / sum) }
     function part(c, label) { return label " " k(t[c]) " (" pct(t[c]) ", " n[c] + 0 " agent" (n[c] == 1 ? "" : "s") ")" }
+    BEGIN { m = split(ENVIRON["PROC"], l, "\n"); for (i = 1; i <= m; i++) if (split(l[i], f, "\t") == 2) proc[f[1]] = f[2]; m = 0 }
     $2 != "end" && $7 == "" { next }
     $2 == "start" || $6 ~ /^[0-9]+$/ || $4 == "worker" || $4 == "work" || $4 == "inline" || $4 == "review" || $4 ~ /^subagent / {
       c = ($4 == "worker" || $4 == "work" || $4 == "inline") ? "w" : ($4 == "review") ? "r" : "p"
@@ -82,13 +125,12 @@ if [ "${1:-}" = --split ]; then
         if (!((id, $3) in named)) { named[id, $3] = 1; name[id] = name[id] " " $3 }
         if (c != "p" && !($3 in seen)) { seen[$3] = 1; worked++ }
       }
-      if ($2 == "end" && $6 ~ /^[0-9]+$/) { tot[id] = $6; delete stale[id] }
-      else if ($2 == "start" || (id in tot)) stale[id] = 1
+      if (id in proc) tot[id] = proc[id]
     }
     END {
       for (i = 1; i <= m; i++) {
         id = ids[i]
-        if (id in stale) { delete tot[id]; name[id] = name[id] " (continued, its new total not logged)" }
+        if (!(id in tot)) name[id] = name[id] (id ~ /^line / ? " (no agent id)" : " (no transcript)")
         if (id in tot) { t[kind[id]] += tot[id]; n[kind[id]]++; sum += tot[id] }
         else { miss++; missing = missing (missing == "" ? "" : ", ") name[id] }
       }
@@ -102,7 +144,7 @@ if [ "${1:-}" = --split ]; then
       }
       line = "Tokens by kind: " part("w", "workers") ", " part("r", "reviews") ", " part("p", "pre-work") "; " k(sum) " in all"
       if (tickets) line = line (miss ? "" : ", ~" k(int(sum / tickets)) " per ticket") " for " tickets " ticket(s) against a budget of ~" k(tickets * per)
-      print line
+      print line "; processed tokens, weighted by price, from the agents\047 transcripts"
       if (miss) print nofig "; the total is at least this, so no average per ticket"
       over = tickets && sum > tickets * per
       high = t["r"] * 100 > limit * sum
@@ -141,7 +183,7 @@ done
 case "$stage" in triage|refine|implement) ;; *) usage ;; esac
 [ "$bare" -eq 0 ] || [ "$stage" = refine ] || usage
 [ "$repos" -eq 0 ] || { [ "$stage" = triage ] && [ "$sub" -eq 0 ]; } || usage
-budget_of() { setting "tokenBudgets.$1"; }  # the tokenBudgets setting (defaults 1000, 2000, 100000, 30000)
+budget_of() { setting "tokenBudgets.$1"; }  # the tokenBudgets setting (defaults 1000, 2000, 650000, 30000)
 per="$(budget_of "$stage")"; startup="$(budget_of subagent)"
 [ "$per" -ge 1 ] || { echo "optivem: the tokenBudgets.$stage setting must be 1 or more" >&2; exit 2; }
 case "$tok" in *[kK]) tok="${tok%[kK]}"; [[ "$tok" =~ ^[0-9]+$ ]] || usage; tok=$((tok * 1000)) ;; esac

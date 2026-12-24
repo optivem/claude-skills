@@ -89,11 +89,11 @@ STUB_WORK_AT=1 run --closed 1 --left 3
 ok "a round that closed one is progress" "$([ "$rc" -eq 0 ]; echo $?)"
 
 # Budget: over the run's token budget (token-budget.sh implement, over 2x) stops.
-STUB_WORK_AT=1 run --tokens 450k --tickets 2
+STUB_WORK_AT=1 run --tokens 2800k --tickets 2
 ok "budget used up: stop budget, exit 1" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop budget:"* ]] && [ "$(calls)" -eq 0 ]; echo $?)"
 STUB_WORK_AT=1 run --tokens 150k --tickets 2
 ok "within budget: goes on" "$([ "$rc" -eq 0 ]; echo $?)"
-STUB_WORK_AT=1 run --closed 0 --left 1 --tokens 900k --tickets 1
+STUB_WORK_AT=1 run --closed 0 --left 1 --tokens 5000k --tickets 1
 ok "no progress is checked before budget" "$([[ "$out" == "stop no-progress:"* ]]; echo $?)"
 
 # Errors.

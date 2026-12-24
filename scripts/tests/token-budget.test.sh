@@ -17,23 +17,39 @@ run triage 68k 5;          ok "the 68k baseline for 5, direct: over 2x, exit 1 (
 run triage 68k 5 --subagent; ok "68k for 5 in a subagent (budget 35k): 1.9x, no gap ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
 run triage 71k 5 --subagent; ok "71k for 5 in a subagent: over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
 run refine 75k 19 --subagent; ok "the refine baseline 75k for 19 (budget 68k): over budget only ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
-run implement 250000 2;    ok "implement 250000 for 2 (budget 200k): over budget ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"1.2x"* ]]; echo $?)"
-run implement 450000 2;    ok "implement 450000 for 2: over 2x" "$([ $rc -eq 1 ]; echo $?)"
+run implement 1600000 2;   ok "implement 1600000 for 2 (budget 1300k): over budget ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"1.2x"* ]]; echo $?)"
+run implement 2800000 2;   ok "implement 2800000 for 2: over 2x" "$([ $rc -eq 1 ]; echo $?)"
 run bogus 1k 1;            ok "unknown stage: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run triage abc 1;          ok "bad tokens: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run triage 1k 0;           ok "zero units: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 
-# --run-tokens (optivem/claude-skills#566): the run log's measured tokens, summed, feed the loop's budget stop.
+# An agent's figure is read from its transcript (optivem/claude-skills#964): one request of <n> input tokens here.
+export OPTIVEM_TRANSCRIPTS="$tmp/transcripts"; tr_dir="$OPTIVEM_TRANSCRIPTS/p/s/subagents"; mkdir -p "$tr_dir"
+transcript() { printf '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":%s}}}\n' "$2" > "$tr_dir/agent-$1.jsonl"; }
+
+# --run-tokens (optivem/claude-skills#566): the run log's processed tokens, summed, feed the loop's budget stop.
 log="$tmp/run-log.tsv"
 bash "$scripts/run-log.sh" --file "$log" start worker --ticket o/r#1
-bash "$scripts/run-log.sh" --file "$log" end worker "done" 84000 --ticket o/r#1
-bash "$scripts/run-log.sh" --file "$log" end review "ok" 12000 --ticket o/r#1
+bash "$scripts/run-log.sh" --file "$log" end worker "done" 84000 --ticket o/r#1 --agent a1
+bash "$scripts/run-log.sh" --file "$log" end review "ok" 12000 --ticket o/r#1 --agent a2
 bash "$scripts/run-log.sh" --file "$log" end gate "pass" --ticket o/r#1
-run --run-tokens "$log";   ok "--run-tokens sums the logged tokens ($out)" "$([ $rc -eq 0 ] && [ "$out" = 96000 ]; echo $?)"
-run implement "$out" 1;    ok "the measured count drives the budget check ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"~96k tokens for 1 ticket"* ]]; echo $?)"
-# A resumed agent (optivem/claude-skills#874) counts once, by its last total, not by the sum of both.
-printf '1\tend\to/r#1\tworker\tdone\t100000\tw1\n2\tend\to/r#1\tworker\tfixed\t140000\tw1\n3\tend\to/r#1\treview\tok\t12000\n' > "$tmp/resumed.tsv"
-run --run-tokens "$tmp/resumed.tsv"; ok "--run-tokens counts a resumed agent once, by its last total ($out)" "$([ $rc -eq 0 ] && [ "$out" = 152000 ]; echo $?)"
+transcript a1 840000; transcript a2 120000
+run --run-tokens "$log";   ok "--run-tokens sums the processed tokens, not the logged context sizes ($out)" "$([ $rc -eq 0 ] && [ "$out" = 960000 ]; echo $?)"
+run implement "$out" 1;    ok "the measured count drives the budget check ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"~960k tokens for 1 ticket"* ]]; echo $?)"
+# One request logged on two lines counts once, by its larger figure; each kind of token at its price (1000 input, 800
+# 5-minute and 200 one-hour cache write, 10000 cache read, 100 output = 3900); a later request adds to it.
+u='"usage":{"input_tokens":1000,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_1h_input_tokens":200},"cache_read_input_tokens":10000,"output_tokens":100}'
+{ echo '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":1000,"output_tokens":1}}}'
+  echo "{\"type\":\"assistant\",\"message\":{\"id\":\"m1\",$u}}"; echo '{"type":"user","message":{}}'
+  echo '{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":100}}}'; echo '{"type":"assi'; } > "$tr_dir/agent-a3.jsonl"
+printf '1\tend\to/r#1\tworker\tdone\t50\ta3\n2\tend\to/r#1\tworker\tfixed\t60\ta3\n' > "$tmp/priced.tsv"
+run --run-tokens "$tmp/priced.tsv"; ok "--run-tokens weighs by price, a request and a resumed agent once ($out)" "$([ $rc -eq 0 ] && [ "$out" = 4000 ]; echo $?)"
+# No transcript: never the context size in its place.
+printf '1\tend\to/r#1\tworker\tdone\t50000\tgone\n' > "$tmp/gone.tsv"
+out="$(bash "$scripts/token-budget.sh" --run-tokens "$tmp/gone.tsv" 2>"$tmp/err")"; rc=$?
+ok "no transcript: 0, said on stderr ($out)" "$([ $rc -eq 0 ] && [ "$out" = 0 ] && grep -q 'no processed-token figure for 1 agent step' "$tmp/err"; echo $?)"
+run --split "$tmp/gone.tsv"; ok "no transcript: --split names the step" "$(grep -qxF 'No figure for 1 step: worker o/r#1 (no transcript)' <<<"$out"; echo $?)"
+ok "the weights are those of skill-timings.sh" "$(diff <(sed -n '/def weighted:/,/output_tokens \/\/ 0);/p' "$scripts/skill-timings.sh") <(sed -n '/def weighted:/,/output_tokens \/\/ 0);/p' "$scripts/token-budget.sh" | sed "s/);'$/);/; s/^weighted_jq='//") >/dev/null; echo $?)"
 : > "$tmp/empty.tsv"
 run --run-tokens "$tmp/empty.tsv"; ok "--run-tokens with nothing logged: 0" "$([ $rc -eq 0 ] && [ "$out" = 0 ]; echo $?)"
 run --run-tokens "$tmp/none.tsv";  ok "--run-tokens with no log: exit 1" "$([ $rc -eq 1 ]; echo $?)"
@@ -74,14 +90,20 @@ run triage 1k 1;           ok "a bad budget: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 rm "$tmp/repo/.claude/optivem.json"
 
 # --split (optivem/claude-skills#924): the tokens per kind of a run log, the missing figures, and the offer.
-line() { printf '1\tend\t%s\t%s\tok\t%s\t%s\n' "$@"; }   # <ticket> <step> <tokens> <agent id>
+line() {  # <ticket> <step> <tokens> <agent id>: the log row, and the agent's transcript with that figure
+  printf '1\tend\t%s\t%s\tok\t%s\t%s\n' "$@"
+  if [ -n "$4" ]; then if [ -n "$3" ]; then transcript "$4" "$3"; else rm -f "$tr_dir/agent-$4.jsonl"; fi; fi
+}
+# the --split cases keep their small figures: a budget of 100k per ticket
+split_cfg() { echo "{\"tokenBudgets\":{\"implement\":100000}${1:+,$1}}" > "$tmp/repo/.claude/optivem.json"; }
+split_cfg
 has() { ok "$1 ($out)" "$(grep -qxF -- "$2" <<<"$out"; echo $?)"; }
 hasnt() { ok "$1 ($out)" "$(! grep -qF -- "$2" <<<"$out"; echo $?)"; }
 s="$tmp/split.tsv"
 { line o/r#1 worker 60000 w1; line o/r#2 worker 70000 w2; line o/r#1 review 10000 r1; line o/r#1 review 20000 r1
   line - "subagent pre-work" 10000 p1; line o/r#1 gate "" ""; line - pull "" ""; } > "$s"
 run --split "$s"; ok "within budget: exit 0" "$rc"
-has "within: each kind with its share, a resumed agent once, the average" "Tokens by kind: workers 130k (81%, 2 agents), reviews 20k (12%, 1 agent), pre-work 10k (6%, 1 agent); 160k in all, ~80k per ticket for 2 ticket(s) against a budget of ~200k"
+has "within: each kind with its share, a resumed agent once, the average" "Tokens by kind: workers 130k (81%, 2 agents), reviews 20k (12%, 1 agent), pre-work 10k (6%, 1 agent); 160k in all, ~80k per ticket for 2 ticket(s) against a budget of ~200k; processed tokens, weighted by price, from the agents' transcripts"
 has "within: the verdict" "Token verdict: within budget"
 hasnt "within: nothing offered" "Offer:"
 hasnt "within: no missing figures" "No figure"
@@ -93,33 +115,33 @@ has "over: the offer, with the figure" 'Offer: a ticket to investigate the token
 run --split "$s"; ok "a high review share within budget: exit 1" "$([ $rc -eq 1 ]; echo $?)"
 has "high reviews: the verdict" "Token verdict: within budget; reviews 41%, above the 30% limit"
 has "high reviews: the offer" 'Offer: a ticket to investigate the token usage, "Token usage: implement run within budget, reviews 41% of it", with these figures (created only on your yes)'
-echo '{"reviewSharePercent":41}' > "$tmp/repo/.claude/optivem.json"
+split_cfg '"reviewSharePercent":41'
 run --split "$s"; ok "reviewSharePercent 41: 41% is not above it ($out)" "$rc"
-echo '{"reviewSharePercent":101}' > "$tmp/repo/.claude/optivem.json"
+split_cfg '"reviewSharePercent":101'
 run --split "$s"; ok "reviewSharePercent over 100: exit 2" "$([ $rc -eq 2 ]; echo $?)"
-rm "$tmp/repo/.claude/optivem.json"
-{ line o/r#1 worker 60000 w1; line o/r#2 worker "" w2; line o/r#3 worker "" w2; line o/r#1 review 10000 ""; line o/r#4 inline "" ""; } > "$s"
+split_cfg
+{ line o/r#1 worker 60000 w1; line o/r#2 worker "" w2; line o/r#3 worker "" w2; line o/r#1 review 10000 r9; line o/r#4 inline "" ""; } > "$s"
 run --split "$s"; ok "missing figures, within: exit 0" "$rc"
-has "missing: named, one agent of two tickets once, no average" "No figure for 2 steps: worker o/r#2 o/r#3, inline o/r#4; the total is at least this, so no average per ticket"
+has "missing: named, one agent of two tickets once, no average" "No figure for 2 steps: worker o/r#2 o/r#3 (no transcript), inline o/r#4 (no agent id); the total is at least this, so no average per ticket"
 hasnt "missing: no average" "~70k per ticket"
 has "missing: the verdict says so" "Token verdict: within budget on the recorded figures only"
 { line o/r#1 worker "" ""; line o/r#1 gate "" ""; } > "$s"
 run --split "$s"; ok "no figure at all: exit 0" "$rc"
 has "no figure at all: not measured, never within budget" "Token verdict: not measured"
-has "no figure at all: the step is named" "No figure for 1 step: worker o/r#1"
+has "no figure at all: the step is named" "No figure for 1 step: worker o/r#1 (no agent id)"
 run --split "$tmp/none.tsv"; ok "--split with no log: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run --split "$s" --tickets 0; ok "--split --tickets 0: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 
 # Steps named `work` are workers, not pre-work (optivem/claude-skills#949): counted, budgeted and named when unmeasured.
 { line o/r#1 work 60000 w1; line o/r#2 work 70000 w2; line o/r#1 review 20000 r1; line o/r#3 work "" w3; } > "$s"
 run --split "$s"; ok "steps named work: exit 0" "$rc"
-has "work counts as workers, its tickets counted" "Tokens by kind: workers 130k (87%, 2 agents), reviews 20k (13%, 1 agent), pre-work 0 (0%, 0 agents); 150k in all for 3 ticket(s) against a budget of ~300k"
-has "an unmeasured work step is named" "No figure for 1 step: work o/r#3; the total is at least this, so no average per ticket"
+has "work counts as workers, its tickets counted" "Tokens by kind: workers 130k (87%, 2 agents), reviews 20k (13%, 1 agent), pre-work 0 (0%, 0 agents); 150k in all for 3 ticket(s) against a budget of ~300k; processed tokens, weighted by price, from the agents' transcripts"
+has "an unmeasured work step is named" "No figure for 1 step: work o/r#3 (no transcript); the total is at least this, so no average per ticket"
 
 # A malformed row stops both readers with the file and line (review of optivem/claude-skills#924); start rows, rows
 # without the agent id, blank lines and CRLF endings stay accepted.
 err() { bash "$scripts/token-budget.sh" "$@" 2>&1 >/dev/null; }
-good="$(printf '1\tstart\to/r#1\tworker\t\t\n2\tend\to/r#1\tworker\tdone\t100')"
+good="$(printf '1\tstart\to/r#1\tworker\t\t\n2\tend\to/r#1\tworker\tdone\t100\tg1')"; transcript g1 100
 printf '%s\n\n%s\r\n' "$good" "$(printf '3\tend\to/r#1\tgate\tpass\t')" > "$s"
 run --split "$s"; ok "start, id-less, blank and CRLF rows: exit 0" "$rc"
 has "they are read as before" "Token verdict: within budget"
@@ -146,12 +168,10 @@ chmod 600 "$s"
 run --split "$s"; ok "missing figures and high reviews: exit 1" "$([ $rc -eq 1 ]; echo $?)"
 has "the offer's title claims only the recorded figures" 'Offer: a ticket to investigate the token usage, "Token usage: implement run within budget on the recorded figures only, reviews 41% of the recorded tokens", with these figures (created only on your yes)'
 
-# A continued agent whose new total is not logged (optivem/claude-skills#963) is named, never counted at its old total.
+# The printed line says what the figure is (optivem/claude-skills#964); a continued agent's transcript holds all its work,
+# so its figure is complete whether or not its new total was logged.
 { line o/r#1 work 59000 w1; line o/r#1 review 41000 r1; printf '1\tstart\to/r#1\treview\t\t\tr1\n'; } > "$s"
-run --split "$s"; ok "continued with no new total: exit 0" "$rc"
-has "continued: left out of its kind" "Tokens by kind: workers 59k (100%, 1 agent), reviews 0 (0%, 0 agents), pre-work 0 (0%, 0 agents); 59k in all for 1 ticket(s) against a budget of ~100k"
-has "continued: named" "No figure for 1 step: review o/r#1 (continued, its new total not logged); the total is at least this, so no average per ticket"
-line o/r#1 review 45000 r1 >> "$s"
-run --split "$s"; hasnt "continued, then its new total logged: nothing missing" "No figure"
+run --split "$s"; ok "the line names the figure" "$(grep -q '; processed tokens, weighted by price, from the agents. transcripts$' <<<"$out"; echo $?)"
+hasnt "continued: nothing missing" "No figure"
 
 printf 'token-budget.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

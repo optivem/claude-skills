@@ -22,6 +22,8 @@
 # summary prints the one-line timing every skill puts in its report's FYI (optivem/claude-skills#644), e.g.
 # `Time: 2m 10s; slowest: pipeline-bug check 38s, board read 25s, labels 12s` (the total from the first to the last
 # line, then the --top slowest finished steps, default 3, with their ticket in brackets when they have one).
+# The token counts in the log are each agent's context size at its last request, not the tokens it processed
+# (optivem/claude-skills#964: the budget uses the processed ones, token-budget.sh).
 # tokens sums the logged token counts per kind (optivem/claude-skills#674): `workers` (steps worker, work, inline),
 # `review agents` (review), `read-only subagents` (every other step with a count, e.g. `subagent research`), each with
 # its agent count. A resumed agent's total already includes its earlier work, so end every agent step with
@@ -82,6 +84,7 @@ kinds() {
       else line = line ", orchestrator not measured"
       if (cost != "") line = line "; cost $" cost " for the session"
       if (old != "") line = line "; no new total for a continued agent: " old
+      line = line "; each figure is the agent\047s context size at its last request, not the tokens it processed"
       print line
     }' "$file"
 }

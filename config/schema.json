@@ -411,7 +411,7 @@
         "implement": {
           "type": "integer",
           "minimum": 1,
-          "description": "Per implement ticket"
+          "description": "Per implement ticket, in processed tokens weighted by price (input-token equivalents), read from the agents' transcripts; the other figures are the context size an Agent result reports"
         },
         "subagent": {
           "type": "integer",
