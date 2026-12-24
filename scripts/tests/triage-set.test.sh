@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for triage-set.sh (optivem/claude-skills#420) with `gh` stubbed: the anchor is the later of the last triage
-# pass and the last Implement run; a full pass when the last full pass is over 7 days old, never recorded, or the
+# Tests for triage-set.sh (optivem/claude-skills#420) with `gh` stubbed: the anchor is the last triage pass, whatever
+# implement run started since (optivem/claude-skills#950); a full pass when the last full pass is over 7 days old, never recorded, or the
 # variable is unreadable; `record` writes the variable (create, then update). No network.
 # Run: bash scripts/tests/triage-set.test.sh
 set -uo pipefail
@@ -47,8 +47,8 @@ anchor; ok "recent full pass, no implement run: incremental since the last pass"
 export STUB_IMPL="2026-12-08T06:00:00Z"
 anchor; ok "older implement run: the triage pass stays the anchor" "$(has 'anchor=last triage pass'; echo $?)"
 export STUB_IMPL="2026-12-08T10:30:00Z"
-anchor; ok "newer implement run: it is the anchor" "$(has 'anchor=last implement run' && has since=2026-12-08T10:30:00Z; echo $?)"
-anchor --tracking none; ok "tracking none: implement run ignored" "$(has 'anchor=last triage pass'; echo $?)"
+anchor; ok "newer implement run: the last triage pass stays the anchor (optivem/claude-skills#950) ($out)" "$(has 'anchor=last triage pass' && has since=2026-12-08T09:00:00Z; echo $?)"
+anchor --tracking o/h; ok "--tracking is still accepted ($rc)" "$([ "$rc" -eq 0 ] && has 'anchor=last triage pass'; echo $?)"
 
 # triage.fullPassDays (optivem/claude-skills#548): the setting moves the weekly full pass
 mkdir -p "$tmp/clone/.claude"

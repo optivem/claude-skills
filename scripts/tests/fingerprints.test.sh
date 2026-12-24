@@ -44,7 +44,7 @@ cat > "$tmp/list2.jsonl" <<'J'
 J
 
 export STUB_VAR=""; : > "$tmp/writes"
-out="$(fp record --skill triage --list "$tmp/list1.jsonl" --now 2026-12-08T12:00:00Z)"
+out="$(fp record --skill triage --list "$tmp/list1.jsonl" --read 1,2,3 --now 2026-12-08T12:00:00Z)"
 ok "record, none yet: POST ($out)" "$(grep -q -- '-X POST' "$tmp/writes" && [ "$out" = recorded=3 ]; echo $?)"
 val="$(sed -n 's/.*-f value=//p' "$tmp/writes")"
 ok "the stored value has the triage section with the record time and a hash per ticket" "$(jq -e '.triage.at == "2026-12-08T12:00:00Z" and (.triage.f | keys == ["1","2","3"]) and (.triage.f["1"].h | length == 10)' <<<"$val" >/dev/null; echo $?)"
@@ -60,6 +60,29 @@ ok "unreadable variable: nothing unchanged, exit 0, said on stderr" "$([ -z "$ou
 export STUB_VAR="not json"
 out="$(fp unchanged --skill triage --list "$tmp/list1.jsonl")"
 ok "malformed variable: nothing unchanged" "$([ -z "$out" ]; echo $?)"
+
+# triage (optivem/claude-skills#950): a ticket is stored when the pass read it, or it equals its stored fingerprint;
+# a changed or new ticket the pass did not read is stored nothing, so the next pass does not count it as unchanged.
+export STUB_VAR="$val"; : > "$tmp/writes"
+out="$(fp record --skill triage --list "$tmp/list2.jsonl" --read "#2" --now 2026-12-09T07:00:00Z)"
+got="$(sed -n 's/.*-f value=//p' "$tmp/writes")"
+ok "triage record: #1 (unchanged) and #2 (read) stored; #3 (changed) and #4 (new), unread, are not ($out)" "$([ "$out" = recorded=2 ] && jq -e '.triage.f | keys == ["1","2"]' <<<"$got" >/dev/null; echo $?)"
+: > "$tmp/writes"
+out="$(fp record --skill triage --list "$tmp/list2.jsonl" --read "")"
+got="$(sed -n 's/.*-f value=//p' "$tmp/writes")"
+ok "triage record, nothing read: only the unchanged ticket is kept ($out)" "$([ "$out" = recorded=1 ] && jq -e '.triage.f | keys == ["1"]' <<<"$got" >/dev/null; echo $?)"
+: > "$tmp/writes"
+fp record --skill triage --list "$tmp/list2.jsonl" >/dev/null; rc=$?
+ok "triage record without --read fails and writes nothing ($rc)" "$([ "$rc" -eq 2 ] && [ ! -s "$tmp/writes" ]; echo $?)"
+fp record --skill triage --list "$tmp/list2.jsonl" --read "two" >/dev/null; rc=$?
+ok "--read that is not numbers fails and writes nothing ($rc)" "$([ "$rc" -eq 2 ] && [ ! -s "$tmp/writes" ]; echo $?)"
+fp record --skill triage --list "" --read 1 >/dev/null; rc=$?
+ok "an empty --list fails ($rc)" "$([ "$rc" -eq 2 ] && [ ! -s "$tmp/writes" ]; echo $?)"
+fp record --skill triage --list "$tmp/nope" --read 1 >/dev/null; rc=$?
+ok "a missing --list file fails ($rc)" "$([ "$rc" -eq 2 ] && [ ! -s "$tmp/writes" ]; echo $?)"
+echo 'not json' > "$tmp/bad.jsonl"
+fp record --skill triage --list "$tmp/bad.jsonl" --read 1 >/dev/null; rc=$?
+ok "a malformed list is exit 1, not the not-attached exit 5, and writes nothing ($rc)" "$([ "$rc" -eq 1 ] && [ ! -s "$tmp/writes" ]; echo $?)"
 
 # refine: --numbers and --questions; the triage section is kept
 export STUB_VAR="$val"; : > "$tmp/writes"
@@ -89,7 +112,7 @@ ok "no --numbers: the whole list is stored ($out)" "$([ "$out" = recorded=3 ]; e
 # over the 48 KB limit: not written
 : > "$tmp/writes"; export STUB_VAR=""
 for i in $(seq 1 2500); do printf '{"number":%d,"title":"t%d","body":"b","comments":0}\n' "$i" "$i"; done > "$tmp/big.jsonl"
-out="$(fp record --skill triage --list "$tmp/big.jsonl")"
+out="$(fp record --skill triage --list "$tmp/big.jsonl" --read "$(seq -s, 1 2500)")"
 ok "a value over 48 KB is not written ($out)" "$([ ! -s "$tmp/writes" ] && [ "$out" = recorded=none ]; echo $?)"
 
 fp bogus >/dev/null; ok "unknown command exits 2" "$([ $? -eq 2 ]; echo $?)"
@@ -100,7 +123,7 @@ fp record --skill nope --list "$tmp/list1.jsonl" >/dev/null; ok "unknown skill e
 export STUB_VAR="$(jq -c -n '{other: {at: "2026-12-01T00:00:00Z", f: ([range(1000; 2300)] | map({key: tostring, value: {h: "0123456789"}}) | from_entries)}}')"
 ok "busy repo: the store is over 32k characters" "$([ "${#STUB_VAR}" -gt 32768 ]; echo $?)"
 : > "$tmp/writes"
-out="$(fp record --skill triage --list "$tmp/list1.jsonl" --now 2026-12-08T12:00:00Z)"
+out="$(fp record --skill triage --list "$tmp/list1.jsonl" --read 1,2,3 --now 2026-12-08T12:00:00Z)"
 ok "busy repo: record keeps the other skill's big section and adds its own ($out)" "$(grep -q -- '-X PATCH' "$tmp/writes" && [ "$out" = recorded=3 ]; echo $?)"
 ok "busy repo: no argument-list error" "$(! grep -q "Argument list too long" "$tmp/err"; echo $?)"
 export STUB_VAR="$(jq -c -n --slurpfile l "$tmp/list1.jsonl" '{triage: {at: "x", f: ([range(1000; 2300)] | map({key: tostring, value: {h: "0123456789"}}) | from_entries) + {"1": {h: "zz"}}}}')"

@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Which issues does a triage pass re-read? The anchor is the later of this repo's last triage pass and the last
-# `Implement run` tracking issue; a full pass is due when the last full pass is over `triage.fullPassDays` (default 7) days old (optivem/claude-skills#420, #548).
+# Which issues does a triage pass re-read? The anchor is this repo's last triage pass, whatever ran since: an
+# implement run never moves it (optivem/claude-skills#950). A full pass is due when the last full pass is over `triage.fullPassDays` (default 7) days old (optivem/claude-skills#420, #548).
 # Usage: triage-set.sh anchor -C <dir> [--tracking <owner/repo>] [--now <iso>]   print the mode and anchor
 #        triage-set.sh record -C <dir> --full|--pass [--now <iso>]               record that a pass ran
 #        triage-set.sh fresh -C <dir> --list <file> [--ref <ref>] [--only "<N>..."]  tickets nothing changed since filing
 #        triage-set.sh cost -C <dir> --in-review <file> --checked <file> [--only "<N>..."]  what many In review tickets will cost
 # The last pass is the repo variable OPTIVEM_LAST_TRIAGE (`<last pass>,<last full pass>`, ISO UTC), so every
-# computer sees it. `--tracking`: the repo holding the `Implement run` issues (default: the clone's repo; `none`: no
-# such issues). `anchor` prints `mode=full|incremental`, `anchor=<what>`, `since=<iso>` (incremental only) and
+# computer sees it. `--tracking <repo>`: accepted and ignored (callers still pass it). `anchor` prints `mode=full|incremental`, `anchor=<what>`, `since=<iso>` (incremental only) and
 # `note=<why>`; an unreadable variable is a full pass, said in `note`, never an error. REST only.
 #
 # `fresh` (optivem/claude-skills#848, local git only, no gh call; run after commit-map.sh fetched): for each issue of
@@ -30,11 +29,11 @@ usage() { sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; 
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 case "$cmd" in anchor|record|fresh|cost) ;; *) usage ;; esac
-dir=.; tracking=""; now=""; kind=""; list=""; ref=""; only=""; inreview=""; checked=""
+dir=.; now=""; kind=""; list=""; ref=""; only=""; inreview=""; checked=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
-    --tracking) [ $# -ge 2 ] || usage; tracking="$2"; shift 2 ;;
+    --tracking) [ $# -ge 2 ] || usage; shift 2 ;;
     --now) [ $# -ge 2 ] || usage; now="$2"; shift 2 ;;
     --full|--pass) kind="${1#--}"; shift ;;
     --list) [ $# -ge 2 ] || usage; list="$2"; shift 2 ;;
@@ -101,7 +100,6 @@ epoch() { date -u -d "$1" +%s 2>/dev/null; }
 repo="$(repo_of "$dir")"
 full_days="$(bash "$here/config.sh" --get triage.fullPassDays "$dir" | tr -d '\r')" || die "could not read the triage.fullPassDays setting (config.sh failed)"
 [[ "$full_days" =~ ^[1-9][0-9]*$ ]] || die "the triage.fullPassDays setting '$full_days' is not a count of days (a whole number, 1 or more)"
-[ -n "$tracking" ] || tracking="$repo"
 
 var=""; varerr=0
 read_var() {
@@ -145,12 +143,7 @@ anchor)
   if [ $(( $(epoch "$now") - $(epoch "$last_full") )) -gt $((full_days * 86400)) ]; then
     echo "mode=full"; echo "note=last full pass $last_full is over $full_days days old: full pass due"; exit 0
   fi
-  impl=""
-  if [ "$tracking" != none ]; then
-    impl="$(gh api -X GET search/issues -f q="repo:$tracking is:issue in:title \"Implement run\"" -f sort=created -f order=desc -f per_page=1 --jq '.items[0].created_at // empty' 2>/dev/null | tr -d '\r')" || impl=""
-  fi
   since="$last_pass"; what="last triage pass"
-  if [ -n "$impl" ] && [ "$(epoch "$impl")" -gt "$(epoch "$since")" ]; then since="$impl"; what="last implement run"; fi
   echo "mode=incremental"; echo "anchor=$what"; echo "since=$since"
   echo "note=re-reads issues updated after the $what ($since)"
   ;;
