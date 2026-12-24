@@ -360,4 +360,40 @@ files 'o/r#10|A.java|-|j' 'o/r#11|B.cs|o/r#10|d' 'o/r#12|c.ts|o/r#10|t' 'o/r#13|
 cap=2; run; yes "split-units with too little room: the result names the room left" '^split-result: nothing split: the room for 1 more would not save 5 minutes'
 cap=8
 
+# later-push (optivem/claude-skills#961): a big lane nothing waits for ships after the small ones. lp <lane> <ref> <size> <push>
+lp() { printf '%s\t%s\tt\tsonnet\t%s\t%s\t-\t-\t-\t%s\t\t\t%s\n' "$1" "$2" "$3" "${5:-queued}" "${6:-}" "$4"; }
+{ lp a o/r#1 small ''; lp b o/r#2 small ''; lp '' o/r#3 small ''; lp c o/r#4 big ''; } > "$tmp/state"; act
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|b.sh|-' 'o/r#4|c.sh|-'
+run; yes "later-push: the big lane, the rest ships before it" '^speedup later-push o/r#4: lane c is big \(~1h 30m\) and no other lane waits for it, ship it in push 2; the rest of o/r then ships in ~20m$'
+no "later-push: the small lanes stay in the first push" 'later-push o/r#(1|2|3)'
+{ lp a o/r#1 small ''; lp b o/r#2 small ''; lp '' o/r#3 small ''; lp c o/r#4 big 2; } > "$tmp/state"
+run; no "later-push: not again for a lane that is in a later push" 'later-push'
+{ lp a o/r#1 small ''; lp b o/r#2 small ''; lp '' o/r#3 small ''; lp c o/r#4 big ''; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|b.sh|o/r#4' 'o/r#4|c.sh|-'
+run; no "later-push: not a lane another ticket waits for" 'later-push'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|b.sh|-|after o/r#4' 'o/r#4|c.sh|-'
+run; no "later-push: nor one an order makes another wait for" 'later-push'
+{ lp a o/r#1 small ''; lp c o/r#4 medium ''; } > "$tmp/state"; files 'o/r#1|a.sh|-' 'o/r#4|c.sh|-'
+run; no "later-push: a medium lane is not big" 'later-push'
+{ lp a o/r#1 big ''; lp c o/r#4 big ''; } > "$tmp/state"; run; no "later-push: not when every lane is big" 'later-push'
+{ lp c o/r#4 big ''; } > "$tmp/state"; run; no "later-push: not the only lane" 'later-push'
+{ lp a o/r#1 small ''; lp c o/s#4 big ''; } > "$tmp/state"; files 'o/r#1|a.sh|-' 'o/s#4|c.sh|-'
+run; no "later-push: another repo pushes on its own" 'later-push'
+{ lp a o/r#1 small ''; lp b o/r#2 big ''; lp c o/r#4 big ''; } > "$tmp/state"; files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#4|c.sh|-'
+run; ok "later-push: two big lanes both go later ($out)" "$([ "$(grep -c '^speedup later-push .* in push 2; ' <<<"$out")" -eq 2 ]; echo $?)"
+{ lp a o/r#1 small ''; lp c o/r#4 medium ''; lp '' o/r#5 medium ''; lp '' o/r#6 medium ''; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#4|c.sh|-' 'o/r#5|d.sh|-' 'o/r#6|e.sh|-'
+run; no "later-push: not while the lane can still be split" 'later-push'; yes "later-push: it is split instead" '^speedup split-long o/r#4,'
+files 'o/r#1|a.sh|-' 'o/r#4|c.sh|-' 'o/r#5|c.sh|-' 'o/r#6|c.sh|-'
+run; yes "later-push: a long lane of medium tickets is big too" '^speedup later-push o/r#4,o/r#5,o/r#6: '
+# push-now looks at the next push only: a commit of a later push neither holds it nor goes with it.
+{ lp a o/r#1 small '' committed abc; lp c o/r#4 medium 2 committed def; lp '' o/r#5 medium '' running; } > "$tmp/state"
+files 'o/r#5|c.sh|-'; act 'review|o/r#1|passed' 'review|o/r#4|started'
+run; yes "push-now: an unreviewed commit of a later push does not hold it" '^speedup push-now o/r: o/r#1 passed review '
+{ lp a o/r#1 small '' running; lp c o/r#4 medium 2 committed def; lp '' o/r#5 medium '' running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#5|c.sh|-'; act 'review|o/r#4|passed'
+run; no "push-now: a later push never goes before the next one" 'push-now'
+yes "early-sweep: also for a later push, its checks side by side within the cap" '^speedup early-sweep o/r#4: .*clean copy of HEAD, its independent checks side by side, at most 6 at once$'
+cap=2; run; yes "early-sweep: one at a time when the workers fill the cap" 'side by side, at most 1 at once$'; cap=8
+
 printf 'speedup.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

@@ -382,6 +382,10 @@ for m in review-now hand-over split-seam early-sweep push-now prepare-release cl
   has "speedup.sh prints $m" "say(\"$m\"" "$src/scripts/speedup.sh"
 done
 has "schedule.md: a moved ticket leaves its lane first" "**First, take the ticket out of its lane** (\`hand-over\`, \`split-seam\`" "$impl/schedule.md"
+has "speedup.sh prints later-push (optivem/claude-skills#961)" 'say("later-push"' "$src/scripts/speedup.sh"
+has "schedule.md: a big lane ships in a later push, without a question" "apply it without a question: write" "$impl/schedule.md"
+has "schedule.md: a suite is split only when the repo says so" "says its tests do not depend on their order; when it says nothing, the suite runs whole" "$impl/schedule.md"
+has "schedule.md: the full run before each push stays" "The full run before each push stays" "$impl/schedule.md"
 has "work.md: every lane its own clone (optivem/claude-skills#959)" "**every lane works in its own clone**, from the first schedule on" "$impl/work.md"
 has "work.md: how a lane's clone is made" 'bash "$S/lane-clone.sh" make -C <main clone>' "$impl/work.md"
 has "work.md: a pick conflict is never resolved by hand" "makes that ticket stuck, never resolved by hand" "$impl/work.md"

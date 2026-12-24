@@ -56,13 +56,19 @@
 #                 a part only with them. Judged together over all lanes (four equal lanes only get shorter together), with
 #                 the fewest new workers. `<ref> then waits for <refs>`: a ticket that stays shares a part or a link with a
 #                 moved one, and starts only after that one's commit
+#   later-push    a big lane (at least the big estimate, and at least 2x the longest of the lanes that ship before it) that no
+#                 open ticket of another lane waits for: it works on beside them, but its commits ship in the push named
+#                 (the state file's push field), so the small finished work does not wait for it (optivem/claude-skills#961).
+#                 Only once this check splits nothing: a split can make the lane short enough
 #   review-now    a committed ticket with no review started, whatever its lane is still doing
 #   hand-over     a queued ticket, or a committed one waiting for its review fixes, in a busy lane, sharing no part with a
 #                 running ticket's open files nor with a later ticket of its lane, while a worker is idle: that worker takes it
 #   split-seam    a queued ticket held only by the same parts, when each running ticket it shares one with has already made a
 #                 separate file: start it in new files against a short fixed contract
 #   push-now      a repo whose commits all passed review while other tickets of it are still open: test and push them now
-#   early-sweep   commits no full test run covers yet (not when push-now tests them): run it on a clean copy of HEAD
+#                 (only the commits of its next push: those of a later one neither go with it nor hold it)
+#   early-sweep   commits no full test run covers yet (not when push-now tests them): run it on a clean copy of HEAD, its
+#                 independent checks side by side, as many as the worker cap leaves room for
 #   prepare-release  a repo with only running tickets left next to its committed ones: start its closing work
 #   close-out     a repo whose tickets are all pushed: run its end-of-run checks now
 # A queued ticket is moved only when nothing blocks it (a blocker committed in this run no longer does), its files are
@@ -220,6 +226,31 @@ function waits(p,   bl, q, c) {
   for (q = 1; q <= c; q++) if (!(bl[q] in idx) || (!finished(idx[bl[q]]) && (lane[idx[bl[q]]] != lane[p] || !open[idx[bl[q]]]))) return 1
   return 0
 }
+# another lane has an open ticket that waits for one of lane l that is not finished
+function waitedfor(l,   p, q, c, bl) {
+  for (p = 1; p <= n; p++) if (open[p] && lane[p] != l) { c = split(tb[ref[p]], bl, " "); for (q = 1; q <= c; q++) if ((bl[q] in idx) && open[idx[bl[q]]] && lane[idx[bl[q]]] == l) return 1 }
+  return 0
+}
+# later-push for repo r: the lanes of its next push, shortest first, cut where the rest is big and 2x as long
+function laterpush(r,   j, i, k, l, m, t, cur, nx, lo, x, refs, c, ti3) {
+  cur = 0; nx = 0
+  for (j = 1; j <= nl; j++) { l = order[j]; if (ll[l] > 0 && lrepo[l] == r && (!cur || psh[l] < cur)) cur = psh[l] }
+  for (j = 1; j <= nl; j++) { l = order[j]; if (ll[l] > 0 && lrepo[l] == r && psh[l] == cur) x[++nx] = l }
+  for (i = 2; i <= nx; i++) { t = x[i]; for (k = i - 1; k >= 1 && ll[x[k]] > ll[t]; k--) x[k + 1] = x[k]; x[k + 1] = t }
+  for (i = nx - 1; i >= 1; i--) {
+    lo = ll[x[i]]; m = 0
+    for (k = i + 1; k <= nx; k++) if (waitedfor(x[k])) { if (ll[x[k]] > lo) lo = ll[x[k]] } else if (!m) m = ll[x[k]]
+    if (!m || m < ev[3] || m < 2 * lo || m - lo < minsave) continue
+    for (k = i + 1; k <= nx; k++) {
+      l = x[k]; if (waitedfor(l)) continue
+      c = split(lopen[l], ti3, " "); refs = ""; for (j = 1; j <= c; j++) refs = refs (j > 1 ? "," : "") ref[ti3[j]]
+      say("later-push", refs, "lane " l " is big (~" fmt(ll[l]) ") and no other lane waits for it, ship it in push " (cur + 1) "; the rest of " r " then ships in ~" fmt(lo), 0, 0)
+    }
+    return
+  }
+}
+# how many checks of a full test run fit beside the workers
+function sidebyside(   k) { k = any ? room[first] : cap; if (k < 1) k = 1; return ", its independent checks side by side, at most " k " at once" }
 function finished(p) { return st[p] == "committed" || st[p] == "reviewing" || st[p] == "done" || st[p] == "rerun" }
 # a blocker that is not finished in this run (one outside the run is open: the tickets file lists open blockers only)
 function blocked(p,   bl, q, c) {
@@ -367,7 +398,9 @@ FILENAME == ARGV[3] {   # the activity file: checked against the state in END
   bat[n] = ($11 ~ /^[0-9]+$/) ? $11 + 0 : (n == 1 ? 1 : bat[n - 1])
   sz = ($5 == "big" || $5 == "medium") ? $5 : "small"
   est[n] = (sz == "small") ? ev[1] : (sz == "medium") ? ev[2] : ev[3]
-  if (!(lane[n] in seen)) { seen[lane[n]] = 1; order[++nl] = lane[n]; lb[lane[n]] = bat[n] }
+  if (!(lane[n] in seen)) { seen[lane[n]] = 1; order[++nl] = lane[n]; lb[lane[n]] = bat[n]; psh[lane[n]] = 1; lrepo[lane[n]] = repo($2) }
+  if ($13 ~ /^[1-9][0-9]*$/) psh[lane[n]] = $13 + 0
+  tpush[n] = psh[lane[n]]
   if ((st[n] == "queued" || st[n] == "running") && !($2 in known)) { printf "optivem: speedup.sh: %s (state line %d) has no line in the tickets file\n", $2, FNR > "/dev/stderr"; bad = 1; exit 1 }
   if (st[n] == "queued" || st[n] == "running") { open[n] = 1; ll[lane[n]] += est[n]; lopen[lane[n]] = lopen[lane[n]] (lopen[lane[n]] == "" ? "" : " ") n }
   idx[ref[n]] = n
@@ -491,6 +524,7 @@ END {
     }
   }
   after3 = 0; crit = ""; for (i = 1; i <= nb; i++) after3 += splitbatch(bs[i])
+  if (did == "") for (j = 1; j <= nl; j++) if (ll[order[j]] > 0 && !(lrepo[order[j]] in pdone)) { pdone[lrepo[order[j]]] = 1; laterpush(lrepo[order[j]]) }
   }
   # Moves on committed work and on tickets held in a busy lane (optivem/claude-skills#925).
   for (p = 1; p <= n; p++) {
@@ -541,27 +575,28 @@ END {
   }
   for (p = 1; p <= n; p++) {
     r = repo(ref[p]); if (r in rseen) continue
-    rseen[r] = 1; run = 0; que = 0; com = 0; push = 0; unrev = 0; other = 0; cl = ""; sl = ""
+    rseen[r] = 1; nowc = 0; run = 0; que = 0; com = 0; push = 0; unrev = 0; other = 0; cl = ""; sl = ""; psl = ""; cur = 0
+    for (q = p; q <= n; q++) if (repo(ref[q]) == r && (open[q] || st[q] == "committed" || st[q] == "reviewing") && (!cur || tpush[q] < cur)) cur = tpush[q]
     for (q = p; q <= n; q++) {
       if (repo(ref[q]) != r) continue
       if (st[q] == "running") run++
       else if (st[q] == "queued") que++
       else if (st[q] == "committed" || st[q] == "reviewing") {
-        com++; cl = cl (cl == "" ? "" : ",") ref[q]
-        if (!(r in noreview) && review[ref[q]] != "passed") unrev++
-        if (!fixing(q) && (!(ref[q] in swept) || swept[ref[q]] != sha[q])) sl = sl (sl == "" ? "" : ",") ref[q]
+        com++; now1 = (tpush[q] == cur)
+        if (now1) { nowc++; cl = cl (cl == "" ? "" : ",") ref[q]; if (!(r in noreview) && review[ref[q]] != "passed") unrev++ }
+        if (!fixing(q) && (!(ref[q] in swept) || swept[ref[q]] != sha[q])) { sl = sl (sl == "" ? "" : ",") ref[q]; if (now1) psl = psl (psl == "" ? "" : ",") ref[q] }
       }
       else if (st[q] == "done" || st[q] == "rerun") push++
       else if (st[q] != "stuck") other++
     }
-    pn = com > 0 && unrev == 0 && run + que > 0
-    if (pn) say("push-now", r, cl " passed review and only wait for other tickets, " (sl == "" ? "" : "test them on a clean copy of HEAD and ") "push them now", 0, 1)
-    if (sl != "" && !pn) say("early-sweep", sl, "committed in " r " and not covered by a full test run, run it now on a clean copy of HEAD", 0, 1)
+    pn = nowc > 0 && unrev == 0 && run + que + com > nowc
+    if (pn) say("push-now", r, cl " passed review and only wait for other tickets, " (psl == "" ? "" : "test them on a clean copy of HEAD" sidebyside() ", and ") "push them now", 0, 1)
+    if (sl != "" && !pn) say("early-sweep", sl, "committed in " r " and not covered by a full test run, run it now on a clean copy of HEAD" sidebyside(), 0, 1)
     if (run > 0 && que == 0 && other == 0 && com + push > 0 && !(r in released)) say("prepare-release", r, "only running tickets are left, start its closing work (docs rows, version bump, a full test run) in an integration checkout", 0, 1)
     if (push > 0 && run + que + com + other == 0 && !(r in closed)) say("close-out", r, "all its tickets are pushed, run its end-of-run checks now", 0, 0)
   }
   if (moves + nheld == 0 && !any) print "speedup none: no queued or running ticket"
-  else if (moves + nheld == 0) print "speedup none: no later-batch lane is free to start now, no lane spans build units, no queued ticket goes to a new worker (or a move would not shorten the critical path), and no committed, queued or pushed work can move on now"
+  else if (moves + nheld == 0) print "speedup none: no later-batch lane is free to start now, no lane spans build units, no queued ticket goes to a new worker (or a move would not shorten the critical path), no big lane needs a later push, and no committed, queued or pushed work can move on now"
   if (any) {
     if (did != "") print "split-result: split " did "; saves ~" fmt(base - after3) " (~" fmt(base) " -> ~" fmt(after3) "); " (capped ? "the worker cap limits the gain (" ENVIRON["CAPLINE"] "), the critical path is now " crit : "the critical path limits the gain: " crit)
     else if (capped && !tight) print "split-result: nothing split: the computer is full, no room for another worker (" (noroom ? "room no in the activity file" : ENVIRON["CAPLINE"]) ")"

@@ -4,7 +4,7 @@
 # Usage: progress.sh <state-file> [--now <epoch>] [--summary | --workers | --schedule] [--source <text>] [--tracking <ref>] [--budget <tokens>] [--tail <minutes>] [--run-log <file>]
 #        progress.sh <state-file> --counts [--skipped <list>] [--already-done <list>] [--split-closed <list>] [--queue-left <N>]
 #   The state file has one tab-separated row per ticket, in solve order, lanes grouped (lines starting with # are skipped):
-#     lane  ref  title  model  size  status  start  end  tokens  sha  [batch  [wait]]
+#     lane  ref  title  model  size  status  start  end  tokens  sha  [batch  [wait  [push]]]
 #   lane: empty means the lane of the row above; size: small|medium|big (~10 / ~30 / ~90 min); status: queued|running|
 #   reviewing|committed|done|rerun|blocked|stuck (reviewing: its commit is in the review gate, finished for the time
 #   left; committed: its local commit passed the gate and waits only for the clone's push;
@@ -13,7 +13,9 @@
 #   not a number counts as unset, never as epoch 0, optivem/claude-skills#758), the ticket's own start;
 #   tokens: a number or `-`; sha: empty until committed; batch (optional, optivem/claude-skills#651): a number, empty
 #   means the batch of the row above (the first row: 1); lanes of one batch run in parallel, batches one after another;
-#   wait (optional, optivem/claude-skills#827): what a queued lane waits for, in words (e.g. `after #136, #138`).
+#   wait (optional, optivem/claude-skills#827): what a queued lane waits for, in words (e.g. `after #136, #138`);
+#   push (optional, optivem/claude-skills#961): the number of the push its commits ship with, empty means the row above in
+#   its lane, else 1. Unlike a batch it says nothing about when the work runs: a lane of push 2 works beside push 1.
 # Prints, in the Report format (stage prefix `Progress ·`):
 #   Progress · Verdict: running, N of M done (x%), ~<time left> left, <on pace|slower than estimated|stalled>
 #     (nothing queued or running: `Progress · Verdict: finished, N of M done (x%)`)
@@ -51,7 +53,8 @@
 #   ticket before it in its lane>)` or `(after <the open tickets of the earlier batches>)`, else `queued`. The last row is
 #   the Total: the run's estimated wall time, computed as the time left is (per batch the longest lane, so parallel lanes
 #   count once; the batches summed; plus the tail, which covers the reviews and pushes), over every ticket but the
-#   blocked and stuck ones, with no elapsed time taken off.
+#   blocked and stuck ones, with no elapsed time taken off. With more than one push a `Push` column before Status says
+#   which push each ticket ships with (optivem/claude-skills#961).
 # --summary prints only the Verdict line (and the due line below): the session shows that line, the tracking issue the full report
 # (optivem/claude-skills#544). An empty state file prints `Progress · Verdict: no run in progress`.
 # --summary, --workers and --schedule end with one more line while a ticket of the state file is not finished (queued,
@@ -169,6 +172,7 @@ function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
   if ($6 == "reviewing") { st[n] = "committed"; rev[n] = 1 }
   wt[n] = $12; t0s[n] = ($7 ~ /^[0-9]+$/) ? $7 + 0 : ""; t1s[n] = ($8 ~ /^[0-9]+$/) ? $8 + 0 : ""
   bat[n] = ($11 ~ /^[0-9]+$/) ? $11 + 0 : (n == 1 ? 1 : bat[n - 1])
+  psh[n] = ($13 ~ /^[1-9][0-9]*$/) ? $13 + 0 : ((lane[n] in lpush) ? lpush[lane[n]] : 1); lpush[lane[n]] = psh[n]; if (psh[n] != psh[1]) pushes = 1
   tok[n] = $9; sz[n] = ($5 == "big" || $5 == "medium") ? $5 : "small"
   if (!esz["small"]) { split(estimates, ev, ","); esz["small"] = ev[1] * 60; esz["medium"] = ev[2] * 60; esz["big"] = ev[3] * 60 }
   est = esz[sz[n]]; esec[n] = est
@@ -223,8 +227,8 @@ function earlier(b, home,   i, w, ob) {
   return w
 }
 function scheduletable(   i, j, w, stat, t) {
-  print "| # | Ticket | Title | Lane | Size | Estimate | Status |"
-  print "|---|---|---|---|---|---|---|"
+  print "| # | Ticket | Title | Lane | Size | Estimate |" (pushes ? " Push |" : "") " Status |"
+  print "|---|---|---|---|---|---|---|" (pushes ? "---|" : "")
   for (i = 1; i <= n; i++) {
     stat = rev[i] ? "reviewing" : st[i]
     if (st[i] == "queued") {
@@ -234,9 +238,9 @@ function scheduletable(   i, j, w, stat, t) {
       stat = w == "" ? "queued" : "waiting (" w ")"
     }
     t = title[i]; gsub(/\|/, "\\|", t)
-    printf "| %d | %s | %s | %s | %s | ~%s | %s |\n", i, ref[i], t, lane[i], sz[i], dur(estof(i)), stat
+    printf "| %d | %s | %s | %s | %s | ~%s |%s %s |\n", i, ref[i], t, lane[i], sz[i], dur(estof(i)), (pushes ? " " psh[i] " |" : ""), stat
   }
-  printf "|  | **Total** |  |  |  | ~%s |  |\n", dur(wall(0))
+  printf "|  | **Total** |  |  |  | ~%s |  |%s\n", dur(wall(0)), (pushes ? "  |" : "")
 }
 function workertable(   i, j, l, nl, ln, home, s, tk, mo, msee, scnt, e, fs, fe, open, run, rv, fin, blk, stk, w, k2, z, el, stat, seen, order, lbat, rs, re, ropen) {
   print "| Worker (lane) | Model | Tickets | Size | Estimate | Elapsed | Status |"

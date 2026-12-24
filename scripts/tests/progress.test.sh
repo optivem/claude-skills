@@ -190,6 +190,13 @@ check "schedule: the Total row is last, parallel lanes counted once" '[ "$(tail 
 check "schedule: one row per ticket plus header, rule and Total" '[ "$(wc -l <<<"$out")" -eq 9 ]'
 out="$(bash "$scripts/progress.sh" "$tmp/sch" --schedule --now 1000 --tail 0 --estimates 5,15,45 | nodue)"
 check "schedule: --estimates and --tail reach the rows and the Total" 'grep -q "| medium | ~15m |" <<<"$out" && [ "$(tail -1 <<<"$out")" = "|  | **Total** |  |  |  | ~50m |  |" ]'
+# Pushes (optivem/claude-skills#961): the 13th field, inherited in its lane only; the column only with more than one push.
+awk -F'\t' -v OFS='\t' '$2 == "o/r#3" { $12 = ""; $13 = 2 } { print }' "$tmp/sch" >"$tmp/sch2"
+out="$(bash "$scripts/progress.sh" "$tmp/sch2" --schedule --now 1000 | nodue)"
+check "schedule: a Push column when the run has more than one push" 'head -1 <<<"$out" | grep -qx "| # | Ticket | Title | Lane | Size | Estimate | Push | Status |"'
+check "schedule: the big lane ships in push 2, its later tickets too" 'grep -qx "| 3 | o/r#3 | Three | code | big | ~1h 30m | 2 | running |" <<<"$out" && grep -qx "| 4 | o/r#4 | Four | code | small | ~10m | 2 | stuck |" <<<"$out"'
+check "schedule: the other lanes ship in push 1" 'grep -qx "| 2 | o/r#2 | Two | docs | medium | ~30m | 1 | waiting (after #1) |" <<<"$out" && grep -q "| 5 | .* | 1 | waiting" <<<"$out"'
+check "schedule: a push does not change the Total" '[ "$(tail -1 <<<"$out")" = "|  | **Total** |  |  |  | ~1h 55m |  |  |" ]'
 out="$(bash "$scripts/progress.sh" "$tmp/empty" --schedule | nodue)"
 check "schedule: no tickets" '[ "$out" = "Progress · Schedule: no run in progress" ]'
 # The workers table ends with the same Total row (estimate, elapsed).
