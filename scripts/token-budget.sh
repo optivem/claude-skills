@@ -28,8 +28,8 @@
 #     not measured)
 #   Main causes: ... and Offer: ...   only over the budget, or with reviews above the `reviewSharePercent` setting
 #     (default 30) of the recorded tokens; the caller creates the ticket only on the user's yes
-#   workers: steps worker and inline; reviews: step review; pre-work: every other step with a count and the subagent
-#   steps. Tickets: --tickets, else the tickets the log's worker, inline and review steps name.
+#   workers: steps worker, work and inline (optivem/claude-skills#949); reviews: step review; pre-work: every other step with a count and the subagent
+#   steps. Tickets: --tickets, else the tickets the log's worker, work, inline and review steps name.
 #   Exit codes: 0 nothing to offer, 1 a ticket to offer, 2 bad arguments, a bad setting, or a log that is
 #   missing, unreadable or malformed (its line is named; --run-tokens too, except that it exits 1 on a missing log).
 # Without --split or --run-tokens, prints one plain-terms line ending in `within budget`, `over budget` (up to 2x) or `OVER 2x: file a plugin gap`.
@@ -73,8 +73,8 @@ if [ "${1:-}" = --split ]; then
     function pct(t) { return sprintf("%.0f%%", t * 100 / sum) }
     function part(c, label) { return label " " k(t[c]) " (" pct(t[c]) ", " n[c] + 0 " agent" (n[c] == 1 ? "" : "s") ")" }
     $2 != "end" { next }
-    $6 ~ /^[0-9]+$/ || $4 == "worker" || $4 == "inline" || $4 == "review" || $4 ~ /^subagent / {
-      c = ($4 == "worker" || $4 == "inline") ? "w" : ($4 == "review") ? "r" : "p"
+    $6 ~ /^[0-9]+$/ || $4 == "worker" || $4 == "work" || $4 == "inline" || $4 == "review" || $4 ~ /^subagent / {
+      c = ($4 == "worker" || $4 == "work" || $4 == "inline") ? "w" : ($4 == "review") ? "r" : "p"
       id = $7 != "" ? $7 : "line " NR   # an agent id: only its last total counts (optivem/claude-skills#874)
       if (!(id in kind)) { ids[++m] = id; name[id] = $4 }
       kind[id] = c

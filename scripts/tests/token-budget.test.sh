@@ -110,6 +110,12 @@ has "no figure at all: the step is named" "No figure for 1 step: worker o/r#1"
 run --split "$tmp/none.tsv"; ok "--split with no log: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run --split "$s" --tickets 0; ok "--split --tickets 0: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 
+# Steps named `work` are workers, not pre-work (optivem/claude-skills#949): counted, budgeted and named when unmeasured.
+{ line o/r#1 work 60000 w1; line o/r#2 work 70000 w2; line o/r#1 review 20000 r1; line o/r#3 work "" w3; } > "$s"
+run --split "$s"; ok "steps named work: exit 0" "$rc"
+has "work counts as workers, its tickets counted" "Tokens by kind: workers 130k (87%, 2 agents), reviews 20k (13%, 1 agent), pre-work 0 (0%, 0 agents); 150k in all for 3 ticket(s) against a budget of ~300k"
+has "an unmeasured work step is named" "No figure for 1 step: work o/r#3; the total is at least this, so no average per ticket"
+
 # A malformed row stops both readers with the file and line (review of optivem/claude-skills#924); start rows, rows
 # without the agent id, blank lines and CRLF endings stay accepted.
 err() { bash "$scripts/token-budget.sh" "$@" 2>&1 >/dev/null; }
