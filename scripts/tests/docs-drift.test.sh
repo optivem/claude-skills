@@ -58,5 +58,14 @@ out="$mixed"
 check "no grep call combines -i with -F" '[ -z "$mixed" ]'
 out=""
 
+# The stale-plugin warning is repeated at the end of the long skills only (optivem/claude-skills#934): the rule is
+# stated once, in version-first.md, and the two long skills' hand-backs point at it.
+vf="$(tr -d '\r' < "$src/skills/maintenance/version/version-first.md")"
+check "version-first states the long-skills rule once, naming them and the last line" '[ "$(grep -c "\*\*Long skills\*\* (implement, refine" <<<"$vf")" -eq 1 ] && grep -q "last line of the final summary" <<<"$vf"'
+check "version-first: script runs are left out" 'grep -q "Never in a script-started run" <<<"$vf"'
+for f in issues/implement/end-of-run.md issues/refine/SKILL.md; do
+  check "$f ends a stale run with the warning line" 'grep -q "version-first.md) → \*\*Long skills\*\*" "$src/skills/$f"'
+done
+
 echo "docs-drift: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
