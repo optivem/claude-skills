@@ -112,7 +112,8 @@ cat > "$tmp/bin/sleep" <<'SH'
 rm -f "$D/a.broken"
 SH
 chmod +x "$tmp/bin/sleep"
-OPTIVEM_MONITOR_INTERVAL=1 w
+# An interval the clock cannot use up between two checks, so the stubbed sleep (which repairs the repo) always runs.
+OPTIVEM_MONITOR_INTERVAL=1000 m watch --repo o/a --state "$tmp/s"
 check "watch: a single failed read is not an event and not finished" '[ $rc -eq 3 ] && ! grep -qE "Could not|^finished" <<<"$out" && [ "$(wc -l <"$D/calls.log")" -eq 2 ]'
 rm -f "$tmp/bin/sleep"
 
