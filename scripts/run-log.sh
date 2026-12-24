@@ -28,7 +28,8 @@
 # --agent <its id>: an agent logged more than once counts once, by its last total (optivem/claude-skills#874; a line
 # with no id counts on its own). `start <step> --agent <id>` records that an agent is being continued
 # (optivem/claude-skills#963): until its new total is logged, the line names it and leaves its old total out, and the
-# orchestrator is `not measured`. With --total (the session's total, e.g. claude -p's JSON) the `orchestrator` is the rest, else
+# orchestrator is `not measured`. `end` warns on stderr (and still logs) when the agent id was logged with a higher
+# total before (optivem/claude-skills#968). With --total (the session's total, e.g. claude -p's JSON) the `orchestrator` is the rest, else
 # `orchestrator not measured`; --cost adds the session's cost. render prints the same line under the total.
 # Tests set RUN_LOG_NOW to an epoch second to fix the clock, RUN_LOG_ISSUE_BODY to stand in for issue-body.sh.
 #
@@ -163,6 +164,11 @@ case "$cmd" in
     tokens="${args[3]:-}"
     case "$tokens" in ''|*[!0-9]*) [ -z "$tokens" ] || { echo "run-log: tokens must be a number: $tokens" >&2; exit 2; } ;; esac
     mkdir -p "$(dirname "$file")"
+    if [ -n "$agent" ] && [ -n "$tokens" ] && [ -f "$file" ]; then
+      most="$(AGENT="$(clean "$agent")" awk -F'\t' '$2 == "end" && $7 == ENVIRON["AGENT"] && $6 + 0 > m { m = $6 + 0 } END { print m + 0 }' "$file")" \
+        || { echo "run-log: could not read $file" >&2; exit 1; }
+      [ "$most" -le "$tokens" ] || echo "run-log: warning: agent $agent was logged with $most before, now $tokens (lower): the figure is its context size, which can shrink; log its highest total" >&2
+    fi
     printf '%s\tend\t%s\t%s\t%s\t%s%s\n' "$(now)" "$(clean "$ticket")" "$(clean "${args[1]}")" "$(clean "${args[2]}")" "$tokens" \
       "${agent:+$'\t'$(clean "$agent")}" >> "$file" ;;
   render)

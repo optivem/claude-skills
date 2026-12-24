@@ -146,5 +146,16 @@ got="$(cl tokens)"
 has "the new total counts" "review agents 11k (1)" "$got"
 hasnt "the new total logged: nothing to name" "no new total" "$got"
 
+# A lower total than the agent's earlier one is warned about (optivem/claude-skills#968), and still logged.
+wlog="$tmp/warn.tsv"
+wl() { bash "$scripts/run-log.sh" --file "$wlog" "$@" 2>&1; }
+ok "a first total: no warning" "$([ -z "$(wl end worker done 50000 --ticket o/r#1 --agent w1)" ]; echo $?)"
+ok "a higher total: no warning" "$([ -z "$(wl end worker fixed 60000 --ticket o/r#1 --agent w1)" ]; echo $?)"
+got="$(wl end worker "fixed again" 4000 --ticket o/r#1 --agent w1)"; ok "a lower total: exit 0" $?
+has "a lower total is warned about, with both figures" "agent w1 was logged with 60000 before, now 4000" "$got"
+has "a lower total is still logged" "$(printf '\t4000\tw1')" "$(cat "$wlog")"
+has "the highest earlier total is the one compared" "logged with 60000 before, now 55000" "$(wl end worker x 55000 --agent w1)"
+ok "another agent's lower total: no warning" "$([ -z "$(wl end review ok 1000 --agent r1)" ]; echo $?)"
+
 echo "run-log: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
