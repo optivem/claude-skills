@@ -399,6 +399,11 @@
           "minimum": 1,
           "description": "Per ticket in the triage set"
         },
+        "triageHuman": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per `human` ticket in the triage set, counted apart from the other tickets"
+        },
         "triagePass": {
           "type": "integer",
           "minimum": 0,

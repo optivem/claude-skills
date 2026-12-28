@@ -41,7 +41,7 @@
   "inbox": { "readyBuffer": 3 },
   "implement": { "maxRetries": 2, "maxTickets": 30 },
   "largeContextTokens": 120000,
-  "tokenBudgets": { "triage": 1000, "refine": 2000, "implement": 650000, "subagent": 30000, "bare": 4000, "triagePass": 18000 },
+  "tokenBudgets": { "triage": 1000, "refine": 2000, "implement": 650000, "subagent": 30000, "bare": 4000, "triagePass": 18000, "triageHuman": 2000 },
   "reviewSharePercent": 30,
   "largeChange": {
     "lines": 300,

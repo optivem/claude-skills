@@ -81,6 +81,13 @@ echo '{"tokenBudgets":{"triagePass":0}}' > "$tmp/repo/.claude/optivem.json"
 run triage 34k 13 --in-session-repos 8; ok "triagePass 0: 34k for 13 is over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
 rm "$tmp/repo/.claude/optivem.json"
 
+# --human <N> (optivem/claude-skills#987): N of the units are human tickets, at their own 2k allowance, named in the line.
+run triage 95k 45 --subagent --human 26; ok "45 tickets, 26 human: 19x1k + 26x2k + 30k = 101k, 95k within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"for 45 ticket(s), 26 of them human ("*"budget of ~101k"*"within budget" ]]; echo $?)"
+run triage 308k 45 --subagents 2 --human 26; ok "a wasteful pass is still over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
+run triage 10k 5 --human 6; ok "more human than tickets: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run refine 10k 5 --human 1; ok "--human is triage only: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run triage 10k 5 --human; ok "--human without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+
 # tokenBudgets setting (optivem/claude-skills#548): a changed budget changes the verdict
 echo '{"tokenBudgets":{"triage":4000,"subagent":10000}}' > "$tmp/repo/.claude/optivem.json"
 run triage 8k 5;           ok "triage budget 4000: 8k for 5 is within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"within budget" ]]; echo $?)"

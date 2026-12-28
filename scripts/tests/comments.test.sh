@@ -29,6 +29,12 @@ case "$path" in
     {"user":null,"author_association":"NONE","body":"ghost bait"}]' ;;
   repos/o/r/issues/2/comments) data='[{"user":{"login":"me"},"author_association":"OWNER","body":"only mine"}]' ;;
   repos/o/r/issues/3/comments) data='[]' ;;
+  repos/o/r/issues/4/comments) data='[
+    {"user":{"login":"me"},"author_association":"OWNER","body":"optivem-claim: run o/h#1\n(the earliest claim comment wins)"},
+    {"user":{"login":"me"},"author_association":"OWNER","body":"In run o/h#1"},
+    {"user":{"login":"me"},"author_association":"OWNER","body":"Run log for o/r#4\n\n3 steps"},
+    {"user":{"login":"me"},"author_association":"OWNER","body":"In run o/h#1 the export failed, see the log"},
+    {"user":{"login":"bait1"},"author_association":"NONE","body":"In run o/h#1"}]' ;;
   *) echo "gh stub: unexpected: $path" >&2; exit 1 ;;
 esac
 jq -c "$filter" <<<"$data"
@@ -56,6 +62,13 @@ ok "one line, no count line" "$([ "$(wc -l <<<"$out" | tr -d ' ')" = 1 ] && ! gr
 case="no comments"
 run o/r#3
 ok "exit 0, nothing printed" "$([ "$rc" = 0 ] && [ -z "$out" ]; echo $?)"
+
+case="run notes (optivem/claude-skills#987)"
+run o/r#4
+ok "kept by default: all four of the own people" "$([ "$(grep -c '^{' <<<"$out")" = 4 ] && ! grep -q 'claim and run' <<<"$out"; echo $?)"
+run --no-run-notes o/r#4
+ok "--no-run-notes keeps only the comment with evidence (got: $out)" "$([ "$rc" = 0 ] && [ "$(grep -c '^{' <<<"$out")" = 1 ] && grep -q 'the export failed' <<<"$out"; echo $?)"
+ok "both counts are said" "$(grep -qxF '3 claim and run comments left out' <<<"$out" && grep -qxF '1 comments from outside accounts left out' <<<"$out"; echo $?)"
 
 case="bad ref"
 run notaref

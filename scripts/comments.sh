@@ -3,8 +3,11 @@
 # 2026-12-07 two outside accounts posted bait comments telling the reader to run a download-and-execute one-liner; a skill
 # or agent that reads comments must never see text from accounts like that, so every read goes through this script.
 #
-# Usage: comments.sh <owner/repo#N>
+# Usage: comments.sh [--no-run-notes] <owner/repo#N>
 #   <owner/repo#N>   the issue (#N or N: the current directory's repo)
+#   --no-run-notes   also leave out the plugin's own claim and run comments (optivem/claude-skills#987): `optivem-claim: run
+#                    <ref>`, `In run <ref>` and `Run log for <ref>`; they carry no evidence, so a reader that classifies a
+#                    ticket skips them. The last lines then count them. Never for a claim check: it needs them.
 # Prints one JSON object per kept comment, oldest first: {"user":"<login>","body":"<text>"}. Kept: author_association
 # OWNER, MEMBER or COLLABORATOR; every other comment is dropped. When any were dropped, the last line is
 # `N comments from outside accounts left out` (never their text). Skills and scripts that need an issue's comments
@@ -14,14 +17,15 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
-ref=""
+ref="" notes=keep
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage ;;
+    --no-run-notes) notes=drop; shift ;;
     -*) usage ;;
     *) if [ -z "$ref" ]; then ref="$1"; else usage; fi; shift ;;
   esac
@@ -42,6 +46,12 @@ raw="$(ghs api --paginate "repos/$repo/issues/$num/comments" \
   || die "could not read the comments of $repo#$num"
 
 # A comment is kept only for an OWNER, MEMBER or COLLABORATOR; anything else, or no association, is dropped.
-printf '%s\n' "$raw" | jq -c 'select(.assoc == "OWNER" or .assoc == "MEMBER" or .assoc == "COLLABORATOR") | {user,body}'
+ours='select(.assoc == "OWNER" or .assoc == "MEMBER" or .assoc == "COLLABORATOR")'
+# the first line of what issue.sh (claim), run-ticket.sh (`In run`) and run-log.sh (post-ticket) post
+note='(.body | test("^\\s*(optivem-claim: run |In run [^ /#]+/[^ /#]+#[0-9]+\\s*$|Run log for [^ /#]+/[^ /#]+#[0-9]+)"))'
+if [ "$notes" = keep ]; then note=false; fi
+printf '%s\n' "$raw" | jq -c "$ours | select($note | not) | {user,body}"
+noted="$(printf '%s\n' "$raw" | jq -s "[.[] | $ours | select($note)] | length" | tr -d '\r')"
+[ "$noted" -eq 0 ] || echo "$noted claim and run comments left out"
 dropped="$(printf '%s\n' "$raw" | jq -s '[.[] | select(.assoc != "OWNER" and .assoc != "MEMBER" and .assoc != "COLLABORATOR")] | length' | tr -d '\r')"
 [ "$dropped" -eq 0 ] || echo "$dropped comments from outside accounts left out"
