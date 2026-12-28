@@ -373,6 +373,8 @@ has "the same reviewer re-reviews a fix" "**Who re-reviews a fix**: the same rev
 has "a re-review gets only the fix (optivem/claude-skills#940)" "**Send only the fix** (optivem/claude-skills#940): the command that prints the fix's diff" "$impl/review.md"
 has "a continued reviewer reads only the fix (optivem/claude-skills#940)" "read the fix's diff once, not the ticket, these rules or the first diff again" "$src/agents/reviewer.md"
 has "reviewer returns the review, writes no file" "you write no file, the orchestrator saves it" "$reviewer"
+has "reviewer reads the diff first, then what it touches (optivem/claude-skills#976)" "read the change's diff first, then only the callers and tests it touches" "$reviewer"
+has "reviewer reads big files in parts (optivem/claude-skills#976)" "search for the line first, then read only the lines you need" "$reviewer"
 
 # optivem/claude-skills#925: the speed-up check runs when progress.sh says it is due; its moves and what never runs in parallel.
 has "SKILL.md: run the check when it is due" 'prints `speed-up check due: ...`' "$impl/SKILL.md"
