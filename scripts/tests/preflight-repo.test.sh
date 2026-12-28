@@ -103,12 +103,12 @@ case "$*" in
 esac
 SH
 chmod +x "$tmp/bin/gh"
-for v in none v1.15.1; do
+for v in none v1.18.1; do
   STUB_GHO=$v STUB_LATEST=2.1.0 run
   check "gh-optivem $v: one fail line naming the upgrade command" '[ "$(grep -c "^fail gh-optivem: .*gh extension upgrade optivem" <<<"$out")" -eq 1 ]'
 done
-STUB_GHO=v1.15.2 STUB_LATEST=2.1.0 run
-check "gh-optivem new enough: an ok line" 'grep -q "^ok gh-optivem: 1.15.2 " <<<"$out" && ! grep -q "^fail gh-optivem" <<<"$out"'
+STUB_GHO=v1.19.0 STUB_LATEST=2.1.0 run
+check "gh-optivem new enough: an ok line" 'grep -q "^ok gh-optivem: 1.19.0 " <<<"$out" && ! grep -q "^fail gh-optivem" <<<"$out"'
 mv "$tmp/bin/gh.orig" "$tmp/bin/gh"; fast gh-optivem
 
 # The repos are checked side by side (optivem/claude-skills#883): a/b's first call waits for a/c's, which a one-by-one loop

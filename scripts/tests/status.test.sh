@@ -21,7 +21,7 @@ SH
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 if [ "$1" = optivem ]; then
-  [ "$2" != --version ] || { echo "gh-optivem ${STUB_GHO_VERSION:-v1.15.2}"; exit; }
+  [ "$2" != --version ] || { echo "gh-optivem ${STUB_GHO_VERSION:-v1.19.0}"; exit; }
   cat "$STUB_DIR/actions.json"; exit "$(jq '.repos[0].errors | if . == [] then 0 else 1 end' "$STUB_DIR/actions.json" | tr -d '\r')"
 fi
 path="" filter=""
@@ -304,7 +304,7 @@ run; has "pipeline${tab}fail${tab}ci${tab}u-ci${tab}tracked${tab}o/r#3,o/x#4"; h
 has "pipeline${tab}fail${tab}odd${tab}u-odd${tab}tracking-unknown${tab}HTTP 403"; has "pipeline${tab}waiting${tab}rel${tab}w${tab}prod${tab}30h"; lacks "pipeline${tab}pass"
 case="pipelines not read whole"; actions '"could not read the last run of qa: HTTP 500","could not list the runs waiting for approval: HTTP 403"' "$(wf ci pass '"t"')"
 run; has "pipeline${tab}error${tab}could not read the last run of qa: HTTP 500"; has "pipeline${tab}error${tab}could not list the runs waiting for approval: HTTP 403"; lacks "pipeline${tab}pass"
-case="gh-optivem too old"; export STUB_GHO_VERSION=v1.15.1; run; unset STUB_GHO_VERSION
+case="gh-optivem too old"; export STUB_GHO_VERSION=v1.18.1; run; unset STUB_GHO_VERSION
 ok "[$case] an error line with the upgrade command" "$(grep "^o/r${tab}pipeline${tab}error${tab}" <<<"$out" | grep -qF 'gh extension upgrade optivem'; echo $?)"; lacks "pipeline${tab}pass"
 
 case="homeRepo none"

@@ -19,7 +19,7 @@ cat > "$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # gh optivem actions status --json --repo o/<repo>: the answer built from its workflows and run fixtures; a missing one is a failed read.
 if [ "$1" = optivem ]; then
-  [ "$2" != --version ] || { echo "gh-optivem v1.15.2"; exit; }
+  [ "$2" != --version ] || { echo "gh-optivem v1.19.0"; exit; }
   [ -z "${STUB_GHO_FAIL:-}" ] || { echo "panic: boom" >&2; exit 2; }
   [ "$5" = --repo ] || exit 9; r="${6#o/}"; echo "actions status o/$r" >>"$STUB/calls.log"
   wfs='[]' errs='[]'

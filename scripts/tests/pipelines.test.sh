@@ -12,7 +12,7 @@ mkdir -p "$tmp/bin"; export STUB="$tmp/stub"; mkdir -p "$STUB"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$1 ${2:-}" in
-  "optivem --version") [ "${STUB_VERSION:-}" != none ] || { echo 'unknown command "optivem" for "gh"' >&2; exit 1; }; echo "gh-optivem ${STUB_VERSION:-v1.15.2}" ;;
+  "optivem --version") [ "${STUB_VERSION:-}" != none ] || { echo 'unknown command "optivem" for "gh"' >&2; exit 1; }; echo "gh-optivem ${STUB_VERSION:-v1.19.0}" ;;
   "optivem actions")
     [ -z "${STUB_STALL:-}" ] || exec sleep 60
     { echo "$*"; pwd -W 2>/dev/null || pwd; echo "${GH_OPTIVEM_WORKSPACE:-}"; [ -z "${GH_OPTIVEM_WORKSPACE:-}" ] || ls "$GH_OPTIVEM_WORKSPACE"; } >"$STUB/call"
@@ -46,7 +46,7 @@ check "a failed read: exit 3, the object with its errors still printed" '[ "$rc"
 
 bad() { check "$1: exit 1, the cause on stderr, nothing on stdout" '[ "$rc" -eq 1 ] && [ -z "$out" ] && grep -qF -- "'"$2"'" <<<"$err"'; }
 STUB_VERSION=none run o/r; bad "gh-optivem missing" "gh extension install optivem/gh-optivem"; check "missing: the read is not tried" '[ ! -e "$STUB/call" ]'
-STUB_VERSION=v1.15.1 run o/r; bad "gh-optivem too old" "gh extension upgrade optivem"
+STUB_VERSION=v1.18.1 run o/r; bad "gh-optivem too old" "gh extension upgrade optivem"
 STUB_JSON="" STUB_RC=2 STUB_ERR="panic: boom" run o/r; bad "the command fails" "exit 2: panic: boom"
 STUB_JSON="all fine" run o/r; bad "an answer that is no JSON" "no answer that can be read"
 STUB_JSON='{"repos":[]}' run o/r; bad "an answer with no repo" "no answer that can be read"

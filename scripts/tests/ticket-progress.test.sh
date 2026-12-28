@@ -20,7 +20,7 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB/calls"
 case "$1 ${2:-} ${3:-}" in
-  "optivem --version ") echo "gh-optivem v1.15.2"; exit 0 ;;
+  "optivem --version ") echo "gh-optivem v1.19.0"; exit 0 ;;
   "optivem tickets list") cat "$STUB/tickets-list"; exit ;;
 esac
 filter="" path=""
