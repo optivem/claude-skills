@@ -1,0 +1,86 @@
+<!doctype html>
+<!--
+  The shared shell of a decisions page: one card per decision (before / after, accept or reject, a note) and a summary
+  line (optivem/claude-skills#980). Copy it to docs/mockups/<name>.html and fill only what is marked FILL: the title, the
+  intro line and one <section class="decision"> per decision; add the screen's own look in <style id="screen">. Do not
+  change the rest. A repo's own shell wins over this one.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FILL: screen name, decisions</title>
+<style>
+  :root { --ink: #1f2328; --muted: #59636e; --line: #d1d9e0; --card: #fff; --page: #f6f8fa; --yes: #1a7f37; --no: #cf222e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 0 16px 120px; font: 15px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--page); }
+  header, main { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 20px 0 4px; }
+  header p, .why { color: var(--muted); margin: 0 0 12px; }
+  .decision { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 16px 0; }
+  .decision h2 { font-size: 17px; margin: 0 0 4px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .frame { border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-x: auto; min-width: 0; }
+  .frame > h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 8px; }
+  .answer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .answer button, footer button { font: inherit; border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  .answer button[aria-pressed="true"][data-v="accept"] { background: var(--yes); border-color: var(--yes); color: #fff; }
+  .answer button[aria-pressed="true"][data-v="reject"] { background: var(--no); border-color: var(--no); color: #fff; }
+  .answer input { flex: 1; min-width: 160px; font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; padding: 12px 16px; background: var(--card); border-top: 1px solid var(--line); }
+  @media (max-width: 700px) { .pair { grid-template-columns: 1fr; } }
+</style>
+<style id="screen">
+  /* FILL: only the styles the before/after frames need, taken from the screen's own CSS. */
+</style>
+</head>
+<body>
+<header>
+  <h1>FILL: screen name</h1>
+  <p>FILL: one line, what these decisions change and for whom.</p>
+</header>
+<main>
+  <!-- FILL: one section per decision; data-title is what the copied answers name. -->
+  <section class="decision" data-title="FILL: short name">
+    <h2>1. FILL: the decision as a question</h2>
+    <p class="why">FILL: the recommendation and its one-line reason.</p>
+    <div class="pair">
+      <div class="frame"><h3>Before</h3><!-- FILL: today's screen, sample data --></div>
+      <div class="frame"><h3>After</h3><!-- FILL: the proposed screen, the same data --></div>
+    </div>
+  </section>
+</main>
+<footer>
+  <span id="summary" role="status"></span>
+  <button type="button" id="copy">Copy the answers</button>
+</footer>
+<script>
+  const cards = [...document.querySelectorAll('.decision')];
+  for (const card of cards) {
+    card.insertAdjacentHTML('beforeend', '<div class="answer"><button type="button" data-v="accept" aria-pressed="false">Accept</button>' +
+      '<button type="button" data-v="reject" aria-pressed="false">Reject</button><input type="text" placeholder="Note (optional)" aria-label="Note"></div>');
+  }
+  const chosen = card => card.querySelector('[aria-pressed="true"]')?.dataset.v ?? 'open';
+  function summarize() {
+    const count = v => cards.filter(c => chosen(c) === v).length;
+    document.getElementById('summary').textContent = `${count('accept')} accepted, ${count('reject')} rejected, ${count('open')} open`;
+  }
+  document.querySelector('main').addEventListener('click', e => {
+    const b = e.target.closest('.answer button');
+    if (!b) return;
+    for (const other of b.parentElement.querySelectorAll('button')) other.setAttribute('aria-pressed', String(other === b));
+    summarize();
+  });
+  const copy = document.getElementById('copy');
+  copy.addEventListener('click', async () => {
+    const text = cards.map((c, i) => {
+      const note = c.querySelector('.answer input').value.trim();
+      return `${i + 1}. ${c.dataset.title}: ${chosen(c)}${note ? ' - ' + note : ''}`;
+    }).join('\n');
+    try { await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; }
+    catch { window.prompt('Copy the answers:', text); }
+  });
+  summarize();
+</script>
+</body>
+</html>

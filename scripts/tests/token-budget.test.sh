@@ -81,6 +81,15 @@ echo '{"tokenBudgets":{"triagePass":0}}' > "$tmp/repo/.claude/optivem.json"
 run triage 34k 13 --in-session-repos 8; ok "triagePass 0: 34k for 13 is over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
 rm "$tmp/repo/.claude/optivem.json"
 
+# --mockups <N> (optivem/claude-skills#980): each page adds 75k to the refine budget; the run that drew the ticket stands out.
+run refine 939000 8 --subagents 4 --mockups 3; ok "8 tickets, 4 subagents, 3 pages: 16k + 120k + 225k = 361k, 939k is over 2x ($out)" "$([ $rc -eq 1 ] && [[ "$out" == *"8 ticket(s), 3 mockup page(s) ("*"budget of ~361k"*"OVER 2x"* ]]; echo $?)"
+run refine 167k 1 --subagent --mockups 1; ok "the measured page helper (167k against 107k): over budget only ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~107k"*"over budget" ]]; echo $?)"
+run triage 10k 5 --mockups 1; ok "--mockups is refine only: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run refine 10k 5 --mockups; ok "--mockups without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+echo '{"tokenBudgets":{"mockup":100000}}' > "$tmp/repo/.claude/optivem.json"
+run refine 167k 1 --subagent --mockups 1; ok "the mockup setting changes the budget ($out)" "$([[ "$out" == *"budget of ~132k"* ]]; echo $?)"
+rm "$tmp/repo/.claude/optivem.json"
+
 # --human <N> (optivem/claude-skills#987): N of the units are human tickets, at their own 2k allowance, named in the line.
 run triage 95k 45 --subagent --human 26; ok "45 tickets, 26 human: 19x1k + 26x2k + 30k = 101k, 95k within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"for 45 ticket(s), 26 of them human ("*"budget of ~101k"*"within budget" ]]; echo $?)"
 run triage 308k 45 --subagents 2 --human 26; ok "a wasteful pass is still over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"

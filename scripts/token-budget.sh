@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compare a stage's measured tokens with its budget (optivem/claude-skills#403), for the hand-back.
-# Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>] [--bare <N>] [--human <N>] [--in-session-repos <N>]
+# Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>] [--bare <N>] [--mockups <N>] [--human <N>] [--in-session-repos <N>]
 #        token-budget.sh --run-tokens <run log>   the run's measured tokens so far (optivem/claude-skills#566)
 #        token-budget.sh --split <run log> [--tickets <N>]   an implement run's tokens per kind, checked (#924)
 #   <tokens>: the measured tokens (an `Agent` result's count, a cycle log; `45k` and `45000` both work);
@@ -8,6 +8,8 @@
 #   `--subagents <N>`: it ran in N subagents, each start-up budgeted (optivem/claude-skills#610; --subagent is N=1).
 #   `--bare <N>` (refine only, optivem/claude-skills#891): N of the <units> are bare reports (no text, only an image),
 #   budgeted at the `tokenBudgets.bare` allowance (default 4k) instead of the refine one.
+#   `--mockups <N>` (refine only, optivem/claude-skills#980): N mockup pages were built by helpers; each adds the
+#   `tokenBudgets.mockup` allowance (default 75k, the page's own work, without the helper's start-up).
 #   `--human <N>` (triage only, optivem/claude-skills#987): N of the <units> are `human` tickets, budgeted at the
 #   `tokenBudgets.triageHuman` allowance (default 2k) instead of the triage one, and counted apart in the line.
 #   `--in-session-repos <N>` (triage only, not with --subagent, optivem/claude-skills#948): the pass ran in the calling
@@ -256,12 +258,13 @@ if [ "${1:-}" = --split ]; then
 fi
 [ $# -ge 3 ] || usage
 stage="$1"; tok="$2"; units="$3"; shift 3
-sub=0 bare=0 human=0 repos=0
+sub=0 bare=0 human=0 mocks=0 repos=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --subagent) sub=1; shift ;;
     --subagents) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; sub="$2"; shift 2 ;;
     --bare) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; bare="$2"; shift 2 ;;
+    --mockups) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; mocks="$2"; shift 2 ;;
     --human) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; human="$2"; shift 2 ;;
     --in-session-repos) [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage; repos="$2"; shift 2 ;;
     *) usage ;;
@@ -270,6 +273,7 @@ done
 case "$stage" in triage|refine|implement) ;; *) usage ;; esac
 [ "$bare" -eq 0 ] || [ "$stage" = refine ] || usage
 [ "$human" -eq 0 ] || [ "$stage" = triage ] || usage
+[ "$mocks" -eq 0 ] || [ "$stage" = refine ] || usage
 [ "$repos" -eq 0 ] || { [ "$stage" = triage ] && [ "$sub" -eq 0 ]; } || usage
 budget_of() { setting "tokenBudgets.$1"; }  # the tokenBudgets setting (defaults 1000, 2000, 650000, 30000)
 per="$(budget_of "$stage")"; startup="$(budget_of subagent)"
@@ -279,13 +283,14 @@ case "$tok" in *[kK]) tok="${tok%[kK]}"; [[ "$tok" =~ ^[0-9]+$ ]] || usage; tok=
 [ "$bare" -le "$units" ] && [ "$human" -le "$units" ] || usage
 bper=0; [ "$bare" -eq 0 ] || bper="$(budget_of bare)"
 hper=0 humans=""; [ "$human" -eq 0 ] || { hper="$(budget_of triageHuman)"; humans=", $human of them human"; }
+mper=0 pages=""; [ "$mocks" -eq 0 ] || { mper="$(budget_of mockup)"; pages=", $mocks mockup page(s)"; }
 fixed=0; [ "$repos" -le 1 ] || fixed="$(budget_of triagePass)"
-budget=$(((units - bare - human) * per + bare * bper + human * hper + sub * startup + fixed))
+budget=$(((units - bare - human) * per + bare * bper + human * hper + sub * startup + mocks * mper + fixed))
 r=$((tok * 10 / budget))
 x="$((r / 10)).$((r % 10))x"
 if [ "$tok" -gt $((budget * 2)) ]; then v='OVER 2x: file a plugin gap'; rc=1
 elif [ "$tok" -gt "$budget" ]; then v='over budget'; rc=0
 else v='within budget'; rc=0; fi
 printf '%s: ~%dk tokens for %d ticket(s)%s (~%dk per ticket) against a budget of ~%dk, %s: %s\n' \
-  "$stage" $((tok / 1000)) "$units" "$humans" $((tok / units / 1000)) $((budget / 1000)) "$x" "$v"
+  "$stage" $((tok / 1000)) "$units" "$humans$pages" $((tok / units / 1000)) $((budget / 1000)) "$x" "$v"
 exit "$rc"
