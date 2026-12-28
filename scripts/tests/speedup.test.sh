@@ -149,7 +149,7 @@ act; run; yes "hand-over: to the idle worker, in its own clone" '^speedup hand-o
 act 'idle|0'; run; no "hand-over: not without an idle worker" 'hand-over'
 files 'o/r#1|a.sh|-' 'o/r#2|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
 act; run; no "hand-over: no move when the parts overlap" 'speedup (hand-over|split-seam)'
-plain=1; files 'o/r#1|a.sh|-' 'o/r#2|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
+plain=1; files 'o/r#1|a.sh e.sh f.sh|-' 'o/r#2|a.sh g.sh h.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
 run; yes "hand-over: a shared file alone does not hold it, and is named" '^speedup hand-over o/r#2: .*in its own clone; shares a.sh with o/r#1$'; plain=
 files 'o/r#1|a.sh|-' 'o/r#2|a.sh|-' 'o/r#3|c.sh|-' 'o/s#9|d.sh|-'
 act 'open|o/r#1|z.sh'; run; yes "hand-over: the running ticket no longer has the shared file open" '^speedup hand-over o/r#2: '
@@ -173,11 +173,11 @@ run; no "hand-over: not review fixes in a file the running ticket has open" 'han
 { st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"; act
 files 'o/r#1|x.sh::parse a.sh|-' 'o/r#2|x.sh::print|-'
 run; yes "own clone: another part of the file is free" '^speedup split-long o/r#1,o/r#2: .*2 groups .*each in its own clone'
-plain=1; files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-'
+plain=1; files 'o/r#1|x.sh a.sh b.sh|-' 'o/r#2|x.sh c.sh d.sh|-'
 run; yes "own clone: tickets that only share a file are split" '^split-result: split lane a into 2 groups; saves ~30m '
-files 'o/r#1|scripts|-' 'o/r#2|scripts/*.sh|-'
+files 'o/r#1|scripts a.sh b.sh|-' 'o/r#2|scripts/*.sh c.sh d.sh|-'
 run; yes "own clone: a shared directory or glob does not hold either" '^split-result: split lane a into 2 groups'
-files 'o/r#1|x.sh|-' 'o/r#2|x.sh::print|-'
+files 'o/r#1|x.sh a.sh b.sh|-' 'o/r#2|x.sh::print c.sh d.sh|-'
 run; yes "own clone: a part one of them does not name is free" '^split-result: split lane a'
 files 'o/r#1|x.sh::parse|-' 'o/r#2|x.sh::parse|-'
 run; no "own clone: not with the same part" 'speedup (split|hand-over)'
@@ -188,14 +188,30 @@ run; no "own clone: a blocked-by link still holds" 'speedup split'
 files 'o/r#1|x.sh|-' 'o/r#2|-|-'
 run; no "own clone: unknown files still hold" 'speedup split'
 { st a o/r#1 running '' 1; st b o/r#2 queued '' 2; } > "$tmp/state"
-files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-'
+files 'o/r#1|x.sh a.sh b.sh|-' 'o/r#2|x.sh c.sh d.sh|-'
 run; yes "own clone: a later lane on the same file starts now, the file named" '^speedup start-lane o/r#2: .*in its own clone; shares x.sh with o/r#1, saves ~30m$'
 { st a o/r#1 running; st '' o/r#2 queued; st b o/r#3 running; st '' o/r#4 queued; } > "$tmp/state"
-files 'o/r#1|x.sh|-' 'o/r#2|x.sh|-' 'o/r#3|x.sh|-' 'o/r#4|x.sh|-'
+files 'o/r#1|x.sh a.sh b.sh|-' 'o/r#2|x.sh c.sh d.sh|-' 'o/r#3|x.sh e.sh f.sh|-' 'o/r#4|x.sh g.sh h.sh|-'
 run; yes "own clone: four tickets on one file, two new workers" '^split-result: split o/r#2 to a new worker, o/r#4 to a new worker; saves ~30m '
 cap=2; run; no "own clone: the worker cap still holds" 'speedup (split|hand-over|start-lane)'
 yes "own clone: and the result says so" '^split-result: nothing split: the computer is full'
-cap=8; plain=
+cap=8
+
+# optivem/claude-skills#983: at least half of the later ticket's code files shared, no parts named: held, as `brief.sh groups`.
+{ st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"; act
+files 'o/r#1|x.sh y.sh|-' 'o/r#2|x.sh z.sh|-'
+run; no "most shared: half of the code files holds the ticket" 'speedup (split|hand-over|split-seam)'
+files 'o/r#1|x.sh::parse y.sh::a|-' 'o/r#2|x.sh::print y.sh::b|-'
+run; yes "most shared: different named parts are free" '^split-result: split lane a'
+files 'o/r#1|a.sh README.md docs/x.md|-' 'o/r#2|b.sh README.md docs/x.md|-'
+run; yes "most shared: docs don't count" '^split-result: split lane a'
+act 'made|o/r#1|lib.sh' 'open|o/r#1|x.sh::p y.sh'
+files 'o/r#1|x.sh::p y.sh|-' 'o/r#2|x.sh::p y.sh|-'
+run; no "most shared: a new file does not free the ticket" 'split-seam'
+{ st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"; act
+printf 'o/r#1\tx.sh y.sh\t-\tu1\no/r#2\tx.sh y.sh\t-\tu2\n' > "$tmp/tickets"
+run; no "most shared: not split into build units either" 'split-units'
+plain=
 
 # split-seam: the running ticket made the shared part in a file of its own.
 { st a o/r#1 running; st '' o/r#2 queued; } > "$tmp/state"

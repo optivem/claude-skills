@@ -11,7 +11,11 @@
 #                 to another lane). Every queued or running ticket of the state file needs a line: a missing one fails.
 #                 A file may name the part the ticket changes, `<file>::<part>` (e.g. `scripts/x.sh::parse`). Every lane
 #                 works in its own clone (lane-clone.sh, optivem/claude-skills#959), so a shared file alone holds nothing:
-#                 two tickets may not run at the same time only when both name the same part of a file (or `after`)
+#                 two tickets may not run at the same time only when both name the same part of a file (or `after`), or
+#                 share most of their code files with no parts named (optivem/claude-skills#983, as `brief.sh groups`):
+#                 at least half of the code files of the later one (by state file order) are on the earlier one's line,
+#                 a file not counting when both name a part of it, docs not counted (`docs/`, README, CONTRIBUTING,
+#                 CHANGELOG, LICENSE, CLAUDE.md). Below, this counts as the same part
 #                 `after <refs>` (with or without the build unit column before it): tickets of the state file this one must
 #                 follow by a decision, with no blocked-by link; it holds every move as a blocked-by link does. A ref not in
 #                 the state file fails
@@ -186,6 +190,20 @@ function meet(x, y,   fx, fy, nx, ny, a, b, px, py) {
   }
   return 0
 }
+# at least half of the code files of list x (those of the later ticket) are on list y, not counting a file both name a part of
+function isdoc(f) { return f ~ /(^|\/)docs\// || f ~ /(^|\/)(README|CONTRIBUTING|CHANGELOG|LICENSE|CLAUDE)(\.md)?$/ }
+function majority(x, y,   fx, fy, nx, ny, a, b, f, seen, hit, nc, cnt) {
+  nx = split(x, fx, " "); ny = split(y, fy, " ")
+  for (a = 1; a <= nx; a++) {
+    f = fx[a]; sub(/::.*$/, "", f)
+    if (f == "" || isdoc(f)) continue
+    if (!(f in seen)) { seen[f] = 1; nc++ }
+    for (b = 1; b <= ny; b++) if (!(f in hit) && !(index(fx[a], "::") && index(fy[b], "::")) && shares(fx[a], fy[b])) { hit[f] = 1; cnt++ }
+  }
+  return cnt > 0 && 2 * cnt >= nc
+}
+# ticket p and ticket q, q holding the files of list, share most code files: the later of the two is measured
+function heavy(p, q, list) { return p > q ? majority(tf[ref[p]], list) : majority(list, tf[ref[p]]) }
 # a file is one of a list, or covered by it, whatever the part
 function cover(f, y,   fy, ny, b) { ny = split(y, fy, " "); for (b = 1; b <= ny; b++) if (shares(f, fy[b])) return 1; return 0 }
 # `; shares <file> with <refs>` for the files that the tickets of refs share with open tickets that are not among them
@@ -219,7 +237,7 @@ function parts(p, list,   f, fx, nf, nx, i, k, hit, out) {
 function held(p) { return (active(p) && (ref[p] in aopen)) ? aopen[ref[p]] : tf[ref[p]] }
 # ticket p changes the same part as a review fix being worked, or may (unknown files)
 function onfix(p,   q) {
-  for (q = 1; q <= n; q++) if (q != p && fixing(q) && repo(ref[q]) == repo(ref[p]) && (tf[ref[p]] == "" || (held(q) == "" && !(ref[q] in aopen)) || meet(tf[ref[p]], held(q)))) return 1
+  for (q = 1; q <= n; q++) if (q != p && fixing(q) && repo(ref[q]) == repo(ref[p]) && (tf[ref[p]] == "" || (held(q) == "" && !(ref[q] in aopen)) || meet(tf[ref[p]], held(q)) || heavy(p, q, held(q)))) return 1
   return 0
 }
 # ticket p waits for a ticket outside its lane that is not finished, or for one of its lane nobody will work on (stuck)
@@ -272,7 +290,7 @@ function say(move, who, why, saves, adds) {
 }
 # --- split-queued (optivem/claude-skills#944) ---
 # two tickets of one repo change the same part of a file, or may (unknown files)
-function samepart(a, b) { return repo(ref[a]) == repo(ref[b]) && (tf[ref[a]] == "" || tf[ref[b]] == "" || meet(tf[ref[a]], tf[ref[b]])) }
+function samepart(a, b) { return repo(ref[a]) == repo(ref[b]) && (tf[ref[a]] == "" || tf[ref[b]] == "" || meet(tf[ref[a]], tf[ref[b]]) || heavy(a, b, tf[ref[b]])) }
 # ticket p changes the same part as an open ticket of another lane, whatever its batch: a new worker would start p beside it
 function elsewhere(p,   q) { for (q = 1; q <= n; q++) if (open[q] && lane[q] != lane[p] && samepart(p, q)) return 1; return 0 }
 # two tickets that may not run at the same time: a blocked-by or `after` link, or the same part of a file
@@ -481,7 +499,8 @@ END {
     # move 2: a lane spanning several build units; its longest chain is the same-unit order plus its blocked-by links
     split("", us); nu = 0
     for (i = 1; i <= m; i++) { u = tu[ref[ti[i]]]; if (u != "" && u != "full" && !(u in us)) { us[u] = 1; nu++ } }
-    if (nu >= 2 && !shared) {   # shared: another open lane changes the same part
+    for (i = 2; i <= m; i++) for (k = 1; k < i; k++) if (tu[ref[ti[i]]] != tu[ref[ti[k]]] && heavy(ti[i], ti[k], tf[ref[ti[k]]])) shared = 1
+    if (nu >= 2 && !shared) {   # shared: another open lane changes the same part, or two units share most code files
       split("", fin); split("", lastu); longest = 0; barrier = 0; split("", uc); ulong = ""
       for (i = 1; i <= m; i++) {
         # a ticket on the full gate (or with no unit) waits for the lane so far, and the rest wait for it
@@ -550,8 +569,10 @@ END {
       # held by: a running or fixing ticket, one just moved, and (for a queued one) an open ticket before it
       if (!(active(q) || moved[q] || (st[q] == "queued" && q < p && !fixes))) continue
       if (held(q) == "" && !(active(q) && (ref[q] in aopen))) { same = 1; noseam = 1; continue }   # unknown files: it may share a part
-      if (!meet(tf[ref[p]], held(q))) continue
+      most = heavy(p, q, held(q))
+      if (!most && !meet(tf[ref[p]], held(q))) continue
       same = 1
+      if (most) noseam = 1   # most code files shared: a new file does not free it
       behind = behind (behind == "" ? "" : ", ") ref[q]
       # a seam: a file the running ticket made and no longer has open, outside the files of the queued one
       g = ""

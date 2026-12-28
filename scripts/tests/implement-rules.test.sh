@@ -384,6 +384,10 @@ has "work.md: what a fresh worker gets" "the findings and the ticket's result fi
 has "implementer: a fix brief is enough" "**Fix brief**" "$src/agents/implementer.md"
 ok "implement: the 150k limit is gone" "$(! grep -rq '150k' "$impl"; echo $?)"
 
+# optivem/claude-skills#983: tickets sharing most code files, no parts named, run one after the other.
+has "work.md: most code files shared ties two tickets" "share **at least half of the later one's code files** with no parts named" "$impl/work.md"
+has "SKILL.md: most code files shared makes a ticket wait" "half its code files shared with an earlier ticket (no parts named" "$impl/SKILL.md"
+
 # optivem/claude-skills#925: the speed-up check runs when progress.sh says it is due; its moves and what never runs in parallel.
 has "SKILL.md: run the check when it is due" 'prints `speed-up check due: ...`' "$impl/SKILL.md"
 has "schedule.md: the due line is acted on at once" "Run the check **now**, before anything else" "$impl/schedule.md"

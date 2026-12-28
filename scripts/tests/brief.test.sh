@@ -93,8 +93,24 @@ g 'a#1\tmedium\tf1\na#2\tmedium\tf2\na#3\tsmall\tf3\na#4\tsmall\tf4\na#5\t20\tf5
 check "groups: packed onto 2 workers, balanced by estimate" '[ "$(grep -c "^group" <<<"$out")" -eq 2 ] && grep -q "^group 1 ~50 min: a#1 a#5$" <<<"$out" && grep -q "^group 2 ~50 min: a#2 a#3 a#4$" <<<"$out"'
 g 'a#1\tsmall\tf1\na#2\tsmall\t\na#3\tsmall\tf3\n' 3
 check "groups: a ticket with no files: fallback, one group in order" 'grep -q "^fallback: no files known for a#2" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -eq 1 ] && grep -q "^group 1 ~30 min: a#1 a#2 a#3$" <<<"$out"'
-g 'a#1\tbig\tf1\na#2\tbig\tf1\na#3\tbig\tf1::x\na#4\tbig\tf1::y\n' 4
-check "groups: a shared file alone, or another part of it, ties nothing (optivem/claude-skills#959)" '[ "$(grep -c "^group" <<<"$out")" -eq 4 ]'
+g 'a#1\tbig\tf1 f2 f3\na#2\tbig\tf1 f4 f5\na#3\tbig\tf6::x\na#4\tbig\tf6::y\n' 4
+check "groups: one shared file of several, or another part of it, ties nothing (optivem/claude-skills#959, #983)" '[ "$(grep -c "^group" <<<"$out")" -eq 4 ] && ! grep -q "^shared:" <<<"$out"'
+# optivem/claude-skills#983: most code files shared and no parts named: one group, in order, and why (the files of
+# optivem/gh-optivem#627 and #632)
+k=internal/kickoff; ui="$k/ui"
+f627="$ui/server.go $ui/ui.go $ui/page/app.js $ui/page/style.css $ui/ui_test.go $k/agent.go $k/reviewer.go $k/run.go internal/atdd/assets/runtime/agents/kickoff/ux-prototyper.md internal/atdd/runtime/agents/embed_test.go README.md docs/cli-reference.md"
+f632="$ui/ui.go $ui/page/app.js $ui/page/index.html $ui/page/style.css $ui/ui_test.go README.md docs/cli-reference.md"
+g "o#627\tbig\t$f627\no#632\tbig\t$f632\n" 4
+check "groups: #627 and #632 share most code files: one group, in order" 'grep -q "^group 1 ~180 min: o#627 o#632$" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -eq 1 ]'
+check "groups: and why, docs not counted" 'grep -q "^shared: o#632 after o#627: 4 of 5 code files shared, no parts named (" <<<"$out"'
+g 'a#1\tbig\ta.go::x b.go::y\na#2\tbig\ta.go::p b.go::q\n' 4
+check "groups: shared files with different named parts: separate groups" '[ "$(grep -c "^group" <<<"$out")" -eq 2 ]'
+g 'a#1\tbig\ta.go::x\na#2\tbig\ta.go\n' 4
+check "groups: a part named on one side only is no part named" 'grep -q "^group 1 ~180 min: a#1 a#2$" <<<"$out"'
+g 'a#1\tbig\ta.go README.md docs/x.md\na#2\tbig\tb.go README.md docs/x.md\n' 4
+check "groups: shared docs don't count" '[ "$(grep -c "^group" <<<"$out")" -eq 2 ]'
+g 'a#1\tbig\ta.go b.go\na#2\tbig\ta.go c.go\n' 4
+check "groups: exactly half is enough" 'grep -q "^shared: a#2 after a#1: 1 of 2 " <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -eq 1 ]'
 g 'a#1\tbig\tf1\na#2\tbig\tf2 ::1\na#3\tbig\tf3\na#4\tbig\tf4 ::1\n' 4
 check "groups: a common :: entry ties a ticket to its blocker" '[ "$(grep -c "^group" <<<"$out")" -eq 3 ] && grep -q "a#2 a#4$" <<<"$out"'
 g 'a#1\tsmall\tf1,f2::p\na#2\tsmall\tf3\na#3\tsmall\tf2::p f4\n' 3

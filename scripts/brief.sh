@@ -30,7 +30,12 @@
 #   `<ref><TAB><size><TAB><file> <file>...` (size small|medium|big, ~10/30/90 min, or minutes; the files it will edit,
 #   without the small edits deferred to the final pass). A shared file does not tie tickets together, since each group has
 #   its own clone (optivem/claude-skills#959); the same named part of it does, `<file>::<part>` on both lines, and so
-#   does any other common `::` entry, e.g. `::12` on a ticket and the one it is blocked by. Tied tickets stay in one group, in order; the
+#   does any other common `::` entry, e.g. `::12` on a ticket and the one it is blocked by. So do two tickets that share
+#   most of their code files with no parts named (optivem/claude-skills#983): at least half of the later ticket's code
+#   files are also on one earlier ticket's line, a file not counting when both name a part of it. Code files are the
+#   entries of a line without their `::<part>`, matched by name; docs (`docs/`, README, CONTRIBUTING, CHANGELOG, LICENSE,
+#   CLAUDE.md) and the other small edits, which are not on the lines, don't count. Such a pair prints a `shared:` line.
+#   Tied tickets stay in one group, in order; the
 #   groups are packed onto at most N workers, the longest first onto the least loaded, so the longest worker is as short
 #   as it can be. Prints `group <k> ~<min> min: <ref> <ref>...` per worker (refs in solve order), and first a
 #   `fallback:` line when a ticket names no files: then every ticket is one group, run in order.
@@ -61,6 +66,8 @@ groups() { # brief.sh groups --workers <N>|auto [--used <N>]: stdin `<ref><TAB><
   [[ "$workers" =~ ^[1-9][0-9]*$ ]] || usage
   awk -F'\t' -v W="$workers" -v auto="$auto" '
     function find(x) { while (p[x] != x) x = p[x]; return x }
+    function join(i, j,   a, b) { a = find(i); b = find(j); if (a != b) { if (a < b) p[b] = a; else p[a] = b } }
+    function isdoc(f) { return f ~ /(^|\/)docs\// || f ~ /(^|\/)(README|CONTRIBUTING|CHANGELOG|LICENSE|CLAUDE)(\.md)?$/ }
     function est(s) { return s == "big" ? 90 : s == "medium" ? 30 : s ~ /^[0-9]+$/ ? s + 0 : 10 }
     # packs the components onto w workers (ge, gn, gm); returns the longest one
     function pack(w,   g, i, k, best, m) {
@@ -81,8 +88,13 @@ groups() { # brief.sh groups --workers <N>|auto [--used <N>]: stdin `<ref><TAB><
       if ($3 ~ /^[ ]*$/) unknown = unknown (unknown == "" ? "" : " ") $1
       g3 = $3; gsub(/,/, " ", g3); m = split(g3, f, " ")
       for (i = 1; i <= m; i++) {
+        base = f[i]; sub(/::.*$/, "", base)
+        if (base != "" && !isdoc(base)) {
+          if (!((n, base) in has)) { has[n, base] = 1; code[n, ++nc[n]] = base }
+          if (f[i] !~ /::/) bare[n, base] = 1
+        }
         if (f[i] !~ /::/) continue
-        if (f[i] in owner) { a = find(owner[f[i]]); b = find(n); if (a != b) { if (a < b) p[b] = a; else p[a] = b } }
+        if (f[i] in owner) join(owner[f[i]], n)
         else owner[f[i]] = n
       }
     }
@@ -91,6 +103,17 @@ groups() { # brief.sh groups --workers <N>|auto [--used <N>]: stdin `<ref><TAB><
       if (unknown != "") {
         printf "fallback: no files known for %s; the lane runs as one group, in order\n", unknown
         for (i = 1; i <= n; i++) p[i] = 1
+      }
+      else for (i = 2; i <= n; i++) for (j = 1; j < i; j++) {
+        cnt = 0; list = ""
+        for (k = 1; k <= nc[i]; k++) {
+          x = code[i, k]
+          if ((j, x) in has && ((i, x) in bare || (j, x) in bare)) { cnt++; list = list (list == "" ? "" : ", ") x }
+        }
+        if (cnt && 2 * cnt >= nc[i]) {
+          join(j, i)
+          printf "shared: %s after %s: %d of %d code files shared, no parts named (%s)\n", ref[i], ref[j], cnt, nc[i], list
+        }
       }
       # components, in the solve order of their first ticket
       for (i = 1; i <= n; i++) { r = find(i); if (!(r in cid)) { cid[r] = ++c; ce[c] = 0 } k = cid[r]; ce[k] += e[i]; cm[k] = cm[k] (cm[k] == "" ? "" : " ") ref[i] }
