@@ -8,6 +8,12 @@
 #                             (if any), `drift <kind> <repo>: <what>` lines (read-only setup drift check of the new copy over
 #                             the repos in scope; none when nothing is needed, optivem/claude-skills#582) and a `gh-optivem: ...` line (gh-optivem installed or upgraded, see below); then
 #                             run /reload-plugins, or follow <install path>'s skill files in this session
+#                             When the new version changes a working rule (working_rule_files below), one
+#                             `working rules changed: <rules>; run /optivem:setup ...` line, or `working rules: unknown ...`
+#                             when the two versions could not be compared; it reads no CLAUDE.md (optivem/claude-skills#999)
+#        version.sh rules [<file>...]   the working rules as `<hash>\t<file>\t<rule>` lines: the plugin's own, or the rules
+#                             in the given files (e.g. a CLAUDE.md), for /optivem:setup's comparison. A rule is a heading,
+#                             list item or bold lead with the text under it; the hash ignores spacing and line endings
 #        version.sh gh-optivem   install gh-optivem (`gh optivem`) when missing, upgrade it when stale; prints one
 #                             `gh-optivem: installed <v> | <old> → <new> | up to date (<v>) | warning: ...` line; exits 0
 #                             (the --check --hook form does this too, at most once an hour, unless pluginAutoUpdate is false)
@@ -40,7 +46,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest="$here/../.claude-plugin/plugin.json"
 
-usage() { echo "Usage: version.sh [update | gh-optivem [--check] | --check [--hook | --status]]" >&2; exit 2; }
+usage() { echo "Usage: version.sh [update | rules [<file>...] | gh-optivem [--check] | --check [--hook | --status]]" >&2; exit 2; }
 
 # jq on Windows ends lines with CRLF; strip the CR so values compare and build URLs cleanly.
 jqr() { jq -er "$@" | tr -d '\r'; }
@@ -322,6 +328,9 @@ quick_check() {
       # update() also installed or upgraded gh-optivem: say so unless it was already current.
       gh_note="$(printf '%s\n' "$out" | grep '^gh-optivem: ' | grep -v '^gh-optivem: up to date\|^gh-optivem: dev install' | tail -n1)" || gh_note=""
       [ -z "$gh_note" ] || line="$line $gh_note."
+      # A working rule the new version changed (optivem/claude-skills#999).
+      note="$(printf '%s\n' "$out" | grep '^working rules' | head -n1)" || note=""
+      [ -z "$note" ] || line="$line $note."
       # Unattended: the drift items are only reported, nothing is written (optivem/claude-skills#582).
       drift="$(printf '%s\n' "$out" | grep '^drift ' | sed 's/^drift //' | paste -sd';' - | sed 's/;/; /g')" || drift=""
       [ -z "$drift" ] || line="$line Needs your attention after the update (nothing was changed; /optivem:update or /optivem:setup applies them): $drift."
@@ -336,6 +345,82 @@ quick_check() {
   else
     echo "$line"
   fi
+}
+
+# The plugin files that hold its working rules: how work is done, which a user's CLAUDE.md can contradict or repeat
+# (optivem/claude-skills#999). /optivem:setup compares CLAUDE.md files with these; an update says when one changed.
+working_rule_files=(hooks/session-rules.md skills/issues/shared-rules.md skills/issues/implement/schedule.md)
+
+# The rules in one Markdown file, one `<rule>\t<text>` line each: a heading, list item or bold lead starts a rule, the
+# lines under it belong to it. The name is the heading, or `<heading>: <bold lead or first words>`.
+rules_of() { # <file>
+  awk '
+    function lead(s) {
+      sub(/^[ ]*([-*+]|[0-9]+[.)])[ ]+/, "", s)
+      if (s ~ /^\*\*/) { s = substr(s, 3); sub(/\*\*.*/, "", s) }
+      else if (match(s, / \(|[:;,]|\. |\.$/)) s = substr(s, 1, RSTART - 1)
+      return substr(s, 1, 80)
+    }
+    function flush() { if (name != "" && text != "") print name "\t" text; name = text = "" }
+    { gsub(/\r/, ""); gsub(/\t/, " ") }
+    /^[ ]*(```|~~~)/ { fence = !fence }
+    !fence && /^#+ / { flush(); head = $0; sub(/^#+ +/, "", head); sub(/ \(.*/, "", head); name = head; next }
+    !fence && (/^[ ]*([-*+]|[0-9]+[.)]) / || /^\*\*/) { flush(); name = (head == "" ? "" : head ": ") lead($0) }
+    NF { if (name == "") name = lead($0); $1 = $1; text = text (text == "" ? "" : " ") $0 }
+    END { flush() }
+  ' "$1"
+}
+
+# `<hash>\t<file>\t<rule>` per rule; one git call per file hashes them all.
+rules() { # [<file>...]
+  local f root="" list tmpd names n
+  if [ $# -eq 0 ]; then root="$here/../"; set -- "${working_rule_files[@]}"; fi
+  tmpd="$(mktemp -d)"; trap "rm -rf '$tmpd'" EXIT
+  for f in "$@"; do
+    [ -f "$root$f" ] && [ -r "$root$f" ] || { echo "optivem: cannot read the rules file $root$f" >&2; exit 1; }
+    list="$(rules_of "$root$f")"
+    [ -n "$list" ] || continue
+    rm -rf "$tmpd/r"; mkdir "$tmpd/r"
+    printf '%s\n' "$list" | awk -F'\t' -v d="$tmpd/r" '{ p = sprintf("%s/%05d", d, NR); printf "%s", $2 > p; close(p) }'
+    names="$(printf '%s\n' "$list" | cut -f1)"
+    n="$(cd "$tmpd/r" && git hash-object --no-filters -- *)" || { echo "optivem: 'git hash-object' failed for the rules in $f" >&2; exit 1; }
+    paste <(printf '%s\n' "$n" | tr -d '\r' | cut -c1-12) <(printf '%s\n' "$names" | F="$f" awk '{ print ENVIRON["F"] "\t" $0 }')
+  done
+}
+
+# One line when a working rule differs between two installed copies, nothing when none does. A copy that can't be read is
+# `unknown`, never "no rule changed". Local files only.
+rules_changed() { # <old version> <new version> <new copy's dir>
+  local old="$1" new="$2" to="$3" from="" d f why="" a="" b="" names n
+  local todo="run /optivem:setup to check your CLAUDE.md files against"
+  [ "$old" != "$new" ] || return 0
+  if [ -n "$old" ]; then
+    for d in "$(dirname "$to")/$old" "$here/../../$old" "$here/.."; do
+      if [ "$(jqr '.version' "$d/.claude-plugin/plugin.json" 2>/dev/null)" = "$old" ]; then from="$d"; break; fi
+    done
+  fi
+  if [ -z "$old" ]; then why="the old version is not known"
+  elif [ -z "$from" ]; then why="the copy of the old version $old was not found"
+  elif [ -z "$to" ]; then why="the install path of $new is not known"
+  else
+    for d in "$from" "$to"; do
+      n=0
+      for f in "${working_rule_files[@]}"; do
+        # A file only one version has: its rules are new or gone. A file that is there but unreadable: unknown.
+        [ -e "$d/$f" ] || continue
+        names="$(rules_of "$d/$f" 2>/dev/null)" && [ -n "$names" ] || { why="$f of $([ "$d" = "$from" ] && echo "$old" || echo "$new") could not be read"; break 2; }
+        n=$((n + 1))
+        if [ "$d" = "$from" ]; then a+="$names"$'\n'; else b+="$names"$'\n'; fi
+      done
+      [ "$n" -gt 0 ] || { why="$([ "$d" = "$from" ] && echo "$old" || echo "$new") has none of the rule files"; break; }
+    done
+  fi
+  if [ -n "$why" ]; then echo "working rules: unknown whether $new changes one ($why); $todo them"; return 0; fi
+  # Changed, new and dropped rules alike, each named once.
+  names="$(LC_ALL=C comm -3 <(printf '%s' "$a" | LC_ALL=C sort -u) <(printf '%s' "$b" | LC_ALL=C sort -u) | sed 's/^\t//' | cut -f1 | LC_ALL=C sort -u)"
+  [ -n "$names" ] || return 0
+  n="$(printf '%s\n' "$names" | grep -c .)"
+  echo "working rules changed: $(printf '%s\n' "$names" | sed -n '1,5p' | paste -sd'|' - | sed 's/|/ | /g')$([ "$n" -le 5 ] || echo " and $((n - 5)) more"); $todo $([ "$n" -eq 1 ] && echo it || echo them)"
 }
 
 # gh-optivem, the gh extension the skills call as `gh optivem`, kept current with the plugin (optivem/claude-skills#501):
@@ -404,6 +489,7 @@ update() {
     added="$(comm -13 <(settings_keys "$here/../config/defaults.json") <(settings_keys "$path/config/defaults.json") | paste -sd, -)"
     [ -n "$added" ] && echo "new_settings=$added"
   fi
+  rules_changed "$old" "$new" "$path"
   # The read-only setup drift check of the new copy over the repos in scope (optivem/claude-skills#582): one
   # `drift <kind> <repo>: <what>` line per step the new version needs; nothing printed when none. Writes nothing.
   [ -f "$path/scripts/preflight.sh" ] && bash "$path/scripts/preflight.sh" --drift --scope 2>/dev/null | tr -d '\r' | grep '^drift ' || true
@@ -414,6 +500,7 @@ update() {
 case "$#:${1:-}" in
   0:) check ;;
   1:update) update ;;
+  *:rules) shift; rules "$@" ;;
   1:gh-optivem) gh_optivem ;;
   2:gh-optivem) [ "$2" = --check ] || usage; gh_optivem_versions ;;
   1:--check) quick_check ;;

@@ -3,6 +3,8 @@
 # copy's `preflight.sh --drift` lines (none when nothing is needed), and the session-start hook (unattended) only
 # reports them under "Needs your attention" and writes nothing. No network: claude, gh and curl are stubbed on PATH.
 # Also: a gh-optivem linked from a local clone is reported as dev, never missing, and not installed over (optivem/claude-skills#611).
+# Also: one line when the new version changes a working rule, none when it doesn't, `unknown` when the versions can't be
+# compared; `version.sh rules` lists the rules with their hashes (optivem/claude-skills#999).
 # Run: bash scripts/tests/version.test.sh
 # Covers: scripts/version.sh scripts/preflight.sh
 set -uo pipefail
@@ -57,6 +59,53 @@ check "update, drift: both lines listed" '[ "$(grep -c "^drift " <<<"$out")" -eq
 STUB_DRIFT="$d" hook
 check "hook, drift: reported under Needs your attention" 'grep -q "Needs your attention after the update (nothing was changed" <<<"$out" && grep -q "label-rename a:" <<<"$out" && grep -q "allow-rules b:" <<<"$out"'
 check "hook, drift: settings.json untouched" '[ "$(cat "$HOME/.claude/settings.json")" = "$before" ]'
+
+# Working rules (optivem/claude-skills#999): the update compares the old and the new copy, never a CLAUDE.md.
+printf 'My own rules.\n' > "$HOME/.claude/CLAUDE.md"
+for d in "$cache" "$new"; do
+  mkdir -p "$d/hooks" "$d/skills/issues/implement"
+  printf 'intro:\n- Fail fast: stop at the first error.\n- Cheaper tool first: edit directly.\n' > "$d/hooks/session-rules.md"
+  printf '# Shared rules\n\n## Epics\n\n**One epic in flight** (why): finish it first.\n' > "$d/skills/issues/shared-rules.md"
+  printf '# Schedule\n\n- **Lanes**: tickets on the same file\n  run side by side.\n' > "$d/skills/issues/implement/schedule.md"
+done
+rule_lines() { grep -c '^working rules' <<<"$out"; }
+sched="$new/skills/issues/implement/schedule.md"
+STUB_DRIFT="" upd
+check "rules, none changed: no line" '[ "$(rule_lines)" -eq 0 ] && grep -qx "installed=2.1.0" <<<"$out"'
+printf '# Schedule\r\n\r\n- **Lanes**: tickets on the same file run\r\n  side by side.\r\n' > "$sched"
+STUB_DRIFT="" upd
+check "rules, only line breaks differ: no line" '[ "$(rule_lines)" -eq 0 ]'
+printf '# Schedule\n\n- **Lanes**: tickets on the same file wait.\n' > "$sched"
+STUB_DRIFT="" upd
+check "rules, one changed: one line naming it and setup" '[ "$(rule_lines)" -eq 1 ] && grep -qx "working rules changed: Schedule: Lanes; run /optivem:setup to check your CLAUDE.md files against it" <<<"$out"'
+STUB_DRIFT="" hook
+check "hook, one changed: named in the message" 'grep -q "working rules changed: Schedule: Lanes; run /optivem:setup" <<<"$out"'
+printf 'intro:\n- Fail fast: stop at the first error.\n- Ask once: never twice.\n' > "$new/hooks/session-rules.md"
+STUB_DRIFT="" upd
+check "rules, one added and one dropped: both named" 'grep -q "^working rules changed: Ask once | Cheaper tool first | Schedule: Lanes; " <<<"$out"'
+check "rules: CLAUDE.md untouched" '[ "$(cat "$HOME/.claude/CLAUDE.md")" = "My own rules." ]'
+mv "$new/hooks" "$new/hooks.off"; mv "$new/skills" "$new/skills.off"
+STUB_DRIFT="" upd
+check "rules, new copy without rule files: unknown" '[ "$(rule_lines)" -eq 1 ] && grep -q "^working rules: unknown whether 2.1.0 changes one (2.1.0 has none" <<<"$out"'
+mv "$new/hooks.off" "$new/hooks"; mv "$new/skills.off" "$new/skills"
+sed -i.bak 's/2\.0\.0/1.9.0/' "$cache/.claude-plugin/plugin.json"   # this copy is no longer the old version
+STUB_DRIFT="" upd
+check "rules, old version not found: unknown, not silent" '[ "$(rule_lines)" -eq 1 ] && grep -q "^working rules: unknown .*old version 2.0.0 was not found.*/optivem:setup" <<<"$out"'
+mv "$cache/.claude-plugin/plugin.json.bak" "$cache/.claude-plugin/plugin.json"
+
+# version.sh rules: the hash follows the rule's text, not its line breaks, and an unreadable file is an error.
+printf '# Mine\n\n- Lanes: same\n  file waits.\n- Other: x.\n' > "$tmp/a.md"; printf '# Mine\r\n\r\n- Lanes: same file\r\n  waits.\r\n- Other: y.\r\n' > "$tmp/b.md"
+rules() { out="$(bash "$cache/scripts/version.sh" rules "$@" 2>&1)"; rc=$?; }
+hash_of() { awk -F'\t' -v r="$1" '$3 == r {print $1}' <<<"$out"; }
+rules "$tmp/a.md"; l1="$(hash_of "Mine: Lanes")"; o1="$(hash_of "Mine: Other")"
+rules "$tmp/b.md"
+check "rules <file>: same text, same hash; changed text, other hash" '[ -n "$l1" ] && [ "$l1" = "$(hash_of "Mine: Lanes")" ] && [ -n "$o1" ] && [ "$o1" != "$(hash_of "Mine: Other")" ]'
+rules
+check "rules: the plugin's own files" '[ "$rc" -eq 0 ] && [ "$(cut -f2 <<<"$out" | sort -u | grep -c .)" -eq 3 ] && [ -n "$(hash_of "Fail fast")" ]'
+rules "$tmp/none.md"
+check "rules, missing file: an error naming it" '[ "$rc" -eq 1 ] && grep -q "cannot read the rules file .*none.md" <<<"$out"'
+out="$(bash "$src/scripts/version.sh" rules 2>&1)"; rc=$?
+check "rules: every working rule file of this repo is there" '[ "$rc" -eq 0 ] && [ "$(cut -f2 <<<"$out" | sort -u | grep -c .)" -eq 3 ]'
 
 # A gh-optivem linked from a local clone (`gh extension install .`, optivem/claude-skills#611): gh lists it with no
 # optivem/gh-optivem repo; it is dev with the linked path, never missing, and no release install is tried over it.
