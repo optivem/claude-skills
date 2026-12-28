@@ -29,6 +29,12 @@
 #     ticket(s) against a budget of <N x tokenBudgets.implement>; processed tokens weighted by price
 #   No figure for <K> step(s): <names>; ...   only when a finished agent step (worker, inline, review, subagent ...) has
 #     no agent id or no transcript: the total is then a lower bound and no average per ticket is given
+#   Leading session: orchestrator <n> (optivem/claude-skills#984): the session(s) the log names (`session` rows), each
+#     request of its transcript `<session id>.jsonl` between the log's first and last line, weighted like the agents'; not
+#     counted in the verdict. No session id, no transcript or no request there: it says which, never 0. With two or more
+#     sessions each is measured over its own lines.
+#   Inline, at most: <ticket> <n>   an inline step with no agent id: the leading session's tokens in its time window;
+#     part of the orchestrator figure, not in the total, so then no average per ticket is given
 #   Token verdict: within budget | over budget (<x>x)[; reviews <share>, above the <limit>% limit]   (nothing recorded:
 #     not measured)
 #   Main causes: ... and Offer: ...   only over the budget, or with reviews above the `reviewSharePercent` setting
@@ -42,13 +48,14 @@
 set -euo pipefail
 usage() { sed -n '3,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 # The rows of a run log, CR and blank lines dropped, in the format run-log.sh writes: <epoch> TAB start|end TAB <ticket>
-# TAB <step> TAB <result> TAB <tokens or empty>[ TAB <agent id>]. An unreadable log or any other row: exit 2, never skipped.
+# TAB <step> TAB <result> TAB <tokens or empty>[ TAB <agent id>]; or <epoch> TAB session TAB - TAB - TAB <session id> TAB
+# (which session writes the rows that follow). An unreadable log or any other row: exit 2, never skipped.
 rows() {
   local raw
   raw="$(tr -d '\r' < "$1")" || { echo "optivem: could not read the run log $1" >&2; exit 2; }
   RUN_LOG_FILE="$1" awk -F'\t' '
     /^[ \t]*$/ { next }
-    (NF != 6 && NF != 7) || $1 !~ /^[0-9]+$/ || ($2 != "start" && $2 != "end") || $6 !~ /^[0-9]*$/ {
+    (NF != 6 && NF != 7) || $1 !~ /^[0-9]+$/ || ($2 != "start" && $2 != "end" && $2 != "session") || $6 !~ /^[0-9]*$/ {
       print "optivem: " ENVIRON["RUN_LOG_FILE"] " line " NR " is not a run-log row (run-log.sh format: <epoch> TAB start|end TAB <ticket> TAB <step> TAB <result> TAB <tokens>[ TAB <agent id>]); fix or remove it: " substr($0, 1, 120) > "/dev/stderr"
       exit 2
     }
@@ -80,6 +87,70 @@ processed() {
   done
   shopt -u nullglob
 }
+# The leading session of the rows of a log ($1), measured from its transcript (optivem/claude-skills#984). Sets `orch`
+# (the `Leading session:` line) and `inline` (`<row number> TAB <tokens>` for each inline step that has a figure).
+leading() {
+  local logs="${OPTIVEM_TRANSCRIPTS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}" windows id files reqs out
+  local n=0 total=0 got=0 gaps=""
+  orch="" inline=""
+  windows="$(awk -F'\t' '
+    $2 == "session" { cur = $5; if (!(cur in seen)) { seen[cur] = 1; ids[++m] = cur } }
+    {
+      if (min == "" || $1 < min) min = $1; if ($1 > max) max = $1
+      if (cur == "") { if (early == "" || $1 < early) early = $1 }
+      else { if (!(cur in from) || $1 < from[cur]) from[cur] = $1; if ($1 > to[cur]) to[cur] = $1 }
+    }
+    $2 == "session" { next }
+    $4 == "inline" && $7 == "" && $2 == "start" { open[$3] = $1 }
+    $4 == "inline" && $7 == "" && $2 == "end" { w++; row[w] = NR; a[w] = ($3 in open) ? open[$3] : (last != "" ? last : $1); b[w] = $1; by[w] = cur; delete open[$3] }
+    { last = $1 }
+    END {
+      for (i = 1; i <= m; i++) {
+        id = ids[i]; f = from[id]
+        if (m == 1) { print "S\t" id "\t" min "\t" max; continue }
+        if (i == 1 && early != "" && early < f) f = early
+        print "S\t" id "\t" f "\t" to[id]
+      }
+      for (i = 1; i <= w && m; i++) print "I\t" (by[i] == "" ? ids[1] : by[i]) "\t" a[i] "\t" b[i] "\t" row[i]
+    }' <<<"$1")"
+  if [ -z "$windows" ]; then orch="Leading session: orchestrator not measured: no session id in the run log"; return 0; fi
+  shopt -s nullglob
+  for id in $(awk -F'\t' '$1 == "S" { print $2 }' <<<"$windows"); do
+    n=$((n + 1))
+    [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { gaps="$gaps; '$id' is not a session id"; continue; }
+    files=("$logs"/*/"$id".jsonl)
+    [ ${#files[@]} -gt 0 ] || { gaps="$gaps; no transcript for session $id on this computer"; continue; }
+    # A transcript is big: only the lines with a usage are parsed, once, whatever the number of windows.
+    reqs="$(cat "${files[@]}" | { grep -F '"usage"' || [ $? -eq 1 ]; } | jq -rR "$weighted_jq"'
+      fromjson? | objects | select(.type == "assistant" and .message.usage? != null and .message.model != "<synthetic>"
+        and .isSidechain != true and .timestamp != null)
+      | ["R", (.timestamp[0:19] + "Z" | fromdateiso8601), (.message.id // .requestId // .uuid), (.message.usage | weighted)] | @tsv' | tr -d '\r')" \
+      || { echo "optivem: could not read the transcript of session $id" >&2; exit 2; }
+    out="$(awk -F'\t' -v id="$id" '
+      $1 == "R" { r++; at[r] = $2; req[r] = $3; tok[r] = $4; next }
+      $2 == id { w++; kind[w] = $1; a[w] = $3; b[w] = $4; row[w] = $5 }
+      END {
+        for (i = 1; i <= w; i++) {
+          split("", most); s = 0; hit = 0
+          for (j = 1; j <= r; j++) if (at[j] >= a[i] && at[j] <= b[i] && (!(req[j] in most) || tok[j] > most[req[j]])) { most[req[j]] = tok[j]; hit = 1 }
+          for (x in most) s += most[x]
+          if (hit) printf "%s\t%s\t%.0f\n", kind[i], row[i], s
+        }
+      }' <(printf '%s\n' "$reqs") <(printf '%s\n' "$windows"))"
+    if grep -q '^S' <<<"$out"; then
+      got=$((got + 1)); total=$((total + $(awk -F'\t' '$1 == "S" { print $3 }' <<<"$out")))
+    else gaps="$gaps; no request of session $id between the log's first and last line"; fi
+    inline="$inline$(awk -F'\t' '$1 == "I" { print $2 "\t" $3 }' <<<"$out")"$'\n'
+  done
+  shopt -u nullglob
+  gaps="${gaps#; }"
+  if [ "$got" -eq 0 ]; then orch="Leading session: orchestrator not measured: $gaps"; return 0; fi
+  local what="its transcript between the log's first and last line, weighted like the agents'"
+  [ "$n" -eq 1 ] || what="$n sessions wrote this log, each measured over its own lines, weighted like the agents'"
+  [ -z "$gaps" ] || what="at least this: $gaps"
+  [ "$total" -lt 1000 ] || total="$(((total + 500) / 1000))k"
+  orch="Leading session: orchestrator $total ($what; its inline steps are in it; not counted in the verdict: tokenBudgets.implement was set from agents only)"
+}
 if [ "${1:-}" = --run-tokens ]; then
   [ $# -eq 2 ] || usage
   [ -f "$2" ] || { echo "optivem: no run log at $2" >&2; exit 1; }
@@ -110,11 +181,19 @@ if [ "${1:-}" = --split ]; then
   [ "$per" -ge 1 ] || { echo "optivem: the tokenBudgets.implement setting must be 1 or more" >&2; exit 2; }
   [ "$limit" -le 100 ] || { echo "optivem: the reviewSharePercent setting '$limit' is over 100" >&2; exit 2; }
   proc="$(processed <<<"$log")" || exit 2
-  PROC="$proc" awk -F'\t' -v per="$per" -v limit="$limit" -v tickets="${4:-0}" '
+  command -v jq >/dev/null 2>&1 || { echo "optivem: jq is needed to read the transcripts" >&2; exit 2; }
+  leading "$log"
+  PROC="$proc" ORCH="$orch" INLINE="$inline" awk -F'\t' -v per="$per" -v limit="$limit" -v tickets="${4:-0}" '
     function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t + 0 }
     function pct(t) { return sprintf("%.0f%%", t * 100 / sum) }
     function part(c, label) { return label " " k(t[c]) " (" pct(t[c]) ", " n[c] + 0 " agent" (n[c] == 1 ? "" : "s") ")" }
-    BEGIN { m = split(ENVIRON["PROC"], l, "\n"); for (i = 1; i <= m; i++) if (split(l[i], f, "\t") == 2) proc[f[1]] = f[2]; m = 0 }
+    BEGIN { m = split(ENVIRON["PROC"], l, "\n"); for (i = 1; i <= m; i++) if (split(l[i], f, "\t") == 2) proc[f[1]] = f[2]; m = 0
+      c = split(ENVIRON["INLINE"], l, "\n"); for (i = 1; i <= c; i++) if (split(l[i], f, "\t") == 2) win["line " f[1]] = f[2] }
+    function session() {
+      print ENVIRON["ORCH"]
+      if (inl != "") print "Inline, at most (the leading session\047s tokens in the step\047s time window, where other work can fall too; part of the orchestrator figure, not added to it or to the total): " inl
+    }
+    $2 == "session" { next }
     $2 != "end" && $7 == "" { next }
     $2 == "start" || $6 ~ /^[0-9]+$/ || $4 == "worker" || $4 == "work" || $4 == "inline" || $4 == "review" || $4 ~ /^subagent / {
       c = ($4 == "worker" || $4 == "work" || $4 == "inline") ? "w" : ($4 == "review") ? "r" : "p"
@@ -130,6 +209,7 @@ if [ "${1:-}" = --split ]; then
     END {
       for (i = 1; i <= m; i++) {
         id = ids[i]
+        if (!(id in tot) && (id in win)) { inl = inl (inl == "" ? "" : ", ") name[id] " " k(win[id]); continue }
         if (!(id in tot)) name[id] = name[id] (id ~ /^line / ? " (no agent id)" : " (no transcript)")
         if (id in tot) { t[kind[id]] += tot[id]; n[kind[id]]++; sum += tot[id] }
         else { miss++; missing = missing (missing == "" ? "" : ", ") name[id] }
@@ -139,13 +219,17 @@ if [ "${1:-}" = --split ]; then
       if (!sum) {
         print "Tokens by kind: none recorded"
         if (miss) print nofig
+        session()
         print "Token verdict: not measured"
         exit 0
       }
       line = "Tokens by kind: " part("w", "workers") ", " part("r", "reviews") ", " part("p", "pre-work") "; " k(sum) " in all"
-      if (tickets) line = line (miss ? "" : ", ~" k(int(sum / tickets)) " per ticket") " for " tickets " ticket(s) against a budget of ~" k(tickets * per)
+      part_only = miss || inl != ""
+      if (tickets) line = line (part_only ? "" : ", ~" k(int(sum / tickets)) " per ticket") " for " tickets " ticket(s) against a budget of ~" k(tickets * per)
       print line "; processed tokens, weighted by price, from the agents\047 transcripts"
       if (miss) print nofig "; the total is at least this, so no average per ticket"
+      session()
+      miss = part_only
       over = tickets && sum > tickets * per
       high = t["r"] * 100 > limit * sum
       ratio = tickets ? sprintf("%.1fx", int(sum * 10 / (tickets * per)) / 10) : ""

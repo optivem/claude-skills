@@ -3,6 +3,7 @@
 # the subagent start-up allowance, `k` suffix, bad arguments. No network.
 # Run: bash scripts/tests/token-budget.test.sh
 set -uo pipefail
+unset CLAUDE_CODE_SESSION_ID   # run-log.sh records it as a line of its own (optivem/claude-skills#984)
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 pass=0; fail=0
 # the settings are read from the current directory's repo; a scratch repo and HOME keep the real ones out
@@ -173,5 +174,37 @@ has "the offer's title claims only the recorded figures" 'Offer: a ticket to inv
 { line o/r#1 work 59000 w1; line o/r#1 review 41000 r1; printf '1\tstart\to/r#1\treview\t\t\tr1\n'; } > "$s"
 run --split "$s"; ok "the line names the figure" "$(grep -q '; processed tokens, weighted by price, from the agents. transcripts$' <<<"$out"; echo $?)"
 hasnt "continued: nothing missing" "No figure"
+
+# The leading session (optivem/claude-skills#984): its own transcript over the log's lines, inline steps by their window.
+split_cfg
+sess() {  # <epoch> <request id> <input tokens>: one request of session L
+  printf '{"type":"assistant","timestamp":"%s.500Z","message":{"id":"%s","usage":{"input_tokens":%s}}}\n' "$(jq -nr "$1 | todate[0:19]" | tr -d '\r')" "$2" "$3"
+}
+t0=1800000000
+{ sess $((t0 - 10)) before 999000; sess $((t0 + 10)) q1 100000; sess $((t0 + 10)) q1 100000; sess $((t0 + 110)) q2 626000
+  echo '{"type":"user","message":{}}'; sess $((t0 + 300)) q3 4000; sess $((t0 + 999)) after 999000; } > "$OPTIVEM_TRANSCRIPTS/p/L.jsonl"
+transcript w1 60000
+{ printf '%s\tsession\t-\t-\tL\t\n' $t0
+  printf '%s\tend\to/r#1\tworker\tok\t50\tw1\n' $t0
+  printf '%s\tstart\to/r#4\tinline\t\t\n' $((t0 + 100))
+  printf '%s\tend\to/r#4\tinline\tdone\t\n' $((t0 + 200))
+  printf '%s\tend\t-\tpush\tok\t\n' $((t0 + 400)); } > "$s"
+run --split "$s"; ok "with a leading session: exit 0" "$rc"
+has "the orchestrator is a kind of its own, between the first and last line" "Leading session: orchestrator 730k (its transcript between the log's first and last line, weighted like the agents'; its inline steps are in it; not counted in the verdict: tokenBudgets.implement was set from agents only)"
+has "an inline step: at most its window" "Inline, at most (the leading session's tokens in the step's time window, where other work can fall too; part of the orchestrator figure, not added to it or to the total): inline o/r#4 626k"
+has "the total is the agents' only, no average" "Tokens by kind: workers 60k (100%, 1 agent), reviews 0 (0%, 0 agents), pre-work 0 (0%, 0 agents); 60k in all for 2 ticket(s) against a budget of ~200k; processed tokens, weighted by price, from the agents' transcripts"
+has "the verdict is on the agents only" "Token verdict: within budget on the recorded figures only"
+hasnt "the inline step has a figure" "No figure"
+run --run-tokens "$s"; ok "--run-tokens stays the agents' ($out)" "$([ "$out" = 60000 ]; echo $?)"
+sed 's/\tL\t$/\tgone\t/' "$s" > "$tmp/nosess.tsv"
+run --split "$tmp/nosess.tsv"
+has "no transcript: said, never 0" "Leading session: orchestrator not measured: no transcript for session gone on this computer"
+has "the inline step then has no figure" "No figure for 1 step: inline o/r#4 (no agent id); the total is at least this, so no average per ticket"
+grep -v "$(printf '\tsession\t')" "$s" > "$tmp/nosess.tsv"
+run --split "$tmp/nosess.tsv"; has "no session id: said" "Leading session: orchestrator not measured: no session id in the run log"
+# a second session that writes the same log is measured over its own lines, never ignored
+sess $((t0 + 400)) m1 10000 > "$OPTIVEM_TRANSCRIPTS/p/M.jsonl"
+{ cat "$s"; printf '%s\tsession\t-\t-\tM\t\n' $((t0 + 400)); printf '%s\tend\t-\tpush\tok\t\n' $((t0 + 400)); } > "$tmp/two.tsv"
+run --split "$tmp/two.tsv"; ok "two sessions: both counted ($out)" "$(grep -q '^Leading session: orchestrator 740k (2 sessions wrote this log' <<<"$out"; echo $?)"
 
 printf 'token-budget.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

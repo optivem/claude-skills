@@ -3,6 +3,7 @@
 # assignees, labels, type, open blockers, the not_before verdict and the refined fields. No network.
 # Run: bash scripts/tests/prework.test.sh
 set -uo pipefail
+unset CLAUDE_CODE_SESSION_ID   # run-log.sh records it as a line of its own (optivem/claude-skills#984)
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0

@@ -3,6 +3,7 @@
 # running, the per-ticket part, and posting (the run ticket's section via a stand-in issue-body.sh, the ticket comment
 # via a stubbed gh). No network. Run: bash scripts/tests/run-log.test.sh
 set -uo pipefail
+unset CLAUDE_CODE_SESSION_ID   # run-log.sh records it as a line of its own (optivem/claude-skills#984)
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
@@ -156,6 +157,16 @@ has "a lower total is warned about, with both figures" "agent w1 was logged with
 has "a lower total is still logged" "$(printf '\t4000\tw1')" "$(cat "$wlog")"
 has "the highest earlier total is the one compared" "logged with 60000 before, now 55000" "$(wl end worker x 55000 --agent w1)"
 ok "another agent's lower total: no warning" "$([ -z "$(wl end review ok 1000 --agent r1)" ]; echo $?)"
+
+# The leading session (optivem/claude-skills#984): recorded before a row, once per change, skipped by the reports.
+ses="$tmp/session.tsv"
+se() { CLAUDE_CODE_SESSION_ID="$1" RUN_LOG_NOW="$2" bash "$scripts/run-log.sh" --file "$ses" "${@:3}"; }
+se s-1 $t0 start pull; se s-1 $((t0 + 5)) end pull ok; se s-2 $((t0 + 60)) end gate pass
+ok "a session line once per session, each change" "$([ "$(awk -F'\t' '$2 == "session" { print $5 }' "$ses" | paste -sd, -)" = s-1,s-2 ]; echo $?)"
+ok "it comes before its row, with the row's time" "$([ "$(sed -n 1p "$ses")" = "$(printf '%s\tsession\t-\t-\ts-1\t' $t0)" ]; echo $?)"
+got="$(bash "$scripts/run-log.sh" --file "$ses" render)"
+has "render skips it: the step count, an end with no start counts from the row before" "| gate | 55s | pass |" "$got"
+has "render counts no session line" "2 steps, 1m 00s" "$got"
 
 echo "run-log: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

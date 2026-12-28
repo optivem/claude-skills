@@ -14,7 +14,11 @@
 #        run-log.sh --file <log> tokens [--total <tokens>] [--cost <usd>]   one line: tokens per kind of step
 # --file defaults to $OPTIVEM_RUN_LOG. Each line of the file: <epoch> TAB start|end TAB <ticket or -> TAB <step>
 # TAB <result> TAB <tokens>[ TAB <agent id>]. An `end` closes the newest open `start` of the same step and ticket; an end with no start
-# counts from the line before it. render prints markdown: a `## Run log` heading, the total, and a `<details>` table
+# counts from the line before it.
+# start and end also record which session leads the run (optivem/claude-skills#984): before the row, when
+# CLAUDE_CODE_SESSION_ID (a subagent has its leading session's) is not the last one recorded, a line
+# <epoch> TAB session TAB - TAB - TAB <session id> TAB. token-budget.sh --split reads that session's transcript; with no
+# id in the environment no line is written and --split says so. render and summary skip these lines. render prints markdown: a `## Run log` heading, the total, and a `<details>` table
 # `Time (UTC) | Ticket | Step | Took | Result | Tokens` (with --ticket: only that ticket's rows, no Ticket column, its
 # heading `Run log for <ticket>`); a step still open shows `running` and no duration. post replaces the section on
 # every call (implement posts at each ticket's end and at the hand-back, so a run cut off midway still leaves its log),
@@ -60,6 +64,14 @@ done
 cmd="${args[0]}"
 now() { echo "${RUN_LOG_NOW:-$(date +%s)}"; }
 clean() { printf '%s' "$1" | tr '\t\r\n' '   '; }
+session_row() {  # <epoch>: the `session` line, when this session is not the last one recorded
+  local id="${CLAUDE_CODE_SESSION_ID:-}" last=""
+  [ -n "$id" ] || return 0
+  if [ -f "$file" ]; then
+    last="$(awk -F'\t' '$2 == "session" { s = $5 } END { print s }' "$file" | tr -d '\r')" || { echo "run-log: could not read $file" >&2; exit 1; }
+  fi
+  [ "$last" = "$(clean "$id")" ] || printf '%s\tsession\t-\t-\t%s\t\n' "$1" "$(clean "$id")" >> "$file"
+}
 
 # The tokens-per-kind line (awk over the log): `Tokens by kind: workers 84k (1), review agents 12k (1), ...`.
 kinds() {
@@ -96,6 +108,7 @@ render() { # <ticket filter or ->
     function took(s,   h, m) { if (s < 0) s = 0; h = int(s / 3600); m = int((s % 3600) / 60); s = s % 60
       if (h > 0) return sprintf("%dh %02dm", h, m); if (m > 0) return sprintf("%dm %02ds", m, s); return s "s" }
     function hhmm(t) { t = t % 86400; return sprintf("%02d:%02d", int(t / 3600), int((t % 3600) / 60)) }
+    $2 == "session" { next }
     {
       if (want != "-" && $3 != want) { last = $1; next }
       if ($2 == "start") { n++; at[n] = $1; tk[n] = $3; st[n] = $4; done[n] = 0; open[$3 SUBSEP $4] = open[$3 SUBSEP $4] " " n }
@@ -134,6 +147,7 @@ summary() {
   awk -F'\t' -v top="$top" '
     function took(s,   h, m) { if (s < 0) s = 0; h = int(s / 3600); m = int((s % 3600) / 60); s = s % 60
       if (h > 0) return sprintf("%dh %02dm", h, m); if (m > 0) return sprintf("%dm %02ds", m, s); return s "s" }
+    $2 == "session" { next }
     {
       if ($2 == "start") { n++; at[n] = $1; open[$3 SUBSEP $4] = open[$3 SUBSEP $4] " " n }
       else if ($2 == "end") {
@@ -161,7 +175,8 @@ case "$cmd" in
   start)
     [ ${#args[@]} -eq 2 ] || usage
     mkdir -p "$(dirname "$file")"
-    printf '%s\tstart\t%s\t%s\t\t%s\n' "$(now)" "$(clean "$ticket")" "$(clean "${args[1]}")" "${agent:+$'\t'$(clean "$agent")}" >> "$file" ;;
+    at="$(now)"; session_row "$at"
+    printf '%s\tstart\t%s\t%s\t\t%s\n' "$at" "$(clean "$ticket")" "$(clean "${args[1]}")" "${agent:+$'\t'$(clean "$agent")}" >> "$file" ;;
   end)
     [ ${#args[@]} -ge 3 ] && [ ${#args[@]} -le 4 ] || usage
     tokens="${args[3]:-}"
@@ -172,7 +187,8 @@ case "$cmd" in
         || { echo "run-log: could not read $file" >&2; exit 1; }
       [ "$most" -le "$tokens" ] || echo "run-log: warning: agent $agent was logged with $most before, now $tokens (lower): the figure is its context size, which can shrink; log its highest total" >&2
     fi
-    printf '%s\tend\t%s\t%s\t%s\t%s%s\n' "$(now)" "$(clean "$ticket")" "$(clean "${args[1]}")" "$(clean "${args[2]}")" "$tokens" \
+    at="$(now)"; session_row "$at"
+    printf '%s\tend\t%s\t%s\t%s\t%s%s\n' "$at" "$(clean "$ticket")" "$(clean "${args[1]}")" "$(clean "${args[2]}")" "$tokens" \
       "${agent:+$'\t'$(clean "$agent")}" >> "$file" ;;
   render)
     [ ${#args[@]} -eq 1 ] || usage
