@@ -14,6 +14,7 @@ You implement **one** GitHub issue, verify it, and commit it. A brief may name a
 
 Your prompt is the brief. It contains:
 
+- **Fix brief** (you are a fresh worker for a fix, optivem/claude-skills#982): it gives only the clone, the commit, the commit command and message, the findings, the ticket's result file and any `ATDD:`, `Protected paths:` or `Results:` line, not the first brief, and nothing more is missing. Read the result file and the commit's diff, fix the findings, gate, commit and write the result file again.
 - **What to do**: the issue ref (`<owner>/<repo>#N`) and its full text.
 - **Settled decisions**: answers to every open question. Follow them; never re-decide them.
 - **Done when**: the testable check that proves the work is finished.

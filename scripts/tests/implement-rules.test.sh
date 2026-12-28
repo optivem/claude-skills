@@ -376,6 +376,14 @@ has "reviewer returns the review, writes no file" "you write no file, the orches
 has "reviewer reads the diff first, then what it touches (optivem/claude-skills#976)" "read the change's diff first, then only the callers and tests it touches" "$reviewer"
 has "reviewer reads big files in parts (optivem/claude-skills#976)" "search for the line first, then read only the lines you need" "$reviewer"
 
+# optivem/claude-skills#982: an agent is continued only while that is cheap, reviewer and worker alike.
+has "review.md: when the reviewer is continued" "**only within 5 minutes of its last request or below 60k tokens of context**" "$impl/review.md"
+has "work.md: when an agent is continued" 'continue it (`SendMessage`) only **within 5 minutes of its last request** (its cache lasts that long) **or below 60k tokens of context**' "$impl/work.md"
+has "work.md: else a fresh one" "else start a fresh one with only the fix and its findings" "$impl/work.md"
+has "work.md: what a fresh worker gets" "the findings and the ticket's result file, plus the first brief's" "$impl/work.md"
+has "implementer: a fix brief is enough" "**Fix brief**" "$src/agents/implementer.md"
+ok "implement: the 150k limit is gone" "$(! grep -rq '150k' "$impl"; echo $?)"
+
 # optivem/claude-skills#925: the speed-up check runs when progress.sh says it is due; its moves and what never runs in parallel.
 has "SKILL.md: run the check when it is due" 'prints `speed-up check due: ...`' "$impl/SKILL.md"
 has "schedule.md: the due line is acted on at once" "Run the check **now**, before anything else" "$impl/schedule.md"
