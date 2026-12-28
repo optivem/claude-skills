@@ -14,7 +14,7 @@
 #                 two tickets may not run at the same time only when both name the same part of a file (or `after`), or
 #                 share most of their code files with no parts named (optivem/claude-skills#983, as `brief.sh groups`):
 #                 at least half of the code files of the later one (by state file order) are on the earlier one's line,
-#                 a file not counting when both name a part of it, docs not counted (`docs/`, README, CONTRIBUTING,
+#                 a file not counting when both name a part of it, docs not counted (`docs/`, README, CONTRIBUTING, LAYOUT,
 #                 CHANGELOG, LICENSE, CLAUDE.md). Below, this counts as the same part
 #                 `after <refs>` (with or without the build unit column before it): tickets of the state file this one must
 #                 follow by a decision, with no blocked-by link; it holds every move as a blocked-by link does. A ref not in
@@ -191,7 +191,7 @@ function meet(x, y,   fx, fy, nx, ny, a, b, px, py) {
   return 0
 }
 # at least half of the code files of list x (those of the later ticket) are on list y, not counting a file both name a part of
-function isdoc(f) { return f ~ /(^|\/)docs\// || f ~ /(^|\/)(README|CONTRIBUTING|CHANGELOG|LICENSE|CLAUDE)(\.md)?$/ }
+function isdoc(f) { return f ~ /(^|\/)docs\// || f ~ /(^|\/)(README|CONTRIBUTING|LAYOUT|CHANGELOG|LICENSE|CLAUDE)(\.md)?$/ }
 function majority(x, y,   fx, fy, nx, ny, a, b, f, seen, hit, nc, cnt) {
   nx = split(x, fx, " "); ny = split(y, fy, " ")
   for (a = 1; a <= nx; a++) {

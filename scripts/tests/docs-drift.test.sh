@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Drift checks for the docs that list parts of the plugin (optivem/claude-skills#474): CONTRIBUTING.md's skills list
+# Drift checks for the docs that list parts of the plugin (optivem/claude-skills#474): LAYOUT.md's skills list
 # names every skill folder under skills/ with the right count, and the Hooks intro in docs/how-it-works.md names every
 # hook event in hooks/hooks.json. No network. Run: bash scripts/tests/docs-drift.test.sh
-# Covers: scripts/ skills/ hooks/hooks.json CONTRIBUTING.md docs/how-it-works.md
+# Covers: scripts/ skills/ hooks/hooks.json LAYOUT.md CONTRIBUTING.md docs/how-it-works.md
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 pass=0; fail=0; out=""
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; [ -z "$out" ] || printf '%s\n' "$out" | sed 's/^/  | /'; fi; }
 
 # The skills list: the Layout row of skills/<area>/<name>/SKILL.md, from "<Count> skills:" to the next sentence.
-row="$(grep -F '| `skills/<area>/<name>/SKILL.md` |' "$src/CONTRIBUTING.md" | tr -d '\r')"
-check "CONTRIBUTING has the skills Layout row" '[ -n "$row" ]'
+row="$(grep -F '| `skills/<area>/<name>/SKILL.md` |' "$src/LAYOUT.md" | tr -d '\r')"
+check "LAYOUT.md has the skills row" '[ -n "$row" ]'
 list="$(sed -n 's/.* \([A-Z][a-z-]*\) skills: \(.*\)/\1|\2/p' <<<"$row")"
 word="${list%%|*}"; names="${list#*|}"; names="${names%%. Each area folder*}"
 count=0
@@ -26,7 +26,7 @@ words=(zero one two three four five six seven eight nine ten eleven twelve thirt
   eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six twenty-seven
   twenty-eight twenty-nine thirty)
 want="${words[$count]:-$count}"
-out="CONTRIBUTING says: $word skills; skills/ has $count"
+out="LAYOUT.md says: $word skills; skills/ has $count"
 check "skills count matches ($count)" '[ "$(tr "[:upper:]" "[:lower:]" <<<"$word")" = "$want" ]'
 out=""
 
@@ -39,11 +39,11 @@ for ev in $(jq -r '.hooks | keys[]' "$src/hooks/hooks.json" | tr -d '\r'); do
   out=""
 done
 
-# Every scripts/*.sh (not under tests/) is named in a CONTRIBUTING.md Layout row (optivem/claude-skills#567).
-rows="$(grep -E '^\| ' "$src/CONTRIBUTING.md" | tr -d '\r')"
+# Every scripts/*.sh (not under tests/) is named in a LAYOUT.md row (optivem/claude-skills#567).
+rows="$(grep -E '^\| ' "$src/LAYOUT.md" | tr -d '\r')"
 for f in "$src"/scripts/*.sh; do
   b="$(basename "$f")"
-  check "CONTRIBUTING Layout has a row for scripts/$b" 'grep -qF "$b" <<<"$rows"'
+  check "LAYOUT.md has a row for scripts/$b" 'grep -qF "$b" <<<"$rows"'
 done
 
 # No plugin script or skill combines grep's case-insensitive and fixed-string flags (optivem/claude-skills#840): GNU

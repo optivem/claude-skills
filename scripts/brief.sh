@@ -33,7 +33,7 @@
 #   does any other common `::` entry, e.g. `::12` on a ticket and the one it is blocked by. So do two tickets that share
 #   most of their code files with no parts named (optivem/claude-skills#983): at least half of the later ticket's code
 #   files are also on one earlier ticket's line, a file not counting when both name a part of it. Code files are the
-#   entries of a line without their `::<part>`, matched by name; docs (`docs/`, README, CONTRIBUTING, CHANGELOG, LICENSE,
+#   entries of a line without their `::<part>`, matched by name; docs (`docs/`, README, CONTRIBUTING, LAYOUT, CHANGELOG, LICENSE,
 #   CLAUDE.md) and the other small edits, which are not on the lines, don't count. Such a pair prints a `shared:` line.
 #   Tied tickets stay in one group, in order; the
 #   groups are packed onto at most N workers, the longest first onto the least loaded, so the longest worker is as short
@@ -67,7 +67,7 @@ groups() { # brief.sh groups --workers <N>|auto [--used <N>]: stdin `<ref><TAB><
   awk -F'\t' -v W="$workers" -v auto="$auto" '
     function find(x) { while (p[x] != x) x = p[x]; return x }
     function join(i, j,   a, b) { a = find(i); b = find(j); if (a != b) { if (a < b) p[b] = a; else p[a] = b } }
-    function isdoc(f) { return f ~ /(^|\/)docs\// || f ~ /(^|\/)(README|CONTRIBUTING|CHANGELOG|LICENSE|CLAUDE)(\.md)?$/ }
+    function isdoc(f) { return f ~ /(^|\/)docs\// || f ~ /(^|\/)(README|CONTRIBUTING|LAYOUT|CHANGELOG|LICENSE|CLAUDE)(\.md)?$/ }
     function est(s) { return s == "big" ? 90 : s == "medium" ? 30 : s ~ /^[0-9]+$/ ? s + 0 : 10 }
     # packs the components onto w workers (ge, gn, gm); returns the longest one
     function pack(w,   g, i, k, best, m) {
