@@ -21,7 +21,7 @@ case "$*" in
     if [ "${STUB_REFUSE_PRIO:-}" = 1 ] && [[ "$*" == *"labels[]=P"* ]]; then echo "HTTP 422" >&2; exit 1; fi
     if [ "${STUB_REFUSE_TYPE:-}" = 1 ] && [[ "$*" == *"type="* ]]; then echo "HTTP 422" >&2; exit 1; fi
     echo "https://github.com/optivem/claude-skills/issues/9" ;;
-  "optivem --version") echo "gh-optivem v1.15.2" ;;
+  "optivem --version") echo "gh-optivem v1.19.0" ;;
   "optivem tickets move "*)
     if [ "${STUB_REFUSE_MOVE:-}" = 1 ]; then echo "ERROR: HTTP 403" >&2; exit 1; fi
     printf '%s\n' "$*" >> "$STUB_DIR/move"; echo "$4 Backlog" ;;

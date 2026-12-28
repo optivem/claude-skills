@@ -43,7 +43,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The oldest gh-optivem that has every command and flag the plugin calls: raise it with the first call that needs more.
-MIN_VERSION=1.15.2
+MIN_VERSION=1.19.0
 . "$here/lib.sh"
 
 usage() { sed -n '5,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -136,16 +136,8 @@ ignored_refs() {
   jq -Rnc --arg r "$1" '[inputs | rtrimstr("\r") | select(. != "") | "\($r)#\(.)"]' <<<"$refs"
 }
 
-# How many open sub-issues of epic $1 (<owner/repo>#<N>), of any repo, wait for their reporter.
-pending_subs() {
-  local n
-  n="$(ghs api -X GET --paginate "repos/${1%#*}/issues/${1##*#}/sub_issues" -f per_page=100 \
-    --jq '.[] | select(.state == "open" and ([.labels[].name | ascii_downcase] | index("pending-verification"))) | .id')" || return
-  grep -c . <<<"$n" || [ $? -eq 1 ]
-}
-
 tickets() {
-  local dir=. slug="" limit verb a json=false need=false words=0 il='[]' o e rc=0 rows r refs all='[]' pend='{}'
+  local dir=. slug="" limit verb a json=false need=false words=0 il='[]' o e rc=0 rows r refs all='[]'
   while [ $# -gt 0 ]; do
     case "$1" in
       -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
@@ -167,7 +159,7 @@ tickets() {
   fi
   case "$verb" in list|epics) il="$(ignore_labels "$dir")" || return 1 ;; esac
   set -- "$verb" "$@" ${slug:+--repo "$slug"}
-  { [ "$il" = '[]' ] && [ "$verb" != epics ]; } || $json || set -- "$@" --json
+  [ "$il" = '[]' ] || $json || set -- "$@" --json
   o="$(mktemp)"; e="$(mktemp)"; trap "rm -f '$errf' '$o' '$e'" EXIT
   gh_time_limit
   [[ "$OPTIVEM_GH_TIMEOUT" =~ ^[0-9]+$ ]] || die "OPTIVEM_GH_TIMEOUT '$OPTIVEM_GH_TIMEOUT' is not a whole number of seconds"
@@ -192,24 +184,18 @@ tickets() {
       || { echo "optivem: gh optivem tickets $verb did not print JSON" >&2; return 1; }
     printf '%s' "${rows:+$rows$'\n'}" > "$o"
   fi
-  if [ "$il" = '[]' ] && [ "$verb" != epics ]; then tr -d '\r' <"$o"; return; fi
+  if [ "$il" = '[]' ]; then tr -d '\r' <"$o"; return; fi
   rows="$(jq -cs . <"$o")" || { echo "optivem: gh optivem tickets $verb did not print JSON" >&2; return 1; }
   if [ "$verb" = list ]; then
     jqr --argjson j "$json" --argjson il "$il" 'map(select(any(.labels[]; ascii_downcase | IN($il[])) | not))
       | to_entries[] | .value + {order: (.key + 1)} | if $j then tojson else "\(.ref) #\(.number) \(.title)" end' <<<"$rows"
     return
   fi
-  # Nor does such a ticket count as started work: it leaves its epic's in_review count, and so the in-flight flag.
-  for r in $(jqr '.[] | select(.in_review > 0) | .ref' <<<"$rows"); do
-    refs="$(pending_subs "$r")" || die "could not read the sub-issues of $r"
-    pend="$(jq -c --arg r "$r" --argjson n "$refs" '.[$r] = $n' <<<"$pend")"
-  done
-  [ "$il" = '[]' ] || for r in $(jqr 'map(.ref | sub("#.*"; "")) | unique[]' <<<"$rows"); do
+  for r in $(jqr 'map(.ref | sub("#.*"; "")) | unique[]' <<<"$rows"); do
     refs="$(ignored_refs "$r" "$il")" || die "could not read which tickets of $r have an ignored label"
     all="$(jq -nc --argjson a "$all" --argjson n "$refs" '$a + $n')"
   done
-  jqr --argjson all "$all" --argjson pend "$pend" --argjson j "$json" 'map(select(.ref | IN($all[]) | not))
-    | map(.in_review = ([.in_review - ($pend[.ref] // 0), 0] | max))
+  jqr --argjson all "$all" --argjson j "$json" 'map(select(.ref | IN($all[]) | not))
     | ([.[] | select(.in_progress + .in_review > 0) | .ref] | .[0]) as $fly | map(. + {in_flight: (.ref == $fly)}) | sort_by(.in_flight | not) | .[]
     | if $j then tojson
       else "\(.ref) \(.priority) \(.title) | " + (if .total == 0 then "0 / 0, not split yet"

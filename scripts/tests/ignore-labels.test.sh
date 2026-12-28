@@ -14,7 +14,7 @@ git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://git
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
-  "optivem --version") echo "gh-optivem v1.15.2"; exit 0 ;;
+  "optivem --version") echo "gh-optivem v1.19.0"; exit 0 ;;
   "optivem tickets list ready "*"--repo o/r"*)
     if [[ " $* " == *" --json "* ]]; then
       echo '{"number":2,"title":"other label","labels":["P1"],"ref":"o/r#2","order":1}'

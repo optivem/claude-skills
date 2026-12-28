@@ -22,7 +22,7 @@ if [ "$1" = optivem ]; then
     crash) [ "$2" = --version ] || { echo "panic: boom" >&2; exit 2; } ;;
     garbage) [ "$2" = --version ] || { echo "all fine"; exit 0; } ;;
   esac
-  [ "$2" != --version ] || { echo "gh-optivem v1.15.2"; exit; }
+  [ "$2" != --version ] || { echo "gh-optivem v1.19.0"; exit; }
   echo "$*" >> "$STUB_DIR/calls.log"
   repo="" prev=""; for a in "$@"; do [ "$prev" != --repo ] || repo="$a"; prev="$a"; done
   [ -n "$repo" ] || { echo "not read by name" >&2; exit 9; }

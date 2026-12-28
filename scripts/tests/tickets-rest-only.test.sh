@@ -12,7 +12,7 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >> "$LOG"
 case "$*" in
-  "optivem --version") echo "gh-optivem v1.15.2"; exit 0 ;;
+  "optivem --version") echo "gh-optivem v1.19.0"; exit 0 ;;
   "optivem tickets "*) ;;
   "api repos/o/r/issues/1 "*) echo "0 0"; exit 0 ;;   # REST: open sub-issues and blockers of #1
   "api -H X-GitHub-Api-Version: "*" repos/o/r/issues?"*) exit 0 ;;

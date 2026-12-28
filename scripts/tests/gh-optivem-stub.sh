@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A `gh` stand-in with the gh-optivem calls the plugin makes, sourced by tests, not run: gh_optivem_stub <bin dir> writes
-# it there (put the dir on PATH). `optivem --version` prints STUB_GHO_VERSION (default v1.15.2; `none`: not installed,
+# it there (put the dir on PATH). `optivem --version` prints STUB_GHO_VERSION (default v1.19.0; `none`: not installed,
 # as gh reports it). `optivem sync` appends the directory it runs in to $STUB_GHO_LOG and prints what gh-optivem prints:
 # held for a clone with a push hold, else STUB_SYNC_LINE with exit STUB_SYNC_RC when that is set, else it pulls (rebase) and pushes.
 # `optivem commit` only logs OPTIVEM_OWNER and its arguments there, one per line.
@@ -12,7 +12,7 @@ gh_optivem_stub() {
 [ "${1:-}" = optivem ] || exit 1
 if [ "${STUB_GHO_VERSION:-}" = none ]; then echo 'unknown command "optivem" for "gh"' >&2; exit 1; fi
 case "${2:-}" in
-  --version) echo "gh-optivem ${STUB_GHO_VERSION:-v1.15.2}"; echo "template:  v1.0.0 (abc)" ;;
+  --version) echo "gh-optivem ${STUB_GHO_VERSION:-v1.19.0}"; echo "template:  v1.0.0 (abc)" ;;
   sync)
     pwd >> "${STUB_GHO_LOG:-/dev/null}"
     printf -- '============================================\n  Mode: single repo (x)\n============================================\n\n--- . ---\n  trunk-based (on `main`)\n'

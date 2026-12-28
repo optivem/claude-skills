@@ -14,9 +14,9 @@ check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "
 run() { out="$(bash "$scripts/gh-optivem.sh" "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
 
 min="$(sed -n 's/^MIN_VERSION=//p' "$scripts/gh-optivem.sh")"
-run check; check "the minimum version passes" '[ "$rc" -eq 0 ] && [[ "$out" == "gh-optivem 1.15.2 "* ]] && [ "$min" = 1.15.2 ]'
-for v in 1.15.3 v1.16.0 v2.0.0 v1.100.0 v1.16.0-rc.1; do STUB_GHO_VERSION=$v run check; check "$v is new enough" '[ "$rc" -eq 0 ]'; done
-for v in v1.15.1 1.9.9 v0.99.0 v1.15.2-rc.4; do
+run check; check "the minimum version passes" '[ "$rc" -eq 0 ] && [[ "$out" == "gh-optivem 1.19.0 "* ]] && [ "$min" = 1.19.0 ]'
+for v in 1.19.1 v1.20.0 v2.0.0 v1.100.0 v1.20.0-rc.1; do STUB_GHO_VERSION=$v run check; check "$v is new enough" '[ "$rc" -eq 0 ]'; done
+for v in v1.18.1 1.9.9 v0.99.0 v1.19.0-rc.4; do
   STUB_GHO_VERSION=$v run check
   check "$v is too old: exit 1 with the upgrade command, nothing on stdout" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"${v#v} is installed, but $min"*"gh extension upgrade optivem"* ]]'
 done
@@ -137,31 +137,10 @@ STUB_TICKETS_OUT="$p"$'\n'"$w" run tickets -C "$tmp/t" list ready --json
 check "tickets list --json: a ticket waiting for its reporter is left out" '[ "$rc" -eq 0 ] && [ "$out" = "$w" ]'
 STUB_TICKETS_OUT="$p" run tickets -C "$tmp/t" list inReview --json
 check "tickets list --json: only such tickets: no output, exit 0" '[ "$rc" -eq 0 ] && [ -z "$out" ]'
-# Nor does it count as started work: out of its epic's in_review count, so the next epic is the one in flight.
-mkdir -p "$tmp/pend"; cat > "$tmp/pend/gh" <<SH
-#!/usr/bin/env bash
-if [ "\${1:-}" = api ]; then
-  echo "\$*" >> "$tmp/pend.log"; [ -z "\${STUB_PEND_FAIL:-}" ] || { echo "gh: HTTP 500" >&2; exit 1; }
-  while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || f="\$2"; shift; done
-  # The waiting one is in another repo than its epic; a closed one and one without the label don't count.
-  jq -r "\$f" <<<'[{"id":1,"state":"open","labels":[{"name":"Pending-Verification"}],"repository_url":"https://api.github.com/repos/o/other"},{"id":2,"state":"closed","labels":[{"name":"pending-verification"}]},{"id":3,"state":"open","labels":[]}]'; exit
-fi
-exec "$tmp/bin/gh" "\$@"
-SH
-chmod +x "$tmp/pend/gh"
-epic() { printf '{"ref":"o/r#%s","title":"e%s","priority":"P2","total":3,"closed":0,"ready":1,"in_progress":%s,"in_review":%s,"blocked":0,"in_flight":%s}\n' "$1" "$1" "$2" "$3" "$4"; }
-flags() { jq -r '"\(.ref) \(.in_review) \(.in_flight)"' <<<"$out" | tr -d '\r' | tr '\n' ' '; }
-epics="$(epic 30 0 1 true; epic 40 1 0 false)"
-PATH="$tmp/pend:$PATH" STUB_TICKETS_OUT="$epics" run tickets -C "$tmp/t" epics --json
-check "tickets epics: an epic whose only started ticket (in another repo) waits for its reporter is not in flight; the next one is, and comes first" '[ "$rc" -eq 0 ] && grep -q "repos/o/r/issues/30/sub_issues" "$tmp/pend.log" && ! grep -q "issues/40/" "$tmp/pend.log" && [ "$(flags)" = "o/r#40 0 true o/r#30 0 false " ]'
-PATH="$tmp/pend:$PATH" STUB_TICKETS_OUT="$epics" run tickets -C "$tmp/t" epics
-check "tickets epics, text: the same" '[ "$rc" -eq 0 ] && [ "$out" = "o/r#40 P2 e40 | 0 / 3 done | 1 ready | 1 in progress | 0 blocked | in flight"$'"'\n'"'"o/r#30 P2 e30 | 0 / 3 done | 1 ready | 0 in progress | 0 blocked" ]'
-PATH="$tmp/pend:$PATH" STUB_TICKETS_OUT="$(epic 30 0 2 true)" run tickets -C "$tmp/t" epics --json
-check "tickets epics: another ticket in review still counts" '[ "$rc" -eq 0 ] && [ "$(flags)" = "o/r#30 1 true " ]'
-PATH="$tmp/pend:$PATH" STUB_PEND_FAIL=1 STUB_TICKETS_OUT="$epics" run tickets -C "$tmp/t" epics --json
-check "tickets epics: those tickets unreadable is exit 1, said" '[ "$rc" -eq 1 ] && [ -z "$out" ] && [[ "$err" == *"could not read the sub-issues of o/r#30"* ]]'
-rm -f "$tmp/pend.log"; PATH="$tmp/pend:$PATH" STUB_TICKETS_OUT="$(epic 40 1 0 true)" run tickets -C "$tmp/t" epics --json
-check "tickets epics: nothing in review, no extra call" '[ "$rc" -eq 0 ] && [ "$(flags)" = "o/r#40 0 true " ] && [ ! -e "$tmp/pend.log" ]'
+# An epic's counts leave such a ticket out in gh-optivem itself (1.19.0, optivem/gh-optivem#633): passed on as they are,
+# since subtracting it here too would make an epic in progress look idle.
+STUB_TICKETS_OUT='{"ref":"o/r#30","in_progress":0,"in_review":1,"in_flight":true}' run tickets -C "$tmp/t" epics --json
+check "tickets epics: gh-optivem's counts and in-flight flag are passed on unchanged" '[ "$rc" -eq 0 ] && [ "$(jq -r '"'"'"\(.in_review) \(.in_flight)"'"'"' <<<"$out" | tr -d "\r")" = "1 true" ] && [ "$(last)" = "tickets epics --json --repo o/r" ]'
 run tickets; check "tickets with no command: exit 2" '[ "$rc" -eq 2 ]'
 
 echo "gh-optivem: $pass passed, $fail failed"

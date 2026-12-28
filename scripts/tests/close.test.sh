@@ -19,7 +19,7 @@ printf '%s\n' "$*" >> "$STUB_DIR/calls"
 f="${@: -1}"
 # gh optivem tickets, as the REST calls below
 case "$*" in
-  "optivem --version") echo "gh-optivem v1.15.2"; exit 0 ;;
+  "optivem --version") echo "gh-optivem v1.19.0"; exit 0 ;;
   "optivem tickets status "*) t="${4/\#//issues/}"; exec "$0" api -H "X-GitHub-Api-Version: 2026-03-10" "repos/$t" --jq '.status.name // ""' ;;
   "optivem tickets move o/r#50 "*) echo "ERROR: o/r#50 is a story (it has a status: label)" >&2; exit 1 ;;
   "optivem tickets move "*) t="${4/\#//issues/}"; case "$5" in done) s=Done ;; ready) s=Todo ;; *) exit 1 ;; esac
