@@ -59,4 +59,4 @@ Per answered topic, also one a run cleared before its apply step answered (defau
 - **One topic per question.** Never ask about several tickets in one question, and never one "accept all" for the agenda's decisions.
 - **Writes only what an answer settles**, all in step 5 except the `## Decisions` line: `## Decisions` lines, ticked open questions, the decision comment, closing a decision ticket the user settled, removing `deferred`, follow-up and spike tickets. Nothing else changes.
 - **`gh` calls bounded**: one list call per repo, one comment read per deferred topic, plus the writes.
-- **Hand-back**: refine's, with per topic the decision, the tickets closed, undeferred or filed (FYI), and the topics left for later or deferred ones skipped, each with its recommendation (**Needs your attention**).
+- **Hand-back**: refine's, with per topic the decision, the tickets closed, undeferred or filed (FYI), and the topics left for later or deferred ones skipped, one line each, its recommendation left on the ticket (**Needs your attention**, [SKILL.md](SKILL.md) → **Hand back**, optivem/claude-skills#1051).

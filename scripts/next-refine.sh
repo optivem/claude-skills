@@ -30,6 +30,9 @@
 #               per-candidate reads and the cut, and are printed last with a 4th column `unchanged` and a 5th, the
 #               questions stored for them (a JSON array of {"s": "later|deferred|open", "t": text}). A list or
 #               fingerprint read that fails sets nothing aside (stderr says so).
+# A ticket that waits for the user to accept a mockup or decisions page (optivem/claude-skills#1051: an unticked, unanswered
+# `## Open questions` line `Accept the mockup page? ...` / `Accept the decisions page? ...`, or a stored pending question
+# that names such a page) stays a candidate: never dropped or set aside. Not with --to-target (nobody there to accept).
 # Source: `gh-optivem.sh tickets list intake --json` (optivem/claude-skills#387: the Backlog issues plus the open issues with no
 # native status); when it exits 5 (repo not attached), `priority.sh open-list` instead, which has no status, so tickets
 # already refined are not dropped here. A ticket with unticked `## Open questions` items that no `## Decisions` line
@@ -45,7 +48,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
-usage() { sed -n '14,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '14,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"          # stubs in scripts/tests/next-refine.test.sh
@@ -141,17 +144,22 @@ body_defs='
 # Tickets whose questions wait for the sitting's topics (optivem/claude-skills#565): refine --unattended wrote unticked
 # `## Open questions` items that no `## Decisions` line answers; every pass would re-read them, so they are dropped here.
 # The rule is prework.sh's open_questions. A list that can't be read drops nothing.
+# A page wait is not dropped (optivem/claude-skills#1051): its page is built and accepted with the candidate.
+pages=""
 if $haslist; then
-  waiting="$(jq -r -s "$body_defs"'
+  unanswered="$(jq -r -s "$body_defs"'
     .[] | select(.body != null) | lines as $l
     | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
     | (section($l; "open questions")
        | map(select(test(bullet + "\\[ \\]"))
              | sub(bullet + "\\[ \\][[:space:]]*"; "") | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; "") | norm
              | (capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
-             | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)))
-       | length) as $nq
-    | select($nq > 0) | .number' "$lst" | tr -d '\r')" || die "could not read the ticket bodies (jq failed)"
+             | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)))) as $q
+    | select($q | length > 0)
+    | "\(.number) \(if any($q[]; test("^accept the (mockup|decisions) page")) then "page" else "wait" end)"' "$lst" | tr -d '\r')" \
+    || die "could not read the ticket bodies (jq failed)"
+  $totarget || pages="$(awk '$2 == "page" { print $1 }' <<<"$unanswered")"
+  waiting="$(awk -v tt="$totarget" 'NF && ($2 != "page" || tt == "true") { print $1 }' <<<"$unanswered")"
   if [ -n "$waiting" ]; then
     cands="$(jq -c -s --arg r "$repo" --arg w "$waiting" '($w | split("\n") | map(select(. != "") | tonumber)) as $n
       | .[] | select(((.ref | sub("#.*"; "")) == $r and (.ref | sub(".*#"; "") | tonumber | IN($n[]))) | not)' <<<"$cands" | tr -d '\r')" \
@@ -164,6 +172,13 @@ fi
 unch=""
 if $skipunch; then
   if $haslist && fp="$(bash "$fingerprints_sh" unchanged --skill refine -C "$dir" --list "$lst" 2>/dev/null | tr -d '\r')"; then
+    # A page wait is never `unchanged` (optivem/claude-skills#1051): on the ticket (above) or in a stored question.
+    if [ -n "$fp" ] && ! $totarget; then
+      fp="$(jq -c --arg p "$pages" '($p | split("\n") | map(select(. != "") | tonumber)) as $pn
+        | select((.number as $n | any($pn[]; . == $n))
+            or any(.questions[]?; .s != "deferred" and (.t | test("(mockup|decisions|before/after) page"; "i"))) | not)' <<<"$fp" | tr -d '\r')" \
+        || die "could not read the fingerprints (jq failed)"
+    fi
     if [ -n "$fp" ]; then
       # A checked ticket that waits for nobody is a candidate again (optivem/claude-skills#962): no stored question, a
       # Done when, no draft design and no `Not before:` line (open questions were dropped above; open blockers and

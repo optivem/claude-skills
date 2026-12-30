@@ -7,7 +7,7 @@ The rules every issue skill follows: `create`, `unblock`, `setup`, `commit`, `wr
 Every final summary, hand-back and tracking-issue comment opens with three parts, in this order:
 
 1. **Verdict**: one line: *all fine*, *fine, N items for you*, or *failed: <why>*.
-2. **Needs your attention**: numbered, each item with its recommended answer and one line of why, so "1 yes, 2 as recommended" answers it; or the word *nothing*.
+2. **Needs your attention**: numbered, or the word *nothing*. Each item is **one line** (optivem/claude-skills#1051): what it waits for, in a few words, with its recommended answer, so "1 yes, 2 as recommended" answers it (a ready-to-run command may follow it). An item on a ticket names its ref and short title and never describes the ticket again: the question and the why are on the ticket. [refine/SKILL.md](refine/SKILL.md) → **Hand back** leaves the recommendation on the ticket too.
 3. **FYI**: the details (per-ticket table, defaults taken, tickets closed, improvement tickets filed, usage, and the **timing line** of **Step timings** below).
 
 Numbers are explained in plain terms: good or bad, compared with what (e.g. "~40k tokens per ticket, half the previous run's ~80k"; "3 of 5 done, 2 deferred on decisions"), never a bare figure.

@@ -248,6 +248,26 @@ run --skip-unchanged; want "a split parent stays unchanged" "o/r#4${tab}P0${tab}
 rm "$STUB_DIR/issue-5"
 echo '{"number":5,"body":"## Design\n\nDesign status: draft (2026-01-01)\n\n## Done when\n\n- x"}' > "$STUB_DIR/open-list.jsonl"
 run --skip-unchanged; want "a draft design waits for its approval" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two\no/r#6${tab}P1${tab}six\no/r#1${tab}P2${tab}one\no/r#5${tab}P2${tab}five${tab}unchanged${tab}[]"
+# A page wait (optivem/claude-skills#1051): an unanswered "Accept the mockup/decisions page?" line, or a stored pending
+# question naming such a page, keeps the ticket a candidate: not dropped as waiting for the topics, not `unchanged`.
+cat > "$STUB_DIR/open-list.jsonl" <<'J'
+{"number":1,"body":"## Open questions\n\n- [ ] Accept the mockup page? `docs/mockups/x.html` - Recommended: accept, because it matches\n\n## Done when\n\n- x"}
+{"number":2,"body":"## Open questions\n\n- [ ] Accept the decisions page? (not built yet)\n- [ ] Which scope?"}
+{"number":4,"body":"## Done when\n\n- x"}
+{"number":5,"body":"## Why\n\nstored question only"}
+{"number":6,"body":"## Open questions\n\n- [ ] Which scope?"}
+J
+echo '{"number":1,"questions":[]}
+{"number":2,"questions":[]}
+{"number":5,"questions":[{"s":"later","t":"Accept the before/after page?"}]}' > "$STUB_DIR/unchanged.jsonl"
+run --skip-unchanged; rc_is 0 "page waits"
+want "a page wait is a candidate, never unchanged; another open question still waits for the topics" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two\no/r#1${tab}P2${tab}one\no/r#5${tab}P2${tab}five"
+echo '{"number":5,"questions":[{"s":"deferred","t":"Accept the before/after page?"}]}' > "$STUB_DIR/unchanged.jsonl"
+run --skip-unchanged; want "a deferred page question stays unchanged" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two\no/r#1${tab}P2${tab}one\no/r#5${tab}P2${tab}five${tab}unchanged${tab}[{\"s\":\"deferred\",\"t\":\"Accept the before/after page?\"}]"
+echo '{"readyTarget": 20}' > "$repo/.claude/optivem.json"
+run --to-target --skip-unchanged; rc_is 0 "page waits under --to-target"
+want "--to-target (unattended): a page wait stays out, nobody is there to accept" "o/r#4${tab}P0${tab}four\no/r#5${tab}P2${tab}five${tab}unchanged${tab}[{\"s\":\"deferred\",\"t\":\"Accept the before/after page?\"}]"
+rm "$repo/.claude/optivem.json"
 mv "$STUB_DIR/open-list.keep" "$STUB_DIR/open-list.jsonl"
 rm "$STUB_DIR/unchanged.jsonl"
 
