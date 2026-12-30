@@ -186,6 +186,24 @@ rm "$STUB/nostate" "$STUB/state-9"; echo '[]' > "$STUB/comments-10"; echo '[]' >
 clash o/r#2
 ok "a ticket with no run marker is not held" "$([ "$(is 0 "clear${T}o/r#2")" -eq 0 ] && [ -z "$held" ]; echo $?)"
 
+# A run that is no issue ref (homeRepo none) can't be asked `alive`: the age of its marker decides.
+reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh"; body 2 "scripts/b.sh"
+mark() { echo "[{\"author_association\":\"OWNER\",\"created_at\":\"$1\",\"body\":\"optivem-claim: run 2026-x1\"}]" > "$STUB/comments-10"; }
+ago() { date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%SZ; }
+mark "$(ago 1)"
+clash o/r#2
+ok "a non-ref run with a marker under runStaleHours holds, alive not asked" "$([ "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")" -eq 0 ] && [[ "$held" == "held${T}o/r#10${T}2026-x1${T}scripts/b.sh"* ]] && [ ! -f "$STUB/alive.calls" ]; echo $?)"
+clash --run 2026-x1 o/r#2
+ok "a non-ref run that is this run's own is never a clash" "$(is 0 "clear${T}o/r#2")"
+mark "$(ago 3)"
+clash o/r#2
+ok "a non-ref run with an older marker holds nothing" "$([ "$(is 0 "clear${T}o/r#2")" -eq 0 ] && [ -z "$held" ] && [ ! -f "$STUB/alive.calls" ]; echo $?)"
+for d in "" soon; do
+  mark "$d"
+  clash o/r#2
+  ok "a marker date that can't be read ('$d'): exit 1, no line" "$([ "$rc" -eq 1 ] && [ -z "$out$held" ]; echo $?)"
+done
+
 # In review counts; epics and parents don't; a ticket is never compared with itself.
 reset; t 12 > "$STUB/inReview"; body 12 "scripts/b.sh"; body 2 "scripts/b.sh"
 clash o/r#2 o/r#12

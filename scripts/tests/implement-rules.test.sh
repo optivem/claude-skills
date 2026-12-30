@@ -270,7 +270,8 @@ has "a clashing ticket is left out, never stuck" "it stays in Ready, unclaimed, 
 has "pre-work reads the held tickets' lines" "\`held <ref> <run> <files or ->\`" "$impl/prework.md"
 has "the worker's clash re-check carries the files pre-work found" "second \`Re-check:\` line, with \`--files <ref>=<files>\`" "$impl/prework.md"
 has "the worker looks for the files itself on unknown" "On \`unknown\`, look for the likely files of the refs it names yourself, once" "$src/agents/implementer.md"
-has "the loop never passes a stricter-rule ticket as left out" "a ticket left out only by the repo's own stricter rule is not passed in \`--left-out\`" "$impl/end-of-run.md"
+has "the loop frees a stricter-rule left-out" "goes in \`--rule-left <ref>=<held refs it was held back for>\` instead" "$impl/end-of-run.md"
+has "the loop gets the files pre-work found" "\`--files <ref>=<files>\` for every file list pre-work found in the code, else such a ticket stays \`unknown\`" "$impl/end-of-run.md"
 
 # optivem/claude-skills#719: an orphaned run is finished (end-of-run only), and /clear while leading a run is warned about.
 has "implement takes --finish" "**\`--finish <run ref> [--lineage]\`**" "$impl/SKILL.md"

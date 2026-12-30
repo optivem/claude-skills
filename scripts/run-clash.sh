@@ -12,7 +12,8 @@
 #                         `<file>::<part>` allowed): what the caller found in the code for an `unknown` one
 # Held tickets: the open issues In progress or In review of each candidate's repo (gh-optivem.sh tickets list), epics and
 # parents apart, that another live run holds: the latest run marker names a run other than --run that `run-ticket.sh
-# alive` calls live (or paused); no marker, a dead or a closed run holds nothing. A held ticket's files: its `Touches:`
+# alive` calls live (or paused); no marker, a dead or a closed run holds nothing. A run that is no issue ref (homeRepo
+# none) holds while the marker comment is younger than the runStaleHours setting. A held ticket's files: its `Touches:`
 # line, plus the files of the commits on the upstream default branch (fetched here) that name it, its full ref.
 # Prints first one tab-separated line per held ticket (none when nothing is held), its files `-` when none are known:
 #   held     <ref>  <run>  <files, comma-separated>
@@ -62,13 +63,23 @@ for c in "${cands[@]}"; do
   [ -n "$found" ] || { echo "optivem: run-clash.sh: no -C clone for $c" >&2; exit 2; }
 done
 
-# The run of the latest run comment of the repo's own people on $1, empty when there is none.
+# `<created_at><TAB><run>` of the latest run comment of the repo's own people on $1, empty when there is none.
 run_of() {
   local out
   out="$(ghs api --paginate "repos/${1%%#*}/issues/${1#*#}/comments" \
-    --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | (.body // "") | split("\n")[0] | select(startswith("In run ") or startswith("optivem-claim: run "))')" \
+    --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: (.created_at // ""), line: ((.body // "") | split("\n")[0])} | select(.line | startswith("In run ") or startswith("optivem-claim: run ")) | .at + "\t" + .line')" \
     || die "could not read the comments of $1"
-  tr -d '\r' <<<"$out" | tail -n 1 | sed -E 's/^(In run |optivem-claim: run )//; s/[[:space:]]+$//'
+  tr -d '\r' <<<"$out" | tail -n 1 | sed -E 's/\t(In run |optivem-claim: run )/\t/; s/[[:space:]]+$//'
+}
+
+# Whether the marker written at $1 is younger than the runStaleHours setting of clone $2: how a run that is no issue
+# ref is judged, `run-ticket.sh alive` takes refs only.
+young() {
+  local hours t
+  hours="$(bash "$here/config.sh" --get runStaleHours "$2" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
+  [[ "$hours" =~ ^[1-9][0-9]*$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours, 1 or more"
+  [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] && t="$(date -d "$1" +%s 2>/dev/null)" || die "could not read the date of a run marker (got '$1')"
+  if [ $(( $(date +%s) - t )) -lt $(( hours * 3600 )) ]; then echo yes; else echo no; fi
 }
 
 # `<clone index><TAB><ref><TAB><run>` per ticket another live run holds, in the repos of the candidates. Each run's
@@ -86,9 +97,13 @@ for i in "${!clones[@]}"; do
     refs+="$(tr -d '\r' <<<"$out")"$'\n'
   done
   for ref in $(awk 'NF && !seen[$0]++' <<<"$refs"); do
-    theirs="$(run_of "$ref")" || die "could not read the comments of $ref"
+    mark="$(run_of "$ref")" || die "could not read the comments of $ref"
+    theirs="${mark#*$'\t'}"
     [ -n "$theirs" ] && [ "$theirs" != "$run" ] && [[ "$gone" != *" $theirs "* ]] || continue
-    if [[ "$live" != *" $theirs "* ]]; then
+    if ! is_ref "$theirs"; then
+      fresh="$(young "${mark%%$'\t'*}" "${clones[$i]}")" || die "could not read how old the run marker of $ref is"
+      [ "$fresh" = yes ] || continue
+    elif [[ "$live" != *" $theirs "* ]]; then
       state="$(bash "$run_ticket_sh" -C "${clones[$i]}" alive "$theirs")" || die "could not read whether the run $theirs, which holds $ref, is alive"
       case "$state" in
         live\ *|paused\ *) live+="$theirs " ;;

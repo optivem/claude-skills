@@ -110,6 +110,21 @@ rm -f "$tmp/clash.args"
 STUB_WORK_AT=0 STUB_QUEUE=o/r#1 STUB_CLASH='clear\to/r#5\n' run --left-out o/r#5 --idle-seconds 0
 ok "a left-out ticket no longer in Ready never counts" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop idle:"* ]] && [ ! -f "$tmp/clash.args" ]; echo $?)"
 
+# Left out by the repo's stricter rule: free once none of the tickets it was held back for is held.
+STUB_WORK_AT=0 STUB_QUEUE=o/r#5 STUB_CLASH='clear\to/r#5\n' run --rule-left o/r#5=o/r#8,o/r#9
+ok "a rule left-out whose held tickets are gone is work" "$([ "$rc" -eq 0 ] && [ "$out" = "work: no longer clashing with another run: o/r#5" ] && [ "$(cat "$tmp/clash.args")" = "-C $tmp o/r#5" ]; echo $?)"
+STUB_WORK_AT=0 STUB_QUEUE=o/r#5 STUB_CLASH='held\to/r#9\to/h#8\ta.sh\nclear\to/r#5\n' run --rule-left o/r#5=o/r#8,o/r#9 --idle-seconds 0
+ok "one of them still held: waits, though clear" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop idle:"* ]]; echo $?)"
+STUB_WORK_AT=0 STUB_QUEUE="o/r#5 o/r#6" STUB_CLASH='held\to/r#9\to/h#8\ta.sh\nclash\to/r#5\to/r#9\ta.sh\nclear\to/r#6\n' run --rule-left o/r#5=o/r#8 --left-out o/r#6
+ok "one run-clash call for both kinds" "$([ "$rc" -eq 0 ] && [ "$out" = "work: no longer clashing with another run: o/r#6 o/r#5" ] && [ "$(cat "$tmp/clash.args")" = "-C $tmp o/r#6 o/r#5" ]; echo $?)"
+rm -f "$tmp/clash.args"
+STUB_WORK_AT=0 STUB_QUEUE=o/r#1 STUB_CLASH='' run --rule-left o/r#5=o/r#9 --idle-seconds 0
+ok "a rule left-out no longer in Ready never counts" "$([ "$rc" -eq 1 ] && [ ! -f "$tmp/clash.args" ]; echo $?)"
+STUB_WORK_AT=0 STUB_QUEUE=o/r#5 STUB_CLASH='clear\to/r#5\n' run --left-out o/r#5 --files o/r#5=a.sh,b.sh --files o/r#9=c.sh
+ok "--files is passed on to run-clash" "$([ "$rc" -eq 0 ] && [ "$(cat "$tmp/clash.args")" = "-C $tmp --files o/r#5=a.sh,b.sh --files o/r#9=c.sh o/r#5" ]; echo $?)"
+run --rule-left o/r#5
+ok "--rule-left without held refs: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+
 # Errors.
 STUB_GATE_RC=3 run
 ok "gate error: exit 3, never no work" "$([ "$rc" -eq 3 ] && [ -z "$out" ]; echo $?)"

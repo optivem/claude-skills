@@ -3,7 +3,8 @@
 # has a workable ticket again (moved there by /optivem:refine in another session). Read-only: gate.sh, gh-optivem.sh, prework.sh and gh only.
 #
 # Usage: await-ready.sh [-C <clone>] [--closed N --left M] [--tokens T --tickets K] [--idle-seconds S] [--interval S]
-#                       [--skipped <refs>] [--left-out <refs> [--run <id>] [--clone <dir>]...]
+#                       [--skipped <refs>] [--left-out <refs>] [--rule-left <ref>=<held refs>]... [--run <id>]
+#                       [--clone <dir>]... [--files <ref>=<files>]...
 #   -C <clone>            the clone whose ready queue is read (default: the current directory)
 #   --closed N --left M   the round just finished closed N tickets and left M of its tickets unfinished (failed,
 #                         blocked): N 0 with M above 0 is no progress, so the loop stops rather than retry them
@@ -15,7 +16,9 @@
 #   --left-out <refs>     the refs the run left out because another run's work in progress clashes with them
 #                         (optivem/claude-skills#1049): those still workable in Ready are compared again at every read by
 #                         run-clash.sh, and a `clear` one is work. --run <id>: this run's id; --clone <dir>: a clone of
-#                         another repo they are in
+#                         another repo they are in; --files: passed on to run-clash.sh (the files pre-work found)
+#   --rule-left <ref>=<held refs>  a ticket left out by the repo's own stricter rule, for those held tickets (comma
+#                         separated): work once it is still workable in Ready and run-clash.sh lists none of them as held
 #   --idle-seconds S      stop after S seconds with no workable ready ticket (default 1800: 30 minutes)
 #   --interval S          seconds between two reads of the ready queue (default 60, at least 1)
 # The checks run in that order: no progress, budget, then the ready queue (read at once, then every interval).
@@ -28,7 +31,7 @@
 # read (gate.sh failed: never read as "no work").
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '5,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 gate_sh="${OPTIVEM_GATE_SH:-$here/gate.sh}"   # stubs in scripts/tests/await-ready.test.sh
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}" priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 prework_sh="${OPTIVEM_PREWORK_SH:-$here/prework.sh}"
@@ -36,7 +39,7 @@ clash_sh="${OPTIVEM_CLASH_SH:-$here/run-clash.sh}"
 sleep_cmd="${OPTIVEM_SLEEP:-sleep}"
 
 dir=. skipped="" closed="" left="" tokens="" tickets="" idle=1800 interval=60
-left_out="" clash_args=() ready_dirs=()
+left_out="" rule_left="" clash_args=() ready_dirs=()
 num() { [[ "${1:-}" =~ ^[0-9]+$ ]] || usage; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,6 +50,8 @@ while [ $# -gt 0 ]; do
     --tickets) num "${2:-}"; tickets="$2"; shift 2 ;;
     --skipped) skipped="${skipped} ${2:-}"; shift 2 ;;
     --left-out) left_out="${left_out} ${2:-}"; shift 2 ;;
+    --rule-left) [[ "${2:-}" == ?*=?* ]] || usage; rule_left+="${2%%=*}"$'\t'"${2#*=}"$'\n'; shift 2 ;;
+    --files) [[ "${2:-}" == ?*=?* ]] || usage; clash_args+=(--files "$2"); shift 2 ;;
     --run) [ -n "${2:-}" ] || usage; clash_args+=(--run "$2"); shift 2 ;;
     --clone) [ -n "${2:-}" ] || usage; clash_args+=(-C "$2"); ready_dirs+=("$2"); shift 2 ;;
     --idle-seconds) num "${2:-}"; idle="$2"; shift 2 ;;
@@ -111,9 +116,24 @@ still_left_out() {
     out="$(tr -d '\r' <<<"$out" | jq -r 'select(.workable == true) | .ref // empty' | tr -d '\r')" || return 3
     all+=" $(tr '\n' ' ' <<<"$out")"
   done
-  for r in $left_out; do
+  for r in $(tr ' ' '\n' <<<"$left_out $(cut -f1 <<<"$rule_left" | tr '\n' ' ')" | awk 'NF && !seen[$0]++'); do
     [[ "$all " != *" $r "* ]] || printf '%s ' "$r"
   done
+}
+
+# The compared refs $2 that run-clash.sh's output $1 frees: a --left-out one needs its `clear` line, a --rule-left one
+# needs none of its held refs on a `held` line.
+freed() {
+  local r h others clear held out=""
+  clear=" $(awk -F'\t' '$1 == "clear" { print $2 }' <<<"$1" | tr '\n' ' ') "
+  held=" $(awk -F'\t' '$1 == "held" { print $2 }' <<<"$1" | tr '\n' ' ') "
+  for r in $2; do
+    [[ " $left_out " != *" $r "* ]] || [[ "$clear" == *" $r "* ]] || continue
+    others="$(awk -F'\t' -v r="$r" '$1 == r { print $2 }' <<<"$rule_left" | tr ',\n' '  ')"
+    for h in $others; do [[ "$held" != *" $h "* ]] || continue 2; done
+    out+="${out:+ }$r"
+  done
+  printf '%s' "$out"
 }
 
 [ "$interval" -ge 1 ] || usage
@@ -131,13 +151,13 @@ while :; do
     *) echo "optivem: could not read the ready queue (gate.sh exit $rc)" >&2; exit 3 ;;
   esac
   still=""
-  if [ -n "${left_out// /}" ]; then
+  if [ -n "${left_out// /}$rule_left" ]; then
     still="$(still_left_out)" || { echo "optivem: could not read the ready queue for the left-out tickets (gh optivem tickets or priority.sh failed)" >&2; exit 3; }
   fi
   if [ -n "$still" ]; then
     # shellcheck disable=SC2086
     clashes="$(bash "$clash_sh" -C "$dir" ${clash_args[@]+"${clash_args[@]}"} $still)" || { echo "optivem: could not compare the left-out tickets (run-clash.sh failed)" >&2; exit 3; }
-    free="$(tr -d '\r' <<<"$clashes" | awk -F'\t' '$1 == "clear" { print $2 }' | paste -sd ' ' -)"
+    free="$(freed "$(tr -d '\r' <<<"$clashes")" "$still")"
     [ -z "$free" ] || { echo "work: no longer clashing with another run: $free"; exit 0; }
   fi
   if [ $((waited + interval)) -gt "$idle" ]; then
