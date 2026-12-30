@@ -267,6 +267,10 @@ has "skip and stuck verdicts are spot-checked" "**Spot-check the subagent's \`sk
 has "an overturned verdict gets an FYI line" "Pre-work verdict overturned: <ref>: <why>" "$impl/prework.md"
 has "pre-work compares tickets with other runs' work in progress" 'bash "$S/run-clash.sh" -C <clone dir>' "$impl/prework.md"
 has "a clashing ticket is left out, never stuck" "it stays in Ready, unclaimed, never marked stuck" "$impl/prework.md"
+has "pre-work reads the held tickets' lines" "\`held <ref> <run> <files or ->\`" "$impl/prework.md"
+has "the worker's clash re-check carries the files pre-work found" "second \`Re-check:\` line, with \`--files <ref>=<files>\`" "$impl/prework.md"
+has "the worker looks for the files itself on unknown" "On \`unknown\`, look for the likely files of the refs it names yourself, once" "$src/agents/implementer.md"
+has "the loop never passes a stricter-rule ticket as left out" "a ticket left out only by the repo's own stricter rule is not passed in \`--left-out\`" "$impl/end-of-run.md"
 
 # optivem/claude-skills#719: an orphaned run is finished (end-of-run only), and /clear while leading a run is warned about.
 has "implement takes --finish" "**\`--finish <run ref> [--lineage]\`**" "$impl/SKILL.md"

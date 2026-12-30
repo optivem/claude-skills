@@ -13,8 +13,9 @@
 #                         comma separated: they never count as work, so a queue holding only them waits (stop idle)
 #                         instead of starting another round (optivem/claude-skills#601); ending the loop is this script's call
 #   --left-out <refs>     the refs the run left out because another run's work in progress clashes with them
-#                         (optivem/claude-skills#1049): run-clash.sh compares them again at every read, and a `clear` one is
-#                         work. --run <id>: this run's id; --clone <dir>: a clone of another repo they are in
+#                         (optivem/claude-skills#1049): those still workable in Ready are compared again at every read by
+#                         run-clash.sh, and a `clear` one is work. --run <id>: this run's id; --clone <dir>: a clone of
+#                         another repo they are in
 #   --idle-seconds S      stop after S seconds with no workable ready ticket (default 1800: 30 minutes)
 #   --interval S          seconds between two reads of the ready queue (default 60, at least 1)
 # The checks run in that order: no progress, budget, then the ready queue (read at once, then every interval).
@@ -27,7 +28,7 @@
 # read (gate.sh failed: never read as "no work").
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '5,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 gate_sh="${OPTIVEM_GATE_SH:-$here/gate.sh}"   # stubs in scripts/tests/await-ready.test.sh
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}" priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 prework_sh="${OPTIVEM_PREWORK_SH:-$here/prework.sh}"
@@ -35,7 +36,7 @@ clash_sh="${OPTIVEM_CLASH_SH:-$here/run-clash.sh}"
 sleep_cmd="${OPTIVEM_SLEEP:-sleep}"
 
 dir=. skipped="" closed="" left="" tokens="" tickets="" idle=1800 interval=60
-left_out="" clash_args=()
+left_out="" clash_args=() ready_dirs=()
 num() { [[ "${1:-}" =~ ^[0-9]+$ ]] || usage; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,7 +48,7 @@ while [ $# -gt 0 ]; do
     --skipped) skipped="${skipped} ${2:-}"; shift 2 ;;
     --left-out) left_out="${left_out} ${2:-}"; shift 2 ;;
     --run) [ -n "${2:-}" ] || usage; clash_args+=(--run "$2"); shift 2 ;;
-    --clone) [ -n "${2:-}" ] || usage; clash_args+=(-C "$2"); shift 2 ;;
+    --clone) [ -n "${2:-}" ] || usage; clash_args+=(-C "$2"); ready_dirs+=("$2"); shift 2 ;;
     --idle-seconds) num "${2:-}"; idle="$2"; shift 2 ;;
     --interval) num "${2:-}"; interval="$2"; shift 2 ;;
     *) usage ;;
@@ -68,16 +69,23 @@ if [ -n "$tokens" ] && [ "$tickets" -gt 0 ]; then
   esac
 fi
 
+# The ready queue of clone $1, as tickets list prints it (open-list without a board); 3 when it can't be read.
+ready_list() {
+  local out rc
+  out="$(bash "$gho_sh" tickets -C "$1" list ready --json)"; rc=$?
+  case "$rc" in
+    0) ;;
+    3|4) out="$(bash "$priority_sh" -C "$1" open-list)" || return 3 ;;
+    *) return 3 ;;
+  esac
+  printf '%s\n' "$out"
+}
+
 # The workable, not skipped tickets of the queue that pre-work would take (optivem/claude-skills#616). Prints a `work:`
 # line and returns 0, or sets msg and adds the held refs to skipped and returns 1; returns 3 when a read failed.
 takeable() {
   local out rc refs lines n held
-  out="$(bash "$gho_sh" tickets -C "$dir" list ready --json)"; rc=$?
-  case "$rc" in
-    0) ;;
-    3|4) out="$(bash "$priority_sh" -C "$dir" open-list)" || return 3 ;;
-    *) return 3 ;;
-  esac
+  out="$(ready_list "$dir")" || return 3
   refs="$(tr -d '\r' <<<"$out" | jq -rs --arg skip "$(tr ',' ' ' <<<"$skipped")" '($skip | split(" ") | map(select(length > 0))) as $s
     | .[] | select(.workable == true) | (.ref // ("#" + (.number | tostring))) as $r | (.number | tostring) as $n
     | select([$s[] | select(. == $r or . == $n or . == ("#" + $n))] | length == 0)
@@ -94,6 +102,20 @@ takeable() {
   msg="no work: the ready queue holds only blocked or release-waiting tickets (${held:-none})"; return 1
 }
 
+# The left-out refs that are still workable in Ready: one taken or closed by the other run never counts
+# (optivem/claude-skills#1049). 3 when a queue can't be read.
+still_left_out() {
+  local d out all="" r
+  for d in "$dir" ${ready_dirs[@]+"${ready_dirs[@]}"}; do
+    out="$(ready_list "$d")" || return 3
+    out="$(tr -d '\r' <<<"$out" | jq -r 'select(.workable == true) | .ref // empty' | tr -d '\r')" || return 3
+    all+=" $(tr '\n' ' ' <<<"$out")"
+  done
+  for r in $left_out; do
+    [[ "$all " != *" $r "* ]] || printf '%s ' "$r"
+  done
+}
+
 [ "$interval" -ge 1 ] || usage
 left_out="${left_out//,/ }"
 waited=0   # the seconds slept so far (each read of the queue takes a moment more)
@@ -108,9 +130,13 @@ while :; do
     1) ;;
     *) echo "optivem: could not read the ready queue (gate.sh exit $rc)" >&2; exit 3 ;;
   esac
+  still=""
   if [ -n "${left_out// /}" ]; then
+    still="$(still_left_out)" || { echo "optivem: could not read the ready queue for the left-out tickets (gh optivem tickets or priority.sh failed)" >&2; exit 3; }
+  fi
+  if [ -n "$still" ]; then
     # shellcheck disable=SC2086
-    clashes="$(bash "$clash_sh" -C "$dir" ${clash_args[@]+"${clash_args[@]}"} $left_out)" || { echo "optivem: could not compare the left-out tickets (run-clash.sh failed)" >&2; exit 3; }
+    clashes="$(bash "$clash_sh" -C "$dir" ${clash_args[@]+"${clash_args[@]}"} $still)" || { echo "optivem: could not compare the left-out tickets (run-clash.sh failed)" >&2; exit 3; }
     free="$(tr -d '\r' <<<"$clashes" | awk -F'\t' '$1 == "clear" { print $2 }' | paste -sd ' ' -)"
     [ -z "$free" ] || { echo "work: no longer clashing with another run: $free"; exit 0; }
   fi

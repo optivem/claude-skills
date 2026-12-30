@@ -10,14 +10,19 @@
 #   --named <refs>        candidates the user named by ref (comma or space separated): a clash is `warn`, they are worked
 #   --files <ref>=<files> the files of a ticket (candidate or held), for its `Touches:` line (comma or space separated,
 #                         `<file>::<part>` allowed): what the caller found in the code for an `unknown` one
-# Held tickets: the open issues In progress or In review of each candidate's repo (gh-optivem.sh tickets list), without
-# this run's own, epics and parents. A held ticket's files: its `Touches:` line, plus the files of the commits on the
-# upstream default branch (fetched here) that name it, its full ref.
-# Prints one tab-separated line per candidate, in the order given:
+# Held tickets: the open issues In progress or In review of each candidate's repo (gh-optivem.sh tickets list), epics and
+# parents apart, that another live run holds: the latest run marker names a run other than --run that `run-ticket.sh
+# alive` calls live (or paused); no marker, a dead or a closed run holds nothing. A held ticket's files: its `Touches:`
+# line, plus the files of the commits on the upstream default branch (fetched here) that name it, its full ref.
+# Prints first one tab-separated line per held ticket (none when nothing is held), its files `-` when none are known:
+#   held     <ref>  <run>  <files, comma-separated>
+# then one per candidate, in the order given:
 #   clear    <ref>
 #   clash    <ref>  <held refs, comma-separated>  <shared files, comma-separated>   leave it out
 #   warn     <ref>  <held refs>  <shared files>                                    a clash, but named: work it
 #   unknown  <ref>  <refs whose files are not known, comma-separated>               never safe
+# A ticket's files are not known without a `Touches:` line or --files: its pushed commits show only the work so far, so
+# they can make a `clash`, never a `clear`.
 # The clash rule is the lane rule: the same `<file>::<part>`, or at least half of the candidate's code files (docs not
 # counted) are the held ticket's, a directory or glob covering the files below it.
 # Exit codes: 0 ok, 1 a read failed (no line is printed: never read as clear), 2 bad arguments, 5 the repo isn't
@@ -25,6 +30,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"  # a stub in scripts/tests/run-clash.test.sh
+run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests/run-clash.test.sh
 usage() { sed -n '6,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
@@ -65,8 +71,9 @@ run_of() {
   tr -d '\r' <<<"$out" | tail -n 1 | sed -E 's/^(In run |optivem-claim: run )//; s/[[:space:]]+$//'
 }
 
-# `<clone index><TAB><ref>` per ticket another run holds, in the repos of the candidates.
-held=""
+# `<clone index><TAB><ref><TAB><run>` per ticket another live run holds, in the repos of the candidates. Each run's
+# liveness is read once.
+held="" live=" " gone=" "
 for i in "${!clones[@]}"; do
   has=""
   for c in "${cands[@]}"; do [ "$(lower "${c%%#*}")" != "${repos[$i]}" ] || has=1; done
@@ -79,11 +86,17 @@ for i in "${!clones[@]}"; do
     refs+="$(tr -d '\r' <<<"$out")"$'\n'
   done
   for ref in $(awk 'NF && !seen[$0]++' <<<"$refs"); do
-    if [ -n "$run" ]; then
-      theirs="$(run_of "$ref")" || die "could not read the comments of $ref"
-      [ "$theirs" != "$run" ] || continue
+    theirs="$(run_of "$ref")" || die "could not read the comments of $ref"
+    [ -n "$theirs" ] && [ "$theirs" != "$run" ] && [[ "$gone" != *" $theirs "* ]] || continue
+    if [[ "$live" != *" $theirs "* ]]; then
+      state="$(bash "$run_ticket_sh" -C "${clones[$i]}" alive "$theirs")" || die "could not read whether the run $theirs, which holds $ref, is alive"
+      case "$state" in
+        live\ *|paused\ *) live+="$theirs " ;;
+        dead\ *|closed\ *) gone+="$theirs "; continue ;;
+        *) die "could not read whether the run $theirs, which holds $ref, is alive (got '$state')" ;;
+      esac
     fi
-    held+="$i"$'\t'"$ref"$'\n'
+    held+="$i"$'\t'"$ref"$'\t'"$theirs"$'\n'
   done
 done
 if [ -z "$held" ]; then
@@ -132,9 +145,9 @@ commit_files() {
   awk 'NF && !seen[$0]++' <<<"$out" | paste -sd ' ' -
 }
 
-# `<clone index><TAB><ref><TAB><files>` per held ticket.
-rows="" fetched=" "
-while IFS=$'\t' read -r i ref; do
+# `<clone index><TAB><ref><TAB><known: 1 or 0><TAB><files>` per held ticket, and its `held` line.
+rows="" result="" fetched=" "
+while IFS=$'\t' read -r i ref theirs; do
   [ -n "$ref" ] || continue
   if [[ "$fetched" != *" $i "* ]]; then
     git -C "${clones[$i]}" fetch --quiet origin || die "git fetch failed in ${clones[$i]}"
@@ -147,7 +160,10 @@ while IFS=$'\t' read -r i ref; do
     n = split(t, a, " "); for (i = 1; i <= n; i++) { out = out " " a[i]; f = a[i]; sub(/::.*$/, "", f); in_t[f] = 1 }
     n = split(c, b, " "); for (i = 1; i <= n; i++) if (!(b[i] in in_t)) out = out " " b[i]
     print substr(out, 2) }')"
-  rows+="$i"$'\t'"$ref"$'\t'"$files"$'\n'
+  known=0; [ -z "$t" ] || known=1
+  rows+="$i"$'\t'"$ref"$'\t'"$known"$'\t'"$files"$'\n'
+  list="${files// /,}"
+  result+="held"$'\t'"$ref"$'\t'"$theirs"$'\t'"${list:--}"$'\n'
 done <<<"$held"
 
 # The files of candidate list $1 that clash with held list $2, one per line; nothing when they don't clash.
@@ -200,16 +216,21 @@ shared() {
 }
 
 # Every line is built before the first is printed, so a failed read prints none.
-result=""
 for c in "${cands[@]}"; do
   others="" mine="" hits="" files="" unk=""
-  others="$(awk -F'\t' -v r="$(lower "${c%%#*}")#" -v self="$(lower "$c")" 'index(tolower($2), r) == 1 && tolower($2) != self { print $2 "\t" $3 }' <<<"$rows")"
+  others="$(awk -F'\t' -v r="$(lower "${c%%#*}")#" -v self="$(lower "$c")" 'index(tolower($2), r) == 1 && tolower($2) != self { print $2 "\t" $3 "\t" $4 }' <<<"$rows")"
   if [ -n "$others" ]; then
     mine="$(touches "$c")" || die "could not read the files of $c"
-    if [ -z "$mine" ]; then unk="$c"; fi
-    while IFS=$'\t' read -r ref theirs; do
-      if [ -z "$theirs" ]; then unk="${unk:+$unk,}$ref"; continue; fi
-      [ -n "$mine" ] || continue
+    if [ -z "$mine" ]; then
+      unk="$c"
+      for i in "${!clones[@]}"; do
+        [ "${repos[$i]}" != "$(lower "${c%%#*}")" ] || break
+      done
+      mine="$(commit_files "${clones[$i]}" "$c")" || die "could not read the commits of $c"
+    fi
+    while IFS=$'\t' read -r ref known theirs; do
+      [ "$known" = 1 ] || unk="${unk:+$unk,}$ref"
+      [ -n "$mine" ] && [ -n "$theirs" ] || continue
       s="$(shared "$mine" "$theirs")" || die "could not compare $c with $ref"
       [ -n "$s" ] || continue
       hits="${hits:+$hits,}$ref"; files+="$s"$'\n'

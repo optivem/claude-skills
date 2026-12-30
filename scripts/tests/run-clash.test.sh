@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Tests for scripts/run-clash.sh (optivem/claude-skills#1049) with `gh` and gh-optivem.sh (OPTIVEM_GHO_SH) stubbed: no
 # other run, no shared file, a shared file, the lane rule's cases (the twin of speedup.sh), a missing `Touches:` line,
-# pushed commits, this run's own tickets, In review, epics and parents, a ticket named by ref, and a failed read.
+# pushed commits, this run's own tickets, live, paused, dead, closed and unmarked holders, the `held` lines, In review,
+# epics and parents, a ticket named by ref, and a failed read. run-ticket.sh (OPTIVEM_RUN_TICKET_SH) is stubbed too.
 # Local git repos only, no network. Run: bash scripts/tests/run-clash.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-pass=0; fail=0; out="" rc=0
+pass=0; fail=0; out="" held="" rc=0
 export HOME="$tmp/home"; mkdir -p "$HOME" "$tmp/bin" "$tmp/stub"
 export STUB="$tmp/stub" OPTIVEM_GHO_SH="$tmp/bin/gho.sh" PATH="$tmp/bin:$PATH"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
@@ -29,6 +30,15 @@ echo "$*" >> "$STUB/gho.calls"
 [ ! -f "$STUB/down" ] || { echo "HTTP 502" >&2; exit 1; }
 cat "$STUB/$5" 2>/dev/null || true
 SH
+# run-ticket.sh alive: $STUB/state-<run number> (default live); $STUB/nostate: the read fails.
+export OPTIVEM_RUN_TICKET_SH="$tmp/bin/run-ticket.sh"
+cat > "$OPTIVEM_RUN_TICKET_SH" <<'SH'
+#!/usr/bin/env bash
+echo "$4" >> "$STUB/alive.calls"
+[ ! -f "$STUB/nostate" ] || { echo "HTTP 502" >&2; exit 1; }
+s=live; [ ! -f "$STUB/state-${4#*#}" ] || s="$(cat "$STUB/state-${4#*#}")"
+echo "$s $4"
+SH
 # $STUB/body-<N>, $STUB/comments-<N> (a JSON array); $STUB/nobody-<N>: the read fails.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -40,16 +50,25 @@ n="${path#repos/o/r/issues/}"
 case "$n" in
   */comments) data="$(cat "$STUB/comments-${n%/comments}" 2>/dev/null || echo '[]')" ;;
   *) [ ! -f "$STUB/nobody-$n" ] || { echo "HTTP 502" >&2; exit 1; }
-     data="$(jq -n --arg b "$(cat "$STUB/body-$n" 2>/dev/null)" '{body: $b}')" ;;
+     cat "$STUB/body-$n" 2>/dev/null; exit 0 ;;
 esac
 jq -r "$filter" <<<"$data"
 SH
 chmod +x "$tmp/bin/gh"
 
-t() { jq -c -n --arg r "o/r#$1" --argjson x "${2:-{\}}" '{ref: $r, labels: [], workable: true} + $x'; }
+t() { # <number> [extra JSON fields]: a list line, its ticket marked by another run, o/h#9
+  [ -f "$STUB/comments-$1" ] || echo '[{"author_association":"OWNER","body":"In run o/h#9"}]' > "$STUB/comments-$1"
+  printf '{"ref":"o/r#%s","labels":[],"workable":true%s}\n' "$1" "${2:+,$2}"
+}
 body() { printf '## Why\nx\n\nTouches: %s\n' "$2" > "$STUB/body-$1"; }
 reset() { rm -f "$STUB"/*; }
-clash() { rm -f "$STUB/gho.calls" "$STUB/gh.calls"; out="$(bash "$scripts/run-clash.sh" -C "$tmp/r" "$@" 2>"$tmp/err")"; rc=$?; }
+clash() { # out: the candidates' lines; held: the `held` lines before them
+  rm -f "$STUB/gho.calls" "$STUB/gh.calls" "$STUB/alive.calls"
+  local all l; all="$(bash "$scripts/run-clash.sh" -C "$tmp/r" "$@" 2>"$tmp/err")"; rc=$?; out="" held=""
+  while IFS= read -r l; do
+    if [[ "$l" == "held"$'\t'* ]]; then held+="${held:+$'\n'}$l"; else out+="${out:+$'\n'}$l"; fi
+  done <<<"$all"
+}
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s (exit %s, out: %s, err: %s)\n' "$1" "$rc" "$out" "$(cat "$tmp/err")"; fi; }
 is() { [ "$rc" -eq "$1" ] && [ "$out" = "$2" ]; echo $?; }
 T=$'\t'
@@ -58,11 +77,12 @@ T=$'\t'
 body 1 "scripts/a.sh"
 clash o/r#1 o/r#2
 ok "no other run: every candidate is clear" "$(is 0 "clear${T}o/r#1"$'\n'"clear${T}o/r#2")"
-ok "no other run: only the two lists are read" "$([ "$(wc -l < "$STUB/gho.calls")" -eq 2 ] && [ ! -f "$STUB/gh.calls" ]; echo $?)"
+ok "no other run: only the two lists are read" "$([ "$(wc -l < "$STUB/gho.calls")" -eq 2 ] && [ ! -f "$STUB/gh.calls" ] && [ -z "$held" ]; echo $?)"
 
 reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh, scripts/tests/b.test.sh"; body 1 "scripts/a.sh, scripts/tests/a.test.sh"
 clash o/r#1
 ok "no shared file: clear" "$(is 0 "clear${T}o/r#1")"
+ok "a held ticket and its files are listed, also when all is clear" "$([ "$held" = "held${T}o/r#10${T}o/h#9${T}scripts/b.sh,scripts/tests/b.test.sh" ]; echo $?)"
 
 body 2 "scripts/b.sh, scripts/c.sh"
 clash o/r#1 o/r#2
@@ -120,6 +140,21 @@ ok "a held ticket with no files: unknown, never clear" "$(is 0 "unknown${T}o/r#6
 clash --files "o/r#11=scripts/y.sh" o/r#6
 ok "its files given: clear" "$(is 0 "clear${T}o/r#6")"
 
+# Pushed commits show only the work so far: without a `Touches:` line a ticket stays unknown, a certain clash stands.
+push "Part (o/r#11)" scripts/h.sh
+clash o/r#6
+ok "a held ticket with commits but no Touches line: unknown" "$(is 0 "unknown${T}o/r#6${T}o/r#11")"
+ok "its committed files are listed as held" "$([[ "$held" == *"held${T}o/r#11${T}o/h#9${T}scripts/h.sh" ]]; echo $?)"
+body 7 "scripts/h.sh"
+clash o/r#7
+ok "its committed files still make a certain clash" "$(is 0 "clash${T}o/r#7${T}o/r#11${T}scripts/h.sh")"
+push "Part (o/r#5)" scripts/w.sh
+clash --files "o/r#11=scripts/y.sh" o/r#5
+ok "the same for a candidate: commits and no Touches line: unknown" "$(is 0 "unknown${T}o/r#5${T}o/r#5")"
+printf 'no line\n' > "$STUB/body-8"; push "Part (o/r#8)" scripts/h.sh
+clash o/r#8
+ok "a candidate's committed files make a certain clash" "$(is 0 "clash${T}o/r#8${T}o/r#11${T}scripts/h.sh")"
+
 # This run's own tickets.
 reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh"; body 2 "scripts/b.sh"
 echo '[{"author_association":"OWNER","body":"In run o/h#7"}]' > "$STUB/comments-10"
@@ -132,11 +167,30 @@ echo '[{"author_association":"OWNER","body":"In run o/h#7"},{"author_association
 clash --run o/h#7 o/r#2
 ok "the latest own-people marker decides" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")"
 
+# Only a ticket another live run holds counts.
+reset; { t 10; t 15; } > "$STUB/inProgress"; body 10 "scripts/b.sh"; body 15 "scripts/b.sh"; body 2 "scripts/b.sh"
+clash o/r#2
+ok "one liveness check per run, not per ticket" "$([ "$(is 0 "clash${T}o/r#2${T}o/r#10,o/r#15${T}scripts/b.sh")" -eq 0 ] && [ "$(cat "$STUB/alive.calls")" = "o/h#9" ]; echo $?)"
+for s in dead closed; do
+  echo "$s" > "$STUB/state-9"
+  clash o/r#2
+  ok "a $s run holds nothing" "$([ "$(is 0 "clear${T}o/r#2")" -eq 0 ] && [ -z "$held" ] && [ "$(cat "$STUB/alive.calls")" = "o/h#9" ]; echo $?)"
+done
+echo paused > "$STUB/state-9"
+clash o/r#2
+ok "a paused run still holds" "$(is 0 "clash${T}o/r#2${T}o/r#10,o/r#15${T}scripts/b.sh")"
+touch "$STUB/nostate"
+clash o/r#2
+ok "a liveness that can't be read: exit 1, no line" "$([ "$rc" -eq 1 ] && [ -z "$out$held" ]; echo $?)"
+rm "$STUB/nostate" "$STUB/state-9"; echo '[]' > "$STUB/comments-10"; echo '[]' > "$STUB/comments-15"
+clash o/r#2
+ok "a ticket with no run marker is not held" "$([ "$(is 0 "clear${T}o/r#2")" -eq 0 ] && [ -z "$held" ]; echo $?)"
+
 # In review counts; epics and parents don't; a ticket is never compared with itself.
 reset; t 12 > "$STUB/inReview"; body 12 "scripts/b.sh"; body 2 "scripts/b.sh"
 clash o/r#2 o/r#12
 ok "an In review ticket counts, and not against itself" "$(is 0 "clash${T}o/r#2${T}o/r#12${T}scripts/b.sh"$'\n'"clear${T}o/r#12")"
-reset; { t 13 '{"labels":["Epic"]}'; t 14 '{"parent":true}'; } > "$STUB/inProgress"; body 2 "scripts/b.sh"
+reset; { t 13 '"labels":["Epic"]'; t 14 '"parent":true'; } > "$STUB/inProgress"; body 2 "scripts/b.sh"
 clash o/r#2
 ok "epics and parents are left out" "$(is 0 "clear${T}o/r#2")"
 
