@@ -25,6 +25,12 @@ A **lane** is the tickets one worker runs in order (blockers first). With two or
 
 A worker runs in the foreground unless the session has other work on separate files meanwhile, so a turn never ends while a worker's edits are uncommitted: in cloud sessions the environment's Stop hook asks to commit whenever a turn ends with uncommitted changes, and those changes are a worker's unfinished ticket.
 
+**Worker model** (optivem/claude-skills#1043): every coding lane, also a design-heavy one, starts on Sonnet. Opus is used only as the retry: when a Sonnet worker fails two gate runs on a ticket, the one restart runs on Opus, and the progress table shows it. A repo can choose another model with a line in its `CLAUDE.md`, e.g.:
+
+```markdown
+`/optivem:implement` coding lanes run on `opus`; the restart after two failed gate runs runs on `opus`.
+```
+
 ## Layout
 
 Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `unblock`, `plugin-feedback`, `kickoff`, `characterize`; `git/`: `commit`, `sync`, `wrap-up`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/pipelines.md`, `implement/stuck.md`), read only at that step, so it costs no context otherwise.

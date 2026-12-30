@@ -136,9 +136,11 @@ has "a theme is an order, never a merge" "A theme is only an **order**, never a 
 has "a shared decision is asked once, recorded on each ticket" "**A decision shared by tickets**" "$refine/SKILL.md"
 has "a contradiction check after each theme" "a **contradiction check** after each theme's last answer" "$refine/SKILL.md"
 
-# optivem/claude-skills#553: the implementer runs Sonnet unless a design-heavy lane passes opus.
+# optivem/claude-skills#553, #1043: the implementer runs Sonnet; opus only as the restart.
 has "implementer pins model: sonnet" "model: sonnet" "$src/agents/implementer.md"
-has "worker model: design-heavy lanes pass opus" 'a design-heavy lane passes `model: "opus"` explicitly' "$impl/work.md"
+has "worker model: design-heavy lanes run Sonnet too (optivem/claude-skills#1043)" 'every coding lane, also a design-heavy one, runs Sonnet' "$impl/work.md"
+has "worker model: the restart passes opus and the progress table shows it" 'the restart passes `model: "opus"`' "$impl/stuck.md"
+has "worker model: a repo CLAUDE.md chooses another" 'a model the repo'"'"'s `CLAUDE.md` names wins' "$impl/work.md"
 
 # optivem/claude-skills#517: the orchestrating session narrates at most one line between tool calls.
 has "at most one line of narration between tool calls" "**At most one line of narration between tool calls**" "$impl/SKILL.md"
