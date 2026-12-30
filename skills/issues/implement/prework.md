@@ -31,6 +31,7 @@ Read this file at the pre-work step (SKILL.md → **Steps**), for every ticket i
 
 **Other runs' work in progress** (optivem/claude-skills#1049), after the checks above, in this session, never asked: `bash "$S/run-clash.sh" -C <clone dir>... [--run <run id>] [--named <refs the user named>] <in-scope refs in solve order>` (one main clone per repo of the refs; `--run` once the run has an id). It compares each ticket with the ones In progress or In review that another run holds, on any computer, by the lane rule; with none in progress every line is `clear` and nothing changes. Held means a run that is still alive holds it (a dead or closed run, or no run marker, holds nothing). By line:
 - `held <ref> <run> <files or ->` (first, one per held ticket, none when nothing is held): report them in one line under FYI, and apply the repo's stricter rule (below) to them, whatever the verdicts.
+- `stale <ref> <run> <date>`: not counted as held, its run can't be asked whether it is alive and its claim is old. Never silent: name it in one line under **Needs your attention** (*is that run still going?*).
 - `clear`: in scope.
 - `clash <ref> <held refs> <files>`: **left out**: it stays in Ready, unclaimed, never marked stuck, and is reported as `Left out <ref>: clashes with <held refs> in progress (<files>)`. Keep its ref: it is compared again later (schedule.md → **Newly refined tickets**, end-of-run.md → **Keep looping**).
 - `warn <ref> <held refs> <files>`: named by ref, so it is worked, with that one line under **Needs your attention**.

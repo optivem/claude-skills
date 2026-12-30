@@ -62,11 +62,11 @@ t() { # <number> [extra JSON fields]: a list line, its ticket marked by another 
 }
 body() { printf '## Why\nx\n\nTouches: %s\n' "$2" > "$STUB/body-$1"; }
 reset() { rm -f "$STUB"/*; }
-clash() { # out: the candidates' lines; held: the `held` lines before them
+clash() { # out: the candidates' lines; held: the `held` and `stale` lines before them
   rm -f "$STUB/gho.calls" "$STUB/gh.calls" "$STUB/alive.calls"
   local all l; all="$(bash "$scripts/run-clash.sh" -C "$tmp/r" "$@" 2>"$tmp/err")"; rc=$?; out="" held=""
   while IFS= read -r l; do
-    if [[ "$l" == "held"$'\t'* ]]; then held+="${held:+$'\n'}$l"; else out+="${out:+$'\n'}$l"; fi
+    if [[ "$l" == "held"$'\t'* || "$l" == "stale"$'\t'* ]]; then held+="${held:+$'\n'}$l"; else out+="${out:+$'\n'}$l"; fi
   done <<<"$all"
 }
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s (exit %s, out: %s, err: %s)\n' "$1" "$rc" "$out" "$(cat "$tmp/err")"; fi; }
@@ -197,7 +197,7 @@ clash --run 2026-x1 o/r#2
 ok "a non-ref run that is this run's own is never a clash" "$(is 0 "clear${T}o/r#2")"
 mark "$(ago 3)"
 clash o/r#2
-ok "a non-ref run with an older marker holds nothing" "$([ "$(is 0 "clear${T}o/r#2")" -eq 0 ] && [ -z "$held" ] && [ ! -f "$STUB/alive.calls" ]; echo $?)"
+ok "a non-ref run with an older marker holds nothing, and is named as stale" "$([ "$(is 0 "clear${T}o/r#2")" -eq 0 ] && [[ "$held" == "stale${T}o/r#10${T}2026-x1${T}20"* ]] && [ ! -f "$STUB/alive.calls" ]; echo $?)"
 for d in "" soon; do
   mark "$d"
   clash o/r#2

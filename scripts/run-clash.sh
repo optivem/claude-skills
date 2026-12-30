@@ -17,6 +17,8 @@
 # line, plus the files of the commits on the upstream default branch (fetched here) that name it, its full ref.
 # Prints first one tab-separated line per held ticket (none when nothing is held), its files `-` when none are known:
 #   held     <ref>  <run>  <files, comma-separated>
+#   stale    <ref>  <run>  <marker date>   not held: a run that is no issue ref, its marker older than runStaleHours. Its age
+#                                          can't show that the run is dead, so report it
 # then one per candidate, in the order given:
 #   clear    <ref>
 #   clash    <ref>  <held refs, comma-separated>  <shared files, comma-separated>   leave it out
@@ -84,7 +86,7 @@ young() {
 
 # `<clone index><TAB><ref><TAB><run>` per ticket another live run holds, in the repos of the candidates. Each run's
 # liveness is read once.
-held="" live=" " gone=" "
+held="" stale="" live=" " gone=" "
 for i in "${!clones[@]}"; do
   has=""
   for c in "${cands[@]}"; do [ "$(lower "${c%%#*}")" != "${repos[$i]}" ] || has=1; done
@@ -102,7 +104,7 @@ for i in "${!clones[@]}"; do
     [ -n "$theirs" ] && [ "$theirs" != "$run" ] && [[ "$gone" != *" $theirs "* ]] || continue
     if ! is_ref "$theirs"; then
       fresh="$(young "${mark%%$'\t'*}" "${clones[$i]}")" || die "could not read how old the run marker of $ref is"
-      [ "$fresh" = yes ] || continue
+      [ "$fresh" = yes ] || { stale+="stale"$'\t'"$ref"$'\t'"$theirs"$'\t'"${mark%%$'\t'*}"$'\n'; continue; }
     elif [[ "$live" != *" $theirs "* ]]; then
       state="$(bash "$run_ticket_sh" -C "${clones[$i]}" alive "$theirs")" || die "could not read whether the run $theirs, which holds $ref, is alive"
       case "$state" in
@@ -115,6 +117,7 @@ for i in "${!clones[@]}"; do
   done
 done
 if [ -z "$held" ]; then
+  printf '%s' "$stale"
   for c in "${cands[@]}"; do printf 'clear\t%s\n' "$c"; done
   exit 0
 fi
@@ -161,7 +164,7 @@ commit_files() {
 }
 
 # `<clone index><TAB><ref><TAB><known: 1 or 0><TAB><files>` per held ticket, and its `held` line.
-rows="" result="" fetched=" "
+rows="" result="$stale" fetched=" "
 while IFS=$'\t' read -r i ref theirs; do
   [ -n "$ref" ] || continue
   if [[ "$fetched" != *" $i "* ]]; then
