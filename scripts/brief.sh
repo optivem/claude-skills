@@ -42,10 +42,31 @@
 #   `--workers auto` (optivem/claude-skills#944): N is what the computer can carry (worker-cap.sh, at most 8; its
 #   `workers <N>: <why>` line is printed first) less the workers this run already has (`--used`, e.g. in other clones; at
 #   least 1, the line then saying that this clone's lane waits for a free worker), and a larger number of workers is only used when it makes the longest one at least 5 minutes shorter.
+# Usage: brief.sh workers -C <clone>   (optivem/claude-skills#1044)
+#   Splits one lane's tickets into consecutive workers, in order: one worker starts after the previous one returned, in the
+#   same clone. Stdin: the lane's tickets in order, `<ref><TAB><size>` (more columns are ignored; size small|medium|big, or
+#   minutes, up to 10 being small). A small ticket counts 1, any other the whole limit, the `implement.workerTickets`
+#   setting of the clone (default 2: one big or two small tickets per worker; null: no limit). Prints `worker <i>: <ref>...`.
 # Exit codes: 0 ok, 1 a setting couldn't be read or gh-optivem is missing or too old, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,4p;26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n 's/^# \(Usage: \)/\1/p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+workers_of_lane() { # brief.sh workers -C <clone>: stdin `<ref><TAB><size>`, one ticket of the lane per line, in order
+  [ $# -eq 2 ] && [ "$1" = -C ] && [ -n "$2" ] || usage
+  local limit
+  limit="$(bash "$here/config.sh" --get implement.workerTickets "$2")" || { echo "optivem: brief.sh: implement.workerTickets could not be read (see above)" >&2; exit 1; }
+  [[ -z "$limit" || "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: brief.sh: implement.workerTickets is '$limit': set a whole number from 1, or null for no limit" >&2; exit 1; }
+  awk -F'\t' -v L="${limit:-0}" '
+    { sub(/\r$/, "") }
+    NF == 0 || $1 == "" { next }
+    {
+      if ($2 !~ /^(small|medium|big|[0-9]+)$/) { printf "optivem: brief.sh: %s: size \"%s\" is not small, medium, big or minutes\n", $1, $2 > "/dev/stderr"; bad = 1; exit 2 }
+      w = ($2 == "small" || ($2 ~ /^[0-9]+$/ && $2 + 0 <= 10)) ? 1 : L
+      if (k == 0 || (L > 0 && load + w > L)) { k++; load = 0 }
+      load += w; refs[k] = refs[k] " " $1
+    }
+    END { if (!bad) for (i = 1; i <= k; i++) printf "worker %d:%s\n", i, refs[i] }'
+}
 groups() { # brief.sh groups --workers <N>|auto [--used <N>]: stdin `<ref><TAB><size><TAB><file> <file>...`, one ticket per line, solve order
   local workers="" used=0 auto=0 line
   while [ $# -gt 0 ]; do
@@ -138,6 +159,7 @@ groups() { # brief.sh groups --workers <N>|auto [--used <N>]: stdin `<ref><TAB><
 case "${1:-}" in
   commit-cmd) shift ;;
   groups) shift; groups "$@"; exit 0 ;;
+  workers) shift; workers_of_lane "$@"; exit 0 ;;
   *) usage ;;
 esac
 clone="" lanes="" owner=""

@@ -381,6 +381,11 @@
           "type": "integer",
           "minimum": 1,
           "description": "Most tickets one session's run finishes (closed or deferred) before it hands off to a fresh session at the next clean boundary"
+        },
+        "workerTickets": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "description": "Small tickets one worker does before the lane goes on with a new one; a ticket that is not small counts as the whole limit; null: no limit"
         }
       }
     },

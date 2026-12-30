@@ -115,6 +115,19 @@ g 'a#1\tbig\tf1\na#2\tbig\tf2 ::1\na#3\tbig\tf3\na#4\tbig\tf4 ::1\n' 4
 check "groups: a common :: entry ties a ticket to its blocker" '[ "$(grep -c "^group" <<<"$out")" -eq 3 ] && grep -q "a#2 a#4$" <<<"$out"'
 g 'a#1\tsmall\tf1,f2::p\na#2\tsmall\tf3\na#3\tsmall\tf2::p f4\n' 3
 check "groups: a comma-separated file list is split like a space-separated one" 'grep -q "^group [0-9] ~20 min: a#1 a#3$" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -eq 2 ]'
+# workers (optivem/claude-skills#1044): a lane's tickets split into consecutive workers, at most one big or two small each
+w() { out="$(printf "$1" | bash "$scripts/brief.sh" workers -C "$tmp/clone" 2>"$tmp/err")"; rc=$?; }
+five='a#1\tsmall\na#2\tsmall\na#3\tsmall\na#4\tsmall\na#5\tsmall\n'
+cfg '{}'; w "$five"
+check "workers: five small tickets: three workers, in order" '[ $rc -eq 0 ] && [ "$out" = "$(printf "worker 1: a#1 a#2\nworker 2: a#3 a#4\nworker 3: a#5")" ]'
+w 'a#1\tsmall\na#2\tbig\na#3\tmedium\na#4\t10\tf1\r\na#5\t5\na#6\t30\n'
+check "workers: a medium or big ticket has a worker of its own; minutes up to 10 are small" '[ "$out" = "$(printf "worker 1: a#1\nworker 2: a#2\nworker 3: a#3\nworker 4: a#4 a#5\nworker 5: a#6")" ]'
+cfg '{"implement":{"workerTickets":null}}'; w "$five"
+check "workers: workerTickets null: no limit" '[ $rc -eq 0 ] && [ "$out" = "worker 1: a#1 a#2 a#3 a#4 a#5" ]'
+cfg '{"implement":{"workerTickets":0}}'; w "$five"
+check "workers: a bad workerTickets: exit 1, says what to set" '[ $rc -eq 1 ] && [ -z "$out" ] && grep -q "implement.workerTickets is .0.: set a whole number" "$tmp/err"'
+cfg '{}'; w 'a#1\tsmall\na#2\t\n'
+check "workers: an unknown size: exit 2, names the ticket, prints no split" '[ $rc -eq 2 ] && [ -z "$out" ] && grep -q "a#2: size" "$tmp/err"'
 printf 'a#1\tsmall\tf1\n' | bash "$scripts/brief.sh" groups >/dev/null 2>&1
 check "groups without --workers: exit 2" '[ $? -eq 2 ]'
 # --workers auto (optivem/claude-skills#944): the cap of worker-cap.sh, on stubbed /proc files: 6 idle cores
