@@ -394,6 +394,11 @@
       "minimum": 1000,
       "description": "Interactive /optivem:refine and /optivem:implement runs print the 'context is large: /clear' line once the session's context passes this many tokens"
     },
+    "ruleFileTokens": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "description": "/optivem:setup advises shortening a CLAUDE.md whose size with its imports, at 4 characters a token, is above this; null: never advise"
+    },
     "tokenBudgets": {
       "type": "object",
       "additionalProperties": false,

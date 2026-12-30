@@ -4,7 +4,7 @@
 # from this session: report it once, ask nothing), `warn <check>: ...` (the run continues without it, and the user can
 # fix it now: ask) or `fail <check>: ...` (the run can't work).
 #
-# Usage: preflight.sh [--workspace | --scope] [clone-dir...] | preflight.sh --needs|--allow-rules [clone-dir...] | preflight.sh --drift [--scope] [clone-dir...]
+# Usage: preflight.sh [--workspace | --scope] [clone-dir...] | preflight.sh --needs|--allow-rules|--rule-files [clone-dir...] | preflight.sh --drift [--scope] [clone-dir...]
 #   clone-dir    the repos to check (default: the current directory's repo)
 #   --workspace  check every repo in `workspace.sh --code-workspace`, and list folders named there with no clone
 #   --scope      the same for the repos of `workspace.sh --scope` (the default scope: the repos file), in its order
@@ -15,6 +15,10 @@
 #   --allow-rules  only print the allow rules these repos' commits, syncs and closes need that no settings file has yet, one
 #                per line (the plugin's sync and close scripts, `gh optivem commit` and `gh optivem sync`, plus `Bash(<command>*)` for a custom commitCommand or
 #                syncCommand), for /optivem:setup to write into ~/.claude/settings.json; nothing printed: all there; exit 0
+#   --rule-files only print the size of the always-loaded rule files (optivem/claude-skills#1047), for /optivem:setup: one line for
+#                the user's CLAUDE.md and one per CLAUDE.md and .claude/CLAUDE.md of each repo, each with its @imports counted in
+#                (4 levels, tokens = characters / 4); above ruleFileTokens (null: never) also one advice line; changes nothing;
+#                exit 1: settings or a rule file can't be read
 #   --drift      read-only setup drift check after a plugin update (optivem/claude-skills#582): one `drift <kind> <repo>: <what>` line per
 #                step the repos still need (`allow-rules`, `label-rename` parked -> deferred, `pipeline-bug` stale, `sonar-caller` missing or stale), nothing printed when
 #                none is needed; writes nothing; exit 0
@@ -76,15 +80,16 @@ cfg() {
   printf -v "$1" '%s' "${CFG[$d|$2]:-}"
 }
 
-usage() { sed -n '7,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-ws=false scope=false needs_mode=false rules_mode=false drift_mode=false write_allow="" dirs=()
+ws=false scope=false needs_mode=false rules_mode=false files_mode=false drift_mode=false write_allow="" dirs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --workspace) ws=true; shift ;;
     --scope) ws=true; scope=true; shift ;;
     --needs) needs_mode=true; shift ;;
     --allow-rules) rules_mode=true; shift ;;
+    --rule-files) files_mode=true; shift ;;
     --drift) drift_mode=true; shift ;;
     --write-allow-rules) [ $# -ge 2 ] || usage; write_allow="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -95,7 +100,7 @@ done
 
 # --write-allow-rules (optivem/claude-skills#456): /optivem:setup's merge of the allow rules into a settings file.
 if [ -n "$write_allow" ]; then
-  { $ws || $needs_mode || $rules_mode || [ ${#dirs[@]} -gt 0 ]; } && usage
+  { $ws || $needs_mode || $rules_mode || $files_mode || [ ${#dirs[@]} -gt 0 ]; } && usage
   f="$write_allow"; [ -L "$f" ] && f="$(readlink -f "$f")"
   mkdir -p "$(dirname "$f")"; [ -s "$f" ] || echo '{}' > "$f"
   jq -e . "$f" >/dev/null 2>&1 || { echo "optivem: $f is not valid JSON; left as it is" >&2; exit 1; }
@@ -376,6 +381,73 @@ if $rules_mode; then
     lacks_rules "$top"
   done | awk '!seen[$0]++'
   exit 0
+fi
+
+# --rule-files (optivem/claude-skills#1047): the size of the CLAUDE.md files every session loads; advice only, no other check.
+rule_imports() { # <file>: the path of each @import outside code blocks and code spans
+  tr -d '\r' <"$1" | awk '
+    fence != "" { if ($0 ~ "^[[:space:]]*" fence) fence = ""; next }
+    /^[[:space:]]*(```|~~~)/ { fence = ($0 ~ /^[[:space:]]*```/) ? "```" : "~~~"; next }
+    /^[[:space:]]*$/ { blank = 1; next }
+    /^(    |\t)/ { if ((blank || code) && !list) { code = 1; next } }
+    /^[^[:space:]]/ { list = ($0 ~ /^([-*+]|[0-9]+[.)])[[:space:]]/) }
+    { blank = 0; code = 0; gsub(/``[^`]*``/, " "); gsub(/`[^`]*`/, " ")
+      for (i = 1; i <= NF; i++) if ($i ~ /^@./) { t = substr($i, 2); sub(/[.,;:!?)]+$/, "", t); if (t != "") print t } }'
+}
+file_chars() { # <file>: its characters, carriage returns not counted
+  local n; n="$(tr -d '\r' <"$1" | jq -Rs length | tr -d '\r')" && [ -n "$n" ] || return 1
+  echo "$n"
+}
+canon() { echo "$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"; }
+over_limit=false
+rule_file() { # <CLAUDE.md> <ruleFileTokens, empty: no limit>: one line for the file with its imports (breadth first, 4 levels)
+  local root="$1" limit="$2" queue=("$1") depths=(0) i=0 f d t p key n chars=0 names="" line
+  local -A seen=(["$(canon "$1")"]=1)
+  while [ "$i" -lt "${#queue[@]}" ]; do
+    f="${queue[$i]}" d="${depths[$i]}"; i=$((i + 1))
+    n="$(file_chars "$f")" || { fail "rule-file $f: can't be read; fix its permissions"; return; }
+    chars=$((chars + n))
+    while IFS= read -r t; do
+      case "$t" in
+        "~/"*) p="$HOME/${t#??}" ;;
+        /*|[A-Za-z]:*) p="$t" ;;
+        *) p="$(dirname "$f")/$t" ;;
+      esac
+      if [ ! -f "$p" ]; then
+        # A bare @name that is no file is a mention, not an import.
+        [[ "$t" == */* || "$t" == "~"* || "$t" =~ \.[A-Za-z0-9]+$ ]] && warn "rule-file $root: import @$t (in $f) not found, so it is not counted"
+        continue
+      fi
+      key="$(canon "$p")"; [ -z "${seen[$key]:-}" ] || continue
+      if [ "$d" -ge 4 ]; then warn "rule-file $root: import @$t (in $f) is more than 4 levels deep, so it is not counted"; continue; fi
+      seen[$key]=1; queue+=("$p"); depths+=($((d + 1))); names="${names:+$names, }$t"
+    done < <(rule_imports "$f")
+  done
+  local tokens=$(((chars + 3) / 4))
+  line="$root: $chars characters, about $tokens tokens${names:+ (with its imports: $names)}"
+  if [ -n "$limit" ] && [ "$tokens" -gt "$limit" ]; then info "rule-file $line; over ruleFileTokens ($limit)"; over_limit=true
+  else ok "rule-file $line"; fi
+}
+if $files_mode; then
+  { $ws || $needs_mode || $rules_mode || $drift_mode; } && usage
+  [ ${#dirs[@]} -gt 0 ] || dirs=(.)
+  # The user's file once, with the user's own limit ("/" is in no repo); each repo's with that repo's.
+  limit="$(bash "$here/config.sh" --get ruleFileTokens /)" || { fail "rule-files: settings can't be read; run config.sh --validate on ~/.claude/optivem.json"; exit 1; }
+  user="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md"
+  if [ -f "$user" ]; then rule_file "$user" "$limit"; else info "rule-file $user: no CLAUDE.md"; fi
+  tops=" "
+  for d in "${dirs[@]}"; do
+    top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || { echo "$d is not a git clone" >&2; exit 2; }
+    case "$tops" in *" $top "*) continue ;; esac; tops="$tops$top "
+    limit="$(bash "$here/config.sh" --get ruleFileTokens "$top")" || { fail "rule-files $top: settings can't be read; run config.sh --validate on its .claude/optivem.json"; continue; }
+    found=false
+    for f in "$top/CLAUDE.md" "$top/.claude/CLAUDE.md"; do
+      [ ! -f "$f" ] || { found=true; rule_file "$f" "$limit"; }
+    done
+    $found || info "rule-file $top/CLAUDE.md: no CLAUDE.md (nor .claude/CLAUDE.md)"
+  done
+  ! $over_limit || info "rule-files: advice: keep a short list of rules, and move details into files read only when needed"
+  exit "$failed"
 fi
 
 if $ws; then
