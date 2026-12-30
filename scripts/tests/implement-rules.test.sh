@@ -265,6 +265,8 @@ has "pre-work brief names the auto-close split rule" "names the split rule (chec
 has "inline check 3 files the split sub-issue and closes" "files the \`human\` (or, unattended, \`spike\`) sub-issue and closes the ticket" "$impl/prework.md"
 has "skip and stuck verdicts are spot-checked" "**Spot-check the subagent's \`skip\` and \`stuck\` verdicts**" "$impl/prework.md"
 has "an overturned verdict gets an FYI line" "Pre-work verdict overturned: <ref>: <why>" "$impl/prework.md"
+has "pre-work compares tickets with other runs' work in progress" 'bash "$S/run-clash.sh" -C <clone dir>' "$impl/prework.md"
+has "a clashing ticket is left out, never stuck" "it stays in Ready, unclaimed, never marked stuck" "$impl/prework.md"
 
 # optivem/claude-skills#719: an orphaned run is finished (end-of-run only), and /clear while leading a run is warned about.
 has "implement takes --finish" "**\`--finish <run ref> [--lineage]\`**" "$impl/SKILL.md"
@@ -324,6 +326,7 @@ has "SKILL.md: the table is in the message, only then the workers" "put its outp
 # optivem/claude-skills#945: a running run adds newly refined tickets by itself whenever a worker returns.
 has "SKILL.md points to the look at each worker return" "**Newly refined tickets**: its \`start\` now, its \`look\` at each return" "$impl/SKILL.md"
 has "schedule: the look runs whenever a worker returns" "**Look** each time a worker returns" "$impl/schedule.md"
+has "schedule: left-out tickets are compared again at each look" "**Left-out tickets** (optivem/claude-skills#1049)" "$impl/schedule.md"
 has "schedule: a run with refs keeps to its tickets" 'start --seen <file> --fixed' "$impl/schedule.md"
 has "schedule: a push never waits for a ticket that joins" "**Work already committed or being pushed never waits for them**" "$impl/schedule.md"
 has "schedule: the judgment checks the script leaves are named" "\`duplicate_of\`, and its \`Touches:\`" "$impl/schedule.md"

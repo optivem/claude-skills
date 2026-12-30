@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Tests for scripts/run-clash.sh (optivem/claude-skills#1049) with `gh` and gh-optivem.sh (OPTIVEM_GHO_SH) stubbed: no
+# other run, no shared file, a shared file, the lane rule's cases (the twin of speedup.sh), a missing `Touches:` line,
+# pushed commits, this run's own tickets, In review, epics and parents, a ticket named by ref, and a failed read.
+# Local git repos only, no network. Run: bash scripts/tests/run-clash.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+pass=0; fail=0; out="" rc=0
+export HOME="$tmp/home"; mkdir -p "$HOME" "$tmp/bin" "$tmp/stub"
+export STUB="$tmp/stub" OPTIVEM_GHO_SH="$tmp/bin/gho.sh" PATH="$tmp/bin:$PATH"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+
+# The clone $tmp/r has a local origin, so `gh repo view` names its repo, o/r.
+git init -q --bare -b main "$tmp/origin.git"
+git clone -q "$tmp/origin.git" "$tmp/other" 2>/dev/null
+push() { # <message> <file>...: a commit of another computer, pushed
+  local m="$1" f; shift
+  for f in "$@"; do mkdir -p "$tmp/other/$(dirname "$f")"; echo "$m" >> "$tmp/other/$f"; git -C "$tmp/other" add "$f"; done
+  git -C "$tmp/other" commit -q -m "$m" && git -C "$tmp/other" push -q origin HEAD:main 2>/dev/null
+}
+push "init" seed
+git clone -q "$tmp/origin.git" "$tmp/r" 2>/dev/null
+
+# $STUB/inProgress and $STUB/inReview: the lists; $STUB/down: the listing fails.
+cat > "$tmp/bin/gho.sh" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB/gho.calls"
+[ ! -f "$STUB/down" ] || { echo "HTTP 502" >&2; exit 1; }
+cat "$STUB/$5" 2>/dev/null || true
+SH
+# $STUB/body-<N>, $STUB/comments-<N> (a JSON array); $STUB/nobody-<N>: the read fails.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+if [ "$1 $2" = "repo view" ]; then echo o/r; exit 0; fi
+filter="" path=""
+while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; api|--paginate) shift ;; *) path="$1"; shift ;; esac; done
+echo "$path" >> "$STUB/gh.calls"
+n="${path#repos/o/r/issues/}"
+case "$n" in
+  */comments) data="$(cat "$STUB/comments-${n%/comments}" 2>/dev/null || echo '[]')" ;;
+  *) [ ! -f "$STUB/nobody-$n" ] || { echo "HTTP 502" >&2; exit 1; }
+     data="$(jq -n --arg b "$(cat "$STUB/body-$n" 2>/dev/null)" '{body: $b}')" ;;
+esac
+jq -r "$filter" <<<"$data"
+SH
+chmod +x "$tmp/bin/gh"
+
+t() { jq -c -n --arg r "o/r#$1" --argjson x "${2:-{\}}" '{ref: $r, labels: [], workable: true} + $x'; }
+body() { printf '## Why\nx\n\nTouches: %s\n' "$2" > "$STUB/body-$1"; }
+reset() { rm -f "$STUB"/*; }
+clash() { rm -f "$STUB/gho.calls" "$STUB/gh.calls"; out="$(bash "$scripts/run-clash.sh" -C "$tmp/r" "$@" 2>"$tmp/err")"; rc=$?; }
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s (exit %s, out: %s, err: %s)\n' "$1" "$rc" "$out" "$(cat "$tmp/err")"; fi; }
+is() { [ "$rc" -eq "$1" ] && [ "$out" = "$2" ]; echo $?; }
+T=$'\t'
+
+# No other run: two list calls, nothing else read.
+body 1 "scripts/a.sh"
+clash o/r#1 o/r#2
+ok "no other run: every candidate is clear" "$(is 0 "clear${T}o/r#1"$'\n'"clear${T}o/r#2")"
+ok "no other run: only the two lists are read" "$([ "$(wc -l < "$STUB/gho.calls")" -eq 2 ] && [ ! -f "$STUB/gh.calls" ]; echo $?)"
+
+reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh, scripts/tests/b.test.sh"; body 1 "scripts/a.sh, scripts/tests/a.test.sh"
+clash o/r#1
+ok "no shared file: clear" "$(is 0 "clear${T}o/r#1")"
+
+body 2 "scripts/b.sh, scripts/c.sh"
+clash o/r#1 o/r#2
+ok "a shared file, half of the code files: clash, with the ticket and the file" "$(is 0 "clear${T}o/r#1"$'\n'"clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")"
+body 2 "scripts/b.sh, scripts/c.sh, scripts/d.sh"
+clash o/r#2
+ok "under half of the code files: clear" "$(is 0 "clear${T}o/r#2")"
+body 2 "scripts/b.sh, README.md, docs/x.md, LAYOUT.md"
+clash o/r#2
+ok "docs are not counted" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")"
+
+# The parts.
+body 10 "scripts/b.sh::parse"; body 2 "scripts/b.sh::print"
+clash o/r#2
+ok "two named parts of one file: clear" "$(is 0 "clear${T}o/r#2")"
+body 2 "scripts/b.sh::parse, scripts/c.sh, scripts/d.sh, scripts/e.sh; build unit: plugin"
+clash o/r#2
+ok "the same part: clash, whatever the share" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh::parse")"
+body 2 "scripts/b.sh"
+clash o/r#2
+ok "a part named on one side only counts" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")"
+
+# A directory or glob covers the files below it.
+body 10 "scripts/"; body 2 "scripts/tests/a.test.sh"
+clash o/r#2
+ok "a directory covers the files below it" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/tests/a.test.sh")"
+body 10 'scripts/*.sh'
+clash o/r#2
+ok "a glob stays in its directory" "$(is 0 "clear${T}o/r#2")"
+
+# The pushed commits that name the held ticket, by its exact ref.
+push "Fix (o/r#10)" scripts/e.sh
+push "Other (o/r#100)" scripts/f.sh
+push "Bump to v2 (o/r#10)" scripts/g.sh
+body 10 "scripts/b.sh::parse"
+git -C "$tmp/r" status --porcelain > "$tmp/before"; head="$(git -C "$tmp/r" rev-parse HEAD)"
+body 2 "scripts/e.sh"; body 3 "scripts/f.sh"; body 4 "scripts/g.sh"
+clash o/r#2 o/r#3 o/r#4
+ok "a fetched commit naming it adds its files; #100 and a bump do not" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/e.sh"$'\n'"clear${T}o/r#3"$'\n'"clear${T}o/r#4")"
+ok "the fetch leaves HEAD and the working tree alone" "$([ "$(git -C "$tmp/r" rev-parse HEAD)" = "$head" ] && git -C "$tmp/r" status --porcelain | cmp -s - "$tmp/before"; echo $?)"
+push "More (o/r#10)" scripts/b.sh
+body 2 "scripts/b.sh::print"
+clash o/r#2
+ok "a committed file that Touches names with a part keeps the part" "$(is 0 "clear${T}o/r#2")"
+
+# A missing Touches line.
+printf 'no line\n' > "$STUB/body-5"
+clash o/r#5
+ok "a candidate with no Touches line: unknown" "$(is 0 "unknown${T}o/r#5${T}o/r#5")"
+clash --files "o/r#5=scripts/e.sh" o/r#5
+ok "the files found in the code decide" "$(is 0 "clash${T}o/r#5${T}o/r#10${T}scripts/e.sh")"
+t 11 >> "$STUB/inProgress"; printf 'no line\n' > "$STUB/body-11"; body 6 "scripts/z.sh"
+clash o/r#6
+ok "a held ticket with no files: unknown, never clear" "$(is 0 "unknown${T}o/r#6${T}o/r#11")"
+clash --files "o/r#11=scripts/y.sh" o/r#6
+ok "its files given: clear" "$(is 0 "clear${T}o/r#6")"
+
+# This run's own tickets.
+reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh"; body 2 "scripts/b.sh"
+echo '[{"author_association":"OWNER","body":"In run o/h#7"}]' > "$STUB/comments-10"
+clash --run o/h#7 o/r#2
+ok "this run's own ticket is never a clash" "$(is 0 "clear${T}o/r#2")"
+echo '[{"author_association":"OWNER","body":"optivem-claim: run o/h#7\n(x)"}]' > "$STUB/comments-10"
+clash --run o/h#7 o/r#2
+ok "its claim comment counts too" "$(is 0 "clear${T}o/r#2")"
+echo '[{"author_association":"OWNER","body":"In run o/h#7"},{"author_association":"OWNER","body":"In run o/h#8"},{"author_association":"NONE","body":"In run o/h#7"}]' > "$STUB/comments-10"
+clash --run o/h#7 o/r#2
+ok "the latest own-people marker decides" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")"
+
+# In review counts; epics and parents don't; a ticket is never compared with itself.
+reset; t 12 > "$STUB/inReview"; body 12 "scripts/b.sh"; body 2 "scripts/b.sh"
+clash o/r#2 o/r#12
+ok "an In review ticket counts, and not against itself" "$(is 0 "clash${T}o/r#2${T}o/r#12${T}scripts/b.sh"$'\n'"clear${T}o/r#12")"
+reset; { t 13 '{"labels":["Epic"]}'; t 14 '{"parent":true}'; } > "$STUB/inProgress"; body 2 "scripts/b.sh"
+clash o/r#2
+ok "epics and parents are left out" "$(is 0 "clear${T}o/r#2")"
+
+# A ticket named by ref.
+reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh"; body 2 "scripts/b.sh"; body 3 "scripts/b.sh"
+clash --named o/r#2 o/r#2 o/r#3
+ok "a named ticket is warned, the other left out" "$(is 0 "warn${T}o/r#2${T}o/r#10${T}scripts/b.sh"$'\n'"clash${T}o/r#3${T}o/r#10${T}scripts/b.sh")"
+
+# A failed read is an error, never clear.
+touch "$STUB/nobody-10"
+clash o/r#2
+ok "a held ticket that can't be read: exit 1, no line" "$([ "$rc" -eq 1 ] && [ -z "$out" ]; echo $?)"
+rm "$STUB/nobody-10"; touch "$STUB/down"
+clash o/r#2
+ok "a list that can't be read: exit 1, no line" "$([ "$rc" -eq 1 ] && [ -z "$out" ]; echo $?)"
+rm "$STUB/down"; git -C "$tmp/r" remote set-url origin "$tmp/gone.git"
+clash o/r#2
+ok "a failed fetch: exit 1, no line" "$([ "$rc" -eq 1 ] && [ -z "$out" ]; echo $?)"
+
+clash o/x#1
+ok "a candidate with no clone: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+
+echo "run-clash.test.sh: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

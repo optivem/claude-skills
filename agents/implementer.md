@@ -28,7 +28,7 @@ Your prompt is the brief. It contains:
 - **Large change** (`Large change: more than <lines> lines or <files> files`): before committing an issue, count its staged change (`git -C <repo> diff --cached --numstat`: added plus deleted lines, and files). Above either count, or when it touches a hard-to-undo area its `## Decisions` settled (a public interface or behaviour, deleting or migrating data, spending money, security), commit it with `--no-push` added to the commit command and report `Large: yes`: the orchestrator has it reviewed before it is pushed.
 - **Results** (`Results: <dir>`): the directory for your full result files (see **Result**). Without it, use your scratchpad.
 - **Review gate** (`Review gate: yes`): the orchestrator reviews each issue's commit before it is pushed. The commit command then carries `--no-push` (also when other lanes run in the same clone): see step 5.
-- **Re-check** (a `Re-check: <command>` line, optivem/claude-skills#832): the command that confirms this run still holds a later ticket's reservation; run it before each later ticket of a lane (step 1).
+- **Re-check** (a `Re-check: <command>` line, optivem/claude-skills#832): the command that confirms this run still holds a later ticket's reservation; run it before each later ticket of a lane (step 1). A second one running `run-clash.sh` (optivem/claude-skills#1049): a `clash` or `unknown` line skips that ticket the same way.
 
 If something essential is missing or contradicts the code (a settled decision no longer fits, the Done-when cannot be checked), do not guess. Stop and report it as a blocker.
 

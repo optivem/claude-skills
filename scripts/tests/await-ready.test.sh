@@ -96,6 +96,17 @@ ok "within budget: goes on" "$([ "$rc" -eq 0 ]; echo $?)"
 STUB_WORK_AT=1 run --closed 0 --left 1 --tokens 5000k --tickets 1
 ok "no progress is checked before budget" "$([[ "$out" == "stop no-progress:"* ]]; echo $?)"
 
+# Left-out tickets (optivem/claude-skills#1049): compared again at every read; a clear one is work.
+export OPTIVEM_CLASH_SH="$tmp/clash.sh"
+printf '#!/usr/bin/env bash\necho "$*" > "$STUB_DIR/clash.args"\n[ -z "${STUB_CLASH_RC:-}" ] || exit "$STUB_CLASH_RC"\nprintf "%%b" "${STUB_CLASH:-}"\n' > "$OPTIVEM_CLASH_SH"
+STUB_WORK_AT=0 STUB_CLASH='clear\to/r#5\nclash\to/r#6\to/r#9\ta.sh\n' run --left-out "o/r#5,o/r#6" --run o/h#7
+ok "a left-out ticket that no longer clashes is work" "$([ "$rc" -eq 0 ] && [ "$out" = "work: no longer clashing with another run: o/r#5" ]; echo $?)"
+ok "run-clash gets the clone, the run and the refs" "$([ "$(cat "$tmp/clash.args")" = "-C $tmp --run o/h#7 o/r#5 o/r#6" ]; echo $?)"
+STUB_WORK_AT=0 STUB_CLASH='clash\to/r#6\to/r#9\ta.sh\n' run --left-out o/r#6 --idle-seconds 0
+ok "still clashing: waits, then stops idle" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop idle:"* ]]; echo $?)"
+STUB_WORK_AT=0 STUB_CLASH_RC=1 run --left-out o/r#6
+ok "a failed comparison: exit 3, never work or idle" "$([ "$rc" -eq 3 ] && [ -z "$out" ]; echo $?)"
+
 # Errors.
 STUB_GATE_RC=3 run
 ok "gate error: exit 3, never no work" "$([ "$rc" -eq 3 ] && [ -z "$out" ]; echo $?)"

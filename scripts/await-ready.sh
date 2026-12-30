@@ -3,7 +3,7 @@
 # has a workable ticket again (moved there by /optivem:refine in another session). Read-only: gate.sh, gh-optivem.sh, prework.sh and gh only.
 #
 # Usage: await-ready.sh [-C <clone>] [--closed N --left M] [--tokens T --tickets K] [--idle-seconds S] [--interval S]
-#                       [--skipped <refs>]
+#                       [--skipped <refs>] [--left-out <refs> [--run <id>] [--clone <dir>]...]
 #   -C <clone>            the clone whose ready queue is read (default: the current directory)
 #   --closed N --left M   the round just finished closed N tickets and left M of its tickets unfinished (failed,
 #                         blocked): N 0 with M above 0 is no progress, so the loop stops rather than retry them
@@ -12,6 +12,9 @@
 #   --skipped <refs>      the refs the round's pre-work skipped (blocked, waiting on a release, outside input, ...), space or
 #                         comma separated: they never count as work, so a queue holding only them waits (stop idle)
 #                         instead of starting another round (optivem/claude-skills#601); ending the loop is this script's call
+#   --left-out <refs>     the refs the run left out because another run's work in progress clashes with them
+#                         (optivem/claude-skills#1049): run-clash.sh compares them again at every read, and a `clear` one is
+#                         work. --run <id>: this run's id; --clone <dir>: a clone of another repo they are in
 #   --idle-seconds S      stop after S seconds with no workable ready ticket (default 1800: 30 minutes)
 #   --interval S          seconds between two reads of the ready queue (default 60, at least 1)
 # The checks run in that order: no progress, budget, then the ready queue (read at once, then every interval).
@@ -24,13 +27,15 @@
 # read (gate.sh failed: never read as "no work").
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '5,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 gate_sh="${OPTIVEM_GATE_SH:-$here/gate.sh}"   # stubs in scripts/tests/await-ready.test.sh
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}" priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 prework_sh="${OPTIVEM_PREWORK_SH:-$here/prework.sh}"
+clash_sh="${OPTIVEM_CLASH_SH:-$here/run-clash.sh}"
 sleep_cmd="${OPTIVEM_SLEEP:-sleep}"
 
 dir=. skipped="" closed="" left="" tokens="" tickets="" idle=1800 interval=60
+left_out="" clash_args=()
 num() { [[ "${1:-}" =~ ^[0-9]+$ ]] || usage; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -40,6 +45,9 @@ while [ $# -gt 0 ]; do
     --tokens) [[ "${2:-}" =~ ^[0-9]+[kK]?$ ]] || usage; tokens="$2"; shift 2 ;;
     --tickets) num "${2:-}"; tickets="$2"; shift 2 ;;
     --skipped) skipped="${skipped} ${2:-}"; shift 2 ;;
+    --left-out) left_out="${left_out} ${2:-}"; shift 2 ;;
+    --run) [ -n "${2:-}" ] || usage; clash_args+=(--run "$2"); shift 2 ;;
+    --clone) [ -n "${2:-}" ] || usage; clash_args+=(-C "$2"); shift 2 ;;
     --idle-seconds) num "${2:-}"; idle="$2"; shift 2 ;;
     --interval) num "${2:-}"; interval="$2"; shift 2 ;;
     *) usage ;;
@@ -87,6 +95,7 @@ takeable() {
 }
 
 [ "$interval" -ge 1 ] || usage
+left_out="${left_out//,/ }"
 waited=0   # the seconds slept so far (each read of the queue takes a moment more)
 while :; do
   gargs=(implement -C "$dir")
@@ -99,6 +108,12 @@ while :; do
     1) ;;
     *) echo "optivem: could not read the ready queue (gate.sh exit $rc)" >&2; exit 3 ;;
   esac
+  if [ -n "${left_out// /}" ]; then
+    # shellcheck disable=SC2086
+    clashes="$(bash "$clash_sh" -C "$dir" ${clash_args[@]+"${clash_args[@]}"} $left_out)" || { echo "optivem: could not compare the left-out tickets (run-clash.sh failed)" >&2; exit 3; }
+    free="$(tr -d '\r' <<<"$clashes" | awk -F'\t' '$1 == "clear" { print $2 }' | paste -sd ' ' -)"
+    [ -z "$free" ] || { echo "work: no longer clashing with another run: $free"; exit 0; }
+  fi
   if [ $((waited + interval)) -gt "$idle" ]; then
     echo "stop idle: no new ready ticket for $((idle / 60)) min ($idle s): ${msg#no work: }"; exit 1
   fi
