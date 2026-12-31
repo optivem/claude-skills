@@ -3,10 +3,12 @@
 # Usage: fingerprints.sh unchanged --skill triage|refine -C <dir> --list <file>
 #          print `{"number":N,"questions":[...]}` (JSON Lines) for each issue of the list whose fingerprint equals
 #          the one the skill stored at its last pass
-#        fingerprints.sh record --skill triage|refine -C <dir> --list <file> [--numbers 1,2,3] [--read <numbers>] [--questions <file>] [--now <iso>]
+#        fingerprints.sh record --skill triage|refine -C <dir> --list <file> [--numbers 1,2,3] [--keep <numbers>] [--read <numbers>] [--questions <file>] [--now <iso>]
 #          store the fingerprints of the list's issues (only --numbers when given: refine stores the candidates left in
 #          the backlog; an empty value stores none, optivem/claude-skills#943) and the skill's record time; --questions: a JSON object {"<number>": [{"s":"later|deferred|open","t":"<question>"}]}
 #          kept next to the fingerprint (refine's pending questions)
+#          --keep (with --numbers, optivem/claude-skills#1008): these issues, when still in the list, keep what is stored
+#          for them, neither refreshed nor dropped (refine's topics this run did not check again); --numbers wins
 #          --read (required with --skill triage, optivem/claude-skills#950): the tickets the pass read ("" for none);
 #          a ticket is stored only when it is one of them or equals its stored fingerprint, so a changed ticket the pass
 #          did not read gets none and is not counted as unchanged next time
@@ -20,18 +22,19 @@
 # Exit codes: 0 ok, 1 failure (the variable could not be written), 2 bad arguments, 5 repo not attached to this session.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 case "$cmd" in unchanged|record) ;; *) usage ;; esac
-dir=.; skill=""; list=""; numbers=""; only=false; read_nums=""; have_read=false; qfile=""; now=""
+dir=.; skill=""; list=""; numbers=""; only=false; keep_nums=""; read_nums=""; have_read=false; qfile=""; now=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
     --skill) [ $# -ge 2 ] || usage; skill="$2"; shift 2 ;;
     --list) [ $# -ge 2 ] || usage; list="$2"; shift 2 ;;
     --numbers) [ $# -ge 2 ] || usage; numbers="$2"; only=true; shift 2 ;;
+    --keep) [ $# -ge 2 ] || usage; keep_nums="$2"; shift 2 ;;
     --read) [ $# -ge 2 ] || usage; read_nums="$2"; have_read=true; shift 2 ;;
     --questions) [ $# -ge 2 ] || usage; qfile="$2"; shift 2 ;;
     --now) [ $# -ge 2 ] || usage; now="$2"; shift 2 ;;
@@ -41,6 +44,7 @@ done
 case "$skill" in triage|refine) ;; *) usage ;; esac
 [ -n "$list" ] && [ -f "$list" ] || usage
 [[ "$read_nums" =~ ^[0-9,#[:space:]]*$ ]] || usage
+[[ "$keep_nums" =~ ^[0-9,#[:space:]]*$ ]] || usage
 [ "$cmd $skill $have_read" != "record triage false" ] || usage
 [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 repo="$(repo_of "$dir")"
@@ -82,16 +86,19 @@ unchanged)
 record)
   q="{}"; [ -z "$qfile" ] || q="$(tr -d '\r' <"$qfile")"
   printf '%s\n' "$q" >"$qf"
-  new="$(jq -c -R -s --arg s "$skill" --arg at "$now" --arg nums "$numbers" --argjson only "$only" --arg read "$read_nums" --argjson haveread "$have_read" --slurpfile qq "$qf" --slurpfile st "$sfile" '
+  new="$(jq -c -R -s --arg s "$skill" --arg at "$now" --arg nums "$numbers" --argjson only "$only" --arg read "$read_nums" --arg kept "$keep_nums" --argjson haveread "$have_read" --slurpfile qq "$qf" --slurpfile st "$sfile" '
     $qq[0] as $q | $st[0] as $store
     | ($nums | split(",") | map(select(length > 0))) as $keep
     | ([$read | splits("[^0-9]+")] | map(select(length > 0))) as $seen
     | ($store[$s].f // {}) as $old
+    | ([$kept | splits("[^0-9]+")] | map(select(length > 0))) as $held
+    | (split("\n") | map(select(length > 0) | split("\t")[0])) as $open
+    | ($old | with_entries(select(.key as $n | ($held | index($n) != null) and ($open | index($n) != null)))) as $stay
     | (split("\n") | map(select(length > 0) | split("\t"))
        | map(select(($only | not) or (.[0] as $n | $keep | index($n) != null)))
        | map(select(($haveread | not) or (.[0] as $n | $seen | index($n) != null) or $old[.[0]].h == .[1]))
        | map({key: .[0], value: ({h: .[1]} + (if ($q[.[0]] // []) | length > 0 then {q: $q[.[0]]} else {} end))}) | from_entries) as $f
-    | $store | .[$s] = {at: $at, f: $f}' <<<"$hashes")"
+    | $store | .[$s] = {at: $at, f: ($stay + $f)}' <<<"$hashes")"
   if [ "${#new}" -gt 48000 ]; then
     echo "optivem: $name would be over the 48 KB variable limit: not stored; the next pass re-reads every ticket" >&2
     echo "recorded=none"; exit 0

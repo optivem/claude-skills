@@ -17,6 +17,9 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 [ -z "${GH_FAIL:-}" ] || { echo "gh: HTTP 500" >&2; exit 1; }
+# the fingerprint store: a write keeps its value, a read gives it back (none yet: HTTP 404)
+for a in "$@"; do case "$a" in value=*) printf '%s' "${a#value=}" > "$STUB_DIR/var"; exit 0 ;; esac; done
+case "$*" in *actions/variables/*) [ -f "$STUB_DIR/var" ] || { echo "gh: HTTP 404" >&2; exit 1; }; cat "$STUB_DIR/var"; exit 0 ;; esac
 filter="" path=""
 while [ $# -gt 0 ]; do
   case "$1" in --jq) filter="$2"; shift 2 ;; api|--paginate) shift ;; *) path="$1"; shift ;; esac
@@ -116,6 +119,24 @@ check "only listed repo and comments of deferred tickets are read" '! grep -q "i
 git init -q "$tmp/clone" && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
 out2="$(bash "$scripts/topics.sh" -C "$tmp/clone" 2>/dev/null)"
 check "repo from the origin remote" '[ "$out2" = "$out" ]'
+
+# 8th column (optivem/claude-skills#1008): changed since refine stored the ticket, by fingerprints.sh's own rule
+cat > "$tmp/priority.sh" <<'SH'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do [ "$1" != --out ] || { cp "$STUB_DIR/list.jsonl" "$2"; exit 0; }; shift; done
+exit 1
+SH
+export OPTIVEM_PRIORITY_SH="$tmp/priority.sh"
+state() { bash "$scripts/topics.sh" -C "$tmp/clone" 2>"$tmp/err" | grep "^o/r#$1	" | cut -f8; }
+jq -c '.[] | {number, title, body, comments: 0}' "$STUB_DIR/issues.json" | tr -d '\r' > "$STUB_DIR/list.jsonl"
+check "nothing stored yet: a topic with questions is changed" '[ "$(state 2)" = changed ]'
+bash "$scripts/fingerprints.sh" record --skill refine -C "$tmp/clone" --list "$STUB_DIR/list.jsonl" --numbers 2,12 >/dev/null
+check "stored and untouched: unchanged" '[ "$(state 2)" = unchanged ] && [ "$(state 12)" = unchanged ]'
+jq -c 'if .number == 2 then .body += "\nedited since prepare" elif .number == 12 then .comments = 1 else . end' "$STUB_DIR/list.jsonl" > "$tmp/l" && cp "$tmp/l" "$STUB_DIR/list.jsonl"
+check "body edited or a comment added since: changed" '[ "$(state 2)" = changed ] && [ "$(state 12)" = changed ]'
+check "a topic with no open questions: -" '[ "$(state 4)" = - ]'
+out5="$(bash "$scripts/topics.sh" o/r -C "$tmp" 2>&1)"
+check "no clone to check with: changed, and it says so" 'printf "%s\n" "$out5" | grep -q "count as changed" && printf "%s\n" "$out5" | grep "^o/r#2	" | grep -q "	changed$"'
 
 # no topics: no output; gh errors fail loudly
 printf '[{"number":1,"title":"t","body":"","labels":[],"assignees":[],"created_at":"a","updated_at":"b"}]' > "$STUB_DIR/issues.json"

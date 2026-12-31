@@ -118,6 +118,14 @@ ok "a value over 48 KB is not written ($out)" "$([ ! -s "$tmp/writes" ] && [ "$o
 fp bogus >/dev/null; ok "unknown command exits 2" "$([ $? -eq 2 ]; echo $?)"
 fp record --skill nope --list "$tmp/list1.jsonl" >/dev/null; ok "unknown skill exits 2" "$([ $? -eq 2 ]; echo $?)"
 
+# --keep (optivem/claude-skills#1008): a topic not checked again keeps its stored hash and questions
+export STUB_VAR='{"refine":{"at":"x","f":{"1":{"h":"old1","q":[{"s":"open","t":"q?"}]},"2":{"h":"old2"},"3":{"h":"old3"},"9":{"h":"gone"}}}}'
+: > "$tmp/writes"
+out="$(fp record --skill refine --list "$tmp/list1.jsonl" --numbers 2 --keep "1,#2,9")"
+kept="$(sed -n 's/.* value=//p' "$tmp/writes")"
+ok "--keep: kept as stored; --numbers wins; unnamed and closed ones dropped ($out)" "$(jq -e '.refine.f | keys == ["1","2"] and .["1"].h == "old1" and .["1"].q[0].t == "q?" and .["2"].h != "old2"' <<<"$kept" >/dev/null; echo $?)"
+fp record --skill refine --list "$tmp/list1.jsonl" --keep two >/dev/null; ok "--keep not numbers exits 2" "$([ $? -eq 2 ]; echo $?)"
+
 # A busy repo (optivem/claude-skills#845): a store over 32k characters goes to jq as a file, never as an argument, so
 # Windows' command-line limit never drops it ("Argument list too long").
 export STUB_VAR="$(jq -c -n '{other: {at: "2026-12-01T00:00:00Z", f: ([range(1000; 2300)] | map({key: tostring, value: {h: "0123456789"}}) | from_entries)}}')"
