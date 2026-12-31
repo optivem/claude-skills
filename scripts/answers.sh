@@ -1,0 +1,179 @@
+#!/usr/bin/env bash
+# The answers of a refine sitting, kept on this computer first and written to their tickets in the background, so no
+# GitHub call stands between two questions and a crash or a /clear loses nothing (optivem/claude-skills#1008). Each
+# answer is one file in the per-user folder ~/.claude/optivem-answers (OPTIVEM_ANSWERS_DIR overrides it), removed only
+# once issue-body.sh has it on the ticket. A replay writes nothing twice: issue-body.sh skips what is already there.
+#
+# Usage: answers.sh add <owner/repo#N> [--draft "<text>"] [--decision "<line>"] [--tick "<text>"]... [--append-section <file>]
+#          store the answer (issue-body.sh's options; the section file is copied), start the background write and return
+#          at once. Prints `stored: <ref>`, then what earlier background writes reported since the last call.
+#        answers.sh send
+#          wait for a running background write, write everything left, print what was reported. Run it first thing in the
+#          next run (the replay) and before any other write to these tickets.
+#        answers.sh pending
+#          the answers not on their ticket yet, one line each: <id> <ref> <decision> <ticked questions>, tab-separated
+#        answers.sh drop <id>
+#          remove one stored answer for good (only after it was written or settled another way); prints what it held
+# Report lines: `already on the ticket: <ref>`, `already decided elsewhere on <ref>: <line>` (the other answer stands),
+# `not on the ticket yet: <ref> (<id>): <decision>: <error>` (kept, tried again by the next call; a later answer for the
+# same ticket waits behind it).
+# OPTIVEM_ANSWERS_WAIT: seconds `send` waits for a running write (default 300).
+# Exit codes: 0 ok, 1 error or (send) an answer is still not on its ticket, 2 bad arguments.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+dir="${OPTIVEM_ANSWERS_DIR:-$HOME/.claude/optivem-answers}"
+lock="$dir/lock"
+usage() {
+  echo 'Usage: answers.sh add <owner/repo#N> [--draft "<text>"] [--decision "<line>"] [--tick "<text>"]... [--append-section <file>]
+       answers.sh send | pending | drop <id>' >&2
+  exit 2
+}
+die() { echo "optivem: $*" >&2; exit 1; }
+
+# The record's arguments (NUL-separated): the folder it was answered in, the ref, then issue-body.sh's options.
+load() { rec=(); local a; while IFS= read -r -d '' a; do rec+=("$a"); done < "$1"; }
+option() { local i; for ((i = 2; i + 1 < ${#rec[@]}; i += 2)); do [ "${rec[i]}" != "$1" ] || printf '%s\n' "${rec[i+1]}"; done; }
+label() { local l; l="$(option --decision)"; [ -n "$l" ] || l="$(option --tick | head -n1)"; printf '%s' "${l:-section}"; }
+
+report() { printf '%s\n' "$1" >> "$dir/report"; }
+# Print and clear what the writes reported; $1: a line prefix to leave out.
+drain() {
+  [ -s "$dir/report" ] || return 0
+  mv "$dir/report" "$dir/report.$$" 2>/dev/null || return 0
+  if [ -n "${1:-}" ]; then grep -v "^$1" "$dir/report.$$" || [ $? -eq 1 ]; else cat "$dir/report.$$"; fi
+  rm -f "$dir/report.$$"
+}
+
+# The lock's holder is gone (killed, rebooted), or it has not moved for 15 minutes (its pid may be reused).
+stale() {
+  local pid; pid="$(cat "$lock/pid" 2>/dev/null || true)"
+  [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null || return 0
+  [ -n "$(find "$lock" -maxdepth 0 -mmin +15 2>/dev/null)" ]
+}
+# $1 = true: give up quietly when another write is running.
+take_lock() {
+  local waited=0 nopid=0
+  until mkdir "$lock" 2>/dev/null; do
+    if [ -d "$lock" ] && [ ! -s "$lock/pid" ]; then nopid=$((nopid + 1)); else nopid=0; fi
+    # A lock with no pid for 3 seconds: its holder died between making it and signing it.
+    if [ "$nopid" -ge 3 ] || { [ -s "$lock/pid" ] && stale; }; then
+      if mv "$lock" "$lock.stale.$$" 2>/dev/null; then rm -rf "$lock.stale.$$"; fi
+      nopid=0; continue
+    fi
+    ! $1 || return 1
+    [ "$waited" -lt "${OPTIVEM_ANSWERS_WAIT:-300}" ] \
+      || die "another write of the answers is still running after ${waited}s (pid $(cat "$lock/pid" 2>/dev/null)); run answers.sh send again, the answers are kept in $dir"
+    sleep 1; waited=$((waited + 1))
+  done
+  echo "$$" > "$lock/pid"
+  trap 'rm -rf "$lock"' EXIT
+}
+
+write_one() {  # $1 = record file; fails when the answer is not on its ticket
+  local f="$1" id ref out rc=0 line said
+  id="$(basename "$f" .rec)"; load "$f"; ref="${rec[1]}"
+  out="$( { cd "${rec[0]}" 2>/dev/null || { echo "note: ${rec[0]} is gone, settings are read from $HOME"; cd "$HOME"; }; } \
+    && bash "$here/issue-body.sh" "${rec[@]:1}" 2>&1 )" || rc=$?
+  ! grep -q '^note: ' <<<"$out" || report "$(grep '^note: ' <<<"$out")"
+  if [ "$rc" -ne 0 ]; then
+    said="$(grep -m1 '^optivem:' <<<"$out" || tail -n1 <<<"$out")"
+    printf '%s\n' "${said:-issue-body.sh exit $rc}" > "$dir/$id.err"
+    report "not on the ticket yet: $ref ($id): $(label): $(cat "$dir/$id.err")"
+    return 1
+  fi
+  line="$(sed -n 's/^already decided elsewhere: //p' <<<"$out")"
+  if [ -n "$line" ]; then
+    if [ "$line" = "$(option --decision)" ]; then report "already on the ticket: $ref"
+    else
+      report "already decided elsewhere on $ref: $line"
+      ! grep -q '^their answer: ' <<<"$out" || report "$(grep '^their answer: ' <<<"$out")"
+    fi
+  fi
+  rm -f "$f" "$dir/$id.err" "$dir/$id.section"
+}
+
+write_all() {
+  local f id tried=" " held=" " found ref
+  while :; do
+    found=false
+    for f in "$dir"/*.rec; do
+      [ -e "$f" ] || continue
+      id="$(basename "$f" .rec)"
+      case "$tried" in *" $id "*) continue ;; esac
+      tried+="$id " found=true
+      load "$f"; ref="${rec[1]}"
+      case "$held" in *" $ref "*) continue ;; esac   # its earlier answer failed: keep the order
+      touch "$lock"
+      write_one "$f" || held+="$ref "
+    done
+    $found || break
+  done
+}
+
+cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
+mkdir -p "$dir" || die "could not create $dir"
+case "$cmd" in
+  add)
+    ref="${1:-}"; case "$ref" in */*#[0-9]*) shift ;; *) usage ;; esac
+    args=() section=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --draft|--decision|--tick) [ -n "${2:-}" ] || usage; args+=("$1" "$2"); shift 2 ;;
+        --append-section) [ -n "${2:-}" ] || usage; [ -s "$2" ] || die "the section file '$2' is missing or empty"; section="$2"; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    [ "${#args[@]}" -gt 0 ] || [ -n "$section" ] || usage
+    # Ids sort in answer order, also two in the same instant (or with a `date` that has no %N).
+    n="$(date +%s%N)"; case "$n" in *[!0-9]*) n="$(date +%s)000000000" ;; esac
+    for f in "$dir"/*.rec; do
+      [ -e "$f" ] || continue
+      last="$(basename "$f" .rec)"; last="${last%-*}"
+      [ "$n" -gt "$last" ] || n=$((last + 1))
+    done
+    id="$n-$$"
+    if [ -n "$section" ]; then
+      cp "$section" "$dir/$id.section" || die "could not store the section; the answer is NOT saved"
+      args+=(--append-section "$dir/$id.section")
+    fi
+    { printf '%s\0' "$PWD" "$ref" "${args[@]}" > "$dir/$id.tmp" && mv "$dir/$id.tmp" "$dir/$id.rec"; } \
+      || die "could not store the answer in $dir; it is NOT saved"
+    echo "stored: $ref"
+    # An `if`, never `test || nohup ... &`: that backgrounds a subshell which keeps the caller's output open.
+    if [ -z "${OPTIVEM_ANSWERS_NO_BACKGROUND:-}" ]; then
+      nohup bash "$here/answers.sh" send --background >/dev/null 2>>"$dir/sender.log" </dev/null &
+    fi
+    drain
+    ;;
+  send)
+    background=false; case "${1:-}" in "") ;; --background) background=true ;; *) usage ;; esac
+    take_lock $background || exit 0
+    write_all
+    $background && exit 0
+    drain "not on the ticket yet: "
+    left=0
+    for f in "$dir"/*.rec; do
+      [ -e "$f" ] || continue
+      left=$((left + 1)); id="$(basename "$f" .rec)"; load "$f"
+      echo "not on the ticket yet: ${rec[1]} ($id): $(label): $(cat "$dir/$id.err" 2>/dev/null || echo "waits for the ticket's earlier answer")"
+    done
+    [ "$left" -eq 0 ] || die "$left answer(s) kept in $dir, not on their ticket; fix the error above and run answers.sh send again"
+    echo "all answers are on their tickets"
+    ;;
+  pending)
+    [ $# -eq 0 ] || usage
+    for f in "$dir"/*.rec; do
+      [ -e "$f" ] || continue
+      load "$f"
+      printf '%s\t%s\t%s\t%s\n' "$(basename "$f" .rec)" "${rec[1]}" "$(option --decision)" "$(option --tick | paste -sd '|' -)"
+    done
+    ;;
+  drop)
+    id="${1:-}"; [ -n "$id" ] && [ $# -eq 1 ] || usage
+    [ -f "$dir/$id.rec" ] || die "no stored answer '$id' in $dir (answers.sh pending lists them)"
+    load "$dir/$id.rec"
+    echo "dropped: ${rec[1]}: $(label)"
+    rm -f "$dir/$id.rec" "$dir/$id.err" "$dir/$id.section"
+    ;;
+  *) usage ;;
+esac

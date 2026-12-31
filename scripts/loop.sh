@@ -11,7 +11,7 @@
 #   --max-budget-usd X   stop once the estimated spend passes X dollars (default 25)
 #   --log-dir D          where the logs go (default ~/.claude/optivem-runs): <loop>-<time>.log per started run, one line per wake-up in loops.log
 #   --dry-run            ask the gate, then print the claude command instead of running it
-# Runs: claude -p "/optivem:triage --unattended" | "/optivem:refine --unattended" | "/optivem:implement" (implement
+# Runs: claude -p "/optivem:triage --unattended" | "/optivem:refine --unattended" (prepare) | "/optivem:implement" (implement
 #       never asks anything) --permission-mode auto [--permission-prompts none] --max-turns N --max-budget-usd X,
 #       with OPTIVEM_RUN=script.
 # Lock: the file optivem-loop-<loop>.pid in the clone's git dir, created exclusively (noclobber); a lock whose process
