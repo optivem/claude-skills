@@ -50,6 +50,11 @@ case "$path" in
   repos/o/r/issues/51/comments) data='[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"In run o/r#91"}]' ;;
   repos/o/r/issues/52/comments) data='[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"mine, hands off"}]' ;;
   repos/o/r/issues/53/comments) data='[{"author_association":"OWNER","created_at":"2026-01-02T00:00:00Z","body":"In run o/r#92"}]' ;;
+  repos/o/r/issues/58/events) echo "HTTP 503: server error" >&2; exit 1 ;;
+  repos/o/r/issues/*/events) data='[]' ;;
+  repos/o/r/issues/5[6-9]/comments)
+    case "$path" in */56/*) claim=91 ;; */57/*) claim=92 ;; */58/*) claim=91 ;; *) claim=99 ;; esac
+    data='[{"id":1,"author_association":"OWNER","user":{"login":"me"},"created_at":"2026-01-01T00:00:00Z","body":"In run o/r#92"},{"id":2,"author_association":"OWNER","user":{"login":"me"},"created_at":"2026-01-02T00:00:00Z","body":"optivem-claim: run o/r#'"$claim"'\n(the earliest claim comment wins)"}]' ;;
   repos/o/r/issues/40) data='{"created_at":"2020-01-01T00:00:00Z","body":"- [ ] o/r#1 T1"}' ;;
   repos/o/r/issues/40/comments\?per_page=100) data='[{"created_at":"'"$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"'","updated_at":null}]' ;;
   repos/o/r/issues/42/comments\?per_page=100|repos/o/r/issues/43/comments\?per_page=100) data='[]' ;;
@@ -175,6 +180,19 @@ ok "--apply unassigns the stale-ready ones only, no move" "$(grep -q '^unassigne
 run
 ok "no in-progress tickets: stale-ready still listed (got rc $rc)" "$([ "$rc" = 0 ] && has 'stale-ready o/r#50 o/r#90 - its claim names the run o/r#90, which is dead: nothing holds it - T50' >/dev/null; echo $?)"
 rm -f "$STUB_DIR/ready"
+
+case="a claim of a live run keeps a Ready ticket, whatever its older In run comment (optivem/claude-skills#1092)"
+# All four: an In run comment of the closed o/r#92, then a claim. #56 by the live o/r#91; #57 by the closed o/r#92;
+# #58 unreadable (its events fail); #59 by o/r#99, which run-ticket.sh alive can't answer for.
+{ line 56 '["me"]' "$old"; line 57 '["me"]' "$old"; line 58 '["me"]' "$old"; line 59 '["me"]' "$old"; } > "$STUB_DIR/ready"
+rm -f "$STUB_DIR/deletes"
+run --apply
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "a live claim: neither reported nor unassigned" "$(! grep -q 'o/r#56' <<<"$out" && ! grep -q 'issues/56/' "$STUB_DIR/deletes"; echo $?)"
+ok "all runs closed: still reported and unassigned (#703)" "$(has 'stale-ready o/r#57 o/r#92 - its claim names the run o/r#92, which is closed: nothing holds it - T57' >/dev/null && has 'unassigned o/r#57' >/dev/null; echo $?)"
+ok "a claim that can't be read, or whose run can't be asked: never unassigned (got: $(cat "$STUB_DIR/deletes"))" "$([ "$(cat "$STUB_DIR/deletes")" = 'repos/o/r/issues/57/assignees' ]; echo $?)"
+ok "and it says so, naming the ticket (got: $(cat "$tmp/err"))" "$(grep -q 'o/r#58: its claim could not be read, left assigned' "$tmp/err" && grep -q 'o/r#59: its claim could not be read, left assigned' "$tmp/err"; echo $?)"
+rm -f "$STUB_DIR/ready" "$STUB_DIR/deletes"
 
 case="bad arguments"
 run --recent x

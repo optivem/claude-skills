@@ -42,8 +42,10 @@
 #   stale-ready <ref> <run> - <reason> - <title>
 #                                             a Ready ticket assigned to the current account whose newest `In run <ref>`
 #                                             claim comment names a run that run-ticket.sh alive reports closed or dead
-#                                             (optivem/claude-skills#703): nothing holds it, implement works it like any
-#                                             ready ticket; an assignment with no run claim is the user's and is not listed
+#                                             (optivem/claude-skills#703), and which no live claim holds (claim-rule.sh,
+#                                             optivem/claude-skills#1092): nothing holds it, implement works it like any
+#                                             ready ticket; an assignment with no run claim is the user's and is not listed.
+#                                             A claim that can't be read is named on stderr and the ticket stays assigned
 # With --apply each stale-ready line is followed by `unassigned <ref>` (it stays in Ready); each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
 #
 # Every gh call, and every one of the scripts it runs, has a time limit (optivem/claude-skills#861): OPTIVEM_GH_TIMEOUT
@@ -54,11 +56,11 @@
 # 124 a gh call timed out.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests/in-progress.test.sh
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"  # a stub in scripts/tests/in-progress.test.sh
 
 usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+. "$here/claim-rule.sh"  # also sets run_ticket_sh
 gh_time_limit
 # A read that may be skipped when it fails is still never skipped when it timed out (exit 124): its stderr goes to
 # $skip_err, and a timeout shows it and stops the script.
@@ -93,9 +95,10 @@ err=0
 [ -n "$me" ] || me="$(ghs api user --jq .login)" || die "could not read the current account (gh api user)"
 
 # Ready tickets assigned to $me whose run claim is stale (optivem/claude-skills#703): one comments call per assigned Ready
-# ticket, one alive call per claimed one. A Ready list that can't be read is skipped (the in-progress sort stands).
+# ticket, one alive call per claimed one, and for a stale one the claim rule. A Ready list that can't be read is skipped
+# (the in-progress sort stands).
 stale_ready() {
-  local rl j ref n who comments run out
+  local rl j ref n who comments run out claim
   rl="$(bash "$gho_sh" tickets -C "$top" list ready --json 2>"$skip_err" | tr -d '\r')" || { timed_out "$?"; return 0; }
   while IFS= read -r j; do
     [ -n "$j" ] || continue
@@ -108,6 +111,11 @@ stale_ready() {
     [ -n "$run" ] || continue
     out="$(bash "$run_ticket_sh" -C "$top" alive "$run" 2>"$skip_err" | tr -d '\r')" || { timed_out "$?"; continue; }
     case "$out" in closed\ *|dead\ *) ;; *) continue ;; esac
+    # A run that has just claimed it has not written its `In run` comment yet (optivem/claude-skills#1092).
+    claim="$(open_claim "${ref%%#*}" "$n" "$top" 2>"$skip_err" </dev/null)" \
+      || { timed_out "$?"; cat "$skip_err" >&2; echo "optivem: $ref: its claim could not be read, left assigned" >&2; continue; }
+    cat "$skip_err" >&2
+    [ -z "$claim" ] || continue
     echo "stale-ready $ref $run - its claim names the run $run, which is ${out%% *}: nothing holds it - $(jqr .title <<<"$j")"
     [ -n "$apply" ] || continue
     if (ghs api -X DELETE "repos/${ref%%#*}/issues/$n/assignees" -f "assignees[]=$me" >/dev/null 2>"$skip_err"); then echo "unassigned $ref"
