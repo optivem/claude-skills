@@ -6,6 +6,7 @@
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LOCK_GIT="$tmp/locks.git" LOCK_STUB="$(cd "$(dirname "$0")" && pwd)/ticket-lock-stub.sh"
 pass=0; fail=0
 export PATH="$tmp/bin:$PATH"; mkdir -p "$tmp/bin" "$tmp/clone"
 git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
@@ -13,6 +14,7 @@ git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://git
 # gh stub: the open-issues list of o/r, after applying the caller's --jq filter (as gh does, per page).
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 filter=""; path=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*|user) path="$1"; shift ;; *) shift ;; esac; done
 case "$path" in

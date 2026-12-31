@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
-# Tests for `scripts/issue.sh claim` (optivem/claude-skills#555): a check-and-set claim. A stateful `gh` stub holds
-# the issue's assignees, native status, claim comments and events. Covers a free ticket, an already assigned or
+# Tests for `scripts/issue.sh claim` (optivem/claude-skills#555, #1084): the claim takes the ticket's lock. A stateful
+# `gh` stub holds the issue's assignees, native status, claim comments (plugin 2.66.0), events and locks. Covers a free ticket, an already assigned or
 # in-progress one (exit 4), a rival claim posted first (only one wins), two concurrent claims (exactly one wins),
-# a stale claim comment (older than the last unassignment) that never wins, a re-claim by the same run, and a
+# a stale claim comment (older than the last unassignment) that never wins,
+# the lock held, taken over, released or unreadable, a re-claim by the same run, and a
 # pipeline Bug assigned only by its filer, which counts as unclaimed (optivem/claude-skills#636), and an In progress
 # ticket marked only by this run's own `In run` comment, which a retry takes (optivem/claude-skills#658).
 # No network. Run: bash scripts/tests/issue-claim.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LOCK_GIT="$tmp/locks.git" LOCK_STUB="$(cd "$(dirname "$0")" && pwd)/ticket-lock-stub.sh"
 pass=0; fail=0
-export STUB_DIR="$tmp/stub" PATH="$tmp/bin:$PATH" HOME="$tmp/home" OPTIVEM_CLAIM_DELAY=0
+export STUB_DIR="$tmp/stub" PATH="$tmp/bin:$PATH" HOME="$tmp/home"
 mkdir -p "$STUB_DIR" "$tmp/bin" "$HOME"
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
 
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 d="$STUB_DIR"; printf '%s\n' "$*" >> "$d/calls"
 lock() { until mkdir "$d/lock" 2>/dev/null; do sleep 0.05; done; }
 unlock() { rmdir "$d/lock"; }
@@ -31,38 +34,36 @@ case "$method $path" in
   "GET user") echo '{"login":"'"${STUB_LOGIN:-me}"'"}' | out ;;
   "GET repos/o/r/issues/1") jq -n --slurpfile a "$d/assignees" --arg s "$(cat "$d/status" 2>/dev/null)" --arg u "$(cat "$d/author" 2>/dev/null || echo someone)" --arg b "$(cat "$d/body" 2>/dev/null)" \
     '{assignees: ($a[0] | map({login: .})), status: (if $s == "" then null else {name: $s} end), user: {login: $u}, body: $b}' | out ;;
-  "POST repos/o/r/issues/1/assignees") lock; jq -c --arg u "${STUB_LOGIN:-me}" '(. + [$u]) | unique' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"; unlock; echo '{"number":1}' | out ;;
+  "POST repos/o/r/issues/1/assignees") lock
+    if [ -n "${STUB_RIVAL:-}" ]; then  # a claim comment of plugin 2.66.0 lands just as this one assigns
+      n=$(( $(cat "$d/next") )); echo $((n + 1)) > "$d/next"
+      jq -c --argjson i "$n" --arg t "$(now)" --arg b "optivem-claim: run $STUB_RIVAL" '. + [{id: $i, user: {login: "other"}, body: $b, created_at: $t}]' "$d/comments" > "$d/c.tmp" && mv "$d/c.tmp" "$d/comments"
+    fi
+    jq -c --arg u "${STUB_LOGIN:-me}" '(. + [$u]) | unique' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"; unlock; echo '{"number":1}' | out ;;
   "DELETE repos/o/r/issues/1/assignees") lock; jq -c --arg u "${STUB_LOGIN:-me}" 'map(select(. != $u))' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"
     jq -c --arg t "$(now)" --arg u "${STUB_LOGIN:-me}" '. + [{event: "unassigned", assignee: {login: $u}, created_at: $t}]' "$d/events" > "$d/e.tmp" && mv "$d/e.tmp" "$d/events"; unlock; echo '{"number":1}' | out ;;
   "GET repos/o/r/issues/1/events") cat "$d/events" | out ;;
   "GET repos/o/r/issues/1/comments") cat "$d/comments" | out ;;
-  "POST repos/o/r/issues/1/comments") lock
-    if [ -n "${STUB_RIVAL:-}" ]; then  # another run's claim lands just before this one
-      n=$(( $(cat "$d/next") )); echo $((n + 1)) > "$d/next"
-      jq -c --argjson i "$n" --arg t "$(now)" --arg b "optivem-claim: run $STUB_RIVAL" '. + [{id: $i, user: {login: "other"}, body: $b, created_at: $t}]' "$d/comments" > "$d/c.tmp" && mv "$d/c.tmp" "$d/comments"
-    fi
-    n=$(( $(cat "$d/next") )); echo $((n + 1)) > "$d/next"; body="${fields[0]#body=}"
-    jq -c --argjson i "$n" --arg t "$(now)" --arg b "$body" --arg u "${STUB_LOGIN:-me}" '. + [{id: $i, user: {login: $u}, body: $b, created_at: $t}]' "$d/comments" > "$d/c.tmp" && mv "$d/c.tmp" "$d/comments"
-    unlock; echo "{\"id\":$n}" | out ;;
-  DELETE\ repos/o/r/issues/comments/*) lock; i="${path##*/}"; jq -c --argjson i "$i" 'map(select(.id != $i))' "$d/comments" > "$d/c.tmp" && mv "$d/c.tmp" "$d/comments"; unlock ;;
   *) echo "gh stub: unexpected $method $path" >&2; exit 1 ;;
 esac
 SH
 chmod +x "$tmp/bin/gh"
 
-reset() { rm -f "$STUB_DIR"/*; echo '[]' > "$STUB_DIR/assignees"; echo '[]' > "$STUB_DIR/labels"; echo '[]' > "$STUB_DIR/comments"
+reset() { rm -rf "$STUB_DIR"/* "$LOCK_GIT"; echo '[]' > "$STUB_DIR/assignees"; echo '[]' > "$STUB_DIR/labels"; echo '[]' > "$STUB_DIR/comments"
   echo '[]' > "$STUB_DIR/events"; echo 100 > "$STUB_DIR/next"; : > "$STUB_DIR/status"; }
 run() { out="$(bash "$scripts/issue.sh" claim o/r#1 "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
 verify() { out="$(bash "$scripts/issue.sh" claim o/r#1 --verify "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
 claims() { jq '[.[] | select(.body | startswith("optivem-claim: run "))] | length' "$STUB_DIR/comments"; }
+holder() { bash "$scripts/ticket-lock.sh" read o/r#1 | awk '$1 == "held" { sub(/^([^ ]+ ){6}/, ""); print }'; }
+no_writes() { ! grep -q -- "-X\|-f " "$STUB_DIR/calls"; }
 
 case="free ticket"; reset; run --run r1
 ok "exit 0 (got $rc: $err)" "$rc"; ok "assigned" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
-ok "one claim comment naming the run" "$(jq -e '.[0].body | startswith("optivem-claim: run r1")' "$STUB_DIR/comments" >/dev/null; echo $?)"
+ok "the lock names the run" "$([ "$(holder)" = r1 ]; echo $?)"; ok "no claim comment" "$([ "$(claims)" = 0 ]; echo $?)"
 ok "prints claim" "$([[ "$out" == "claim o/r#1 (me, run r1)" ]]; echo $?)"
 
 case="same run again"; run --run r1; ok "exit 0, already this run's (got $rc: $out)" "$([ "$rc" = 0 ] && [[ "$out" == *"already this run's"* ]]; echo $?)"
-ok "no second comment" "$([ "$(claims)" = 1 ]; echo $?)"
+ok "still this run's lock" "$([ "$(holder)" = r1 ]; echo $?)"
 
 case="assigned to the same login, another run"; run --run r2; ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
 ok "message says taken" "$([[ "$err" == *"is taken: assigned to me"* ]]; echo $?)"
@@ -74,15 +75,25 @@ cat >/dev/null  # a reader of stdin must not eat the claim lines still to be jud
 case "${!#}" in o/home#1) echo "live o/home#1 x" ;; o/home#2) echo "closed o/home#2" ;; o/home#3) echo "dead o/home#3 x" ;; *) exit 1 ;; esac
 SH
 export OPTIVEM_RUN_TICKET_SH="$tmp/run-ticket.sh"
+case="another run holds the lock, nothing on the issue"; reset; bash "$scripts/ticket-lock.sh" take o/r#1 --run o/home#1 >/dev/null; run --run r1
+ok "exit 4, names the holder (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another run (o/home#1, me)"* ]]; echo $?)"
+ok "not assigned" "$(jq -e 'index("me") | not' "$STUB_DIR/assignees" >/dev/null; echo $?)"
+case="the lock of a closed run is taken over"; reset; bash "$scripts/ticket-lock.sh" take o/r#1 --run o/home#2 >/dev/null; run --run r1
+ok "exit 0 (got $rc: $err)" "$rc"; ok "the lock is this run's" "$([ "$(holder)" = r1 ]; echo $?)"
+case="unclaim releases the lock"; reset; run --run r1; out="$(bash "$scripts/issue.sh" unclaim o/r#1 2>"$tmp/err")"; rc=$?
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"; ok "lock free" "$([ -z "$(holder)" ]; echo $?)"
+run --run r2; ok "another run claims it then (got $rc: $err)" "$rc"
+case="the lock can't be read"; reset; STUB_LOCK_FAIL=read run --run r1
+ok "exit 1, never read as free (got $rc: $err)" "$([ "$rc" = 1 ] && [[ "$err" == *"could not read the lock"* ]] && no_writes; echo $?)"
 mine() { reset; echo '["me"]' > "$STUB_DIR/assignees"; }
 claim_of() { echo '[{"id":5,"user":{"login":"me"},"body":"optivem-claim: run '"$1"'","created_at":"'"${2:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"'"}]' > "$STUB_DIR/comments"; }
 case="own assignment, no claim"; mine; run --run r1
 ok "exit 0, claimed (got $rc: $err)" "$rc"; ok "says it is this account's only" "$([[ "$err" == *"assigned to me only, with no live claim"* ]]; echo $?)"
-ok "one claim comment naming the run" "$([ "$(claims)" = 1 ] && jq -e '.[0].body | startswith("optivem-claim: run r1")' "$STUB_DIR/comments" >/dev/null; echo $?)"
+ok "the lock names the run" "$([ "$(holder)" = r1 ]; echo $?)"
 verify --run r1; ok "verify holds it (got $rc: $err)" "$rc"
 case="own assignment, live claim"; mine; claim_of o/home#1; run --run r1
 ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"assigned to me, held by the claim of run o/home#1"* ]]; echo $?)"
-ok "nothing posted" "$([ "$(claims)" = 1 ] && ! grep -q -- "-X\|-f " "$STUB_DIR/calls"; echo $?)"
+ok "nothing written" "$([ -z "$(holder)" ] && no_writes; echo $?)"
 for closed in o/home#2 o/home#3; do
   case="own assignment, claim of the run $closed (closed or dead)"; mine; claim_of "$closed"; run --run r1
   ok "exit 0, the old claim does not win (got $rc: $err)" "$rc"
@@ -92,7 +103,7 @@ case="own assignment, old claim of a run that is no issue ref"; mine; claim_of r
 ok "exit 0 (got $rc: $err)" "$rc"; ok "named, never silent" "$([[ "$err" == *"run rOld"*"older than runStaleHours"* ]]; echo $?)"
 case="own assignment, run state unreadable"; mine; claim_of o/home#4; run --run r1
 ok "exit 1, an error: neither taken nor free (got $rc: $err)" "$([ "$rc" = 1 ] && [[ "$err" == *"could not read whether the run o/home#4"* ]]; echo $?)"
-ok "nothing posted" "$([ "$(claims)" = 1 ]; echo $?)"
+ok "nothing written" "$(no_writes; echo $?)"
 case="own assignment, a closed run's claim then a live one"; mine
 jq -nc --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '[["o/home#2", 5], ["o/home#1", 6]] | map({id: .[1], user: {login: "me"}, body: "optivem-claim: run \(.[0])", created_at: $t})' > "$STUB_DIR/comments"
 run --run r1; ok "exit 4, the live claim holds it (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"run o/home#1"* ]]; echo $?)"
@@ -104,13 +115,12 @@ case="two runs of one account race for an already assigned ticket"; mine
 wait
 rcs="$(cat "$tmp/rc-a" "$tmp/rc-b" | sort | tr '\n' ' ')"
 ok "exactly one wins (exit codes: $rcs)" "$([ "$rcs" = "0 4 " ]; echo $?)"
-ok "one claim comment left, still assigned" "$([ "$(claims)" = 1 ] && jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
+ok "locked, still assigned" "$([[ "$(holder)" =~ ^[ab]$ ]] && jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
 case="rival claim first, already assigned"; mine; STUB_RIVAL=rX run --run r1
 ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another run (rX, other)"* ]]; echo $?)"
-unset OPTIVEM_RUN_TICKET_SH
 
 case="assigned to someone else"; reset; echo '["other"]' > "$STUB_DIR/assignees"; run --run r1
-ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "no assignment, no comment" "$([ "$(claims)" = 0 ] && ! grep -q "POST repos/o/r/issues/1/assignees" "$STUB_DIR/calls"; echo $?)"
+ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "no assignment, no lock" "$([ -z "$(holder)" ] && no_writes; echo $?)"
 
 case="native status In progress"; reset; echo 'In progress' > "$STUB_DIR/status"; run --run r1
 ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "says in progress" "$([[ "$err" == *"already in progress"* ]]; echo $?)"
@@ -120,7 +130,7 @@ case="own stray marker"; reset; echo 'In progress' > "$STUB_DIR/status"
 echo '[{"id":1,"user":{"login":"me"},"body":"In run o/home#9\n\nmore","created_at":"2026-01-01T00:00:00Z"}]' > "$STUB_DIR/comments"
 run --run o/home#9
 ok "exit 0, claimed (got $rc: $err)" "$rc"; ok "says it is this run's own marker" "$([[ "$err" == *"only this run's own marker"* ]]; echo $?)"
-ok "assigned, claim comment posted" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null && [ "$(claims)" = 1 ]; echo $?)"
+ok "assigned and locked" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null && [ -n "$(holder)" ]; echo $?)"
 case="another run's marker"; reset; echo 'In progress' > "$STUB_DIR/status"
 echo '[{"id":1,"user":{"login":"me"},"body":"In run o/home#8","created_at":"2026-01-01T00:00:00Z"}]' > "$STUB_DIR/comments"
 run --run o/home#9; ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
@@ -133,7 +143,7 @@ ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
 
 case="rival claim first"; reset; STUB_RIVAL=rX run --run r1
 ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "names the winning run" "$([[ "$err" == *"claimed by another run (rX, other)"* ]]; echo $?)"
-ok "own comment deleted, rival's kept" "$([ "$(claims)" = 1 ] && jq -e '.[0].body | startswith("optivem-claim: run rX")' "$STUB_DIR/comments" >/dev/null; echo $?)"
+ok "own lock released" "$([ -z "$(holder)" ]; echo $?)"
 ok "unassigned (the winner is another login)" "$(jq -e 'index("me") | not' "$STUB_DIR/assignees" >/dev/null; echo $?)"
 
 case="stale claim comment"; reset
@@ -154,7 +164,7 @@ wait
 rcs="$(cat "$tmp/rc-a" "$tmp/rc-b" | sort | tr '\n' ' ')"
 ok "exactly one wins (exit codes: $rcs)" "$([ "$rcs" = "0 4 " ]; echo $?)"
 ok "still assigned to the winner's login" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
-ok "one claim comment left" "$([ "$(claims)" = 1 ]; echo $?)"
+ok "one holds the lock" "$([[ "$(holder)" =~ ^[ab]$ ]]; echo $?)"
 
 # A pipeline Bug (github-actions[bot] with the marker) the filer assigned to the repo owner (optivem/claude-skills#636).
 pbug() { reset; echo 'github-actions[bot]' > "$STUB_DIR/author"; printf 'Pipeline red\n<!-- pipeline-bug state=open -->\n' > "$STUB_DIR/body"
@@ -163,7 +173,7 @@ pbug() { reset; echo 'github-actions[bot]' > "$STUB_DIR/author"; printf 'Pipelin
 case="pipeline Bug assigned by its filer"; pbug 'github-actions[bot]'; run --run r1
 ok "exit 0, counts as unclaimed (got $rc: $err)" "$rc"
 ok "assigned to this login too" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
-ok "one claim comment naming the run" "$([ "$(claims)" = 1 ] && jq -e '.[0].body | startswith("optivem-claim: run r1")' "$STUB_DIR/comments" >/dev/null; echo $?)"
+ok "the lock names the run" "$([ "$(holder)" = r1 ]; echo $?)"
 
 case="pipeline Bug assigned by a person"; pbug owner; run --run r1
 ok "exit 4 (got $rc)" "$([ "$rc" = 4 ] && [[ "$err" == *"assigned to owner"* ]]; echo $?)"
@@ -193,7 +203,10 @@ ok "only one run may start it (verify exit codes: $rcs)" "$([ "$rcs" = "0 4 " ];
 case="verify: this run holds it"; reset; run --run r1; verify --run r1
 ok "exit 0, holds (got $rc: $out $err)" "$([ "$rc" = 0 ] && [ "$out" = "holds o/r#1 (run r1)" ]; echo $?)"
 calls_before="$(grep -c . "$STUB_DIR/calls")"; verify --run r1
-ok "read-only: no POST or DELETE" "$(! tail -n +"$((calls_before + 1))" "$STUB_DIR/calls" | grep -q -- "-X\|-f "; echo $?)"
+ok "writes the lock only" "$(! tail -n +"$((calls_before + 1))" "$STUB_DIR/calls" | grep -- "-X\|-f " | grep -qv /git/; echo $?)"
+case="verify: a 2.66.0 claim by this run, no lock yet"; reset
+echo '[{"id":5,"user":{"login":"me"},"body":"optivem-claim: run r1","created_at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'"}]' > "$STUB_DIR/comments"
+verify --run r1; ok "holds it, and locks it now (got $rc: $err)" "$([ "$rc" = 0 ] && [ "$(holder)" = r1 ]; echo $?)"
 case="verify: another session claimed it first"; reset
 at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 echo '[{"id":5,"user":{"login":"other"},"body":"optivem-claim: run rX","created_at":"'"$at"'"}]' > "$STUB_DIR/comments"

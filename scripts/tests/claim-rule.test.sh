@@ -6,6 +6,7 @@
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LOCK_GIT="$tmp/locks.git" LOCK_STUB="$(cd "$(dirname "$0")" && pwd)/ticket-lock-stub.sh"
 pass=0; fail=0
 export STUB_DIR="$tmp/stub" PATH="$tmp/bin:$PATH" HOME="$tmp/home" OPTIVEM_RUN_TICKET_SH="$tmp/run-ticket.sh"
 mkdir -p "$STUB_DIR" "$tmp/bin" "$HOME" "$tmp/clone"
@@ -39,6 +40,7 @@ jq -c '.[] | {ref: "o/r#\(.number)", number, title, priority: "P2", labels: [.la
 
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 if [ "$1" = optivem ]; then
   [ "$2" != --version ] || { echo "gh-optivem v99.0.0"; exit 0; }
   cat "$STUB_DIR/list.jsonl"; exit 0
@@ -48,6 +50,7 @@ while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; -H) shift 2 ;;
 echo "$path" >> "$STUB_DIR/calls"
 out() { if [ -n "$filter" ]; then jq -r "$filter"; else cat; fi; }
 case "$path" in
+  repos/o/r) echo '{"visibility":"private"}' | out ;;
   user) [ -z "${STUB_NO_USER:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }; echo '{"login":"me"}' | out ;;
   "repos/o/r/issues?state=open&per_page=100") out < "$STUB_DIR/issues.json" ;;
   repos/o/r/issues/[0-9]) jq --argjson n "${path##*/}" '.[] | select(.number == $n)' "$STUB_DIR/issues.json" | out ;;
@@ -88,5 +91,13 @@ out="$(STUB_NO_USER=1 bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$
 ok "login unreadable: an error, no list (got $rc)" "$([ "$rc" != 0 ] && [ -z "$out" ] && grep -q 'could not read the current account' "$tmp/err"; echo $?)"
 out="$(STUB_NO_COMMENTS=1 bash "$scripts/gh-optivem.sh" tickets -C "$tmp/clone" list ready --json 2>"$tmp/err")"; rc=$?
 ok "comments unreadable: an error, no list (got $rc)" "$([ "$rc" != 0 ] && [ -z "$out" ] && grep -q 'could not read the comments of o/r#1' "$tmp/err"; echo $?)"
+
+# A ticket's lock holds an own assignment like a claim comment (optivem/claude-skills#1084); a closed run's does not.
+lock() { bash "$scripts/ticket-lock.sh" "$@" >/dev/null || exit 1; }
+own_free() { out="$(bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$tmp/err")"; pick 'select(.own_free) | .number'; }
+lock take o/r#1 --run o/home#1 --login me
+got="$(own_free)"; ok "a live run's lock holds the ticket (got $got: $(cat "$tmp/err"))" "$([ "$got" = '3 7 9 ' ]; echo $?)"
+lock release o/r#1 --any; lock take o/r#1 --run o/home#2 --login me
+got="$(own_free)"; ok "a closed run's lock does not (got $got: $(cat "$tmp/err"))" "$([ "$got" = '1 3 7 9 ' ]; echo $?)"
 
 printf 'claim-rule: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

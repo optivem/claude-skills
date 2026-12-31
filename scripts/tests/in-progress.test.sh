@@ -6,6 +6,7 @@
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LOCK_GIT="$tmp/locks.git" LOCK_STUB="$(cd "$(dirname "$0")" && pwd)/ticket-lock-stub.sh"
 pass=0; fail=0
 export HOME="$tmp/home"; mkdir -p "$HOME"
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
@@ -36,6 +37,7 @@ SH
 # o/r#14) too, but its updated_at is recent (a transfer bumped it): both are dead runs (optivem/claude-skills#650).
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 filter="" path="" method="" gn=""
 while [ $# -gt 0 ]; do
   case "$1" in --jq) filter="$2"; shift 2 ;; -X) method="$2"; shift 2 ;; -f|-F) [[ "$2" != n=* ]] || gn="${2#n=}"; shift 2 ;; api) shift ;; *) path="$1"; shift ;; esac

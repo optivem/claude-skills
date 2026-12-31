@@ -4,6 +4,7 @@
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LOCK_GIT="$tmp/locks.git" LOCK_STUB="$(cd "$(dirname "$0")" && pwd)/ticket-lock-stub.sh"
 pass=0; fail=0
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH" HOME="$tmp/home" OPTIVEM_BODY_SETTLE=0; mkdir -p "$HOME/.claude"
@@ -11,6 +12,7 @@ cd "$tmp"   # no repo settings but the ones below
 printf '%s\n' '{"homeRepo":"acme/records","namedPrivateRepos":["Acme/Shown"]}' > "$HOME/.claude/optivem.json"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 case "$*" in
   "api repos/pub/app --jq .visibility"|"api repos/optivem/claude-skills --jq .visibility") [ -z "${STUB_VIS_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }; echo public ;;
@@ -60,7 +62,7 @@ case="run-ticket comment"; run run-ticket.sh comment acme/secret-shop#2 pub/app#
 ok "exit 1 (got $rc: $(cat "$tmp/err"))" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says why" "$(err 'names the private repo acme/secret-shop')"
 ok "no comment on the public ticket" "$(! grep -q 'repos/pub/app/issues/1/comments' "$STUB_DIR/calls"; echo $?)"
 ok "heartbeat on the run ticket" "$(grep -qF 'repos/acme/secret-shop/issues/2/comments -f body=Started pub/app#1' "$STUB_DIR/calls"; echo $?)"
-case="claim"; OPTIVEM_CLAIM_DELAY=0 run issue.sh claim pub/app#1 --run acme/secret-shop#2; refused
+case="claim"; run issue.sh claim pub/app#1 --run acme/secret-shop#2; refused
 ok "names the settings" "$(err 'set homeRepo or namedPrivateRepos to the run-record repo')"
 case="run-ticket close"; run run-ticket.sh close pub/app#2 --summary "shipped acme/secret-shop#4"; refused
 

@@ -6,6 +6,7 @@ set -uo pipefail
 unset CLAUDE_CODE_SESSION_ID   # run-log.sh records it as a line of its own (optivem/claude-skills#984)
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LOCK_GIT="$tmp/locks.git" LOCK_STUB="$(cd "$(dirname "$0")" && pwd)/ticket-lock-stub.sh"
 pass=0; fail=0
 export PATH="$tmp/bin:$PATH"; mkdir -p "$tmp/bin" "$tmp/clone"
 git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://github.com/o/r.git
@@ -14,6 +15,7 @@ git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://git
 # question, waits on release 9.0.0. #3: Done when and a ticked question, Not before 1.0.0 (released). #4: closed.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 filter=""; path=""; gn=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*|user) path="$1"; shift ;; graphql) path=graphql; shift ;; n=*) gn="${1#n=}"; shift ;; *) shift ;; esac; done
 [ -z "${GH_LOG:-}" ] || echo "$path" >> "$GH_LOG"

@@ -5,6 +5,7 @@
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LOCK_GIT="$tmp/locks.git" LOCK_STUB="$(cd "$(dirname "$0")" && pwd)/ticket-lock-stub.sh"
 pass=0; fail=0
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
@@ -15,6 +16,7 @@ export HOME="$tmp/home"; mkdir -p "$HOME"
 # which still has o/r#10 open; o/r#11's parent can't be read (HTTP 500); every other issue has no parent (HTTP 404).
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 case "$*" in *" --jq .visibility") echo private; exit 0 ;; esac   # the public-text check: a private target (#973)
 f="${@: -1}"
@@ -88,7 +90,9 @@ ok() {  # $1 description, $2 condition result
 run() { rm -f "$STUB_DIR/calls"; out="$(bash "$scripts/close.sh" "$@" 2>"$tmp/err")"; rc=$?; }
 
 case="default reason"
+bash "$scripts/ticket-lock.sh" take o/r#1 --run r1 --login me >/dev/null || exit 1
 run o/r#1 "$tmp/c.md"
+ok "closing releases the ticket's lock (#1084)" "$([ "$(bash "$scripts/ticket-lock.sh" read o/r#1)" = "free o/r#1" ]; echo $?)"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "comment before close" "$(grep -E 'comments|state=closed' "$STUB_DIR/calls" | head -1 | grep -q comments && grep -q 'state=closed' "$STUB_DIR/calls"; echo $?)"
 ok "closed as completed" "$(grep -q 'state_reason=completed' "$STUB_DIR/calls"; echo $?)"

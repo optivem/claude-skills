@@ -4,11 +4,13 @@
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LOCK_GIT="$tmp/locks.git" LOCK_STUB="$(cd "$(dirname "$0")" && pwd)/ticket-lock-stub.sh"
 pass=0; fail=0
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH" HOME="$tmp/home"; mkdir -p "$HOME"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 if [[ "$*" == "api graphql"* ]]; then
   [ -f "$STUB_DIR/graphql.json" ] || { echo "gh: HTTP 502" >&2; exit 1; }
@@ -101,6 +103,7 @@ case="set-body pipeline bug"; STUB_JSON="$tmp/pb.json" run set-body o/r#1 "$tmp/
 mkdir -p "$tmp/lbin" "$tmp/l"
 cat > "$tmp/lbin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 args="$*"
 case "$args" in

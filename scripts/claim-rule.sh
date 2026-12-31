@@ -1,9 +1,11 @@
 # Sourced after lib.sh ($here set), never run: the one rule of what an assignee holds (optivem/claude-skills#1055).
-# An assignment to the current account alone holds a ticket only while a live claim does: an `optivem-claim: run <id>`
-# comment (issue.sh claim) newer than the last `unassigned` event of its own account, whose run is still open. Anybody else assigned, alone
-# or with the current account, holds it as ever, and so does the status In progress or In review.
+# An assignment to the current account alone holds a ticket only while a live claim does: the ticket's lock
+# (ticket-lock.sh, optivem/claude-skills#1084), or an `optivem-claim: run <id>` comment (plugin 2.66.0 and older) newer
+# than the last `unassigned` event of its own account, whose run is still open. Anybody else assigned, alone or with the
+# current account, holds it as ever, and so does the status In progress or In review.
 # A read that fails stops the caller: never read as free or as taken.
 run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests
+ticket_lock_sh="${OPTIVEM_TICKET_LOCK_SH:-$here/ticket-lock.sh}"  # a stub in scripts/tests
 
 is_ref() { [[ "$1" =~ ^[^/#[:space:]]+/[^/#[:space:]]+#[0-9]+$ ]]; }
 
@@ -35,10 +37,55 @@ claim_comments() {
     | tr -d '\r' | sort -n || die "could not read the comments of $1#$2"
 }
 
+# `yes` when the lock of $1 (<repo>#<N>, or <repo>#choose) of run $2, last renewed at $3, still holds it; $4 the clone for
+# the settings. A closed run's lock does not. One not renewed for runStaleHours does not either, unless its run ticket
+# says live or paused. The choosing lock holds for 10 minutes (OPTIVEM_CHOOSE_LOCK_SECONDS).
+lock_holds() {
+  local state="" at
+  if [ "${1##*#}" = choose ]; then
+    at="$(date -d "$3" +%s 2>/dev/null)" || die "could not read the date of the lock of $1 (got '$3')"
+    if [ $(( $(date +%s) - at )) -lt "${OPTIVEM_CHOOSE_LOCK_SECONDS:-600}" ]; then echo yes; else echo no; fi
+    return 0
+  fi
+  if is_ref "$2"; then
+    state="$(bash "$run_ticket_sh" -C "$4" alive "$2" </dev/null)" || die "could not read whether the run $2, which locks $1, is alive"
+    case "$state" in
+      live\ *|paused\ *) echo yes; return 0 ;;
+      closed\ *) echo no; return 0 ;;
+      dead\ *) ;;
+      *) die "could not read whether the run $2, which locks $1, is alive (got '$state')" ;;
+    esac
+  fi
+  young_marker "$3" "$4"
+}
+
+# The lock of $1 #$2 when it holds the ticket, as `lock <taken> <login> <run>`; nothing when none does. $3 the clone;
+# $4 a run that holds without being asked (the caller's own).
+lock_claim() {
+  local out held taken renewed login run holds
+  out="$(bash "$ticket_lock_sh" read "$1#$2" </dev/null)" || exit $?
+  read -r held _ taken renewed login _ run <<<"$out"
+  [ "$held" = held ] || return 0
+  if [ "$run" != "${4:-}" ]; then
+    holds="$(lock_holds "$1#$2" "$run" "$renewed" "$3")" || exit $?
+    [ "$holds" = yes ] || return 0
+  fi
+  echo "lock $taken $login $run"
+}
+
+# What holds the ticket $1 #$2, nothing when nothing does: its lock (lock_claim), else a claim comment (comment_claim).
+# Arguments as comment_claim.
+open_claim() {
+  local out
+  out="$(lock_claim "$1" "$2" "$3" "${4:-}")" || exit $?
+  if [ -n "$out" ]; then echo "$out"; return 0; fi
+  comment_claim "$@"
+}
+
 # The first line of claim_comments $1 $2 that holds the ticket, nothing when none does: its run is open (live or paused;
 # a run that is no issue ref: its comment younger than runStaleHours, else it is named on stderr). $3 the clone for the
 # settings; $4 a run and $5 a comment id that hold without being asked (the caller's own).
-open_claim() {
+comment_claim() {
   local out id at login run state
   out="$(claim_comments "$1" "$2")" || exit $?
   while read -r id at login run; do

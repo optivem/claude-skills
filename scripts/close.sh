@@ -95,6 +95,7 @@ else
     || die "commented, but could not close $repo#$num"
   echo "closed $repo#$num"
 fi
+bash "${OPTIVEM_TICKET_LOCK_SH:-$here/ticket-lock.sh}" release "$repo#$num" --any >/dev/null || die "closed $repo#$num, but could not release its lock (run close.sh again to retry)"  # optivem/claude-skills#1084
 
 # Set the native status to Done, or the closed ticket keeps In progress (optivem/claude-skills#355, #259). Idempotent.
 st="$(bash "$here/gh-optivem.sh" tickets -R "$repo" status "$repo#$num")" \

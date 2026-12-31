@@ -6,6 +6,7 @@
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+export LOCK_GIT="$tmp/locks.git" LOCK_STUB="$(cd "$(dirname "$0")" && pwd)/ticket-lock-stub.sh"
 pass=0; fail=0
 tab=$'\t'
 export HOME="$tmp/home"; mkdir -p "$HOME"
@@ -39,6 +40,7 @@ export OPTIVEM_FINGERPRINTS_SH="$tmp/bin/fingerprints.sh"
 # as the real --jq filter does); $STUB_DIR/gh-fail makes every call fail.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 [ ! -f "$STUB_DIR/gh-fail" ] || { echo "stub: failed" >&2; exit 1; }
 for a in "$@"; do
   case "$a" in
