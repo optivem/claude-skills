@@ -258,7 +258,8 @@ while IFS= read -r j; do
       || { echo "failed $ref could not unassign $me"; err=1; continue; }
   fi
   if out="$(bash "$gho_sh" tickets -C "$top" move "$ref" "$to" 2>&1)"; then echo "moved $ref $to"
-    for h in $holders; do  # none of them is live: a live holder left the ticket above
+    for h in $holders; do  # only the ending run's and the quiet runs': with --ending a live run may list the ticket too
+      [ "$h" = "$ending" ] || grep -q "^$h " <<<"$quiet" || continue
       free_lock_of "$ref" "$h" || { echo "failed $ref could not release its lock"; err=1; }
     done
   else echo "failed $ref $(tr -d '\r' <<<"$out" | tail -n1)"; err=1; fi

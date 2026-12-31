@@ -57,6 +57,7 @@ case "$path" in
   repos/o/r/issues/5[6-9]/comments)
     case "$path" in */56/*) claim=91 ;; */57/*) claim=92 ;; */58/*) claim=91 ;; *) claim=99 ;; esac
     data='[{"id":1,"author_association":"OWNER","user":{"login":"me"},"created_at":"2026-01-01T00:00:00Z","body":"In run o/r#92"},{"id":2,"author_association":"OWNER","user":{"login":"me"},"created_at":"2026-01-02T00:00:00Z","body":"optivem-claim: run o/r#'"$claim"'\n(the earliest claim comment wins)"}]' ;;
+  repos/o/r/issues/77) data='{"created_at":"2020-01-01T00:00:00Z","body":"- [ ] o/r#1 T1"}' ;;
   repos/o/r/issues/40) data='{"created_at":"2020-01-01T00:00:00Z","body":"- [ ] o/r#1 T1"}' ;;
   repos/o/r/issues/40/comments\?per_page=100) data='[{"created_at":"'"$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"'","updated_at":null}]' ;;
   repos/o/r/issues/42/comments\?per_page=100|repos/o/r/issues/43/comments\?per_page=100) data='[]' ;;
@@ -136,6 +137,14 @@ case="the run handing back"
 run --ending o/r#40
 ok "its unticked ticket is stale" "$(has 'stale o/r#1 ready - its implement run o/r#40 is ending - T1')"
 ok "a recent claim still live" "$(has 'live o/r#6 - claimed or updated in the last 1 hours - T6')"
+
+case="the run handing back never frees a live run's lock (#1084 review)"
+# o/r#1 is on the checklist of the ending run o/r#77 and of the live run o/r#40, which holds its lock.
+rm -rf "$LOCK_GIT"; plant 1 o/r#40 "$new"; run --ending o/r#77 --apply
+ok "the live run's lock stays (got $(holder 1))" "$([ "$(holder 1)" = o/r#40 ]; echo $?)"
+rm -rf "$LOCK_GIT"; plant 1 o/r#77 "$new"; run --ending o/r#77 --apply
+ok "the ending run's own lock goes (got $(holder 1))" "$([ -z "$(holder 1)" ]; echo $?)"
+rm -rf "$LOCK_GIT"; rm -f "$STUB_DIR/moves" "$STUB_DIR/deletes"
 
 case="pushed seconds ago, run ending (#463)"
 # o/r#12: its commit was pushed just now (origin/main moved to it), the ending run still holds it unticked: never moved.
