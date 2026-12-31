@@ -170,6 +170,9 @@ A single markdown report with these sections:
 ## Leftover plans (issue closed, deleted by default)
 - plans/NN-<slug>.md — #NN closed
 
+## Belongs together (FYI, omitted when there is no group)
+- <what they share>: #NN <title>, #MM <title> — one bullet per line of `bash "$S/similar.sh" -C <clone> <scratch file of Process step 1>`
+
 ## Priority
 - Guards: N open P0s (more than `triage.maxP0`) | #NN P3, untouched since <date> — close or re-prioritise?
 
@@ -180,7 +183,7 @@ A single markdown report with these sections:
 - Unchanged since <date> (not re-triaged): N (of them M only had labels or status changed) — anchor: last triage pass | full pass (<why>)
 ```
 
-Keep each bullet to one line. Do not pad. Every bullet names its ticket with its title (`#NN — <title>`), never a grouped bare-number line such as *"#30, #275: labelled deferred"*: one bullet per ticket.
+Keep each bullet to one line. Do not pad. Every bullet names its ticket with its title (`#NN — <title>`), never a grouped bare-number line such as *"#30, #275: labelled deferred"*: one bullet per ticket (the exception: a **Belongs together** bullet, one per group).
 
 **Questions** (asked one by one in Run step 2, ordered by confidence, never one "accept all" for several tickets), each about a ticket with the answer **Defer permanently (close as not planned)** among its options (a ticket worth keeping on record but never worked is closed, not kept open under a label; reopening it brings it back), only what is the user's judgment: each proposed close (done without proof, obsolete, duplicate, and the code ticket of a live-check split: the evidence, a recommended answer, *Keep open* as the alternative; only a clear yes closes), each `deferred` issue found in the ready queue (move back to backlog, recommended, or remove `deferred`), close #… as not planned (a `P3` untouched for `triage.staleP3Days` days, an issue you think is not worth doing: each with a recommendation), each **unclear** issue's question, and last, on a full pass, the **Deferred review** (Process step 13: the yes/no unless `--include-deferred`, then one question per deferred backlog ticket: *Keep deferred*, *Un-defer (back to the backlog as P<n>)*, *Close as not planned*). Priorities, drift labels, leftover plan deletions and label creation are defaults, listed in the report, not asked. Likewise a reversible choice about something only the plugin's own skills or scripts consume (e.g. an internal script's output format) is a default under FYI, not a question; each question is written effect-first in plain user terms and gives the ticket's title and one-line gist right after its ref (see **Ask one by one** in refine's SKILL.md).
 

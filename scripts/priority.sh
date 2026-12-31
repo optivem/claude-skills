@@ -5,7 +5,7 @@
 #        priority.sh [-C <dir>] set <issue> <P0|P1|P2|P3>  label the issue, removing its other priority labels
 #        priority.sh [-C <dir>] open-list [--body] [--out <file>]  every open issue (no PRs, no `run` or `pending-verification` tickets) by priority, then oldest, as
 #                                                        one JSON object per line (JSON Lines): {number, title,
-#                                                        priority, labels, assignees, created_at, updated_at, comments (the count), status (the native status name, or null), workable,
+#                                                        priority, labels, assignees, created_at, updated_at, comments (the count), status (the native status name, or null), parent_issue_url, workable,
 #                                                        not_before, author_association, outside, pipeline_bug} (workable: unassigned, or `own_free` (claim-rule.sh),
 #                                                        not labelled deferred, stuck, human, epic or decision (a decision whose ## Decisions say No longer a decision is workable), and not opened by an
 #                                                        outside account: a ticket a worker may take; not_before:
@@ -146,7 +146,7 @@ case "$cmd" in
     items="$(ghs api "${status_api[@]}" --paginate "repos/$repo/issues?state=open&per_page=100" \
       --jq '.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | select([.labels[].name | ascii_downcase] | any(IN("run", "pending-verification")) | not) | {number, title,
               priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
-              labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, comments: (.comments // 0), status: (.status.name // null), body, author_association, user: (.user.login // "")}')" \
+              labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, comments: (.comments // 0), status: (.status.name // null), parent_issue_url: (.parent_issue_url // null), body, author_association, user: (.user.login // "")}')" \
       || die "could not list the open issues of $repo"
     tmp_list="$(mktemp)"
     if [ -n "$items" ]; then

@@ -33,7 +33,7 @@ if [ -n "${STUB_PB:-}" ]; then cat <<'JSON' | jq -r "$filter"; exit 0; fi
 JSON
 cat <<'JSON' | jq -r "$filter"
 [
- {"number":1,"title":"old plain","comments":3,"author_association":"MEMBER","body":"Why\r\nNot before: 3.0.0\r\n","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
+ {"number":1,"title":"old plain","comments":3,"parent_issue_url":"https://api.github.com/repos/o/r/issues/13","author_association":"MEMBER","body":"Why\r\nNot before: 3.0.0\r\n","labels":[],"assignees":[],"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"},
  {"number":2,"title":"urgent","author_association":"MEMBER","body":"- **Not before:** `v2.6.0` (the release)","labels":[{"name":"P0"},{"name":"human"}],"assignees":[],"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-11-02T00:00:00Z"},
  {"number":3,"title":"a PR","author_association":"MEMBER","labels":[],"assignees":[],"pull_request":{},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-11-03T00:00:00Z"},
  {"number":4,"title":"taken","author_association":"MEMBER","body":"mentions Not before: 9.0.0 mid-line","labels":[{"name":"P1"}],"assignees":[{"login":"someone"}],"created_at":"2026-02-01T00:00:00Z","updated_at":"2026-11-04T00:00:00Z"},
@@ -78,6 +78,7 @@ ok "--out: exit 0 and a one-line summary (got $rc: $sum)" "$([ "$rc" -eq 0 ] && 
 ok "--body: members' bodies kept, outside accounts' bodies absent" "$(jq -e -s 'all(.[]; if .outside then has("body") | not else true end) and (map(select(.number == 1))[0].body | startswith("Why")) and (map(select(.number == 7))[0] | has("body") | not)' "$tmp/list.jsonl" >/dev/null; echo $?)"
 bash "$scripts/priority.sh" -C "$tmp/clone" open-list --bogus >/dev/null 2>&1
 ok "open-list: unknown option exits 2" "$([ $? -eq 2 ]; echo $?)"
+ok "open-list carries the parent, else null (optivem/claude-skills#1087)" "$(jq -e -s '(map(select(.number == 1))[0].parent_issue_url | endswith("/issues/13")) and (map(select(.number == 4))[0].parent_issue_url == null)' "$tmp/list.jsonl" >/dev/null; echo $?)"
 
 # spike label (optivem/claude-skills#280): missing and create --dry-run name it, next to decision
 miss="$(bash "$scripts/priority.sh" -C "$tmp/clone" missing 2>&1)"

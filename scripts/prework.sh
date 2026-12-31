@@ -89,6 +89,7 @@
 #    "own_free":true, only when assigned to the current account alone with no live claim (claim-rule.sh,
 #    optivem/claude-skills#1055; never In progress or In review): the assignment holds nothing, work it
 #    "ignored":null|"<label>" (optivem/claude-skills#846: the first of its labels in the repo's `ignoreLabels` setting: not the team's work, reported and never worked),
+#    "parent_issue_url":null|"<REST URL>" (the ticket's parent, as similar.sh reads it, optivem/claude-skills#1087)
 #    "open_sub_issues":N, "parent":bool (optivem/claude-skills#708: open sub-issues > 0: a parent follows its children and
 #    is never worked itself: skip it as `parent`, never mark it stuck)
 #    "touches":null|"<text>" (the body's `Touches:` line written by /optivem:refine, optivem/claude-skills#543: the
@@ -572,7 +573,7 @@ all="$(mark_own_free "" "$dir" <<<"$all")" || exit $?
 # duplicate_of (optivem/claude-skills#877): the first other ticket of this call with the same Touches line and a Done-when line in common.
 printf '%s' "$all" | jq -c -s '. as $t | [range(0; length) as $i | $t[$i]
   | if has("error") then . else . as $x | ($x.dwt // []) as $xd | (($x.touches // "") | ascii_downcase | gsub("[[:space:]]+"; " ")) as $tc
-    | del(.dwt, .par)
+    | .parent_issue_url = $x.par | del(.dwt, .par)
     | .duplicate_of = (if $tc == "" then null else
         ([$t | to_entries[] | select(.key != $i) | .value
           | select((has("error") | not) and ($x.par == null or .par != $x.par) and ((.touches // "") | ascii_downcase | gsub("[[:space:]]+"; " ")) == $tc
