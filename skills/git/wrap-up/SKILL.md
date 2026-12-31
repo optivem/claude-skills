@@ -36,7 +36,7 @@ Per repo, run its verification gate (its `CLAUDE.md`) on the changes, then commi
 
 - **Gate fails**: ask the user **once**, for all such repos together: *commit anyway* (recommended only if the change is self-contained and the failure is known) or *leave it uncommitted*. Never commit red work to trunk silently. Left uncommitted: record the files and the branch in the Resume notes, and the verdict becomes "Not safe to /clear".
 - **PR strategy on `main`** (commit exit 7): switch to the issue's branch (`issue-<N>-<slug>` or `feature/<N>-<slug>`) and commit there; no PR is opened.
-- **Conflict** (exit 6) or any other failure: report it; the commit stays local and the verdict is "Not safe to /clear".
+- **Conflict** (exit 6): resolve it as [Conflicts](../../issues/shared-rules.md) says, then go on. One that must be asked about, or any other failure: report it; the commit stays local and the verdict is "Not safe to /clear".
 
 Afterwards each repo must be clean and not ahead of its upstream.
 

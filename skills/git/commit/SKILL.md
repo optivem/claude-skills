@@ -41,7 +41,7 @@ One command per repo. `bash "$S/gh-optivem.sh" commit-cmd <repo path>` prints it
 
 Never sweep up changes made by others: list every repo with changes you did not make in this session, with those files, in **one** question: *"Also commit these? (no, recommended: they may be another session's work / yes, all / only <repos>)"*; on no, commit only your own files there with `--paths`. Repos with only your changes need no question, and `--paths` limiting the commit to your files needs none.
 
-Explain its non-zero exits: **6** a conflict (the rebase or merge was aborted, the commit stays local, the line names the files; the user resolves it; a pull conflict where both sides only added lines at the same place is resolved by the command, both kept with the remote's lines first, pushed, and named in the output, optivem/claude-skills#813), **7** refused (a PR strategy and the repo is on `main`: suggest a work branch `issue-<N>-<slug>` or `feature/<N>-<slug>`; or a force-push to a branch with others' commits), **1** a failure (pass its message on).
+Explain its non-zero exits: **6** a conflict (the rebase or merge was aborted, the commit stays local, the line names the files; resolve it yourself, asking only when the two sides contradict each other, as [Conflicts](../../issues/shared-rules.md) says; a pull conflict where both sides only added lines at the same place is resolved by the command, both kept with the remote's lines first, pushed, and named in the output, optivem/claude-skills#813), **7** refused (a PR strategy and the repo is on `main`: suggest a work branch `issue-<N>-<slug>` or `feature/<N>-<slug>`; or a force-push to a branch with others' commits), **1** a failure (pass its message on).
 
 ## Report
 
