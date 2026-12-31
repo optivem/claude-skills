@@ -61,10 +61,11 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | Command | What it does |
 |---|---|
 | `/optivem:characterize` | Cover a legacy app with acceptance tests; `--reference` |
-| `/optivem:create` | Turn an idea, bug or failure into tickets; `--repo`, `--type`, `--priority`, `--epic`, `--defer-questions` |
+| `/optivem:create` | Turn an idea, bug or failure into tickets; `--repo`, `--type`, `--priority`, `--epic`, `--defer-questions`, `--ideas` |
 | `/optivem:fix-pipelines` | Get the red pipelines green, pairing with you until they are; `--repo`, `--workspace`, `--run` |
 | `/optivem:implement` | Get work off the board; `--repo`, `--label`, `--workspace`, `--loop`, `--ignore-pipeline`, `--top`, `--started`, `--pipelines`, `--finish`, `--abandon` |
 | `/optivem:kickoff` | Take a greenfield idea to its approved use case diagram; `--mockups` |
+| `/optivem:mobile-review` | Review from the phone |
 | `/optivem:monitor` | Watch running pipelines and say when they finish; `--repo`, `--run` |
 | `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket |
 | `/optivem:progress` | Show where the work stands, read-only, from any session; `--repo` |
@@ -72,6 +73,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:search` | Find tickets by words; `--open`, `--repo`, `--workspace`, `--scope` |
 | `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--include-deferred`, `--unattended` |
 | `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--pipelines`, `--started`, `--repo`, `--workspace` |
+| `/optivem:ux-review` | Review one repo's UX and UI; `--repo`, `--look`, `--reuse` |
 | `/optivem:walk` | Renamed to /optivem:unblock; `--repo`, `--workspace` |
 | `/optivem:commit` | Commit, pull and push one repo or all dirty ones; `--repo`, `--paths`, `--yes` |
 | `/optivem:sync` | Pull and push without committing; `--all` |
