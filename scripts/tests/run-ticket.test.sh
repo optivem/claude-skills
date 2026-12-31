@@ -206,6 +206,7 @@ ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "REST only: no GraphQL call (optivem/claude-skills#753)" "$(nogql)"
 ok "one query for the list" "$([ "$(grep -c 'state=open&labels=run' "$STUB_DIR/calls")" -eq 1 ]; echo $?)"
 ok "two runs, the PR dropped" "$([ "$(wc -l <<<"$out")" -eq 2 ]; echo $?)"
+ok "no progress report: no rows" "$(jq -e -s 'all(.report == [])' <<<"$out" >/dev/null; echo $?)"
 ok "fresh run (1h, default 2h): not stale, with its checklist" "$(jq -e -s '.[0] | .ref == "o/r#70" and .kind == "refine" and .session == "s" and .computer == "pc" and .age_hours == 1 and .stale == false and .ticked == 1 and .total == 2 and .items[0].outcome == "moved to ready" and .items[0].done == true and .items[1].done == false' <<<"$out" >/dev/null; echo $?)"
 ok "run with no own write for 9h (updated_at bumped by a label to 30 min ago): stale" "$(jq -e -s '.[1] | .ref == "o/r#71" and .stale == true and .age_hours == 9 and .updated_at == "2026-12-09T09:30:00Z" and .last_write == "2026-12-09T01:00:00Z"' <<<"$out" >/dev/null; echo $?)"
 run runs --json --stale-hours 0
@@ -218,6 +219,13 @@ run runs
 ok "text: run line" "$(grep -qP '^run	o/r#70	1/2	ok	refine	1h	Refine run' <<<"$out"; echo $?)"
 ok "text: stale flag" "$(grep -qP '^run	o/r#71	0/1	stale	implement	9h' <<<"$out"; echo $?)"
 ok "text: item lines" "$(grep -qP '^item	o/r#70	done	o/r#5	Export retry - moved to ready$' <<<"$out" && grep -qP '^item	o/r#70	open	o/r#6	Import$' <<<"$out"; echo $?)"
+case="runs: the rows of the progress report (optivem/claude-skills#1082)"
+b3='## Tickets\n- [ ] o/r#1 One\n\n| Worker (lane) | Model | Tickets | Size | Estimate | Elapsed | Status |\n|---|---|---|---|---|---|---|\n| a | m | o/r#1 | 1 small | ~9m | 4m | running |\n\n| Lane | Ticket | Title | Status | Estimate | Elapsed | Tokens | Commit |\n|---|---|---|---|---|---|---|---|\n| a | o/r#1 | a | b pipe | waiting (after #2) | ~9m | 1h 5m |  |  |'
+jq -n --arg b "$(printf '%b' "$b3")" '[{number:73,title:"Implement run",updated_at:"2026-12-09T09:00:00Z",body:$b}]' > "$STUB_DIR/runs.json"
+writes 73 2026-12-09T08:00:00Z
+run runs --json
+ok "the ticket table only, a pipe in a title skipped over (got $out)" "$(jq -e '.report == [{ref: "o/r#1", status: "waiting (after #2)", elapsed: "1h 5m"}]' <<<"$out" >/dev/null; echo $?)"
+
 printf '' > "$STUB_DIR/runs.json"
 run runs; ok "no open runs: empty, exit 0 (got $rc)" "$([ "$rc" -eq 0 ] && [ -z "$out" ]; echo $?)"
 

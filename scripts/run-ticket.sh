@@ -30,7 +30,8 @@
 # closing. The age is counted from the run ticket's latest own write (creation or comment, as `dead` reads it;
 # optivem/claude-skills#686), never updated_at, which a label or cross-reference bumps.
 # --json: one object per run {ref, title, kind, session, computer, started, updated_at, last_write, age_hours, stale, ticked,
-# total, items: [{ref, title, done, outcome}]}; the text form (the board's "In a run" section, optivem/claude-skills#600):
+# total, items: [{ref, title, done, outcome}], report: [{ref, status, elapsed}] (the rows of the `| ... | Ticket | Title |
+# Status | ... | Elapsed |` table of the progress report in the body, empty without one; computers.sh)}; the text form (the board's "In a run" section, optivem/claude-skills#600):
 #   run<TAB><run ref><TAB><ticked>/<total><TAB>stale|ok<TAB><kind><TAB><age>h<TAB><title>
 #   item<TAB><run ref><TAB>done|open<TAB><ticket ref><TAB><title and outcome>
 # A run counts as dead only on positive evidence (optivem/claude-skills#816): no write of its own for longer than the
@@ -329,6 +330,17 @@ case "$cmd" in
         | ($yoe * 365 + (($yoe / 4) | floor) - (($yoe / 100) | floor) + $doy) as $doe
         | ($era * 146097 + $doe - 719468) * 86400 + .H * 3600 + .M * 60 + .S;  # no strptime on every jq (Windows)
       def field($b; $k): ([$b | split("\n")[] | capture("^" + $k + ": (?<v>.*)$") | .v] | .[0]);
+      # The progress report is progress.sh text in the body; a `|` in a title shifts the cells after it, counted from the end.
+      def cells: split("|") | .[1:-1] | map(gsub("^\\s+|\\s+$"; ""));
+      def report($b): reduce ($b | split("\n")[]) as $l ({h: null, out: []};
+          if ($l | startswith("|")) | not then .h = null
+          else ($l | cells) as $c
+          | if ($c | index("Ticket")) != null and ($c | index("Status")) != null and ($c | index("Elapsed")) != null
+            then .h = {n: ($c | length), t: ($c | index("Ticket")), s: ($c | index("Status")), e: ($c | index("Elapsed"))}
+            elif .h == null or (($c[.h.t] // "") | test("^[^/ ]+/[^# ]+#[0-9]+$") | not) then .
+            else .out += [{ref: $c[.h.t], status: ($c[.h.s + ($c | length) - .h.n] // ""), elapsed: ($c[.h.e + ($c | length) - .h.n] // "")}]
+            end
+          end) | .out;
       ($now | if . == 0 then (now | floor) else . end) as $t
       | .[] | (.body | gsub("\r"; "")) as $b
       | [$b | split("\n")[] | capture("^[[:space:]]*- \\[(?<m>[ xX])\\] (?<ref>[^/[:space:]]+/[^#[:space:]]+#[0-9]+)(?: (?<rest>.*))?$")
@@ -336,7 +348,7 @@ case "$cmd" in
       | (($t - (.last_write | epoch)) / 3600 | floor) as $age
       | {ref: "\($r)#\(.number)", title, kind: field($b; "Run kind"), session: field($b; "Session"), computer: field($b; "Computer"),
          started: field($b; "Started"), updated_at, last_write, age_hours: $age, stale: ($age > $h),
-         ticked: ($i | map(select(.done)) | length), total: ($i | length),
+         ticked: ($i | map(select(.done)) | length), total: ($i | length), report: report($b),
          items: ($i | map({ref, done, title: (.rest | sub(" - [^-]*$"; "")),
                            outcome: (if .done and (.rest | test(" - ")) then (.rest | sub("^.* - "; "")) else null end)}))}' <<<"$raw" | tr -d '\r')" \
       || die "could not read the run tickets of $repo (jq failed)"
