@@ -83,6 +83,7 @@ Which one when:
   Sort the backlog, set priorities         /optivem:triage
   Decisions and questions, get it ready    /optivem:refine
   Review mockups from your phone           /optivem:mobile-review [off]
+  Review one repo's screens and UI code    /optivem:ux-review [--look | --reuse]
   Get red pipelines green, with you        /optivem:fix-pipelines
   Watch running pipelines                  /optivem:monitor
   Do the work (unattended)                 /optivem:implement
