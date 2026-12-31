@@ -18,7 +18,7 @@
 #                parallel; that list saves each repo's pipeline runs to <result file>.runs/ (--save-runs) for the setup gate
 #                (`setup-gate.sh --runs-dir`), so one start-up reads them once (optivem/claude-skills#903); --no-lists: the syncs only (a run with refs). Each finished step appends one line
 #                {"clone","step":"sync"|"pipelines"|"board","rc":N,"out":"<its output>"} to the result file (its first
-#                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is aborted, never resolved, that clone's
+#                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is aborted here (the session resolves it), that clone's
 #                rc not 0. Exit 0 every sync passed, 1 one failed (the other clones go on). Run it in the background.
 #                No clone dir: the repos `scope.sh` gives in the current directory (its own scope.json's repos with a
 #                clone, else the current repo; optivem/claude-skills#862), so one call covers a scope.json run.
