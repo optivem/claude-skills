@@ -7,7 +7,8 @@
 # repos may be named), <label> what the text is (title, body, comment), for the message. Returns 0 when it may be
 # written, 1 when a line names a private repo (each such line is printed with the name found). A visibility or setting
 # it can't read refuses the write: it exits through `die`, never "public" or "no private repos".
-# Named: `owner/repo` as a whole token (also inside a github.com URL or before `#N`) and `repo#N`, never a bare word.
+# Named: `owner/repo` as a whole token (also inside a github.com URL, before `#N` or in `_underscore italics_`) and
+# `repo#N`, never a bare word.
 # No `gh` call when the text holds neither form; a private target needs only its own visibility read; the account's
 # private repos are listed once per run of a script.
 public_text_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,8 +31,9 @@ check_public_text() {
   esac
 
   if [ "$public_text_listed" = 0 ]; then
-    out="$(gh_t api --paginate "user/repos?visibility=private&per_page=100" --jq '.[].full_name' 2>"$errf")" \
-      || die "not written to $target: could not list the account's private repos (gh api user/repos): $(tail -n1 "$errf" | tr -d '\r'); check gh auth status, then retry"
+    # ghs: a session that refuses this path exits 5 with its own message; die keeps that code.
+    out="$(ghs api --paginate "user/repos?visibility=private&per_page=100" --jq '.[].full_name')" \
+      || die "not written to $target: could not list the account's private repos (gh api user/repos, the error is above); check gh auth status, then retry"
     public_text_names="${out//$'\r'/}" public_text_listed=1
   fi
 
@@ -53,8 +55,9 @@ check_public_text() {
         from = 1
         while ((p = index(substr(line, from), n)) > 0) {
           i = from + p - 1
-          before = i > 1 ? substr(line, i - 1, 1) : ""
-          rest = substr(line, i + length(n))
+          # `_` around a name is italics; inside a longer name (`my_owner/repo`, `repo_x`) it is part of that name
+          before = substr(line, 1, i - 1); sub(/_+$/, "", before); before = substr(before, length(before), 1)
+          rest = substr(line, i + length(n)); sub(/^_+/, "", rest)
           if (bare) { if (before !~ /[A-Za-z0-9_.\/-]/ && rest ~ /^#[0-9]/) return i }
           else if (before !~ /[A-Za-z0-9_.-]/ && ends(rest)) return i
           from = i + 1

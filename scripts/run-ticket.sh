@@ -218,13 +218,15 @@ case "$cmd" in
   comment)
     [ $# -eq 2 ] || usage
     check_ref "$1"; check_ref "$2"
-    # Both checked before the first is posted, so a refusal leaves neither.
-    check_public_text "${2%%#*}" "$dir" comment "In run $1" || exit 1
+    # A refused ticket comment (checked in a subshell: an unreadable check exits) still leaves the heartbeat below, so
+    # the run is never taken for dead because of it (optivem/claude-skills#973); the refusal is the exit code, at the end.
+    rc=0; (check_public_text "${2%%#*}" "$dir" comment "In run $1") || rc=$?
     check_public_text "${1%%#*}" "$dir" comment "Started $2" || exit 1
-    ghs api "repos/${2%%#*}/issues/${2#*#}/comments" -f "body=In run $1" >/dev/null || die "could not comment on $2"
+    [ "$rc" -ne 0 ] || ghs api "repos/${2%%#*}/issues/${2#*#}/comments" -f "body=In run $1" >/dev/null || die "could not comment on $2"
     # The heartbeat (optivem/claude-skills#602): a live run writes on its run ticket at each ticket start, so a long single
     # ticket is never taken for a dead run.
     ghs api "repos/${1%%#*}/issues/${1#*#}/comments" -f "body=Started $2" >/dev/null || die "could not comment on the run ticket $1"
+    [ "$rc" -eq 0 ] || { echo "optivem: no \`In run\` comment on $2 (refused, see above); the heartbeat is on $1" >&2; exit "$rc"; }
     echo "commented on $2"
     ;;
   heartbeat)
@@ -537,6 +539,12 @@ case "$cmd" in
         if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(jqr .body <<<"$issue")"; then to=ready; else to=backlog; fi
         echo "return $run $ref $to${sha:+ $sha}"
         [ "$apply" -eq 1 ] || continue
+        if [ "$abandon" -eq 1 ]; then cm="Run $run was abandoned; returned to $to"
+          [ -z "$sha" ] || cm+=" (its commit $sha stays on the default branch: check it before working this again)"
+        else cm="Run $run ended without finishing; returned to $to"; fi
+        # Checked before the ticket is touched, in a subshell: an unreadable check must not end the loop (#973).
+        (check_public_text "$ir" "$dir" comment "$cm") \
+          || { echo "failed $ref its comment was refused"; err=1; bad=1; continue; }
         [ -n "$me" ] || me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the current account (gh api user)"
         if jq -e --arg me "$me" '.assignees | index($me)' <<<"$issue" >/dev/null; then
           ghs api -X DELETE "repos/$ir/issues/$in/assignees" -f "assignees[]=$me" >/dev/null \
@@ -545,11 +553,6 @@ case "$cmd" in
         if ! out="$(bash "$gho_sh" tickets -C "$dir" move "$ref" "$to" 2>&1)"; then
           echo "failed $ref $(tr -d '\r' <<<"$out" | tail -n1)"; err=1; bad=1; continue
         fi
-        if [ "$abandon" -eq 1 ]; then cm="Run $run was abandoned; returned to $to"
-          [ -z "$sha" ] || cm+=" (its commit $sha stays on the default branch: check it before working this again)"
-        else cm="Run $run ended without finishing; returned to $to"; fi
-        check_public_text "$ir" "$dir" comment "$cm" \
-          || { echo "failed $ref its comment names a private repo"; err=1; bad=1; continue; }
         ghs api "repos/$ir/issues/$in/comments" -f "body=$cm" >/dev/null \
           || { echo "failed $ref could not comment"; err=1; bad=1; continue; }
         echo "returned $ref $to"; ret_refs+=("$ref"); done_list+="${done_list:+, }$ref ($to${sha:+, commit $sha})"

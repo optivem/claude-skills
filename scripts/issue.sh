@@ -80,7 +80,7 @@
 #                                            per line (--full: JSON lines {number,title,body,outside}, body null when outside; an issue the repo's own workflow bot,
 #                                            github-actions[bot], opened is trusted, e.g. the CI-kept `SonarCloud:` tickets,
 #                                            optivem/claude-skills#773); --title-prefix: only titles starting so
-# set-body, comment, title and create refuse (exit 1, nothing written) text going into a public repo that names a
+# set-body, comment, title, create and claim refuse (exit 1, nothing written) text going into a public repo that names a
 # private repo of the account (public-text.sh, optivem/claude-skills#973).
 # <ref> is owner/repo#N.
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 4 claim: taken by another run (skip the ticket), 5 a repo isn't
@@ -191,6 +191,7 @@ claim() {
       taken "already in progress"
     fi
   fi
+  check_public_text "$repo" . "claim comment" "optivem-claim: run $run" || die "$repo#$num not claimed: the run id in the claim comment names a private repo; set homeRepo or namedPrivateRepos to the run-record repo" # (#973)
   ghs api -X POST "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null || die "could not claim $repo#$num"
   mine="$(ghs api "repos/$repo/issues/$num/comments" -f "body=optivem-claim: run $run
 (the earliest claim comment wins when two runs claim this ticket at once; optivem/claude-skills#555)" --jq .id)" \

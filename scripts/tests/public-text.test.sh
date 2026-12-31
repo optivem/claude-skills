@@ -14,8 +14,11 @@ cat > "$tmp/bin/gh" <<'SH'
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 case "$*" in
   "api repos/pub/app --jq .visibility"|"api repos/optivem/claude-skills --jq .visibility") [ -z "${STUB_VIS_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }; echo public ;;
-  "api repos/acme/records --jq .visibility") echo private ;;
+  "api repos/acme/records --jq .visibility"|"api repos/acme/secret-shop --jq .visibility") echo private ;;
+  "api user --jq .login") echo me ;;
+  *"X-GitHub-Api-Version"*"repos/pub/app/issues/1 "*) echo '{"assignees":[],"status":"","author":"x","pbug":false}' ;;
   "api --paginate user/repos?visibility=private"*) [ -z "${STUB_LIST_FAIL:-}" ] || { echo "gh: HTTP 401" >&2; exit 1; }
+    [ -z "${STUB_LIST_BLOCKED:-}" ] || { echo "gh: sessions are bound to their configured repositories (HTTP 403)" >&2; exit 1; }
     printf 'acme/Secret-Shop\nacme/records\nacme/shown\nacme/app\nacme/other-hidden\n' ;;
   *"--jq .body // "*) printf '## Tickets\n' ;;
   "api repos/pub/app/issues/1") echo '{"state":"open","labels":[]}' ;;
@@ -53,11 +56,22 @@ case="close"; run close.sh pub/app#1 "$tmp/f.md"; refused
 case="improve file"; run improve.sh file "t" "$tmp/f.md"; refused
 case="improve plus-one"; run improve.sh plus-one 3 "$tmp/f.md"; refused
 case="run-ticket open"; run run-ticket.sh open implement --repo pub/app --item "acme/secret-shop#4 a title"; ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; ok "no issue" "$(! grep -q 'title=' "$STUB_DIR/calls"; echo $?)"
-case="run-ticket comment"; run run-ticket.sh comment acme/secret-shop#2 pub/app#1; refused
+case="run-ticket comment"; run run-ticket.sh comment acme/secret-shop#2 pub/app#1
+ok "exit 1 (got $rc: $(cat "$tmp/err"))" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says why" "$(err 'names the private repo acme/secret-shop')"
+ok "no comment on the public ticket" "$(! grep -q 'repos/pub/app/issues/1/comments' "$STUB_DIR/calls"; echo $?)"
+ok "heartbeat on the run ticket" "$(grep -qF 'repos/acme/secret-shop/issues/2/comments -f body=Started pub/app#1' "$STUB_DIR/calls"; echo $?)"
+case="claim"; OPTIVEM_CLAIM_DELAY=0 run issue.sh claim pub/app#1 --run acme/secret-shop#2; refused
+ok "names the settings" "$(err 'set homeRepo or namedPrivateRepos to the run-record repo')"
 case="run-ticket close"; run run-ticket.sh close pub/app#2 --summary "shipped acme/secret-shop#4"; refused
 
 body 'acme/records#3, acme/shown#4, shown#4, records#1; the secret-shop word, scripts/lib.sh, acme/secret-shop-docs, x/secret-shop#1, app#7\n'
 case="allowed and look-alikes"; run issue.sh comment pub/app#1 "$tmp/f.md"; written
+body '_acme/secret-shop_\n'
+case="underscore italics"; run issue.sh comment pub/app#1 "$tmp/f.md"; refused
+body 'as _secret-shop#4_.\n'
+case="underscore italics, short"; run issue.sh comment pub/app#1 "$tmp/f.md"; refused
+body 'my_acme/secret-shop, acme/secret-shop_x, my_secret-shop#1, _x_acme/secret-shop\n'
+case="underscore inside a name"; run issue.sh comment pub/app#1 "$tmp/f.md"; written
 body 'see acme/secret-shop#4\n'
 case="private target"; run issue.sh comment acme/records#1 "$tmp/f.md"; written; ok "no repo list" "$(! grep -q user/repos "$STUB_DIR/calls"; echo $?)"
 body 'plain words, no reference\n'
@@ -65,6 +79,8 @@ case="no reference"; run issue.sh comment pub/app#1 "$tmp/f.md"; written; ok "no
 body 'see o/r#4\n'
 case="visibility unread"; STUB_VIS_FAIL=1 run issue.sh comment pub/app#1 "$tmp/f.md"; refused; ok "says what failed" "$(err 'could not read whether it is public')"
 case="list unread"; STUB_LIST_FAIL=1 run issue.sh comment pub/app#1 "$tmp/f.md"; refused; ok "says what failed" "$(err 'could not list the account')"
+case="list blocked"; STUB_LIST_BLOCKED=1 run issue.sh comment pub/app#1 "$tmp/f.md"
+ok "exit 5 (got $rc)" "$([ "$rc" -eq 5 ]; echo $?)"; ok "nothing written" "$(! wrote; echo $?)"; ok "cloud message" "$(err "can't run from this session")"
 printf '%s\n' '{"namedPrivateRepos":"acme/shown"}' > "$HOME/.claude/optivem.json"
 case="setting unread"; run issue.sh comment pub/app#1 "$tmp/f.md"; refused; ok "names the setting" "$(err 'namedPrivateRepos setting')"
 

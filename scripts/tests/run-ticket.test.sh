@@ -16,6 +16,8 @@ unset CLAUDE_SESSION_ID
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" | head -n1 >> "$STUB_DIR/calls"
+# STUB_PRIVATE=<owner/repo>: o/r is public and that repo is the account's one private repo.
+case "${STUB_PRIVATE:+$*}" in *"repos/o/r --jq .visibility") echo public; exit 0 ;; *user/repos*) echo "$STUB_PRIVATE"; exit 0 ;; esac
 case "$*" in *" --jq .visibility") echo private; exit 0 ;; esac   # the public-text check: a private target (#973)
 filter="" path="" method=GET declare_f=() gn="" paginate=0
 
@@ -328,6 +330,13 @@ ok "--apply: moves the shipped ticket too" "$([ "$(cat "$STUB_DIR/moves")" = "$(
 ok "--apply: the shipped ticket's comment names its commit" "$(called "repos/o/r/issues/13/comments -f body=Run o/hq#80 was abandoned; returned to ready (its commit $s13 stays")"
 ok "--apply: the run gets the abandoned note" "$(called 'repos/o/hq/issues/80/comments -f body=Run abandoned (last write 2026-12-09T08:00:00Z), closed as not completed. Returned: o/r#11 (ready), o/r#12 (backlog), o/r#13 (ready, commit')"
 ok "--apply: closed as not completed" "$(field 'state_reason=not_planned')"
+rm -f "$STUB_DIR/moves"
+# The comment names the run's repo: refused before the ticket is unassigned or moved (optivem/claude-skills#973).
+: > "$STUB_DIR/calls"; export STUB_PRIVATE=o/hq
+run dead --repo o/hq --run o/hq#80 --abandon --apply
+unset STUB_PRIVATE
+ok "refused comment: each ticket failed (got $rc: $out)" "$([ "$rc" -eq 1 ] && has 'failed o/r#11 its comment was refused' >/dev/null && grep -q '^failed o/r#12 ' <<<"$out"; echo $?)"
+ok "refused comment: nothing unassigned or moved" "$([ ! -f "$STUB_DIR/moves" ] && ! grep -q 'DELETE\|issues/1./comments' "$STUB_DIR/calls"; echo $?)"
 rm -f "$STUB_DIR/moves"
 run dead --repo o/hq --run o/hq#90 --abandon --apply
 ok "a live run is refused like --finish: exit 4 (got $rc)" "$([ "$rc" -eq 4 ] && grep -q '^live o/hq#90 ' "$tmp/err" && grep -q 'abandon only a run' "$tmp/err"; echo $?)"

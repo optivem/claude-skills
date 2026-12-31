@@ -27,6 +27,7 @@ out() { if [ -n "$filter" ]; then jq -r "$filter"; else cat; fi; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 [ "$method" != GET ] || [ ${#fields[@]} -eq 0 ] || [ "$path" = graphql ] || method=POST  # gh posts when given fields
 case "$method $path" in
+  "GET repos/o/r") echo '{"visibility":"private"}' | out ;;   # the claim comment's public-text check (#973)
   "GET user") echo '{"login":"'"${STUB_LOGIN:-me}"'"}' | out ;;
   "GET repos/o/r/issues/1") jq -n --slurpfile a "$d/assignees" --arg s "$(cat "$d/status" 2>/dev/null)" --arg u "$(cat "$d/author" 2>/dev/null || echo someone)" --arg b "$(cat "$d/body" 2>/dev/null)" \
     '{assignees: ($a[0] | map({login: .})), status: (if $s == "" then null else {name: $s} end), user: {login: $u}, body: $b}' | out ;;
