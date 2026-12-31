@@ -14,6 +14,11 @@ case "$*" in
   "api repos/o/r/branches/main/protection "*) echo true ;;
   "api repos/o/n/branches/main/protection "*) echo "gh: Branch not protected (HTTP 404)" >&2; exit 1 ;;
   "api repos/o/f/branches/main/protection "*) echo "gh: Forbidden (HTTP 403)" >&2; exit 1 ;;
+  "api repos/o/p/"*) echo "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" >&2; exit 1 ;;
+  "api repos/o/x/rules/branches/main "*) echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2; exit 1 ;;
+  "api repos/o/a/rules/branches/main "*) echo "gh: Bad credentials (HTTP 401)" >&2; exit 1 ;;
+  "api repos/o/s/rules/branches/main "*) echo "gh: Server Error (HTTP 502)" >&2; exit 1 ;;
+  "api repos/o/w/rules/branches/main "*) echo "error connecting to api.github.com" >&2; exit 1 ;;
   "api repos/o/"*"/rules/branches/main "*) echo false ;;
   "api -X PUT repos/o/r/pulls/8/merge "*) echo "gh: Pull Request is not mergeable (HTTP 405)" >&2; exit 1 ;;
   "run view 5 -R o/r --log-failed") printf 'build\tstep\tok line\nbuild\tstep\tError: boom\n' ;;
@@ -40,6 +45,12 @@ case="run-log bad id"; run run-log o/r abc; ok "exit 2 (got $rc)" "$(is "$rc" 2)
 case="requires-pr protected"; run requires-pr o/r main; ok "yes (got $out)" "$(is "$out" yes)"
 case="requires-pr unprotected"; run requires-pr o/n main; ok "no (got $out)" "$(is "$out" no)"
 case="requires-pr forbidden"; run requires-pr o/f main; ok "unknown (got $out)" "$(is "$out" unknown)"
+case="requires-pr plan limit"; run requires-pr o/p main; ok "rc0 (got $rc)" "$rc"; ok "unknown (got $out)" "$(is "$out" unknown)"
+ok "reason on stderr" "$(grep -q 'optivem: .*plan.*unknown' "$tmp/err"; echo $?)"
+for r in x:403 a:auth s:502 w:network; do
+  case="requires-pr rules ${r#*:}"; run requires-pr "o/${r%:*}" main; ok "exit 1 (got $rc)" "$(is "$rc" 1)"; ok "no answer (got $out)" "$(is "$out" '')"
+  ok "message" "$(grep -q 'could not read the rules' "$tmp/err"; echo $?)"
+done
 case="branches";  run branches o/r; ok "call" "$(called 'api --paginate repos/o/r/branches?per_page=100 --jq .[].name')"
 case="secrets";   run secrets o/r; ok "call" "$(called 'repos/o/r/actions/secrets?per_page=100 --jq .secrets[].name')"
 case="bad repo";  run branches nope; ok "exit 2 (got $rc)" "$(is "$rc" 2)"

@@ -5,14 +5,15 @@
 #        repo.sh run-log <owner/repo> <run-id> [--errors]                 the failing jobs (`gh run view`), then the failed steps' log
 #                                                                          (--errors: only lines that look like an error, at most 50)
 #        repo.sh requires-pr <owner/repo> <branch>                        yes|no|unknown: does the branch's protection or a ruleset
-#                                                                          require a pull request (unknown: protection unreadable, 403)
+#                                                                          require a pull request (unknown: protection unreadable, 403,
+#                                                                          or rules hidden by the plan, private free repo)
 #        repo.sh branches <owner/repo>                                    the remote branch names, one per line
 #        repo.sh secrets <owner/repo>                                     the Actions secret names, one per line
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 5 a repo isn't attached to this session (cloud session).
 # Tests: scripts/tests/repo.test.sh.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
@@ -38,7 +39,9 @@ case "$cmd" in
     elif grep -q 'HTTP 404' "$errf"; then p=false
     elif grep -q "$unattached" "$errf"; then echo "optivem: $repo isn't attached to this session; attach it to the session (add_repo) and retry" >&2; exit 5
     else p=unknown; fi
-    r="$(ghs api "repos/$repo/rules/branches/$b" --jq 'any(.[]; .type == "pull_request")')" || die "could not read the rules of $repo $b"
+    r="$(ghs api "repos/$repo/rules/branches/$b" --jq 'any(.[]; .type == "pull_request")')" || { rc=$?
+      grep -q 'Upgrade to GitHub Pro or make this repository public.*HTTP 403' "$errf" || { (exit "$rc") || die "could not read the rules of $repo $b"; }
+      echo "optivem: the GitHub plan of $repo hides its rules (private repo on the free plan); requires-pr is unknown" >&2; r=false; p="${p/false/unknown}"; }
     if [ "$p" = true ] || [ "$r" = true ]; then echo yes; elif [ "$p" = unknown ]; then echo unknown; else echo no; fi ;;
   branches) [ $# -eq 0 ] || usage; ghs api --paginate "repos/$repo/branches?per_page=100" --jq '.[].name' ;;
   secrets) [ $# -eq 0 ] || usage; ghs api --paginate "repos/$repo/actions/secrets?per_page=100" --jq '.secrets[].name' ;;
