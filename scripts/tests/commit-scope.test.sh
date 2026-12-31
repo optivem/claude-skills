@@ -70,5 +70,67 @@ git -C "$tmp/r" config user.email t@t; git -C "$tmp/r" config user.name t
 : > "$tmp/r/y.txt"; git -C "$tmp/r" add y.txt; git -C "$tmp/r" commit -qm init; echo 1 > "$tmp/r/y.txt"
 block "gh optivem commit --yes --all \"Fix (o/r#2)\""
 
+git -C "$tmp/r" checkout -q y.txt
+
+# A substitution or variable in --paths, quoted or not, and braces: noted, never silent.
+note 'substitution' "$c \$(git diff --name-only) \"Fix (o/r#2)\""
+note 'substitution' "$c \"\$(cat list)\" \"Fix (o/r#2)\""
+note 'substitution' "$c \`cat list\` \"Fix (o/r#2)\""
+note 'braces' "$c scripts/{a,b}.sh \"Fix (o/r#2)\""
+block "x=\$($c y.txt \"Fix (o/r#2)\")"
+# `**/` matches no directory too.
+printf 'Touches: src/**/*.md\n' > "$tmp/body/4"
+allow "$c src/a.md \"Fix (o/r#4)\""
+allow "$c src/x/y/a.md \"Fix (o/r#4)\""
+block "$c src/a.txt \"Fix (o/r#4)\""
+# Another repo's or an unreadable ref: this repo's refs still judge; then the first line decides.
+block "$c y.txt \"Fix (o/r#2)
+
+See o/other#5 and o/r#9\""
+block "$c y.txt \"\$(cat <<'M'
+Fix (o/r#2)
+
+See o/other#5
+M
+)\""
+allow "$c skills/x/SKILL.md \"Fix (o/other#5, o/r#2)\""
+note "o/other#5" "$c y.txt \"Fix (o/r#2, o/other#5)\""
+note "o/r#9" "$c y.txt \"Fix (o/r#9)
+
+After o/r#2\""
+# Docs commits pass; the refusal says what to do with another small edit.
+allow "$c \"CONTRIBUTING.md README.md\" \"Docs (o/r#2)\""
+block "$c y.txt \"Fix (o/r#2)\""
+if [[ "$out" == *"add the file to the ticket's Touches line"* ]]; then ok; else ko "the refusal names the Touches line way"; fi
+# `.` and a glob stand for the changed files they match; a rename counts under both names.
+mkdir -p "$tmp/r/scripts" "$tmp/r/other"
+: > "$tmp/r/scripts/a.sh"; : > "$tmp/r/scripts/b.sh"; echo keep > "$tmp/r/other/old.txt"
+git -C "$tmp/r" add -A; git -C "$tmp/r" commit -qm files
+echo 1 > "$tmp/r/scripts/a.sh"
+allow "$c . \"Fix (o/r#1)\""
+allow "$c scripts/*.sh \"Fix (o/r#1)\""
+allow "$c \"*.sh\" \"Fix (o/r#1)\""
+block "$c . \"Fix (o/r#2)\""
+note "matches no changed file" "$c nothing/* \"Fix (o/r#2)\""
+git -C "$tmp/r" checkout -q scripts/a.sh
+printf 'Touches: other/old.txt\n' > "$tmp/body/5"
+git -C "$tmp/r" mv other/old.txt other/new.txt
+allow "gh optivem commit --yes --all \"Fix (o/r#5)\""
+
+# A failed awk or git call: noted, never silent.
+real_awk="$(command -v awk)"; real_git="$(command -v git)"
+mkdir -p "$tmp/noawk" "$tmp/nounit" "$tmp/nols"
+printf '#!/usr/bin/env bash\nexit 3\n' > "$tmp/noawk/awk"
+printf '#!/usr/bin/env bash\ncase "$*" in *"[Uu]nit"*) exit 3 ;; esac\nexec "%s" "$@"\n' "$real_awk" > "$tmp/nounit/awk"
+printf '#!/usr/bin/env bash\ncase "$*" in *ls-files*) exit 3 ;; esac\nexec "%s" "$@"\n' "$real_git" > "$tmp/nols/git"
+chmod +x "$tmp/noawk/awk" "$tmp/nounit/awk" "$tmp/nols/git"
+broken() {  # $1 stub dir, $2 text of the note, $3 command
+  out="$(jq -n --arg c "$3" --arg d "$tmp/r" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}' | PATH="$1:$PATH" bash "${hook%/*}/commit-scope.sh" 2>&1)"; rc=$?
+  if [ "$rc" = 0 ] && [[ "$out" == *"$2"* ]]; then ok; else ko "expected a note '$2' of: $3"; fi
+}
+broken "$tmp/noawk" "awk can't read the command line" "$c y.txt \"Fix (o/r#2)\""
+broken "$tmp/nounit" "awk can't read the Touches line" "$c y.txt \"Fix (o/r#2)\""
+broken "$tmp/nols" "untracked files" "gh optivem commit --yes --include-untracked \"Fix (o/r#2)\""
+
 echo "commit-scope: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

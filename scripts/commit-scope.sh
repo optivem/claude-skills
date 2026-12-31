@@ -3,33 +3,48 @@
 # PreToolUse hook JSON on stdin. A commit command is `gh optivem commit`, or any command with `--paths`, `--yes` and
 # `--repo` (a custom commitCommand). The files being committed (`--paths`, `--paths-from`; neither: the changed tracked
 # files) are compared with the `Touches:` line of each `<owner>/<repo>#N` in its arguments; a directory or glob covers
-# the files under it.
-# Exit 2, both lists on stdout: no named ticket overlaps. Exit 0: a ticket overlaps or has no `Touches:` line, or there
-# is nothing to check (no ticket named; only LAYOUT.md, README.md and .claude-plugin/plugin.json, the run's docs-row
-# and version-bump commits; an `Acceptance test:` commit). What can't be checked (a ticket that can't be read, one of
-# another repo, files that can't be told) exits 0 with a note on stdout.
+# the files under it. `.` and a glob in `--paths` stand for the changed files they match; a rename counts under both
+# names.
+# Exit 2, both lists on stdout: no named ticket overlaps. When a ticket can't be judged (unreadable, or of another
+# repo), only the tickets in the message's first line decide: all of them judged, without overlap. Exit 0: a ticket
+# overlaps or has no `Touches:` line, or there is nothing to check (no ticket named; only LAYOUT.md, README.md,
+# CONTRIBUTING.md and .claude-plugin/plugin.json, the run's docs and version-bump commits; an `Acceptance test:`
+# commit). What can't be checked (a variable, `$(...)` or braces in `--paths`, a failed awk, git or gh call) exits 0
+# with a note on stdout.
 # Tests: scripts/tests/commit-scope.test.sh.
 set -uo pipefail
 set -f
+shopt -s extglob
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 
-input="$(cat)"
-cmd="$(jqr '.tool_input.command // empty' <<<"$input")"
-tool="$(jqr '.tool_name // empty' <<<"$input")"
-cwd="$(jqr '.cwd // empty' <<<"$input")"
+notes=""
+say() { notes+="${notes:+$'\n'}optivem: the commit was not compared with a ticket's Touches line: $1"; }
+give_up() { say "$1"; echo "$notes"; exit 0; }
 
-# The command line as words, one per line (newlines inside a word become spaces), \001 alone between two commands.
-# Quotes are removed, a "$(...)" stays inside its word, comments and heredoc bodies are dropped.
+input="$(cat)"
+cmd="$(jqr '.tool_input.command // empty' <<<"$input")" || give_up "jq can't read the hook input"
+tool="$(jqr '.tool_name // empty' <<<"$input")" || give_up "jq can't read the hook input"
+cwd="$(jqr '.cwd // empty' <<<"$input")" || give_up "jq can't read the hook input"
+
+# The command line as words, one per line (a newline inside a word becomes \002), \001 alone after each command.
+# Quotes are removed, comments and heredoc bodies are dropped. A quoted "$(...)" stays inside its word; an unquoted
+# one is read as commands of its own and leaves `$()` in the outer word, so the outer command stays whole. An unquoted
+# backtick substitution stays inside its word.
 words_of() {
   awk -v esc="$1" '
-    function put() { if (has) { gsub(/[\n\r]/, " ", w); print w }; w = ""; has = 0 }
+    function put() { if (has) { gsub(/\r/, "", w); gsub(/\n/, "\002", w); buf[lv] = buf[lv] w "\n" }; w = ""; has = 0 }
+    function flush() { put(); printf "%s\001\n", buf[lv]; buf[lv] = "" }
+    function leave() { flush(); lv--; w = sw[lv] "$()"; has = 1 }
     { s = s $0 "\n" }
     END {
-      n = length(s); h = 0
+      n = length(s); h = 0; lv = 0
       for (i = 1; i <= n; i++) {
         c = substr(s, i, 1)
         if (c == esc) { i++; d = substr(s, i, 1); if (d != "\n") { w = w d; has = 1 } }
+        else if (c == "$" && substr(s, i + 1, 1) == "(") { sw[lv] = w; lv++; par[lv] = 0; w = ""; has = 0; i++ }
+        else if (c == ")" && lv > 0 && par[lv] == 0) leave()
+        else if (c == "`") { has = 1; w = w c; for (i++; i <= n; i++) { d = substr(s, i, 1); w = w d; if (d == "`") break } }
         else if (c == "\047") { has = 1; for (i++; i <= n && (d = substr(s, i, 1)) != "\047"; i++) w = w d }
         else if (c == "\"") {
           has = 1; depth = 0
@@ -54,7 +69,9 @@ words_of() {
         }
         else if (c == " " || c == "\t" || c == "\r") put()
         else if (index(";&|()\n", c)) {
-          put(); print "\001"
+          if (c == "(") par[lv]++
+          if (c == ")") par[lv]--
+          flush()
           if (c == "\n" && h > 0) {
             for (k = 1; k <= h; k++)
               while (i < n) {
@@ -67,17 +84,29 @@ words_of() {
         }
         else { w = w c; has = 1 }
       }
-      put()
+      while (lv > 0) leave()
+      flush()
     }'
 }
 
-notes=""
-say() { notes+="${notes:+$'\n'}optivem: the commit was not compared with a ticket's Touches line: $1"; }
+# The first line of a message word: blank lines, a here-string `@` and a `$(cat <<...` opener are not it.
+first_line() {
+  local l rest="$1"$'\002'
+  while [ -n "$rest" ]; do
+    l="${rest%%$'\002'*}"; rest="${rest#*$'\002'}"
+    [[ "$l" =~ ^[[:space:]]*(@|\$\(cat[[:space:]]*\<\<.*)?[[:space:]]*$ ]] || { printf '%s' "$l"; return; }
+  done
+}
+
+# git in $dir, quiet; the caller reads the exit status.
+gitd() { git -C "$dir" -c core.quotepath=false "$@" 2>/dev/null; }
 
 # One command's words: compare when it commits and names a ticket. Exits 2 itself on no overlap.
 check_command() {
   local -a w=("$@") paths=() refs=()
-  local i n=$# a val optivem=0 yes=0 repo="" listed=0 from="" untracked=0 text="" dir ref list line t f p hit="" shown=""
+  local i n=$# a val optivem=0 yes=0 repo="" listed=0 from="" untracked=0 text="" head="" unread="" all
+  local dir ref list others line t f g p shown="" unjudged=""
+  local -a why=()
   for ((i = 0; i + 2 < n; i++)); do
     [ "${w[i]}" = gh ] && [ "${w[i+1]}" = optivem ] && [ "${w[i+2]}" = commit ] && optivem=1
   done
@@ -89,13 +118,19 @@ check_command() {
       --workspace*) continue ;;
     esac
     case "$a" in
-      --paths) listed=1; read -r -d '' -a p <<<"${val//,/ }" || true; paths+=("${p[@]:-}") ;;
+      --paths)
+        listed=1
+        case "$val" in
+          *'$'*|*'`'*) unread="--paths holds a shell variable or substitution (${val//$'\002'/ })" ;;
+          *'{'*'}'*) unread="--paths holds braces (${val//$'\002'/ })" ;;
+        esac
+        val="${val//$'\002'/ }"; read -r -d '' -a p <<<"${val//,/ }" || true; paths+=("${p[@]:-}") ;;
       --paths-from) listed=1; from="$val" ;;
       --repo) repo="$val" ;;
       --trailer) ;;
       --yes) yes=1 ;;
       --include-untracked) untracked=1 ;;
-      *) text+=" $a" ;;
+      *) text+=" $a"; head+=" $(first_line "$a")" ;;
     esac
   done
   [ "$optivem" = 1 ] || { [ "$listed" = 1 ] && [ "$yes" = 1 ] && [ -n "$repo" ]; } || return 0
@@ -104,66 +139,92 @@ check_command() {
     [[ " ${refs[*]:-} " == *" $ref "* ]] || refs+=("$ref")
   done
   [ ${#refs[@]} -gt 0 ] || return 0
-  [[ " ${w[*]} " != *" Acceptance test: "* ]] || return 0
+  all="${w[*]}"
+  [[ " ${all//$'\002'/ } " != *" Acceptance test: "* ]] || return 0
+  [ -z "$unread" ] || { say "$unread"; return 0; }
 
   dir="$cwd"
   if [ -n "$repo" ] && [ -d "$repo" ]; then dir="$repo"; fi
   if [ -n "$from" ]; then
     case "$from" in /*|[A-Za-z]:*) ;; *) from="$dir/$from" ;; esac
     [ -f "$from" ] || { say "--paths-from $from can't be read"; return 0; }
-    mapfile -t p < <(tr -d '\r' <"$from"); paths+=("${p[@]:-}")
+    list="$(tr -d '\r' <"$from")" || { say "--paths-from $from can't be read"; return 0; }
+    mapfile -t p <<<"$list"; paths+=("${p[@]:-}")
   fi
   if [ "$listed" = 0 ]; then
     [ -z "$repo" ] || [ -d "$repo" ] || { say "the files of repo $repo can't be told"; return 0; }
-    list="$(git -C "$dir" -c core.quotepath=false diff --name-only HEAD 2>/dev/null)" || { say "git can't list the changed files of $dir"; return 0; }
-    [ "$untracked" = 0 ] || list+=$'\n'"$(git -C "$dir" -c core.quotepath=false ls-files --others --exclude-standard 2>/dev/null)"
+    list="$(gitd diff --name-only --no-renames HEAD)" || { say "git can't list the changed files of $dir"; return 0; }
+    if [ "$untracked" = 1 ]; then
+      others="$(gitd ls-files --others --exclude-standard)" || { say "git can't list the untracked files of $dir"; return 0; }
+      list+=$'\n'"$others"
+    fi
     mapfile -t paths <<<"${list//$'\r'/}"
   fi
   local -a files=()
   for f in "${paths[@]:-}"; do
-    f="${f//\\//}"; f="${f#"${dir//\\//}"/}"; f="${f#./}"; f="${f%/}"
     [ -n "$f" ] || continue
-    [[ "$f" != *'$'* ]] || { say "the path $f is a shell variable"; return 0; }
-    files+=("$f")
+    f="${f//\\//}"; g="${dir//\\//}"; f="${f%/}"; [ "$f" != "$g" ] || f=.
+    f="${f#"$g"/}"; f="${f#./}"; [ -n "$f" ] || f=.
+    if [ "$listed" = 1 ] && { [ "$f" = . ] || [[ "$f" == *[*?[]* ]]; }; then
+      list="$(gitd diff --name-only --no-renames HEAD -- "$f")" && others="$(gitd ls-files --others --exclude-standard -- "$f")" \
+        || { say "git can't list the files of $f in $dir"; return 0; }
+      list+="${others:+$'\n'$others}"; list="${list#$'\n'}"
+      [ -n "$list" ] || { say "$f matches no changed file of $dir"; return 0; }
+      mapfile -t p <<<"${list//$'\r'/}"; files+=("${p[@]}")
+    else
+      files+=("$f")
+    fi
   done
   local other=0
   for f in "${files[@]:-}"; do
-    case "$f" in ''|LAYOUT.md|README.md|.claude-plugin/plugin.json) ;; *) other=1 ;; esac
+    case "$f" in ''|LAYOUT.md|README.md|CONTRIBUTING.md|.claude-plugin/plugin.json) ;; *) other=1 ;; esac
   done
   [ "$other" = 1 ] || return 0
 
   local origin=""
-  origin="$(git -C "$dir" remote get-url origin 2>/dev/null)" || origin=""
+  origin="$(gitd remote get-url origin)" || { say "git can't tell the origin repo of $dir"; return 0; }
   [[ "$origin" =~ github\.com[:/]([^/]+/[^/]+)$ ]] && origin="${BASH_REMATCH[1]%.git}" || origin=""
   for ref in "${refs[@]}"; do
-    if [ -n "$origin" ] && [[ "${ref%%#*}" != "$origin" ]] && ! grep -qix -- "${ref%%#*}" <<<"$origin"; then
-      say "$ref is a ticket of another repo than $origin"; return 0
+    if [ -n "$origin" ] && [[ "${ref,,}" != "${origin,,}#"* ]]; then
+      unjudged+=" $ref "; why+=("$ref is a ticket of another repo than $origin"); continue
     fi
     line="$(OPTIVEM_GH_TIMEOUT=8 gh_t api "repos/${ref%%#*}/issues/${ref#*#}" --jq '.body // ""' 2>"$errf")" \
-      || { say "$ref can't be read ($(tail -n1 "$errf" | tr -d '\r'))"; return 0; }
-    t="$(touches_words "$(touches_line <<<"$line")")"
+      || { unjudged+=" $ref "; why+=("$ref can't be read ($(tail -n1 "$errf" | tr -d '\r'))"); continue; }
+    line="$(touches_line <<<"$line")"
+    t="$(touches_words "$line")" || { unjudged+=" $ref "; why+=("awk can't read the Touches line of $ref"); continue; }
     [ -n "$t" ] || return 0
     local -a globs=()
     read -r -a globs <<<"$t"
     for f in "${files[@]}"; do
       for p in "${globs[@]}"; do
-        p="${p%%::*}"; p="${p#./}"
+        p="${p%%::*}"; p="${p#./}"; p="${p//\*\*\//*(*\/)}"  # `**/` is any number of directories, none too
         # The file is the entry, is under it (a directory or glob), or is a directory around it.
         # shellcheck disable=SC2053
-        if [[ "$f" == $p || "$f" == $p/* || "$p" == "$f"/* || "$f" == */"$p" ]]; then return 0; fi
+        if [[ "$f" == $p || "$f" == $p/* || "$p" == "$f"/* || "$f" == */$p ]]; then return 0; fi
       done
     done
     shown+=$'\n'"  $ref Touches: $t"
   done
+  # Block when every ticket was judged, or else when the first line's tickets all were; else pass with the reasons.
+  if [ -n "$unjudged" ]; then
+    local decides=0
+    for ref in "${refs[@]}"; do
+      [[ " $head " =~ [^A-Za-z0-9_.-]"$ref"[^0-9] ]] || continue
+      if [[ "$unjudged" == *" $ref "* ]]; then decides=0; break; fi
+      decides=1
+    done
+    if [ "$decides" = 0 ] || [ -z "$shown" ]; then for t in "${why[@]}"; do say "$t"; done; return 0; fi
+  fi
   printf '%s\n' "commit stopped: none of its files are in the \`Touches:\` line of the ticket it names (optivem/claude-skills#974).
   committed: ${files[*]}$shown
-Go on: put the right ticket number in the message; or, when these files are that ticket's work, correct its Touches line and commit again (a worker reports this as a blocker)."
+Go on: put the right ticket number in the message. When these files are that ticket's work (a small edit of the final pass too), add the file to the ticket's Touches line and commit again (a worker reports this as a blocker)."
   exit 2
 }
 
 esc='\'
 [ "$tool" != PowerShell ] || esc='`'
 command_words=()
+words="$(printf '%s' "$cmd" | words_of "$esc")" || give_up "awk can't read the command line"
 while IFS= read -r word; do
   if [ "$word" = $'\001' ]; then
     [ ${#command_words[@]} -eq 0 ] || check_command "${command_words[@]}"
@@ -171,6 +232,6 @@ while IFS= read -r word; do
   else
     command_words+=("$word")
   fi
-done < <(printf '%s' "$cmd" | words_of "$esc"; printf '\001\n')
+done <<<"$words"
 [ -z "$notes" ] || echo "$notes"
 exit 0
