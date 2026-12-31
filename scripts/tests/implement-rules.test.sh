@@ -433,6 +433,12 @@ has "schedule.md: the full run before each push stays" "The full run before each
 has "work.md: every lane its own clone (optivem/claude-skills#959)" "**every lane works in its own clone**, from the first schedule on" "$impl/work.md"
 has "work.md: how a lane's clone is made" 'bash "$S/lane-clone.sh" make -C <main clone>' "$impl/work.md"
 has "work.md: a pick conflict is resolved, stuck only when it must be asked" "only the ask-first cases there make the ticket stuck" "$impl/work.md"
+# optivem/claude-skills#1001: the combined lanes are tested after each wave, not only at the end.
+has "schedule.md: a combined test after each wave" "**Combined test after each wave** (optivem/claude-skills#1001)" "$impl/schedule.md"
+has "schedule.md: only the files more than one lane changed" "**Run those files' tests once** on the combination" "$impl/schedule.md"
+has "schedule.md: a lane is brought up to the combined state before a review fix" "bring its clone up to the combined state first" "$impl/schedule.md"
+has "work.md: points to the combined test" "**Combined test after each wave**" "$impl/work.md"
+has "SKILL.md: the combination is tested after each wave" "tested after each wave and before its push" "$impl/SKILL.md"
 has "work.md: a clone is deleted only after the push" "**Delete** each clone after its commits are pushed" "$impl/work.md"
 if grep -rqE "own-checkout|second-clone|Second checkout|second clone" "$impl" "$src/agents/implementer.md" "$src/docs/how-it-works.md"; then fail=$((fail + 1)); echo "FAIL: an old rule about a second clone is left"; else pass=$((pass + 1)); fi
 has "schedule.md: split-seam takes it out of its lane" "Then take it out of its lane (above)" "$impl/schedule.md"

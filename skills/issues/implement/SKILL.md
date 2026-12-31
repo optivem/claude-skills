@@ -144,7 +144,7 @@ At step 3, read [tracking.md](tracking.md) and follow it (the tracking issue; th
   - **Other repos run in parallel**, always, once their blockers are done.
   - **Start dependents as soon as their blocker is committed**, not when it is pushed or reviewed.
   - **Reviews run in the background** while the next worker starts.
-  - **Every lane works in its own clone** (work.md → **Lane clones**, optivem/claude-skills#959), so tickets that share a file or a build unit run at the same time; the main clone takes each reviewed commit, and runs one combined test pass before its push. Only the same part of a file, half its code files shared with an earlier ticket (no parts named; docs don't count), a blocker or a Decision makes a ticket wait.
+  - **Every lane works in its own clone** (work.md → **Lane clones**, optivem/claude-skills#959), so tickets that share a file or a build unit run at the same time; the main clone takes each reviewed commit, tested after each wave and before its push. Only the same part of a file, half its code files shared with an earlier ticket (no parts named; docs don't count), a blocker or a Decision makes a ticket wait.
   - **Later push**, **Heartbeat**, **Phased start**, **Batch tests** (`gateTests`, default `push`), **Never in parallel**: schedule.md.
   - **Say what runs in parallel and what waits, and why** (the same part of a file, a blocker, a Decision) in the schedule table's Status column or a line below it.
 - **At most one line of narration between tool calls**: between two tool calls this session says at most one short line; progress goes in the progress table and the tracking issue (optivem/claude-skills#517).
