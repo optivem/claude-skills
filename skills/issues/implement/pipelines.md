@@ -20,14 +20,14 @@ A repo without the caller: step 0's `warn pipeline-bug` line says so, with `/opt
 
 ## Red trunk gate
 
-In every mode that runs this step (no arguments, `--repo`, `--workspace`, a scope.json scope, `--loop`), and always over every scope.json repo too, whatever the run's scope (the exception to the **Scope** default, optivem/claude-skills#826): **any** Bug, `red`, `monitor`, `missing` or unread-repo line means trunk is red. Then stop here, before the pre-work checks, the tracking issue and any lane, and hand back at once ([end-of-run.md](end-of-run.md) → **Hand back**, only the items that apply):
+In every mode that runs this step (no arguments, `--repo`, `--label`, `--workspace`, a scope.json scope, `--loop`), and always over every scope.json repo too, whatever the run's scope (the exception to the **Scope** default, optivem/claude-skills#826): **any** Bug, `red`, `monitor`, `missing` or unread-repo line means trunk is red. Then stop here, before the pre-work checks, the tracking issue and any lane, and hand back at once ([end-of-run.md](end-of-run.md) → **Hand back**, only the items that apply):
 
 - Verdict: *Trunk red: N pipelines in M repos; no new work until they are green.*
 - **Needs your attention**: one line per red pipeline (`<owner/repo>`: `<workflow>`, the Bug ref or *no Bug yet* with the run link), per `monitor` line (with `/optivem:setup`), per unread repo.
 - **Next**: `/clear`, then `/optivem:fix-pipelines` (with this run's scope flags, e.g. `--repo <name>` or `--workspace`).
 - A script-started run (`OPTIVEM_RUN=script`): the **Cycle line** `optivem-cycle: no-progress`, so `morning.sh` stops instead of looping on a red trunk.
 
-With `--ignore-pipeline` (below), trunk red does not stop the run. No red line: say *"no red pipelines"* and go on with step 2. Named refs and `--label` skip this step and so the gate: naming a ticket is the user's explicit choice.
+With `--ignore-pipeline` (below), trunk red does not stop the run. No red line: say *"no red pipelines"* and go on with step 2. Only named refs skip this step and so both gates: naming a ticket is the user's explicit choice, while a label only filters the queue (optivem/claude-skills#994).
 
 ## Setup gate
 

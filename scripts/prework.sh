@@ -16,7 +16,7 @@
 #                repo (`pipeline-bugs.sh --scope-default --red -C <clone>...`: the open pipeline Bugs and the untracked red
 #                pipelines, #784, the same list as /optivem:fix-pipelines, #826; its line has "clone":"*"), all in
 #                parallel; that list saves each repo's pipeline runs to <result file>.runs/ (--save-runs) for the setup gate
-#                (`setup-gate.sh --runs-dir`), so one start-up reads them once (optivem/claude-skills#903); --no-lists: the syncs only (a run with refs or --label). Each finished step appends one line
+#                (`setup-gate.sh --runs-dir`), so one start-up reads them once (optivem/claude-skills#903); --no-lists: the syncs only (a run with refs). Each finished step appends one line
 #                {"clone","step":"sync"|"pipelines"|"board","rc":N,"out":"<its output>"} to the result file (its first
 #                line {"step":"start","lists":bool}), and {"step":"end"} last. A sync conflict is aborted, never resolved, that clone's
 #                rc not 0. Exit 0 every sync passed, 1 one failed (the other clones go on). Run it in the background.

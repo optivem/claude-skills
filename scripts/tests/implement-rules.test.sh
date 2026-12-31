@@ -324,6 +324,15 @@ has "pipelines: any failing exit stops the run" "**Any other exit stops the run*
 has "pipelines: names setup per repo" '`/optivem:setup --repo <repo>` for one repo, `/optivem:setup` for several' "$impl/pipelines.md"
 has "pipelines: --ignore-pipeline keeps the setup gate" '`--ignore-pipeline` does not skip this gate' "$impl/pipelines.md"
 
+# optivem/claude-skills#994: a --label run stops on a red pipeline and on a missing setup like a plain run; only refs skip the gates.
+has "a --label run goes through the red trunk gate" '(no arguments, `--repo`, `--label`, `--workspace`, a scope.json scope, `--loop`)' "$impl/pipelines.md"
+has "only named refs skip the gates" 'Only named refs skip this step and so both gates' "$impl/pipelines.md"
+has "step 1 runs with --label" '1. **Pipelines** (not with refs; the default)' "$impl/SKILL.md"
+has "the red gate before the tracking issue runs with --label" '**Red gate again** (not with refs, ' "$impl/SKILL.md"
+has "the start-up of a --label run lists the pipelines" 'with refs: add `--no-lists`, the syncs only' "$impl/SKILL.md"
+skips="$(grep -rnE '(refs (or|and) `?--label|--label`? (skip|have none)|\(no pipelines\))' "$src/skills" "$src/docs" "$src/README.md" "$src/scripts/prework.sh" | grep -iE 'skip|no-lists|not with|have none|no pipelines' | grep -v 'Keep looping')"
+if [ -z "$skips" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: a text still says --label skips the gates:"; echo "$skips"; fi
+
 # optivem/claude-skills#895: one script-printed table (estimate, status, Total) is in the message before workers start.
 has "SKILL.md names the schedule table before the workers start" 'run `bash "$S/progress.sh" <state file> --schedule' "$impl/SKILL.md"
 has "SKILL.md: the table is in the message, only then the workers" "put its output in the message text, and only then start the workers" "$impl/SKILL.md"
