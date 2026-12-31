@@ -42,6 +42,12 @@
 #                                            Without: the lock is released when this login holds it
 #        issue.sh label <ref> <label>...     add labels
 #        issue.sh unlabel <ref> <label>      remove a label (no error when it is not on the issue)
+#        issue.sh ready <ref> [-C <clone>]   move the ticket to Ready and remove its `stuck` label, in one step
+#                                            (optivem/claude-skills#1007): the label first, then the move, so a stop half
+#                                            way never leaves a Ready ticket with it. Refused, nothing changed, when it is
+#                                            closed, has an open question, or was marked `stuck` again after the last body
+#                                            edit (prework.sh's `open_questions` and `restuck`). A failed step is named,
+#                                            with the command that retries it (exit 1)
 #        issue.sh pending-verification <ref> [<login>] [-C <clone>]
 #                                            mark a ticket fixed for a reporter (optivem/claude-skills#960): label it
 #                                            `pending-verification`, assign <login> (default: the issue's author) and set
@@ -90,7 +96,7 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,89p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,95p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 . "$here/claim-rule.sh"
 . "$here/public-text.sh"
@@ -325,6 +331,32 @@ fold_groups() {
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"   # a stub in scripts/tests/issue-pending.test.sh
 pl=pending-verification
 pending_dir=. pending_args=()
+# ready: see the usage above. prework.sh is the one reader of open questions and of a stuck comment newer than the body.
+move_ready() {
+  local dir="$1" line retry label enc why="" rc=0
+  retry="bash \"$here/issue.sh\" ready $repo#$num${dir:+ -C \"$dir\"}"
+  line="$(bash "$here/prework.sh" ${dir:+-C "$dir"} "$repo#$num")" || rc=$?
+  [ "$rc" -ne 5 ] || exit 5
+  line="$(tr -d '\r' <<<"$line")"
+  [ "$rc" -eq 0 ] && jq -e 'has("error") | not' <<<"$line" >/dev/null \
+    || die "could not read $repo#$num ($(jq -r '.error // empty' <<<"$line" 2>/dev/null)), nothing changed; retry: $retry"
+  why="$(jq -r 'if .state != "open" then "it is closed"
+    elif .open_questions > 0 then "it has an open question: answer it under ## Decisions first"
+    elif .restuck and any(.labels[]; ascii_downcase == "stuck") then "it was marked stuck again after the last body edit: read that comment and write the answer into the body first"
+    else "" end' <<<"$line" | tr -d '\r')" || die "could not read the prework line of $repo#$num, nothing changed"
+  [ -z "$why" ] || die "$repo#$num not moved to Ready and its labels left as they are: $why"
+  label="$(jq -r 'first(.labels[] | select(ascii_downcase == "stuck")) // ""' <<<"$line" | tr -d '\r')"
+  if [ -n "$label" ]; then
+    enc="$(printf '%s' "$label" | sed 's/ /%20/g')"
+    if ! gh api -X DELETE "repos/$repo/issues/$num/labels/$enc" >/dev/null 2>"$errf" && ! grep -q 'HTTP 404' "$errf"; then
+      cat "$errf" >&2; die "could not remove the stuck label from $repo#$num, so it was not moved to Ready; retry: $retry"
+    fi
+    echo "unlabelled stuck $repo#$num"
+  fi
+  bash "$here/gh-optivem.sh" tickets ${dir:+-C "$dir"} -R "$repo" move "$repo#$num" ready >/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || die "could not move $repo#$num to Ready (tickets exit $rc); it does not have the stuck label; retry: $retry"
+  echo "ready $repo#$num"
+}
 pending_opts() { # <arg>...: -C <clone> and --now <iso> apart from the positional ones
   pending_now=""
   while [ $# -gt 0 ]; do
@@ -424,6 +456,9 @@ case "$cmd" in
     check_public_text "$repo" . title "$2" || exit 1
     ghs api -X PATCH "repos/$repo/issues/$num" -f "title=$2" --jq .title >/dev/null || die "could not rename $repo#$num"; echo "renamed $repo#$num" ;;
   claim) ref_parse "$1"; shift; claim "$@" ;;
+  ready) ref_parse "$1"; shift; d=""
+    while [ $# -gt 0 ]; do case "$1" in -C) [ -n "${2:-}" ] || usage; d="$2"; shift 2 ;; *) usage ;; esac; done
+    move_ready "$d" ;;
   pending-verification) ref_parse "$1"; shift; pending_opts "$@"; [ ${#pending_args[@]} -le 1 ] || usage
     pending_mark ${pending_args[@]+"${pending_args[@]}"} ;;
   pending-return) ref_parse "$1"; shift; pending_opts "$@"; [ ${#pending_args[@]} -eq 0 ] || usage; pending_return ;;

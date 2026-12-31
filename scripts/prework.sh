@@ -61,6 +61,8 @@
 #    (YYYY-MM-DD)`; any other `Design status` line is "draft", a section without one "unmarked", no section null)
 #    "mockup":null|"unmarked"|"draft"|"approved"|"cleared" (optivem/claude-skills#1009: the same rule on the `## Mockup`
 #    section's `Mockup status` line; "draft": the ticket changes a screen and has no accepted mockup, skills/issues/kickoff/mockups.md)
+#    "leftover_stuck":null|"<command>" (optivem/claude-skills#1007: a Ready ticket, refined, with no open question and not
+#    `restuck`, that still carries `stuck`: the label was left over; the command removes it)
 #    "prose_wait":null|"<line>" (no `Not before:` line, and the line does not mention the `Not before` mechanism itself
 #    (optivem/claude-skills#609), but a line that waits on a release in prose, e.g. "waits on the
 #    1.1.10 release": write it as a `Not before:` line or a blocked-by link, optivem/claude-skills#538)
@@ -548,8 +550,9 @@ one() {
   done
   orj="$(printf '%s' "$other_repos" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
   arj="$(printf '%s' "$archived_repos" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
-  jq -c --argjson orj "$orj" --argjson arj "$arj" --arg v "$verdict" --argjson sh "$shipped" --argjson shu "$shipped_uncertain" --arg sc "$stale_claim" --argjson atdd "$atdd" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr, .nbm) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .other_repos = $orj | .archived_repos = $arj | .shipped = $sh | .shipped_uncertain = $shu | .stale_claim = (if $sc == "" then null else $sc end)
-    | .autonomous = (if $atdd and (.kind == "Feature" or .kind == "Bug") then "handled by gh optivem orchestrate (ATDD repo): a story/bug" else null end)' <<<"$line"
+  jq -c --argjson orj "$orj" --argjson arj "$arj" --arg v "$verdict" --argjson sh "$shipped" --argjson shu "$shipped_uncertain" --arg sc "$stale_claim" --argjson atdd "$atdd" --arg fix "bash \"$here/issue.sh\" ready $ref${sc:+ -C \"$sc\"}" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr, .nbm) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .other_repos = $orj | .archived_repos = $arj | .shipped = $sh | .shipped_uncertain = $shu | .stale_claim = (if $sc == "" then null else $sc end)
+    | .autonomous = (if $atdd and (.kind == "Feature" or .kind == "Bug") then "handled by gh optivem orchestrate (ATDD repo): a story/bug" else null end)
+    | .leftover_stuck = (if .state == "open" and ((.status // "") | ascii_downcase | IN("ready", "todo")) and .refined and .open_questions == 0 and (.restuck | not) and any(.labels[]; ascii_downcase == "stuck") then $fix else null end)' <<<"$line"
   return 0
 }
 
