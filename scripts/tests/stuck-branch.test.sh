@@ -125,5 +125,54 @@ head="$(e rev-parse HEAD)"
 run drop-commit -C "$tmp/e" "acme/tools#51"
 eq "6 conflict $head" "$rc $(cut -d' ' -f1 <<<"$out") $(e rev-parse HEAD)" "a conflicting replay is refused"
 
+# A git that can't list a commit's files, and a hold file that can't be read: both fail, never "nothing to check".
+mkdir -p "$tmp/badgit" "$tmp/badhead"
+printf '#!/bin/sh\ncase "$*" in *diff-tree*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$tmp/badgit/git"
+printf '#!/bin/sh\ncase "$*" in *optivem-push-hold) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v head)" > "$tmp/badhead/head"
+chmod +x "$tmp/badgit/git" "$tmp/badhead/head"
+stuck_and_revert() {
+  git clone -q "$tmp/origin.git" "$tmp/$1" 2>/dev/null
+  printf 'stuck\n' > "$tmp/$1/s.txt"; git -C "$tmp/$1" add s.txt; git -C "$tmp/$1" commit -qm "Stuck work (acme/tools#60)"
+  git -C "$tmp/$1" revert --no-edit HEAD >/dev/null
+}
+stuck_and_revert e3; head="$(git -C "$tmp/e3" rev-parse HEAD)"
+PATH="$tmp/badgit:$PATH" run drop-commit -C "$tmp/e3" "acme/tools#60"
+eq "1 $head" "$rc $(git -C "$tmp/e3" rev-parse HEAD)" "a failed diff-tree stops the drop"
+stuck_and_revert e4; head="$(git -C "$tmp/e4" rev-parse HEAD)"
+echo "implement run OTHER" > "$tmp/e4/.git/optivem-push-hold"
+PATH="$tmp/badhead:$PATH" run drop-commit -C "$tmp/e4" "acme/tools#60"
+eq "1 $head" "$rc $(git -C "$tmp/e4" rev-parse HEAD)" "an unreadable hold file stops the drop"
+
+# Only a commit whose subject names the ticket alone is its commit (optivem/claude-skills#1002).
+git clone -q "$tmp/origin.git" "$tmp/e2" 2>/dev/null
+e() { git -C "$tmp/e2" "$@"; }
+add() { printf '%s\n' "$2" > "$tmp/e2/$1"; e add "$1"; e commit -qm "$3"; }
+dc() { run drop-commit -C "$tmp/e2" "acme/tools#60" "$@"; }
+add m.txt mention "$(printf 'Other fix (acme/tools#61)\n\nUnblocks acme/tools#60')"
+head="$(e rev-parse HEAD)"
+dc; eq "0 none $head" "$rc $out $(e rev-parse HEAD)" "a commit naming the ref only in its body is left alone"
+add s.txt stuck "Stuck work (acme/tools#60)"; stuck="$(e rev-parse HEAD)"
+add u.txt two "Fix X (acme/tools#7), unblocks acme/tools#60"; multi="$(e rev-parse --short HEAD)"
+e revert --no-edit "$stuck" >/dev/null; head="$(e rev-parse HEAD)"
+dc; eq "4 $head" "$rc $(e rev-parse HEAD)" "a commit of several tickets refuses the drop"
+grep -q "$multi Fix X.*other tickets.*never dropped" "$tmp/err"; eq 0 $? "the refusal names the commit and why"
+# A revert with a subject of its own is the ticket's only when it is exact; a replayed commit is unchanged byte for byte.
+e reset -q --hard HEAD~3
+add s.txt stuck "Stuck work (acme/tools#60)"; stuck="$(e rev-parse HEAD)"
+printf 'kept\n' > "$tmp/e2/k2.txt"; e add k2.txt
+kept="$(printf 'Kept (acme/tools#62)\n\nbody  \n\n\n' | GIT_AUTHOR_NAME="Ann" GIT_AUTHOR_EMAIL="ann@example.com" \
+  GIT_AUTHOR_DATE="@1700000000 -0330" e commit-tree "$(e write-tree)" -p HEAD)"
+e reset -q --hard "$kept"
+raw() { e cat-file commit "$1" | sed -E '1,/^$/{/^(tree|parent|committer) /d}'; }
+raw "$kept" > "$tmp/raw-before"
+e revert --no-commit "$stuck" && e commit -qm "$(printf 'Take it back\n\nThis reverts commit %s.' "$stuck")"
+dc; eq "0 2" "$rc $(grep -c '^dropped ' <<<"$out")" "an exact revert with a subject of its own is dropped with its commit"
+raw HEAD > "$tmp/raw-after"
+cmp -s "$tmp/raw-before" "$tmp/raw-after"; eq 0 $? "the replayed commit keeps message, author and date byte for byte"
+# A commit that claims to revert it but changes more is not an exact revert.
+add s.txt stuck "Stuck work (acme/tools#60)"; stuck="$(e rev-parse HEAD)"
+e revert --no-commit "$stuck"; add x.txt extra "$(printf 'Take it back\n\nThis reverts commit %s.' "$stuck")"
+dc; eq "0 dropped Stuck work (acme/tools#60)|Take it back" "$rc $(grep "^dropped " <<<"$out" | cut -d" " -f1,3-)|$(e log -1 --format=%s)" "a revert that is not exact is not the ticket's: it stays"
+
 echo "stuck-branch.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

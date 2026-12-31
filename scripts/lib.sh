@@ -127,3 +127,28 @@ ignore_labels() {
   jq -c 'map(ascii_downcase)' <<<"$v" | tr -d '\r'
 }
 ignore_select() { printf 'select(([.labels[] | (.name? // .) | ascii_downcase] | any(IN(%s[]))) | not)' "$1"; }
+# ticket_commit <clone> <sha> <owner/repo>#<N> <own shas>: whose commit <sha> is, the one rule of stuck-branch.sh
+# drop-commit and sync.sh --release (optivem/claude-skills#1002). Prints `own` (its subject names the ref and no other
+# ticket, or it is the exact revert of one of <own shas>, space-separated full SHAs), `multi` (its subject names the ref
+# and another ticket) or `none` (a mention in the body alone included). Returns 1 when the commit can't be read.
+ticket_commit() {
+  local dir="$1" sha="$2" ref="$3" own=" $4 " subject refs msg reverted tree undone rc=0
+  subject="$(git -C "$dir" log -1 --format=%s "$sha")" || return 1
+  refs="$(grep -oE '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+' <<<"$subject")" || rc=$?
+  [ "$rc" -le 1 ] || return 1  # 1: the subject names no ticket
+  if grep -qxF -- "$ref" <<<"$refs"; then
+    if grep -qvxF -- "$ref" <<<"$refs"; then echo multi; else echo own; fi
+    return 0
+  fi
+  msg="$(git -C "$dir" log -1 --format=%B "$sha")" || return 1
+  reverted="$(sed -n 's/^This reverts commit \([0-9a-f]\{40,\}\).*/\1/p' <<<"$msg")" || return 1
+  reverted="${reverted%%$'\n'*}"
+  if [ -n "$reverted" ] && [[ "$own" == *" $reverted "* ]]; then
+    # Exact: undoing <reverted> on the parent gives this commit's tree (a conflict, exit 1, is not exact).
+    rc=0; undone="$(git -C "$dir" merge-tree --write-tree --merge-base "$reverted" "$sha^" "$reverted^" 2>/dev/null)" || rc=$?
+    [ "$rc" -le 1 ] || return 1
+    tree="$(git -C "$dir" rev-parse --verify -q "$sha^{tree}")" || return 1
+    if [ "$rc" -eq 0 ] && [ "$undone" = "$tree" ]; then echo own; return 0; fi
+  fi
+  echo none
+}

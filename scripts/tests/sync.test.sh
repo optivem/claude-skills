@@ -42,6 +42,13 @@ stuckline="$(grep "stuck ticket's" <<<"$out")"; otherline="$(grep "another sessi
 check "release: a stuck ticket's commit on its own line, with drop-commit" '[ "$rc" -eq 4 ] && [[ "$stuckline" == *"Stuck work (o/r#2)"* ]] && [[ "$stuckline" != *"Another session"* ]] && [[ "$stuckline" == *"drop-commit"* ]] || { echo "$out"; false; }'
 check "release: another session's commit on its own line, never to be dropped" '[[ "$otherline" == *"fix"* ]] && [[ "$otherline" != *"Stuck work"* ]] && [[ "$otherline" == *"never drop"* ]] || { echo "$out"; false; }'
 git reset -q --hard HEAD~2
+git commit -q --allow-empty -m "Docs rows (o/r#1, o/r#2)"
+git commit -q --allow-empty -m "Release notes (o/r#1)" -m "Leaves o/r#2 out"
+out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1" "$tmp/w" 2>&1)"; rc=$?
+stuckline="$(grep "stuck ticket's" <<<"$out")"; multiline="$(grep "together with other tickets" <<<"$out")"
+check "release: a commit of several tickets has its own advice, never to be reverted or dropped" '[ "$rc" -eq 4 ] && [[ "$multiline" == *"Docs rows"* ]] && [[ "$multiline" == *"Never revert or drop"* ]] && [[ "$stuckline" != *"Docs rows"* ]] || { echo "$out"; false; }'
+check "release: a body-only mention of a stuck ref is not a stuck commit" '[[ "$out" != *"Release notes"* ]] || { echo "$out"; false; }'
+git reset -q --hard HEAD~2
 git commit -q --allow-empty -m "Unreviewed work (o/r#3)"
 git commit -q --allow-empty -m "More (o/r#10)"
 out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1 o/r#1" "$tmp/w" 2>&1)"; rc=$?
