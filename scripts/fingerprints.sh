@@ -12,6 +12,20 @@
 #          --read (required with --skill triage, optivem/claude-skills#950): the tickets the pass read ("" for none);
 #          a ticket is stored only when it is one of them or equals its stored fingerprint, so a changed ticket the pass
 #          did not read gets none and is not counted as unchanged next time
+#
+# Did a ticket change between the read and the write of one sitting? (optivem/claude-skills#1032)
+# Usage: fingerprints.sh note <ref>...                  remember how each ticket looks now: run it when it is read, and
+#                                                       again after your own write to it (`noted <ref>`, `closed <ref> <reason>`)
+#        fingerprints.sh check [--if-noted] <ref>...    right before a write: `same <ref>`, `changed <ref>` or
+#                                                       `closed <ref> <reason>` (--if-noted: a ticket never noted is skipped)
+#        fingerprints.sh against --list <file> <ref>... the same three answers, against the list the tickets were read from
+#        fingerprints.sh gone                           `closed <ref> <reason>` for each ticket noted today and closed
+#                                                       since (one call per repo; each said once)
+#        fingerprints.sh forget <ref>...
+# A ticket looks the same while its title, body and comment count are (note and check leave out the plugin's own `In run`
+# and claim comments). Stored per ticket in ~/.claude/optivem-seen (OPTIVEM_SEEN_DIR overrides it). A read that fails is
+# an error, never `same`. check and against exit 3 when a ticket changed or is closed, 1 when one could not be judged.
+#
 # <file> is the output of `priority.sh open-list --body` (it carries title, body and `comments`). The fingerprint is a short
 # hash of title + body + comment count: labels, assignees and board status are not part of it, so the plugin's own
 # bookkeeping never brings a ticket back. No extra `gh` call per issue: one read and one write of the repo variable
@@ -22,11 +36,99 @@
 # Exit codes: 0 ok, 1 failure (the variable could not be written), 2 bad arguments, 5 repo not attached to this session.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-. "$here/lib.sh"
-
+usage() { sed -n '3,15p;/^# Usage: fingerprints.sh note/,/^#        fingerprints.sh forget/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
+
+seen="${OPTIVEM_SEEN_DIR:-$HOME/.claude/optivem-seen}"
+seen_file() { local r="${1%#*}"; echo "$seen/${r//\//__}__${1##*#}"; }
+# The ticket $1 now: l_state, l_reason and, as JSON, l_json.
+look() {
+  local r="${1%#*}" n="${1##*#}"
+  l_json="$(ghs api "repos/$r/issues/$n" --jq '{state, reason: (.state_reason // ""), title, body: (.body // ""), comments: (.comments // 0)}')" \
+    || { cat "$errf" >&2; die "could not read $1"; }
+  l_state="$(jqr .state <<<"$l_json")"; l_reason="$(jqr .reason <<<"$l_json")"
+}
+# The hash of the looked-at ticket $1; $2: the comment count (default: its comments without the plugin's own notes).
+seen_hash() {
+  local count="${2:-}" ids h
+  if [ -z "$count" ]; then
+    count="$(jqr .comments <<<"$l_json")"
+    if [ "$count" != 0 ]; then
+      ids="$(ghs api --paginate "repos/${1%#*}/issues/${1##*#}/comments" \
+        --jq '.[] | select((.body // "") | test("^(In run |optivem-claim:)") | not) | .id')" || { cat "$errf" >&2; die "could not read the comments of $1"; }
+      count="$(tr -d '\r' <<<"$ids" | grep -c . || true)"
+    fi
+  fi
+  h="$(jq -r --arg c "$count" '[.title, (.body | gsub("\r"; "") | sub("\n+$"; "")), $c] | join("\u0001") | @base64' <<<"$l_json" | tr -d '\r\n' | sha1sum)" \
+    || die "could not read $1 (jq failed)"
+  echo "${h:0:10}"
+}
+is_ticket() { [[ "$1" =~ ^[^/#[:space:]]+/[^/#[:space:]]+#[0-9]+$ ]] || usage; }
+
+case "$cmd" in
+  note|check|against)
+    . "$here/lib.sh"; gh_time_limit; trap 'rm -f "$errf"' EXIT
+    ifnoted=false list=""
+    if [ "$cmd" = check ] && [ "${1:-}" = --if-noted ]; then ifnoted=true; shift; fi
+    if [ "$cmd" = against ]; then [ "${1:-}" = --list ] && [ -f "${2:-}" ] || usage; list="$2"; shift 2; fi
+    [ $# -gt 0 ] || usage
+    rc=0
+    for ref in "$@"; do
+      is_ticket "$ref"; f="$(seen_file "$ref")"
+      if [ "$cmd" = check ] && [ ! -f "$f" ]; then
+        $ifnoted && continue
+        die "$ref was never noted (fingerprints.sh note): what it looked like when it was read is unknown"
+      fi
+      look "$ref"
+      if [ "$cmd" = note ]; then
+        h="$(seen_hash "$ref")"
+        mkdir -p "$seen" && echo "$h $(date +%s) 0" > "$f" || die "could not write $f"
+        if [ "$l_state" = closed ]; then echo "closed $ref $l_reason"; else echo "noted $ref"; fi
+        continue
+      fi
+      if [ "$l_state" = closed ]; then echo "closed $ref $l_reason"; rc=3; continue; fi
+      if [ "$cmd" = check ]; then
+        read -r was _ < "$f" || die "could not read $f"
+      else
+        entry="$(jq -c --argjson n "${ref##*#}" 'select(.number == $n)' "$list" | tr -d '\r')" || die "could not read the issue list $list"
+        [ -n "$entry" ] || die "$ref is not in the issue list $list"
+        now_json="$l_json"; l_json="$(jq -c '{title, body: (.body // ""), comments: (.comments // 0)}' <<<"$entry")"
+        was="$(seen_hash "$ref" "$(jqr .comments <<<"$l_json")")"; l_json="$now_json"
+      fi
+      if [ "$cmd" = check ]; then h="$(seen_hash "$ref")"; else h="$(seen_hash "$ref" "$(jqr .comments <<<"$l_json")")"; fi
+      if [ "$h" = "$was" ]; then echo "same $ref"; else echo "changed $ref"; rc=3; fi
+    done
+    exit "$rc" ;;
+  gone)
+    . "$here/lib.sh"; gh_time_limit; trap 'rm -f "$errf"' EXIT
+    [ $# -eq 0 ] || usage
+    [ -d "$seen" ] || exit 0
+    open=()
+    while IFS= read -r f; do
+      read -r _ _ told < "$f" || continue
+      [ "$told" = 0 ] && open+=("$f")
+    done < <(find "$seen" -maxdepth 1 -type f -mmin -1440)
+    [ ${#open[@]} -gt 0 ] || exit 0
+    since="$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ)"
+    for r in $(printf '%s\n' "${open[@]##*/}" | sed -E 's/__[0-9]+$//' | sort -u); do
+      repo="${r/__//}"
+      out="$(ghs api "repos/$repo/issues?state=closed&since=$since&per_page=100" --jq '.[] | "\(.number) \(.state_reason // "")"')" \
+        || { cat "$errf" >&2; die "could not list the closed tickets of $repo"; }
+      while read -r n reason; do
+        f="$seen/${r}__$n"
+        printf '%s\n' "${open[@]}" | grep -qxF -- "$f" || continue
+        read -r h at _ < "$f" && echo "$h $at 1" > "$f" || die "could not write $f"
+        echo "closed $repo#$n $reason"
+      done <<<"$(tr -d '\r' <<<"$out")"
+    done
+    exit 0 ;;
+  forget)
+    for ref in "$@"; do [[ "$ref" =~ ^[^/#[:space:]]+/[^/#[:space:]]+#[0-9]+$ ]] || usage; rm -f "$(seen_file "$ref")"; done
+    exit 0 ;;
+esac
+
 case "$cmd" in unchanged|record) ;; *) usage ;; esac
+. "$here/lib.sh"
 dir=.; skill=""; list=""; numbers=""; only=false; keep_nums=""; read_nums=""; have_read=false; qfile=""; now=""
 while [ $# -gt 0 ]; do
   case "$1" in

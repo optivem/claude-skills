@@ -14,7 +14,10 @@
 #          the answers not on their ticket yet, one line each: <id> <ref> <decision> <ticked questions>, tab-separated
 #        answers.sh drop <id>
 #          remove one stored answer for good (only after it was written or settled another way); prints what it held
-# Report lines: `already on the ticket: <ref>`, `already decided elsewhere on <ref>: <line>` (the other answer stands),
+# Before each write the ticket is compared with what was read (fingerprints.sh note, optivem/claude-skills#1032): a
+# changed one is not written until it is noted again, a closed one is not written at all and its answer is dropped with
+# the line in the report. After the writes, noted tickets closed elsewhere are reported.
+# Report lines: `closed elsewhere: <ref> (<reason>): ...`, `already on the ticket: <ref>`, `already decided elsewhere on <ref>: <line>` (the other answer stands),
 # `not on the ticket yet: <ref> (<id>): <decision>: <error>` (kept, tried again by the next call; a later answer for the
 # same ticket waits behind it).
 # OPTIVEM_ANSWERS_WAIT: seconds `send` waits for a running write (default 300).
@@ -70,8 +73,22 @@ take_lock() {
 }
 
 write_one() {  # $1 = record file; fails when the answer is not on its ticket
-  local f="$1" id ref out rc=0 line said
+  local f="$1" id ref out rc=0 line said seen
   id="$(basename "$f" .rec)"; load "$f"; ref="${rec[1]}"
+  seen="$(bash "$here/fingerprints.sh" check --if-noted "$ref" 2>&1)" || rc=$?
+  if [ "$rc" -eq 3 ] && [[ "$seen" == closed\ * ]]; then
+    line="${seen#closed "$ref"}"
+    report "closed elsewhere: $ref (${line# }): answer not written: $(label)"
+    rm -f "$f" "$dir/$id.err" "$dir/$id.section"
+    return 0
+  fi
+  if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 3 ]; then said="changed since it was read: read it again, then fingerprints.sh note $ref and answers.sh send"
+    else said="not compared with what was read: $(tail -n1 <<<"$seen")"; fi
+    printf '%s\n' "$said" > "$dir/$id.err"
+    report "not on the ticket yet: $ref ($id): $(label): $said"
+    return 1
+  fi
   out="$( { cd "${rec[0]}" 2>/dev/null || { echo "note: ${rec[0]} is gone, settings are read from $HOME"; cd "$HOME"; }; } \
     && bash "$here/issue-body.sh" "${rec[@]:1}" 2>&1 )" || rc=$?
   ! grep -q '^note: ' <<<"$out" || report "$(grep '^note: ' <<<"$out")"
@@ -90,6 +107,10 @@ write_one() {  # $1 = record file; fails when the answer is not on its ticket
     fi
   fi
   rm -f "$f" "$dir/$id.err" "$dir/$id.section"
+  # Our own write is no change: the next one compares with the ticket as it is now.
+  if [ -n "$seen" ]; then
+    out="$(bash "$here/fingerprints.sh" note "$ref" 2>&1)" || report "note: $ref was not noted again, its next write will say it changed: $(tail -n1 <<<"$out")"
+  fi
 }
 
 write_all() {
@@ -108,6 +129,14 @@ write_all() {
     done
     $found || break
   done
+  local gone line
+  if gone="$(bash "$here/fingerprints.sh" gone 2>&1)"; then
+    while read -r _ ref line; do
+      [ -z "$ref" ] || report "closed elsewhere: $ref (${line:-no reason}): drop its remaining questions"
+    done <<<"$gone"
+  else
+    report "note: could not look for tickets closed elsewhere: $(tail -n1 <<<"$gone")"
+  fi
 }
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift

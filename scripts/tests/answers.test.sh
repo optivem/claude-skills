@@ -2,7 +2,7 @@
 # Tests for scripts/answers.sh with `gh` stubbed (optivem/claude-skills#1008): an answer is stored before any GitHub call,
 # a run killed after storing it is replayed once and only once, a failed write is kept and reported.
 # No network. Run: bash scripts/tests/answers.test.sh
-# Covers: scripts/answers.sh scripts/issue-body.sh
+# Covers: scripts/answers.sh scripts/issue-body.sh scripts/fingerprints.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -f "$tmp/stub/hold"; rm -rf "$tmp"' EXIT
@@ -103,6 +103,70 @@ id="$(bash "$scripts/answers.sh" pending | cut -f1)"
 run drop "$id"; said "dropped: o/r#5: $A"; pending 0
 run drop "$id"; ok "unknown id fails" "$([ "$rc" -eq 1 ]; echo $?)"
 run add o/r#5; ok "no answer is bad arguments" "$([ "$rc" -eq 2 ]; echo $?)"
+
+# What another session did between the read and the write (optivem/claude-skills#1032): a stub that serves the issue
+# as GitHub does, from $STUB_DIR/body, $STUB_DIR/state-<N> and $STUB_DIR/comments.
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+method=GET file="" filter="" path=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X) method="$2"; shift 2 ;; -F) file="${2#body=@}"; shift 2 ;; --jq) filter="$2"; shift 2 ;;
+    api|--paginate) shift ;; *) path="$1"; shift ;;
+  esac
+done
+if [ "$method" = PATCH ]; then cp "$file" "$STUB_DIR/body"; echo x >> "$STUB_DIR/patches"; exit 0; fi
+state() { cat "$STUB_DIR/state-$1" 2>/dev/null || echo open; }
+case "$path" in
+  *"/issues?state=closed"*)
+    for f in "$STUB_DIR"/state-*; do [ -e "$f" ] && printf '{"number":%s,"state_reason":"duplicate"}\n' "${f##*-}"; done \
+      | jq -s . | jq -r "$filter" ;;
+  */comments) jq -r "$filter" <"$STUB_DIR/comments" ;;
+  *) n="${path##*/}"
+    jq -n --rawfile b "$STUB_DIR/body" --arg s "$(state "$n")" --argjson c "$(jq length "$STUB_DIR/comments")" \
+      --arg u "https://github.com/o/r/issues/$n" '{html_url: $u, title: "T", body: $b, state: $s, comments: $c,
+        state_reason: (if $s == "closed" then "duplicate" else null end)}' | jq -r "$filter" ;;
+esac
+SH
+export OPTIVEM_SEEN_DIR="$tmp/seen"
+fp() { out="$(bash "$scripts/fingerprints.sh" "$@" 2>&1)"; rc=$?; }
+reread() { start "$1"; rm -rf "$OPTIVEM_SEEN_DIR" "$STUB_DIR"/state-*; echo '[]' > "$STUB_DIR/comments"; }
+
+reread changed-between-read-and-write
+fp note o/r#5; said "noted o/r#5"
+printf 'Another session replaced the body.\n- [ ] Pick A or B?\n\n## Decisions\n' > "$STUB_DIR/body"
+run add o/r#5 --decision "$A" --tick "Pick A or B?"; run send
+ok "send fails: the answer waits (rc $rc)" "$([ "$rc" = 1 ]; echo $?)"; said "changed since it was read"
+patches 0; pending 1; lines "$A" 0
+fp note o/r#5; run send
+ok "written once the ticket is read again (rc $rc)" "$rc"; lines "$A" 1; pending 0
+
+reread own-writes-are-no-change
+fp note o/r#5
+echo '[{"id":1,"body":"In run o/home#9"}]' > "$STUB_DIR/comments"
+run add o/r#5 --decision "$A" --tick "Pick A or B?"; run add o/r#5 --decision "- Name it?: x (d)" --tick "Name it?"; run send
+ok "both written: the In run comment and our first write are no change (rc $rc)" "$rc"; patches 2; pending 0
+fp check o/r#5; ok "same after our writes (rc $rc: $out)" "$([ "$rc" = 0 ] && [ "$out" = "same o/r#5" ]; echo $?)"
+echo '[{"id":2,"body":"I disagree"}]' > "$STUB_DIR/comments"
+fp check o/r#5; ok "a person's comment is a change (rc $rc: $out)" "$([ "$rc" = 3 ] && [ "$out" = "changed o/r#5" ]; echo $?)"
+
+reread closed-elsewhere
+fp note o/r#5; echo closed > "$STUB_DIR/state-5"
+run add o/r#5 --decision "$A" --tick "Pick A or B?"; run send
+ok "nothing left to send (rc $rc)" "$rc"; said "closed elsewhere: o/r#5 (duplicate): answer not written: $A"; patches 0; pending 0
+
+reread another-ticket-closed-elsewhere
+fp note o/r#5; fp note o/r#6; echo closed > "$STUB_DIR/state-6"
+run add o/r#5 --decision "$A" --tick "Pick A or B?"; run send
+said "closed elsewhere: o/r#6 (duplicate): drop its remaining questions"
+run send; ok "said once" "$([[ "$out" != *"o/r#6"* ]]; echo $?)"
+
+reread unreadable
+fp check o/r#5; ok "never noted is not 'same' (rc $rc)" "$([ "$rc" = 1 ]; echo $?)"
+fp note o/r#5; printf '#!/usr/bin/env bash\necho "gh: HTTP 500" >&2; exit 1\n' > "$tmp/bin/gh"
+fp check o/r#5; ok "a failed read is an error (rc $rc)" "$([ "$rc" = 1 ] && [[ "$out" != *same* ]]; echo $?)"
+run add o/r#5 --decision "$A"; run send
+ok "the answer is kept (rc $rc)" "$([ "$rc" = 1 ]; echo $?)"; pending 1
 
 echo "answers: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
