@@ -33,6 +33,8 @@
 # A ticket that waits for the user to accept a mockup or decisions page (optivem/claude-skills#1051: an unticked, unanswered
 # `## Open questions` line `Accept the mockup page? ...` / `Accept the decisions page? ...`, or a stored pending question
 # that names such a page) stays a candidate: never dropped or set aside. Not with --to-target (nobody there to accept).
+# With --to-target (an unattended prepare run) a mockup still to be prepared (`Mockup status: draft`, no page line, no
+# `Not built:` line in the section) stays a candidate despite its open questions (the optivem/claude-skills#1009 review).
 # Source: `gh-optivem.sh tickets list intake --json` (optivem/claude-skills#387: the Backlog issues plus the open issues with no
 # native status); when it exits 5 (repo not attached), `priority.sh open-list` instead, which has no status, so tickets
 # already refined are not dropped here. A ticket with unticked `## Open questions` items that no `## Decisions` line
@@ -48,7 +50,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
-usage() { sed -n '14,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '14,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"          # stubs in scripts/tests/next-refine.test.sh
@@ -156,10 +158,14 @@ if $haslist; then
              | (capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
              | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)))) as $q
     | select($q | length > 0)
-    | "\(.number) \(if any($q[]; test("^accept the (mockup|decisions) page")) then "page" else "wait" end)"' "$lst" | tr -d '\r')" \
+    | (section($l; "mockup") | map(norm | select(. != ""))) as $m
+    | "\(.number) \(if any($q[]; test("^accept the (mockup|decisions) page")) then "page"
+        elif (($m[0] // "") | test("^mockup status:[[:space:]]*draft")) and (any($m[]; test("^not built:")) | not) then "build"
+        else "wait" end)"' "$lst" | tr -d '\r')" \
     || die "could not read the ticket bodies (jq failed)"
   $totarget || pages="$(awk '$2 == "page" { print $1 }' <<<"$unanswered")"
-  waiting="$(awk -v tt="$totarget" 'NF && ($2 != "page" || tt == "true") { print $1 }' <<<"$unanswered")"
+  # "page": the user is asked (a plain run). "build": only an unattended run can prepare it (--to-target).
+  waiting="$(awk -v tt="$totarget" 'NF && ($2 == "wait" || ($2 == "page" && tt == "true") || ($2 == "build" && tt != "true")) { print $1 }' <<<"$unanswered")"
   if [ -n "$waiting" ]; then
     cands="$(jq -c -s --arg r "$repo" --arg w "$waiting" '($w | split("\n") | map(select(. != "") | tonumber)) as $n
       | .[] | select(((.ref | sub("#.*"; "")) == $r and (.ref | sub(".*#"; "") | tonumber | IN($n[]))) | not)' <<<"$cands" | tr -d '\r')" \

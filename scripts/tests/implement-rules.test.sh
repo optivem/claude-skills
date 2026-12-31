@@ -378,6 +378,12 @@ has "mockups.md: the approved line prework.sh reads" "Mockup status: approved (Y
 has "mockups.md: only the changed screens, before and after" "never the whole product" "$mockups"
 has "pre-work: a draft mockup is not refined" '`mockup: "draft"`' "$impl/prework.md"
 has "create: a screen ticket waits in Backlog for its mockup" "**Mockup gate before Ready**" "$src/skills/issues/create/SKILL.md"
+# A split ticket's sub-issues (the #1009 review): the rule is written once, refine and create point to it.
+has "mockups.md: a sub-issue takes the parent's answer or is flagged" "**Split ticket**" "$mockups"
+has "mockups.md: only a user's answer on the parent is copied" "Only a status the user's answer wrote on the parent is copied" "$mockups"
+has "refine's apply step checks each sub-issue's mockup" '**The gate** → **Split ticket**' "$refine/SKILL.md"
+has "create's gate points to the sub-issue rule" '**The gate** → **Split ticket**' "$src/skills/issues/create/SKILL.md"
+has "mockups.md: a prepare run that builds nothing marks why" "Not built: an open question could change the screen" "$mockups"
 
 # optivem/claude-skills#939: implement and refine on an epic end with the one epic-next.sh line, so one ref drives the epic.
 has "implement on an epic ends with the epic-next line" 'bash "$S/epic-next.sh" -C <clone dir> <epic>' "$impl/end-of-run.md"

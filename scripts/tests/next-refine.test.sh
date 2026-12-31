@@ -267,9 +267,23 @@ run --skip-unchanged; want "a deferred page question stays unchanged" "o/r#4${ta
 echo '{"readyTarget": 20}' > "$repo/.claude/optivem.json"
 run --to-target --skip-unchanged; rc_is 0 "page waits under --to-target"
 want "--to-target (unattended): a page wait stays out, nobody is there to accept" "o/r#4${tab}P0${tab}four\no/r#5${tab}P2${tab}five${tab}unchanged${tab}[{\"s\":\"deferred\",\"t\":\"Accept the before/after page?\"}]"
+# A draft mockup still to be prepared (the optivem/claude-skills#1009 review): its open questions don't keep it from an
+# unattended run, unless that run already marked it `Not built:` or wrote its page line.
+cat > "$STUB_DIR/open-list.jsonl" <<'J'
+{"number":1,"body":"## Open questions\n\n- [ ] Which retry count?\n\n## Mockup\n\nMockup status: draft"}
+{"number":2,"body":"## Open questions\n\n- [ ] Which scope?\n\n## Mockup\n\nMockup status: draft\nNot built: an open question could change the screen"}
+{"number":4,"body":"## Done when\n\n- x"}
+{"number":5,"body":"## Open questions\n\n- [ ] Which colour?\n\n## Mockup\n\nMockup status: approved (2026-01-01)"}
+{"number":6,"body":"## Open questions\n\n- [ ] Accept the mockup page? `docs/mockups/x.html`\n\n## Mockup\n\nMockup status: draft"}
+J
+rm -f "$STUB_DIR/unchanged.jsonl"
+run --to-target --skip-unchanged; rc_is 0 "a mockup still to be prepared under --to-target"
+want "--to-target: a mockup still to be prepared is a candidate; one marked Not built, accepted or waiting for its page answer is not" "o/r#4${tab}P0${tab}four\no/r#1${tab}P2${tab}one"
+run --skip-unchanged; rc_is 0 "a mockup still to be prepared, plain run"
+want "a plain run leaves its question to the topics" "o/r#4${tab}P0${tab}four\no/r#6${tab}P1${tab}six"
 rm "$repo/.claude/optivem.json"
 mv "$STUB_DIR/open-list.keep" "$STUB_DIR/open-list.jsonl"
-rm "$STUB_DIR/unchanged.jsonl"
+rm -f "$STUB_DIR/unchanged.jsonl"
 
 # stuck (optivem/claude-skills#624): implement couldn't work it, so refine takes it (not workable for implement); a stuck
 # ticket that is also deferred, assigned or outside is not a candidate.
