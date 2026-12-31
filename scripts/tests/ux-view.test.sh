@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/ux-view.js (optivem/claude-skills#1012) in a real headless browser with a fresh profile, against a
 # small local app: the 390 px frame, an app that refuses to be framed, and the measurements. Needs node and Chrome,
-# Edge or Chromium (OPTIVEM_BROWSER) and `timeout`; without them it says SKIP and passes. Run: bash scripts/tests/ux-view.test.sh
+# Edge or Chromium (OPTIVEM_BROWSER) and `timeout`; without them it says `ux-view: SKIP` (run.sh shows it as skipped, in CI as failed). Run: bash scripts/tests/ux-view.test.sh
 # Covers: scripts/ux-view.js
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,14 +30,39 @@ const screen = `<meta name="viewport" content="width=device-width"><style>body{m
 <div id="where"></div><div class="wide">secretname</div><p class="tiny">secretname</p><p class="pale">secretname</p>
 <button class="hit">x</button><button class="ok">ok</button>`;
 const run = `<script src="/view.js"></script><script>(async () => {
-  const p = await uxView.phone('/screen' + location.search);
+  const p = await uxView.phone('/screen' + (location.search === '?later' ? '' : location.search));
   if (p.framed) {
     p.where = getComputedStyle(document.getElementById('ux-phone-frame').contentDocument.getElementById('where'), '::after').content;
-    p.measure = uxView.measure();
+    p.measure = uxView.measure('phone');
+  }
+  const tried = (w, v) => { try { const m = w.uxView.measure(v); return { width: m.view.width, framed: m.view.framed }; } catch (e) { return { error: e.message }; } };
+  const el = () => document.getElementById('ux-phone-frame');
+  if (location.search === '?later') {
+    p.wrongView = tried(window, 'desktop');
+    p.noView = tried(window);
+    // The page in the frame, a narrow window itself, as in the popup fallback.
+    await new Promise(done => { const s = el().contentDocument.createElement('script'); s.src = '/view.js'; s.onload = done; el().contentDocument.body.appendChild(s); });
+    p.narrowPhone = tried(el().contentWindow, 'phone');
+    p.narrowDesktop = tried(el().contentWindow, 'desktop');
+    // Polled: with no timer pending, headless virtual time dumps the page before the load.
+    const later = el();
+    let loads = 0;
+    later.addEventListener('load', () => loads++);
+    later.contentWindow.location.href = '/screen?deny';
+    for (let i = 0; i < 30 && !loads; i++) await new Promise(done => setTimeout(done, 100));
+    p.lostPhone = tried(window, 'phone');
+    p.lostDesktop = tried(window, 'desktop');
+    await uxView.phone('/screen');
+    p.again = tried(window, 'phone');
+    uxView.close();
+    p.closedFrame = !!el();
+    p.closedDesktop = tried(window, 'desktop');
+    p.closedPhone = tried(window, 'phone');
   }
   p.left = !!document.getElementById('ux-phone-frame');
-  document.body.setAttribute('data-result', encodeURIComponent(JSON.stringify(p)));
-})();</script>`;
+  show(p);
+})().catch(e => show({ crashed: e.message }));
+function show(p) { document.body.setAttribute('data-result', encodeURIComponent(JSON.stringify(p))); }</script>`;
 const s = http.createServer((q, r) => {
   const [path, mode] = q.url.split('?');
   if (path === '/view.js') { r.setHeader('content-type', 'text/javascript'); return r.end(view); }
@@ -74,6 +99,15 @@ check "small tap target listed, a 48 px one not" '.measure.smallTargets.total ==
 check "small text measured" '.measure.smallText.first == [{el: "p.tiny", px: 9}]'
 check "low contrast measured" '.measure.lowContrast.first[0] | .el == "p.pale" and .ratio < 2 and .need == 4.5'
 check "no text of the screen in the measurements" '.measure | tostring | contains("secretname") | not'
+load later
+check "a frame open and the desktop view expected: an error" '.wrongView.error | test("close")'
+check "no view named: an error" '.noView.error | test("phone.*desktop")'
+check "a narrow window without a frame is a phone view" '.narrowPhone == {width: 390, framed: false}'
+check "a narrow window is not a desktop view" '.narrowDesktop.error | test("not a desktop view")'
+check "a later refused load: the reason, never the tab numbers" '(.lostPhone.error | test("refuses to be framed")) and (.lostDesktop.error | test("refuses to be framed"))'
+check "phone() again measures again" '.again == {width: 390, framed: true}'
+check "close(): no frame, the tab is measured" '(.closedFrame | not) and .closedDesktop.framed == false and .closedDesktop.width >= 1024'
+check "closed and the phone view expected: an error" '.closedPhone.error | test("phone")'
 load same
 check "X-Frame-Options SAMEORIGIN: framed" '.framed'
 for m in deny none; do

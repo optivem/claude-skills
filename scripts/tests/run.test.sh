@@ -7,6 +7,7 @@ set -uo pipefail
 src="$(cd "$(dirname "$0")" && pwd)/run.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+unset CI GITHUB_ACTIONS  # the cases below say when they run as CI
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; printf '%s\n' "$out" | sed 's/^/  | /'; fi; }
 
@@ -81,6 +82,17 @@ SH
 out="$(bash "$run" --for scripts/tests/leak.test.sh)"; rc=$?
 check "a test's push to the clone's origin fails, origin unchanged" '[ "$rc" -eq 0 ] && [ "$(git --git-dir="$tmp/origin.git" for-each-ref)" = "$before" ] && ! grep -q "pushed to the clone" <<<"$out"'
 check "a test still pushes to its own remote" '! grep -q "could not push to its own remote" <<<"$out" && git --git-dir="$tmp/own.git" rev-parse -q --verify refs/heads/main >/dev/null'
+
+# A test file that says it skipped is never shown as passed (optivem/claude-skills#1012).
+rm -f "$r/scripts/tests/leak.test.sh"
+printf '#!/usr/bin/env bash\necho "gone: SKIP (no browser): nothing checked"\nexit 0\n' >"$r/scripts/tests/gone.test.sh"
+out="$(bash "$run" --for scripts/tests/gone.test.sh)"; rc=$?
+check "a skipped file: shown as skipped with its line, counted apart" '[ "$rc" -eq 0 ] && grep -q "^skip .*gone.test.sh: gone: SKIP (no browser)" <<<"$out" && ! grep -q "^pass" <<<"$out" && grep -q "^0 of 1 test files passed, 0 failed, 1 skipped" <<<"$out"'
+out="$(CI=true bash "$run" --for scripts/tests/gone.test.sh)"; rc=$?
+check "a skipped file in CI: failed" '[ "$rc" -eq 1 ] && grep -q "^FAIL .*gone.test.sh" <<<"$out" && grep -q "gone: SKIP (no browser)" <<<"$out" && grep -q "1 failed" <<<"$out"'
+printf '#!/usr/bin/env bash\necho "SKIP: one case here"\necho "x-SKIP skipped SKIP_ALL"\nexit 0\n' >"$r/scripts/tests/gone.test.sh"
+out="$(CI=true bash "$run" --for scripts/tests/gone.test.sh)"; rc=$?
+check "one skipped case or the word in other output: still passed" '[ "$rc" -eq 0 ] && grep -q "^pass .*gone.test.sh" <<<"$out" && ! grep -q "skipped" <<<"$(tail -n 1 <<<"$out")"'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

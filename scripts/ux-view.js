@@ -2,14 +2,29 @@
 // of the reviewed app (the browser's JavaScript tool), then call:
 //   await uxView.phone(url)   lay a 390 px wide frame with that page of the app over the tab; the window keeps its size.
 //                             Returns {framed, width} or {framed: false, reason} (the app refuses to be framed).
-//   uxView.measure()          measure the framed page, or the page itself when there is no frame. Elements are named by
-//                             tag, id and class only, never by their text. Lengths in CSS px, at most 25 per list.
+//   uxView.measure(view)      view is 'desktop' (the page itself, no frame, 1024 px or wider) or 'phone' (the frame, or
+//                             the page itself in a window of 420 px or less). Anything else is an Error, never other
+//                             numbers: so is a frame whose later load was refused, until phone() or close(). Elements
+//                             are named by tag, id and class only, never by their text. Lengths in CSS px, at most 25
+//                             per list.
+//   uxView.close()            remove the frame, before the next desktop screen.
 // It only reads the app: nothing is clicked, typed, saved or sent.
 window.uxView = (function () {
   var ID = 'ux-phone-frame', WIDTH = 390, CAP = 25;
-  function phone(url) {
+  var frame = null, lost = ''; // the frame phone() succeeded with, and why a later load in it lost the view
+  function close() {
     var old = document.getElementById(ID);
     if (old) old.remove();
+    frame = null;
+    lost = '';
+  }
+  function unreadable(f) { // A refused frame holds the browser's own error page, which this page may not read.
+    var d = null;
+    try { d = f.contentDocument; } catch (x) { d = null; }
+    return !d || !d.body ? 'the app refuses to be framed, or the url is on another origin' : '';
+  }
+  function phone(url) {
+    close();
     var f = document.createElement('iframe');
     f.id = ID;
     // No top navigation: a page that breaks out of frames would otherwise leave the tab.
@@ -20,12 +35,15 @@ window.uxView = (function () {
       var timer = setTimeout(function () { no('the page did not load in 15s'); }, 15000);
       function no(reason) { clearTimeout(timer); f.remove(); done({ framed: false, reason: reason }); }
       f.onload = function () {
-        var d = null;
-        try { d = f.contentDocument; } catch (x) { d = null; }
-        // A refused frame holds the browser's own error page, which this page may not read.
-        if (!d || !d.body) return no('the app refuses to be framed, or the url is on another origin');
-        if (d.URL === 'about:blank') return;
+        var reason = unreadable(f);
+        if (frame === f) { // a later load: keep why, so measure() never answers with the tab's numbers
+          if (reason) { lost = reason; f.remove(); }
+          return;
+        }
+        if (reason) return no(reason);
+        if (f.contentDocument.URL === 'about:blank') return;
         clearTimeout(timer);
+        frame = f;
         done({ framed: true, width: f.contentWindow.innerWidth });
       };
       f.src = url;
@@ -41,8 +59,21 @@ window.uxView = (function () {
     return parts.join(' > ') || 'body';
   }
   function list(a) { return { total: a.length, first: a.slice(0, CAP) }; }
-  function measure() {
-    var frame = document.getElementById(ID), doc = frame ? frame.contentDocument : document, win = doc.defaultView;
+  function target(view) { // the frame to measure, null for the page itself; an Error when that is not the view asked for
+    var f = document.getElementById(ID);
+    if (view !== 'desktop' && view !== 'phone') throw new Error("say which view you expect: measure('phone') or measure('desktop')");
+    var why = lost || (f && unreadable(f));
+    if (why) throw new Error('the phone view is lost: ' + why + '. Call uxView.phone(url) again, or uxView.close()');
+    if (view === 'desktop') {
+      if (f || frame) throw new Error('the phone frame is open: call uxView.close() first');
+      if (window.innerWidth < 1024) throw new Error('not a desktop view: the window is ' + window.innerWidth + ' px wide');
+    } else if (!f && (frame || window.innerWidth > 420)) {
+      throw new Error('there is no phone view: call uxView.phone(url) first');
+    }
+    return f;
+  }
+  function measure(view) {
+    var frame = target(view), doc = frame ? frame.contentDocument : document, win = doc.defaultView;
     var ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     function rgba(color) {
       ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1);
@@ -94,5 +125,5 @@ window.uxView = (function () {
       smallTargets: list(targets), smallText: list(text), lowContrast: list(contrast), contrastUnmeasured: unmeasured
     };
   }
-  return { phone: phone, measure: measure };
+  return { phone: phone, measure: measure, close: close };
 })();

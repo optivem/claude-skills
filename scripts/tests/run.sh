@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs the script tests (scripts/tests/*.test.sh) in parallel and prints one line per test file with its time, the
 # output of each failing file, and a summary; exit 1 when any file failed (optivem/claude-skills#445).
+# A test file that exits 0 and prints a line `<name>: SKIP ...` (it checked nothing) is shown as `skip` with that line
+# and counted apart in the summary; with CI set in the environment it counts as failed (optivem/claude-skills#1012).
 #
 #   run.sh [--jobs <N>]                       every test file (CI, or a full local run)
 #   run.sh [--jobs <N>] --changed [<base>]    only the tests for the files changed against <base> (default HEAD),
@@ -25,7 +27,7 @@ while [ $# -gt 0 ]; do
     --changed) mode=changed; shift; if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then base="$1"; shift; fi ;;
     --for) mode=for; shift; while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do paths+=("$1"); shift; done ;;
     --list) list=true; shift ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "run.sh: unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -100,9 +102,16 @@ run_one() {  # $1 test file, $2 index
     [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || echo "run.sh: $1 timed out after ${limit}s and was stopped (a hung command or cleanup?)" >>"$out/$2.log"
   else bash "$repo/$1" >"$out/$2.log" 2>&1 </dev/null; rc=$?; fi
   e="$(ms)"
+  local st=pass note="" skip=""
+  [ "$rc" -ne 0 ] || skip="$(LC_ALL=C grep -m1 -E '^[A-Za-z0-9_.-]+: SKIP( |$)' "$out/$2.log")"
+  if [ -n "$skip" ] && [ -n "${CI:-}" ]; then
+    rc=1; echo "run.sh: $1 checked nothing, which fails in CI: install what it names" >>"$out/$2.log"
+  elif [ -n "$skip" ]; then
+    st=skip note=": ${skip%$'\r'}"; : >"$out/$2.skip"
+  fi
   echo "$rc $((e - s))" >"$out/$2.rc"
-  if [ "$rc" -eq 0 ]; then st=pass; else st=FAIL; fi
-  LC_ALL=C printf '%s %6.1fs %s\n' "$st" "$(LC_ALL=C awk -v m=$((e - s)) 'BEGIN{print m/1000}')" "$1"
+  [ "$rc" -eq 0 ] || st=FAIL
+  LC_ALL=C printf '%s %6.1fs %s%s\n' "$st" "$(LC_ALL=C awk -v m=$((e - s)) 'BEGIN{print m/1000}')" "$1" "$note"
 }
 
 start="$(ms)"; i=0; files=()
@@ -113,9 +122,10 @@ while read -r f; do
 done <<<"$selected"
 wait
 
-failed=0
+failed=0 skipped=0
 for n in "${!files[@]}"; do
   rc=""; [ -s "$out/$n.rc" ] && read -r rc _ <"$out/$n.rc"; rc="${rc:-died}"  # no result file: the job died
+  [ ! -e "$out/$n.skip" ] || skipped=$((skipped + 1))
   if [ "$rc" != 0 ]; then
     failed=$((failed + 1))
     if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error file=${files[$n]}::${files[$n]} failed"; echo "::group::${files[$n]} (exit $rc)"; else echo "--- ${files[$n]} (exit $rc) ---"; fi
@@ -123,6 +133,7 @@ for n in "${!files[@]}"; do
   fi
 done
 total=${#files[@]}
-LC_ALL=C printf '%d of %d test files passed, %d failed, %.1fs wall time, %s jobs\n' "$((total - failed))" "$total" "$failed" \
+note=""; [ "$skipped" -eq 0 ] || note=", $skipped skipped"
+LC_ALL=C printf '%d of %d test files passed, %d failed%s, %.1fs wall time, %s jobs\n' "$((total - failed - skipped))" "$total" "$failed" "$note" \
   "$(LC_ALL=C awk -v m=$(( $(ms) - start )) 'BEGIN{print m/1000}')" "$jobs"
 [ "$failed" -eq 0 ]
