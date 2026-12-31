@@ -20,6 +20,8 @@ STUB
 cat >"$tmp/bin/find" <<STUB
 #!/usr/bin/env bash
 if [ "\${3:-}" = -type ] && [ "\${4:-}" = l ]; then case "\$2" in */linked*) echo "\$2/alink"; exit 0 ;; esac; fi
+# FIND_FAIL: the transcript search fails; the search for clones finds them and fails
+if [ -n "\${FIND_FAIL:-}" ]; then case " \$* " in *" -mmin "*) exit 1 ;; *" -maxdepth 4 "*) "$(command -v find)" "\$@"; exit 1 ;; esac; fi
 exec "$(command -v find)" "\$@"
 STUB
 cat >"$tmp/bin/readlink" <<STUB
@@ -124,7 +126,7 @@ rm -rf "$tmp/claude/s/1" "$tmp/claude/s/3" "$tmp/claude/s/4" "$tmp/claude/proj"
 br() { git -C "$m" switch -q -c "$1" main && echo "$1" >"$m/$2" && git -C "$m" add -A && old git -C "$m" commit -qm "$3" && git -C "$m" push -q origin "$1" && git -C "$m" switch -q main && git -C "$m" branch -q -D "$1"; }
 br merged f1 "m (o/shop#1)"; br squashed f2 "s1"; br reverted f3 "r"; br gone-tracking f4 "g"
 br issue-5-done f5 "five"; br issue-6-open f6 "six"; br issue-8-unread f8 "eight"; br issue-9-dropped f9 "nine"
-br in-review f10 "pr"; br rehearsal/x f11 "keep"; br no-ticket f12 "loose work"
+br issue-10-tracked f15 "ten"; br tracked-kept f16 "unmerged, then gone from origin"; br in-review f10 "pr"; br rehearsal/x f11 "keep"; br no-ticket f12 "loose work"
 git -C "$m" switch -q -c issue-7-young main; echo y >"$m/f7"; commit "$m" seven; git -C "$m" push -q origin issue-7-young; git -C "$m" switch -q main
 git -C "$m" branch -q -D issue-7-young
 git -C "$m" fetch -q origin
@@ -133,7 +135,9 @@ git -C "$m" cherry-pick origin/squashed >/dev/null
 git -C "$m" cherry-pick origin/reverted >/dev/null; git -C "$m" revert --no-edit HEAD >/dev/null
 git -C "$m" cherry-pick origin/gone-tracking >/dev/null
 git -C "$m" push -q origin main
-git -C "$tmp/o/shop.git" update-ref -d refs/heads/gone-tracking
+for b in gone-tracking issue-10-tracked tracked-kept; do git -C "$tmp/o/shop.git" update-ref -d "refs/heads/$b"; done
+ten="$(git -C "$m" rev-parse origin/issue-10-tracked)"; kept_sha="$(git -C "$m" rev-parse --short=9 origin/tracked-kept)"
+echo 'closed completed' >"$tmp/issues/10"
 git -C "$m" branch -q local-merged main
 git -C "$m" branch -q local-only origin/no-ticket
 echo 'closed completed' >"$tmp/issues/5"; echo 'open ' >"$tmp/issues/6"; echo 'closed completed' >"$tmp/issues/7"; echo 'closed not_planned' >"$tmp/issues/9"
@@ -152,6 +156,8 @@ has "merged: deleted" '^branch remote merged: deleted'
 has "squash or picked: deleted" '^branch remote squashed: deleted'
 has "ticket closed: deleted, SHA named" "^branch remote issue-5-done: deleted, was $five \\(ticket closed: o/shop#5 closed completed\\)"
 has "tracking entry gone: removed" '^branch tracking gone-tracking: deleted'
+has "tracking entry not on main, ticket closed: removed, SHA named" "^branch tracking issue-10-tracked: deleted, was $ten \\(ticket closed"
+has "tracking entry not on main: kept, SHA named" "^branch tracking tracked-kept: kept, at $kept_sha: 1 commit"
 has "local merged: deleted" '^branch local local-merged: deleted'
 for b in merged squashed issue-5-done; do ok "gone from origin: $b" "$(! on_origin $b; echo $?)"; done
 for b in main reverted issue-6-open issue-7-young issue-8-unread issue-9-dropped in-review rehearsal/x no-ticket; do ok "kept on origin: $b" "$(on_origin $b; echo $?)"; done
@@ -173,6 +179,86 @@ echo 'closed completed' >"$tmp/issues/1"
 lc run -C "$m"
 has "running session's branch" '^branch remote mine: left alone \(a running'
 has "refused: kept, the command printed" '^branch remote refused: kept: .*push origin --delete "refused"'
+
+# A check that fails or is unclear keeps: one clean clone of an ended session, one thing wrong at a time; `list` only.
+export OPTIVEM_SCRATCH_ROOT="$tmp/probe"
+p="$tmp/probe/s/1/scratchpad/p"; mkdir -p "${p%/p}"; clone "$p"
+ll() { lc list -C "$m"; }
+kept_p() { ok "$1" "$(block x /scratchpad/p | grep -qE -- "$2" && ! block x /scratchpad/p | grep -q 'would delete'; echo $?)"; }
+ll; says "probe: the clone as it is would be deleted" /scratchpad/p 'would delete'
+
+printf 'session\tghost\nheartbeat\t1000\n' >"$p/.git/optivem-lane"
+ll; kept_p "an old heartbeat, no transcript of its session: running" 'no transcript of its session'
+rm "$p/.git/optivem-lane"
+
+mkdir "$tmp/cfg/sessions/2.json"
+ll; kept_p "the open sessions cannot be read: running" 'open sessions cannot be read'
+rmdir "$tmp/cfg/sessions/2.json"
+
+FIND_FAIL=1 lc list -C "$m"
+kept_p "the transcripts cannot be searched: running" 'transcripts cannot be searched'
+has "a scratchpad not searched completely: no branch is judged" '^branch local local-only: kept: a scratchpad could not be searched'
+
+head="$(git -C "$p" rev-parse HEAD)"
+mkdir "$p/.git/rebase-merge" "$p/.git/rebase-apply"
+for f in MERGE_HEAD MERGE_AUTOSTASH CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do echo "$head" >"$p/.git/$f"; done
+ll; kept_p "an operation in progress: possibly unsaved" 'kept: possibly unsaved work'
+for f in rebase-merge rebase-apply MERGE_HEAD MERGE_AUTOSTASH CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
+  says "operation named: $f" /scratchpad/p "operation is in progress \(.*$f"
+done
+rm -rf "$p/.git/rebase-merge" "$p/.git/rebase-apply"; rm "$p/.git/"{MERGE_HEAD,MERGE_AUTOSTASH,CHERRY_PICK_HEAD,REVERT_HEAD,BISECT_LOG}
+
+# Windows' junction listing, stubbed: what cmd says decides
+mkdir "$tmp/winbin" "$tmp/cygonly"
+printf '#!/bin/sh\necho "$2"\n' >"$tmp/winbin/cygpath"; cp "$tmp/winbin/cygpath" "$tmp/cygonly/cygpath"
+cat >"$tmp/winbin/cmd" <<'STUB'
+#!/usr/bin/env bash
+if [ "$3" = //a ]; then [ "$CMD_CASE" != unreadable ] || { echo 'File Not Found'; exit 1; }; printf '.git\r\n'; exit 0; fi
+printf 'File Not Found\r\n'; [ "$CMD_CASE" != extra ] || echo 'Access is denied.'
+exit 1
+STUB
+chmod +x "$tmp/winbin/"* "$tmp/cygonly/"*
+win() { out="$(CMD_CASE="$1" PATH="$tmp/winbin:$PATH" bash "$scripts/lane-cleanup.sh" list -C "$m" 2>&1)"; }
+win none; says "cmd: no junctions" /scratchpad/p 'would delete'
+win unreadable; kept_p "cmd cannot find the folder: kept" 'cmd cannot list'
+win extra; kept_p "File Not Found beside another line: kept" 'cannot list the junctions'
+nocmd=""; while IFS= read -r d; do [ -n "$d" ] && [ ! -e "$d/cmd" ] && [ ! -e "$d/cmd.exe" ] && nocmd="$nocmd:$d"; done <<<"$(tr ':' '\n' <<<"$PATH")"
+out="$(PATH="$tmp/cygonly$nocmd" bash "$scripts/lane-cleanup.sh" list -C "$m" 2>&1)"
+kept_p "Windows without cmd: kept and said" 'cmd is not on PATH'
+
+# git stub: diff-tree and the listing of the origin/ entries fail when asked to
+mkdir "$tmp/gitbin"
+cat >"$tmp/gitbin/git" <<STUB
+#!/usr/bin/env bash
+case " \$* " in *" diff-tree "*|*" for-each-ref "*"lstrip=3"*) exit 128 ;; esac
+exec "$(command -v git)" "\$@"
+STUB
+chmod +x "$tmp/gitbin/git"
+cp -a "$p" "$tmp/p.bak"
+echo mine >"$p/mine.txt"; commit "$p" "mine (o/shop#1)"
+PATH="$tmp/gitbin:$PATH" lc list -C "$m"
+kept_p "a comparison that fails: kept and said" 'could not be compared'
+kept_p "a comparison that fails: a failed check, not a question" 'kept: a check failed'
+has "origin/ entries not listed: said" '^branches: the origin/ entries cannot be read'
+
+# unpushed merge commits: one adds a line in the resolution, one only removes
+rm -rf "$p"; cp -a "$tmp/p.bak" "$p"
+merge() { git -C "$p" add -A; t="$(git -C "$p" write-tree)"; git -C "$p" reset -q --hard "$(git -C "$p" commit-tree -p HEAD -p 'HEAD~1' -m "$1" "$t")"; }
+echo 'resolved only here' >>"$p/a.txt"; merge "Merge adds"
+ll; says "merge: its missing line is named" /scratchpad/p 'missing on main: a.txt: resolved only here'
+rm -rf "$p"; cp -a "$tmp/p.bak" "$p"
+sed -i '/^7$/d' "$p/a.txt"; merge "Merge removes"
+ll; says "merge: could not be compared" /scratchpad/p 'could not be compared'
+ok "merge: never all on main" "$(! block x /scratchpad/p | grep -q 'are all on main'; echo $?)"
+
+# the main clone's own never-pushed commits: the default branch, a checked-out one, a detached HEAD
+echo 1 >"$m/own1"; commit "$m" "own on main"
+git -C "$m" worktree add -q -b checked "$tmp/wt" main; echo 2 >"$tmp/wt/own2"; commit "$tmp/wt" "own checked out"
+git -C "$m" switch -q --detach; echo 3 >"$m/own3"; commit "$m" "own detached"
+ll
+has "main clone: the default branch's commit" '^main clone: commit not pushed on main: [0-9a-f]+ own on main$'
+has "main clone: a checked-out branch's" '^main clone: commit not pushed on checked: [0-9a-f]+ own checked out$'
+has "main clone: a detached HEAD's" '^main clone: commit not pushed on a detached HEAD: [0-9a-f]+ own detached$'
 
 echo "lane-cleanup: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

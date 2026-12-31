@@ -25,7 +25,8 @@
 #          a revert cannot be told apart and the commit counts as `already`.
 #        lane-clone.sh delete -C <main clone> [--discard-ignored] <lane clone>
 #          Deletes a clone that `make` made (its marker names this folder and this main clone), and nothing else. Refuses,
-#          exit 3, while it has uncommitted files (whatever git is configured to hide), a stash, or a commit that is not
+#          exit 3, while it has uncommitted files (whatever git is configured to hide), a stash, a git operation in
+#          progress (a rebase, merge, pick, revert or bisect), or a commit that is not
 #          in the main clone's pushed history (compared by patch, since a picked commit has a new SHA). The commits of
 #          the lane's HEAD reflog count too (one left on a detached HEAD), except one that was replaced: amended away
 #          (`git commit --amend`), or rewritten under the same author, author date and subject (a rebase). A commit
@@ -45,11 +46,12 @@ marker_of() { echo "$(git -C "$1" rev-parse --absolute-git-dir)/optivem-lane"; }
 field() { [ -f "$1" ] || return 0; sed -n "s/^$2	//p" "$1"; }
 # The heartbeat (optivem/claude-skills#991): a running implement rewrites it in the marker of each of its lanes' clones,
 # so lane-cleanup.sh does not take their session for ended. $1 = the main clone, $2 = the folder holding the lanes' clones.
+# It only appends, and the last line counts: a rewrite would lose the lines a `make` appends at the same time.
 beat() {
   local m
   for m in "$2"/*/.git/optivem-lane; do
     [ -f "$m" ] && [ "$(field "$m" main)" = "$1" ] || continue
-    { sed '/^heartbeat	/d' "$m" && printf 'heartbeat\t%s\n' "$(date +%s)"; } >"$m.new" && mv -f "$m.new" "$m" \
+    printf 'heartbeat\t%s\n' "$(date +%s)" >>"$m" \
       || echo "optivem: lane-clone.sh: could not write the heartbeat in $m" >&2
   done
 }
@@ -267,6 +269,14 @@ find_changed() {
 }
 # Sets stashes: one line per stash.
 find_stashes() { stashes="$(git -C "$lane" stash list)" || die "cannot read the stashes of $lane"; }
+# Sets ops: the git operations in progress in lane. Uncommitted work may be saved only there (an autostash).
+find_operation() {
+  local f
+  ops=""
+  for f in rebase-merge rebase-apply sequencer MERGE_HEAD MERGE_AUTOSTASH CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
+    if [ -e "$lane/.git/$f" ]; then ops="$ops${ops:+ }$f"; fi
+  done
+}
 # Reads main, lane, marker. pushed_refs (an array) names what counts as pushed besides the upstream of main.
 # Sets unpushed: the full SHA of each commit that is not in the pushed history, one per line.
 find_unpushed() {
@@ -300,7 +310,7 @@ find_unpushed() {
   done
 }
 delete_clone() {
-  local lane marker sha left="" discard=false ignored changed stashes unpushed up
+  local lane marker sha left="" discard=false ignored changed stashes ops unpushed up
   [ "${1:-}" = -C ] && [ $# -ge 3 ] || usage
   main="$2"; shift 2
   if [ "$1" = --discard-ignored ]; then discard=true; shift; fi
@@ -313,6 +323,8 @@ delete_clone() {
   [ -z "$changed" ] || die "$lane has uncommitted files, so it is not deleted: $(paste -sd ' ' - <<<"$changed")" 3
   find_stashes
   [ -z "$stashes" ] || die "$lane has a stash, so it is not deleted" 3
+  find_operation
+  [ -z "$ops" ] || die "$lane has a git operation in progress ($ops), so it is not deleted" 3
   find_unpushed
   for sha in $unpushed; do left="$left"$'\n'"  $(git -C "$main" log -1 --format='%h %s' "$sha")"; done
   [ -z "$left" ] || die "$lane has commits that are not pushed from $main yet, so it is not deleted:$left" 3

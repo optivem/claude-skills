@@ -133,4 +133,15 @@ mk 11; ok "deps: an environment without a lock file goes on" "$rc"; has "deps: a
 
 lc; ok "no command: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"; mk x; ok "a bad --lane: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 
+# a clone with a git operation in progress is not deleted (#991)
+rm "$tmp/sp/shop-5/unseen.txt"
+cp -a "$tmp/sp/shop-5" "$tmp/shop-5.bak"
+echo x > "$tmp/sp/shop-5/.git/BISECT_LOG"
+lc delete -C "$m" "$tmp/sp/shop-5"; kept "delete: not during a git operation" "$tmp/sp/shop-5"; has "delete: names the operation" 'operation in progress \(BISECT_LOG\)'
+# the heartbeat keeps a line another process appends while it is written (#991); date runs in the middle of that
+mkdir -p "$tmp/beat" "$tmp/datebin"; cp -a "$tmp/shop-5.bak" "$tmp/beat/shop-5"; marker="$tmp/beat/shop-5/.git/optivem-lane"
+printf '#!/usr/bin/env bash\nprintf "dep\\tmeanwhile\\n" >>"%s"\nexec "%s" "$@"\n' "$marker" "$(command -v date)" > "$tmp/datebin/date"; chmod +x "$tmp/datebin/date"
+PATH="$tmp/datebin:$PATH" lc pick -C "$m" "$tmp/beat/shop-5" 1234567
+ok "heartbeat: a line appended meanwhile stays" "$(grep -q '^dep	meanwhile$' "$marker" && [ "$(grep -c '^heartbeat	' "$marker")" -ge 2 ]; echo $?)"
+
 echo "lane-clone.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
