@@ -11,6 +11,7 @@ export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR"
 export PATH="$tmp/bin:$PATH"
 export OPTIVEM_RUN_TICKET_SH="$tmp/runs.sh" OPTIVEM_TICKET_LOCK_SH="$tmp/locks.sh" OPTIVEM_GHO_SH="$tmp/gho.sh"
 export RUN_TICKET_NOW="$(date -u -d 2026-12-31T16:40:00Z +%s)"
+export NOT_BEFORE_NOW="$RUN_TICKET_NOW"
 now=2026-12-31T16:40:00Z
 cat > "$tmp/runs.sh" <<'SH2'
 echo "runs $*" >>"$STUB_DIR/calls"; cat "$STUB_DIR/runs.json"
@@ -49,7 +50,7 @@ mkrun() {
       ticked: (map(select(.done)) | length), total: length, items: ., report: $rep}' >>"$STUB_DIR/runs.json"
 }
 row() { jq -nc --arg r "o/r#$1" --arg s "$2" --arg e "$3" '{ref: $r, status: $s, elapsed: $e}'; }
-ready() { jq -nc --argjson n "$1" --arg t "${2:-Ticket $1}" '{number: $n, title: $t, ref: "o/r#\($n)", labels: [], assignees: [], parent: false, not_before: null}' >>"$STUB_DIR/ready"; }
+ready() { jq -nc --argjson n "$1" --arg t "${2:-Ticket $1}" '{number: $n, title: $t, ref: "o/r#\($n)", labels: [], assignees: [], parent: false, not_before: null} + '"${3:-{\}}" >>"$STUB_DIR/ready"; }
 issues() { printf '%s\n' "$@" | jq -s . >"$STUB_DIR/issues"; }
 issue() { jq -nc --argjson n "$1" --arg b "$2" --argjson by "${3:-[]}" '{number: $n, body: $b, blockedBy: {nodes: $by}}'; }
 
@@ -63,12 +64,12 @@ reset; desk; laptop
 for n in 18 44 47 50; do ready "$n"; done
 issues "$(issue 18 'Touches: scripts/export.sh')" "$(issue 50 '**Touches**: scripts/export.sh')"
 run --width 100
-want='DESK · implement · 2 of 5 done     LAPTOP · implement · 1 of 4 done
-──────────────────────────────     ────────────────────────────────
-✔ #12 Export retry                 ✔ #31 Login text
-✔ #15 Export log                   ▶ #33 Login error      25 min
-▶ #18 Export format    40 min      · #36 Password reset
-· #21 Export limits                · #40 Session timeout
+want='DESK · implement · 2 of 5 done             LAPTOP · implement · 1 of 4 done
+──────────────────────────────             ────────────────────────────────
+✔ #12 Export retry                         ✔ #31 Login text
+✔ #15 Export log                           ▶ #33 Login error      at least 25 min
+▶ #18 Export format    at least 40 min     · #36 Password reset
+· #21 Export limits                        · #40 Session timeout
 · #22 Export docs
 
 Not given to a computer: #44, #47   Waiting: #50 (same files as #18)'
@@ -82,22 +83,33 @@ mkrun 2 LAPTOP implement false '[]' "$(item 31 0 "Ünïcödé títlé that is mu
 run --width 34
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "LAPTOP below DESK" "$([ "$(grep -n '^LAPTOP ' <<<"$out" | cut -d: -f1)" -gt "$(grep -n '#22' <<<"$out" | cut -d: -f1)" ]; echo $?)"
-ok "cut with an ellipsis at a character boundary" "$(has '· #31 Ünïcödé títlé that …')"
+ok "cut with an ellipsis at a character boundary" "$(has '· #31 Ünïcödé tí…')"
 ok "no line wider than the window" "$([ "$(jq -Rs 'split("\n") | map(length) | max' <<<"$out" | tr -d '\r')" -le 34 ]; echo $?)"
 ok "no control characters" "$(hasnt "$(printf '\033')")"
 
-case="one computer, two runs: in work by the lock"
-reset; desk
+case="no progress report: locked tickets are not in work"
+reset
+mkrun 1 DESK implement false '[]' "$(item 18 0 'Export format')" "$(item 21 0 'Export limits')"
 mkrun 3 desk refine false '[]' "$(item 60 0 'Refine me')" "$(item 61 0 'Later')"
-echo "o/r#60 2026-12-31T16:28:00Z 2026-12-31T16:30:00Z me desk o/home#3" >"$STUB_DIR/locks"
+mkrun 4 desk unblock false '[]' "$(item 62 0 'Ask me')"
+for n in 18:1 21:1 60:3; do echo "o/r#${n%:*} 2026-12-31T16:28:00Z 2026-12-31T16:30:00Z me desk o/home#${n#*:}"; done >"$STUB_DIR/locks"
 ready 70
 echo 'o/r#70 2026-12-31T16:28:00Z 2026-12-31T16:30:00Z me PC9 o/home#9' >>"$STUB_DIR/locks"
 run --width 100
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "one column: the second run below the first" "$(grep -q '^desk · refine · 0 of 2 done$' <<<"$out"; echo $?)"
-ok "the locked ticket is in work since the lock" "$(has '▶ #60 Refine me      12 min')"
-ok "the unlocked one is to do" "$(has '· #61 Later')"
+ok "one column: the other runs below the first" "$(grep -q '^desk · refine · 0 of 2 done$' <<<"$out"; echo $?)"
+ok "locked tickets are still to do" "$([ "$(grep -cE '^· #(18|21|60|61|62) ' <<<"$out")" = 5 ]; echo $?)"
+ok "nothing in work, no time" "$([ "$(hasnt '▶')$(hasnt ' min')" = 00 ]; echo $?)"
+ok "each run says it has not written what is in work" "$([ "$(tr '\n' ' ' <<<"$out" | grep -o 'has not written which ticket it is working on yet' | wc -l)" -eq 3 ]; echo $?)"
 ok "a lock of no open run is named" "$(has 'Locked, in no open run: #70 (PC9)')"
+
+case="a tick does not shorten the time unsaid"
+reset
+mkrun 1 DESK implement false "[$(row 18 running 40m),$(row 21 running '')]" "$(item 18 0 'Export format')" "$(item 21 0 'Export limits')"
+echo 'o/r#21 2026-12-31T10:00:00Z 2026-12-31T16:30:00Z me DESK o/home#1' >"$STUB_DIR/locks"
+run --width 100
+ok "a lower bound, said as one" "$(has '▶ #18 Export format  at least 40 min')"
+ok "no elapsed in the report: no time, not the lock's" "$(grep -q '^▶ #21 Export limits$' <<<"$out"; echo $?)"
 
 case="quiet run"
 reset
@@ -105,6 +117,17 @@ mkrun 2 LAPTOP implement true "[$(row 33 running 25m)]" "$(item 31 1 'Login text
 run --width 80
 ok "marked" "$(has 'LAPTOP · implement · 1 of 2 done · quiet 3h')"
 ok "nothing shown as working" "$(hasnt '▶')"
+
+case="a header is cut in the computer name only"
+reset; desk
+mkrun 2 A-VERY-LONG-COMPUTER-NAME-OF-A-LAPTOP implement true '[]' "$(item 31 1 'Login text')" "$(item 33 0 'Login error')"
+run --width 100
+ok "the name is cut, kind, count and quiet mark whole" "$(has '… · implement · 1 of 2 done · quiet 3h')"
+run --width 80
+ok "no room for a name beside them: a line of their own" "$(grep -q '^implement · 1 of 2 done · quiet 3h ' <<<"$out"; echo $?)"
+run --width 34
+ok "too narrow for one line: nothing lost" "$([ "$(tr '\n' ' ' <<<"$out" | grep -c 'implement · 1 of 2 done · quiet 3h')" = 1 ]; echo $?)"
+ok "no line wider than the window (34)" "$([ "$(jq -Rs 'split("\n") | map(length) | max' <<<"$out" | tr -d '\r')" -le 34 ]; echo $?)"
 
 case="waiting reasons"
 reset; laptop
@@ -115,6 +138,25 @@ sed -i 's/"labels":\[\],\(.*"ref":"o\/r#52"\)/"labels":["stuck"],\1/' "$STUB_DIR
 jq -c 'if .number == 52 then .labels = ["stuck"] else . end' "$STUB_DIR/ready" >"$STUB_DIR/r" && mv "$STUB_DIR/r" "$STUB_DIR/ready"
 run --width 200
 ok "blocked and labelled, a closed blocker ignored" "$(has 'Not given to a computer: #51   Waiting: #50 (blocked by #7), #52 (labelled stuck)')"
+
+case="not before: released, waiting, can't be told"
+reset; laptop
+ready 80 T '{not_before: "2026-12-01"}'; ready 81 T '{not_before: "2027-02-01"}'; ready 82 T '{not_before: "2026-12-01 10:00 CET"}'
+issues "$(issue 80 'Not before: 2026-12-01')" "$(issue 81 'Not before: 2027-02-01')" "$(issue 82 'Not before: 2026-12-01 10:00 CET')"
+run --width 200
+ok "a passed date is no wait, an unreadable one is said" "$(has 'Not given to a computer: #80   Waiting: #81 (not before 2027-02-01), #82 (not before 2026-12-01 10:00 CET, could not check)')"
+
+case="assigned to this account alone is free"
+reset; laptop; ready 85 T '{assignees: ["me"], own_free: true}'; ready 86 T '{assignees: ["you"]}'
+run --width 200
+ok "own_free is no wait" "$(has 'Not given to a computer: #85   Waiting: #86 (assigned to you)')"
+
+case="the labels of the claim rule"
+reset; laptop
+ready 90 T '{labels: ["discussion"]}'; ready 91 T '{labels: ["decision"]}'; ready 92 T '{labels: ["spike"]}'
+issues "$(issue 90 x)" "$(issue 91 $'## Decisions\n\n- No longer a decision')" "$(issue 92 x)"
+run --width 200
+ok "discussion waits, a stale decision label does not" "$(has 'Not given to a computer: #91, #92   Waiting: #90 (labelled discussion)')"
 
 case="a reason that can't be read"
 reset; laptop; ready 50; : >"$STUB_DIR/graphql-fail"

@@ -6,16 +6,19 @@
 #                are read from the run-record repo of the first one.
 #   --width N    the window width (default: $COLUMNS, else `tput cols`, else 80)
 # Reads: `run-ticket.sh runs --json` once, `ticket-lock.sh list` once per repo, and per -C repo one Ready list and, when a
-# Ready ticket is on no computer, one GraphQL query for the open issues with their bodies and blocked-by links. Never one
-# call of its own per ticket.
+# Ready ticket is on no computer, one GraphQL query for the open issues with their bodies and blocked-by links, then
+# `not-before.sh` once per distinct release or date they name. Never one call of its own per ticket.
 # A column per computer (by its run tickets' `Computer:`), a block per open run of it with unticked tickets:
 #   done    ticked on the run ticket, or done, committed or rerun in the run's progress report
-#   in work running or reviewing in the progress report, with its elapsed time there plus the age of the run ticket; a
-#           run with no report: its ticket is locked by the run, with the time since the lock was taken
-#   to do   the rest
+#   in work running or reviewing in the progress report. The report carries no time of its own and no ticket start, so
+#           the time is `at least` its elapsed time there plus the age of the run ticket
+#   to do   the rest. A lock alone is not in work (a lane locks all its tickets at its start): a run with no progress
+#           report says below its tickets that it has not written which one it is working on
+# A header that is too long is cut in the computer name only (the rest goes on a line of its own when needed).
 # A quiet run (no write for longer than runStaleHours) is marked `quiet <age>h` and shows nothing as in work.
 # Below: `Not given to a computer:` (Ready tickets on no open run and not locked; epics and parents apart) and `Waiting:`
-# (those with a reason: an open blocker, `not before`, a label that waits on a person, an assignee, or files that clash
+# (those with a reason: an open blocker, `not before` not yet passed (or `could not check`), a label that holds the
+# ticket (`held`, lib.sh), an assignee (not `own_free`), or files that clash
 # with a ticket of a live implement run, by the lane rule of run-clash.sh). A reason that can't be read is named on a
 # line of its own, and the ticket is still listed.
 # No open run with an unticked ticket: one line, `No run is live on any computer.`
@@ -25,6 +28,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 run_ticket="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"     # stubs in scripts/tests/computers.test.sh
 ticket_lock="${OPTIVEM_TICKET_LOCK_SH:-$here/ticket-lock.sh}"
+not_before_sh="$here/not-before.sh"
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"
 usage() { sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
@@ -50,7 +54,7 @@ jq -c 'select(.total == 0 or .ticked < .total) | select(.total > 0)' "$tmp/runs"
   || die "could not read the run tickets (not JSON)"
 if [ ! -s "$tmp/live" ]; then echo "No run is live on any computer."; exit 0; fi
 
-: >"$tmp/notes"; : >"$tmp/ready"; : >"$tmp/locks"; : >"$tmp/issues"; : >"$tmp/touches"; : >"$tmp/clash"
+: >"$tmp/notes"; : >"$tmp/ready"; : >"$tmp/locks"; : >"$tmp/issues"; : >"$tmp/touches"; : >"$tmp/clash"; : >"$tmp/nb"
 note() { printf '%s\n' "$*" >>"$tmp/notes"; }
 why() { head -n1 "$tmp/err" 2>/dev/null | tr -d '\r' | cut -c1-200; }
 
@@ -130,44 +134,67 @@ if [ -n "$free" ]; then
     done
   done
   set +f
+
+  # Has the release or date a ticket waits for come? not-before.sh decides; one call per distinct value.
+  declare -A nb_said=()
+  while IFS=$'\t' read -r ref want other; do
+    [ -n "$ref" ] || continue
+    key="${ref%%#*} $other $want"
+    if [ -z "${nb_said["$key"]+x}" ]; then
+      dir="${clones[0]}"
+      for i in "${!slugs[@]}"; do [ "${slugs[i],,}" != "${key%% *}" ] || dir="${clones[i]}"; done
+      rc=0; bash "$not_before_sh" -C "$dir" ${other:+"$other"} "$want" >/dev/null 2>&1 </dev/null || rc=$?
+      said="not before ${other:+$other }$want"
+      case "$rc" in 0) said="" ;; 1) ;; *) said+=", could not check" ;; esac
+      nb_said["$key"]="$said"
+    fi
+    printf '%s\t%s\n' "$ref" "${nb_said["$key"]}" >>"$tmp/nb"
+  done < <(jq -rn --arg want "$free" --slurpfile ready "$tmp/ready" --slurpfile issues "$tmp/issues" "$nb_jq"'
+    ($want | gsub("\r"; "") | ascii_downcase | split("\n")) as $w
+    | $ready[] | select((.ref | ascii_downcase | IN($w[])) and .not_before != null)
+    | (.ref | ascii_downcase) as $k | .not_before as $v
+    | ([$issues[] | select((.ref | ascii_downcase) == $k)] | .[0].body) as $b
+    | [(.ref | ascii_downcase), (($b | not_before) // ($v | if type == "object" then .version else . end) // "a release"),
+       (($b | not_before_repo) // ($v | if type == "object" then .repo else null end) // .not_before_repo // "")]
+    | @tsv' | tr -d '\r')
 fi
 
 bk="$(bash "$here/blocker-kind.sh" jq | tr -d '\r')"
-jq -rn --argjson width "$width" --argjson now "${RUN_TICKET_NOW:-0}" --slurpfile runs "$tmp/live" \
+jq -rn --rawfile nb "$tmp/nb" --argjson width "$width" --argjson now "${RUN_TICKET_NOW:-0}" --slurpfile runs "$tmp/live" \
   --slurpfile ready "$tmp/ready" --slurpfile issues "$tmp/issues" --rawfile locks "$tmp/locks" \
-  --rawfile clash "$tmp/clash" --rawfile notes "$tmp/notes" "$bk"'
+  --rawfile clash "$tmp/clash" --rawfile notes "$tmp/notes" "$bk$nld_jq"'
   def clean: (. // "") | gsub("[\\p{Cc}\\p{Cf}]+"; " ");
   def cut($n): if length <= $n then . elif $n < 1 then "" else .[0:$n - 1] + "\u2026" end;
   def pad($n): . + (" " * ([$n - length, 0] | max));
   def lc: ascii_downcase;
+  def wrap($n): reduce split(" ")[] as $w ([];
+    if length > 0 and ((.[-1] + " " + $w) | length) <= $n then .[:-1] + [.[-1] + " " + $w] else . + [$w | cut($n)] end);
   def mins: ([capture("(?<v>[0-9]+)h")] | .[0].v // "0" | tonumber) * 60 + ([capture("(?<v>[0-9]+)m")] | .[0].v // "0" | tonumber);
   def dur: if . < 60 then "\(.) min" else "\(. / 60 | floor)h \(. % 60)m" end;
   ($now | if . == 0 then (now | floor) else . end) as $t
+  | ([$nb | split("\n")[] | gsub("\r"; "") | split("\t") | select(length == 2) | {key: .[0], value: .[1]}] | from_entries) as $late
   | ([$locks | split("\n")[] | gsub("\r"; "") | split(" ") | select(length >= 6)
-      | {key: (.[0] | lc), value: {taken: .[1], computer: .[4], run: (.[5:] | join(" "))}}] | from_entries) as $lock
+      | {key: (.[0] | lc), value: {computer: .[4]}}] | from_entries) as $lock
   | ([$runs[] | .items[].ref, (.ref)] + [$ready[].ref] | [.[] | sub("#.*"; "") | lc] as $all
       | [$runs[].items[].ref, $ready[].ref | sub("#.*"; "") | lc] | unique | length) as $nrepos
   | def short: if $nrepos > 1 then sub("^[^/]*/"; "") else sub("^[^#]*"; "") end;
     def ticket($run):
       . as $i | (.ref | lc) as $k
       | ([$run.report[]? | select((.ref | lc) == $k)] | .[0]) as $row
-      | ($lock[$k] | if . != null and .run == $run.ref then . else null end) as $l
       | ($row.status // "") as $s
       | (if $i.done or ($s | test("^(done|committed|rerun)$")) then "done"
          elif $s | test("^(blocked|stuck)$") then "stopped"
-         elif $run.stale then "todo"
-         elif $row != null then (if $s | test("^(running|reviewing)$") then "work" else "todo" end)
-         elif $l != null then "work" else "todo" end) as $state
+         elif ($run.stale | not) and ($s | test("^(running|reviewing)$")) then "work"
+         else "todo" end) as $state
       | (if $state == "stopped" then $s
-         elif $state != "work" then ""
-         elif ($row.elapsed // "") != "" then
-           (($row.elapsed | mins) + ([($t - ($run.updated_at | fromdateiso8601)) / 60 | floor, 0] | max)) | dur
-         elif $l != null then ([($t - ($l.taken | fromdateiso8601)) / 60 | floor, 0] | max) | dur
+         elif $state == "work" and ($row.elapsed // "") != "" then
+           "at least " + ((($row.elapsed | mins) + ([($t - ($run.updated_at | fromdateiso8601)) / 60 | floor, 0] | max)) | dur)
          else "" end) as $time
       | {state: $state, time: $time,
          left: "\({done: "\u2714", work: "\u25b6"}[$state] // "\u00b7") \($i.ref | short) \($i.title | clean)"};
     ([$runs[] | . as $r | {computer: ($r.computer // "unknown computer" | clean), started: ($r.started // ""),
         kind: ($r.kind // "run" | clean), quiet: (if $r.stale then " \u00b7 quiet \($r.age_hours)h" else "" end),
+        unwritten: (($r.stale | not) and ($r.report // []) == [] and any($r.items[]; .done | not)),
         tickets: [$r.items[] | ticket($r)]}]
       | group_by(.computer | lc) | map(sort_by(.started))) as $cols
     | 5 as $gap | 32 as $min
@@ -178,10 +205,17 @@ jq -rn --argjson width "$width" --argjson now "${RUN_TICKET_NOW:-0}" --slurpfile
     | ([$longest, (if $tw == 0 then $max else $max - 2 - $tw end)] | min) as $lmax
     | ([$cols[] | . as $c
         | [range(0; length) as $n | $c[$n] as $r
-            | ("\($r.computer) \u00b7 \($r.kind) \u00b7 \([$r.tickets[] | select(.state == "done")] | length) of \($r.tickets | length) done\($r.quiet)" | cut($max)) as $head
-            | (if $n > 0 then "" else empty end), $head, ("\u2500" * ($head | length)),
-              ($r.tickets[] | (.left | cut($lmax)) as $left
-                | if .time == "" then $left else (($left | pad($lmax + 2)) + .time) | cut($max) end)]]) as $blocks
+            | " \u00b7 \($r.kind) \u00b7 \([$r.tickets[] | select(.state == "done")] | length) of \($r.tickets | length) done\($r.quiet)" as $rest
+            | ($max - ($rest | length)) as $room
+            | (if ($r.computer | length) <= $room then [$r.computer + $rest]
+               elif $room >= 6 then [($r.computer | cut($room)) + $rest]
+               else [$r.computer | cut($max)] + ($rest[3:] | wrap($max)) end) as $head
+            | [$r.tickets[] | (.left | cut($lmax)) as $left
+                | if .time == "" then $left else (($left | pad($lmax + 2)) + .time) | cut($max) end] as $rows
+            | ([([($head + $rows)[] | length] | max), 32] | max) as $wide
+            | (if $n > 0 then "" else empty end), $head[], ("\u2500" * ([$head[] | length] | max)), $rows[],
+              (if $r.unwritten
+               then "The run has not written which ticket it is working on yet." | wrap([$wide, $max] | min)[] else empty end)]]) as $blocks
     | ($blocks | [range(0; length; $per) as $i | .[$i:$i + $per]]
         | map(. as $band
             | [$band[] | [.[] | length] | max] as $w
@@ -199,13 +233,13 @@ jq -rn --argjson width "$width" --argjson now "${RUN_TICKET_NOW:-0}" --slurpfile
               | {state, title, labels: [.labels.nodes[]?.name], ref: "\(.repository.nameWithOwner)#\(.number)"}
               | select(blocker_kind | IN("closed", "live-check") | not) | .ref | short]) as $by
         | ([$cl[] | select((.[0] | lc) == $k) | .[1] | short] | unique) as $same
-        | ([.labels[]? | (.name? // .) | select(lc | IN("human", "decision", "stuck", "deferred", "parked", "pending-verification"))]) as $lab
+        | ([.labels[]? | (.name? // .) | . as $l | select(held([$l]; $is.body))]) as $lab
         | {ref: (.ref | short), why: ([
             (if $by != [] then "blocked by \($by | join(", "))" else empty end),
             (if $same != [] then "same files as \($same | join(", "))" else empty end),
-            (if ($tk.not_before // null) != null then "not before \($tk.not_before | if type == "object" then (.version // .repo // "a release") else tostring end | clean)" else empty end),
+            ($late[$k] // "" | select(. != "") | clean),
             (if $lab != [] then "labelled \($lab | join(", ") | clean)" else empty end),
-            (if ($tk.assignees // []) != [] then "assigned to \([$tk.assignees[] | .login? // .] | join(", ") | clean)" else empty end)]
+            (if ($tk.assignees // []) != [] and $tk.own_free != true then "assigned to \([$tk.assignees[] | .login? // .] | join(", ") | clean)" else empty end)]
           | join("; "))}]) as $free
     | ([$ready[].ref | lc] ) as $readyrefs
     | ([$readyrefs[] | . as $k | select($lock[$k] != null and ([$runs[].items[].ref | lc] | index($k) | not))
