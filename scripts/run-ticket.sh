@@ -23,8 +23,8 @@
 # <kind> is implement, refine or unblock; the title is `<Kind> run <date>` and the body lists the run kind, session,
 # computer, start time and the checklist of tickets (`- [ ] <owner/repo#N> <title>`). <run> and <ticket> are owner/repo#N.
 # open prints the run's ref (<owner/repo>#N). The repo is --repo, else the homeRepo setting, else the clone's own repo; homeRepo `none` means no run tickets (exit 3). The `run` label is
-# created in that repo when missing. The session defaults to $CLAUDE_SESSION_ID (the body says `not known` without
-# one), the computer to the host name. A run that fails or is cut off is never closed as if finished: close --failed.
+# created in that repo when missing. The session defaults to $CLAUDE_CODE_SESSION_ID, else $CLAUDE_SESSION_ID (the body
+# says `not known` without one), the computer to the host name. A run that fails or is cut off is never closed as if finished: close --failed.
 # runs lists the open `run` tickets of the run-record repo in one REST query, each with its checklist and a stale flag:
 # no write of its own for more than --stale-hours (default: the runStaleHours setting, 2): a run that died without
 # closing. The age is counted from the run ticket's latest own write (creation or comment, as `dead` reads it;
@@ -62,16 +62,21 @@
 # implement to verify: a shipped ticket is returned too (`return <run> <ticket> <ready|backlog> <sha>`, its comment
 # names the commit), and so is one with no clone to check. The run ticket's note says it was abandoned.
 # orphans (optivem/claude-skills#719): the open run tickets whose `Computer:` is this computer (--computer, default the
-# host name), whose `Session:` is not this session (--session, default $CLAUDE_SESSION_ID) and that are quiet past the
+# host name), whose `Session:` is not this session (--session, default as in `open`) and that are quiet past the
 # runStaleHours setting (no write of their own, as `dead` reads it): a run whose leading session is gone. With --lineage
-# (the session was cleared on this computer, so a run of this computer may be the one it led) a run that still writes is
-# listed too, marked `live`. One line each:
+# a run that still writes is listed too, marked `live`. One line each:
 #   orphan <run> <kind> <session> <last write> <stale|live>
-# --hook: the SessionStart hook form (hooks/hooks.json): reads the hook JSON on stdin (session_id, source, cwd; source
-# `clear` means --lineage) and prints hook JSON telling the session about each orphan and how to finish it
-# (`/optivem:implement --finish <run>`), or nothing when there is none or run tickets are off. When the check can't be
-# made (no jq, a failed read, the repo refused, a timeout) it prints a one-line systemMessage saying so. It
-# always exits 0: a session never fails to start on it.
+# --hook: the SessionStart and SessionEnd hook form (hooks/hooks.json): reads the hook JSON on stdin (hook_event_name,
+# session_id, source or reason, cwd). /clear changes the session id but not the Claude process ($CLAUDE_PID), so the
+# ids of one process are kept in ~/.claude/optivem-lineage/<CLAUDE_PID> (optivem/claude-skills#1060): SessionEnd with
+# reason `clear` notes the old id and prints nothing; SessionStart notes its own (`startup` starts the file anew), so
+# either order works and sessions that share a folder stay apart. SessionStart then prints hook JSON, or nothing:
+#   clear            one line per run an earlier session of this process led (live or quiet); no other run is named
+#   startup, resume  at most one line for all the quiet runs together; a live run is never named
+#   compact          nothing
+# Runs with an unknown leader and quiet ones are handled by implement, refine and progress. When the check can't be made
+# (no jq, no CLAUDE_PID after a clear, a failed read, the repo refused, a timeout) it prints a one-line systemMessage
+# saying so. It always exits 0: a session never fails to start on it.
 # (tests set RUN_TICKET_NOW to an epoch second to fix the clock). REST only (gh api), never GraphQL, so it works in a
 # cloud session (optivem/claude-skills#753).
 # The links are a checklist and comments, not sub-issues.
@@ -177,7 +182,7 @@ case "$cmd" in
     [ $# -ge 1 ] || usage
     kind="$1"; shift
     case "$kind" in implement|refine|unblock) ;; *) echo "optivem: '$kind' is not a run kind (implement, refine or unblock)" >&2; exit 2 ;; esac
-    repo="" session="${CLAUDE_SESSION_ID:-}" computer="" items=()
+    repo="" session="${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}" computer="" items=()
     while [ $# -gt 0 ]; do
       case "$1" in
         --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
@@ -368,7 +373,7 @@ case "$cmd" in
     else echo "live $run $last"; fi
     ;;
   orphans)
-    repo="" session="${CLAUDE_SESSION_ID:-}" computer="" hook=0 lineage=0
+    repo="" session="${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}" computer="" hook=0 lineage=0
     while [ $# -gt 0 ]; do
       case "$1" in
         --lineage) lineage=1; shift ;;
@@ -389,10 +394,29 @@ case "$cmd" in
       sid="$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null | tr -d '\r')" || sid=""
       src="$(jq -r '.source // empty' <<<"$input" 2>/dev/null | tr -d '\r')" || src=""
       cwd="$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null | tr -d '\r')" || cwd=""
+      event="$(jq -r '.hook_event_name // empty' <<<"$input" 2>/dev/null | tr -d '\r')" || event=""
       [ -n "$sid" ] || sid="$session"
       [ -n "$cwd" ] && [ -d "$cwd" ] || cwd="$dir"
+      # The session ids of this Claude process (optivem/claude-skills#1060), noted before any read that can fail.
+      chain=""
+      if [[ "${CLAUDE_PID:-}" =~ ^[0-9]+$ ]]; then
+        chain="$HOME/.claude/optivem-lineage/$CLAUDE_PID"
+        if [ "$event" = SessionEnd ]; then
+          [ "$(jq -r '.reason // empty' <<<"$input" 2>/dev/null | tr -d '\r')" = clear ] || exit 0
+        fi
+        if [ -n "$sid" ]; then
+          mkdir -p "${chain%/*}" || cant "could not create ${chain%/*}"
+          if [ "$src" = startup ]; then echo "$sid" >"$chain" || cant "could not write $chain"
+          else echo "$sid" >>"$chain" || cant "could not write $chain"; fi
+        fi
+      fi
+      [ "$event" != SessionEnd ] || exit 0
+      [ "$src" != compact ] || exit 0
       args=(-C "$cwd" orphans --session "${sid:-none}")
-      [ "$src" != clear ] || args+=(--lineage)
+      if [ "$src" = clear ]; then
+        [ -n "$chain" ] || cant "CLAUDE_PID is not set, so the run this session led before the /clear cannot be told; see /optivem:progress"
+        args+=(--lineage)
+      fi
       [ -z "$repo" ] || args+=(--repo "$repo")
       [ -z "$computer" ] || args+=(--computer "$computer")
       to=(); command -v timeout >/dev/null 2>&1 && to=(timeout "${RUN_TICKET_HOOK_TIMEOUT:-15}")
@@ -406,21 +430,17 @@ case "$cmd" in
         *) cant "${why:-the check failed (exit $hrc)}" ;;
       esac
       [ -n "$found" ] || exit 0
-      msg=""
+      msg="" quiet="" n=0
       while read -r _ r k s w st; do
         [ -n "$r" ] || continue
-        if [ "$st" = live ]; then
-          msg+="${msg:+$'\n'}optivem: the open $k run $r of this computer still writes (session $s, last write $w): if this session led it before the /clear, finish it with \`/optivem:implement --finish $r --lineage\` (or drop it and return its tickets: \`/optivem:implement --abandon $r --lineage\`); if another session leads it, leave it."
-        else
-          msg+="${msg:+$'\n'}optivem: the open $k run $r of this computer is quiet (session $s, last write $w): its session looks gone; finish it with \`/optivem:implement --finish $r\` (or drop it and return its tickets: \`/optivem:implement --abandon $r\`)."
+        if [ "$src" != clear ]; then
+          quiet+="${quiet:+, }$r"; n=$((n + 1))
+        elif grep -qxF -- "$s" "$chain"; then
+          msg+="${msg:+$'\n'}optivem: this session led the open $k run $r before the /clear: \`/optivem:implement --finish $r --lineage\` finishes it, \`--abandon $r --lineage\` drops it."
         fi
       done <<<"$found"
-      if [ "$src" = clear ]; then
-        msg+=$'\n'"This session was cleared: if it led that run, the run's end-of-run has not run (verify the shipped tickets, release the claims, close the run)."
-      else
-        msg+=$'\n'"If its session is gone (a /clear, a lost or ended session), its end-of-run has not run (verify the shipped tickets, release the claims, close the run)."
-      fi
-      msg+=" Offer the user to finish it (recommended: its work is pushed, only the bookkeeping is missing), to abandon it (every in-progress ticket back to ready, shipped ones unverified), or to leave it when another session still leads it."
+      [ "$n" -eq 0 ] || msg="optivem: quiet runs of this computer ($n): $quiet; see /optivem:progress."
+      [ -n "$msg" ] || exit 0
       jq -cn --arg m "$msg" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}'
       exit 0
     fi

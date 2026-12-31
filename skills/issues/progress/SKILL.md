@@ -39,6 +39,8 @@ One source, the first that applies; the report's `Source:` line names it and how
 
 `run-ticket.sh` exit 3 (`homeRepo` is `none`: no run tickets): only the first source applies; without it, say there is no run to read.
 
+With run tickets on, also `bash "$S/run-ticket.sh" -C <clone dir> orphans --lineage`: each `stale` line, and each `live` line with session `not_known`, is a run nobody may be leading (optivem/claude-skills#1060): one **Needs your attention** item each, recommending `/optivem:implement --finish <run>` (`--abandon <run>` drops it; plus `--lineage` for a live one no session leads), on the no-run report too; other `live` lines: say nothing.
+
 ## 2. Report
 
 The [Report format](../shared-rules.md), stage prefix `Progress ·`, copied verbatim into the message text (shared rules, *Script output for the user goes in the message text*), never left in the collapsed Bash result:

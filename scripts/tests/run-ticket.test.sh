@@ -10,7 +10,7 @@ pass=0; fail=0
 export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
-unset CLAUDE_SESSION_ID
+unset CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_PID
 # gh stub: logs each call; a created issue is number 77; a read of an issue prints $STUB_DIR/body; the label list
 # prints $STUB_DIR/labels; a PATCH body is saved to $STUB_DIR/patched.
 cat > "$tmp/bin/gh" <<'SH'
@@ -65,6 +65,13 @@ run() { rm -f "$STUB_DIR/calls" "$STUB_DIR/fields" "$STUB_DIR/patched" "$STUB_DI
 called() { grep -qF -- "$1" "$STUB_DIR/calls" 2>/dev/null; echo $?; }
 field() { grep -qxF -- "$1" "$STUB_DIR/fields" 2>/dev/null; echo $?; }
 bodyhas() { grep -qF -- "$1" "$STUB_DIR/$2" 2>/dev/null; echo $?; }
+
+case="open: the session id from CLAUDE_CODE_SESSION_ID (optivem/claude-skills#1060)"
+printf 'run\n' > "$STUB_DIR/labels"
+export CLAUDE_CODE_SESSION_ID=real-1
+run open refine --computer pc-1
+unset CLAUDE_CODE_SESSION_ID
+ok "the body names it (got $rc: $(cat "$tmp/err"))" "$(bodyhas 'Session: real-1' lastbody)"
 
 case="open: label missing, created"
 printf 'bug\nP1\n' > "$STUB_DIR/labels"
@@ -284,22 +291,57 @@ ok "the other run is not looked at" "$(grep -q 'o/hq#80' <<<"$out"; [ $? = 1 ]; 
 case="orphans: this computer's quiet runs, or live ones of this session's lineage (optivem/claude-skills#719)"
 # o/hq#90 (s-old) wrote 10 minutes ago: live; o/hq#93 (s-older) last wrote 4 hours ago: stale; #91 is this session's; #92
 # another computer's.
-jq -n '[{number:90,body:"Run kind: implement\nSession: s-old\nComputer: PC-1\nStarted: x\n"},{number:91,body:"Run kind: refine\nSession: s-now\nComputer: pc-1\n"},{number:92,body:"Run kind: implement\nSession: s-x\nComputer: other\n"},{number:93,body:"Run kind: implement\nSession: not known\nComputer: pc-1\n"}]' > "$STUB_DIR/runs.json"
+jq -n '[{number:90,body:"Run kind: implement\nSession: s-old\nComputer: PC-1\nStarted: x\n"},{number:91,body:"Run kind: refine\nSession: s-now\nComputer: pc-1\n"},{number:92,body:"Run kind: implement\nSession: s-x\nComputer: other\n"},{number:93,body:"Run kind: implement\nSession: not known\nComputer: pc-1\n"},{number:94,body:"Run kind: refine\nSession: s-other\nComputer: pc-1\n"},{number:95,body:"Run kind: implement\nSession: not known\nComputer: pc-1\n"}]' > "$STUB_DIR/runs.json"
 writes 90 2026-12-09T10:00:00Z 2026-12-09T11:50:00Z
 writes 93 2026-12-09T07:00:00Z 2026-12-09T08:00:00Z
+writes 91 2026-12-09T10:00:00Z 2026-12-09T11:52:00Z
+writes 94 2026-12-09T10:00:00Z 2026-12-09T11:55:00Z
+writes 95 2026-12-09T10:00:00Z 2026-12-09T11:58:00Z
 run orphans --repo o/hq --computer pc-1 --session s-now
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "a quiet run of this computer is listed; a live run of another session is not (got $out)" "$([ "$out" = 'orphan o/hq#93 implement not_known 2026-12-09T08:00:00Z stale' ]; echo $?)"
 run orphans --repo o/hq --computer pc-1 --session s-now --lineage
 ok "--lineage (a cleared session): the live run is listed too, marked live" "$([ "$(has 'orphan o/hq#90 implement s-old 2026-12-09T11:50:00Z live')" = 0 ] && [ "$(has 'orphan o/hq#93 implement not_known 2026-12-09T08:00:00Z stale')" = 0 ]; echo $?)"
-hook_out="$(printf '{"session_id":"s-now","source":"clear","cwd":"%s"}' "$tmp/clone" | bash "$scripts/run-ticket.sh" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"; rc=$?
-ok "--hook: exit 0 (got $rc)" "$rc"
-ok "--hook after /clear: the live run offered with --lineage, the quiet one plainly" "$(jq -e '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | test("--finish o/hq#90 --lineage") and test("--finish o/hq#93`") and test("cleared"))' <<<"$hook_out" >/dev/null; echo $?)"
-ok "--hook: --abandon offered next to --finish (optivem/claude-skills#825)" "$(jq -e '.hookSpecificOutput.additionalContext | test("--abandon o/hq#90 --lineage") and test("--abandon o/hq#93`")' <<<"$hook_out" >/dev/null; echo $?)"
-hook_out="$(printf '{"session_id":"s-now","source":"startup","cwd":"%s"}' "$tmp/clone" | bash "$scripts/run-ticket.sh" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"
-ok "--hook at startup: a live run of another session is not offered" "$(jq -e '.hookSpecificOutput.additionalContext | (test("o/hq#90") | not) and test("o/hq#93")' <<<"$hook_out" >/dev/null; echo $?)"
-hook_out="$(printf '{"session_id":"s-old","source":"resume"}' | bash "$scripts/run-ticket.sh" -C "$tmp/clone" orphans --hook --repo o/hq --computer nobody 2>"$tmp/err")"; rc=$?
-ok "--hook: no orphan of this computer: nothing printed (got '$hook_out')" "$([ "$rc" -eq 0 ] && [ -z "$hook_out" ]; echo $?)"
+# The hooks as the CLI runs them: one Claude process (CLAUDE_PID) keeps its id over /clear while the session id changes.
+# hook <pid> <event> <session> <source or reason> [computer]
+hook() { local f=source RUN_TICKET_HOOK_TIMEOUT=120; export RUN_TICKET_HOOK_TIMEOUT; [ "$2" != SessionEnd ] || f=reason
+  hook_out="$(printf '{"hook_event_name":"%s","session_id":"%s","%s":"%s","cwd":"%s"}' "$2" "$3" "$f" "$4" "$tmp/clone" \
+    | CLAUDE_PID="$1" bash "$scripts/run-ticket.sh" orphans --hook --repo o/hq --computer "${5:-pc-1}" 2>"$tmp/err")"; rc=$?; }
+msg() { jq -r '.systemMessage // empty' <<<"$hook_out" | tr -d '\r'; }
+silent() { [ "$rc" -eq 0 ] && [ -z "$hook_out" ]; echo $?; }
+# One line, naming o/hq#90 and no other run.
+only90() { local m; m="$(msg)"; [ "$rc" -eq 0 ] && [ "$(grep -c . <<<"$m")" = 1 ] && [ "${#m}" -le 250 ] \
+  && grep -qF -- '--finish o/hq#90 --lineage' <<<"$m" && grep -qF -- '--abandon o/hq#90 --lineage' <<<"$m" && ! grep -qE 'o/hq#9[1-9]' <<<"$m"; echo $?; }
+
+hook 111 SessionStart s-old startup
+m="$(msg)"
+ok "--hook at startup: the quiet run in one short line, no live run (got '$m')" "$([ "$(grep -c . <<<"$m")" = 1 ] && [ "${#m}" -le 200 ] && grep -q 'o/hq#93' <<<"$m" && ! grep -qE 'o/hq#9[01245]' <<<"$m"; echo $?)"
+ok "--hook: the message is in additionalContext too" "$(jq -e '.hookSpecificOutput.hookEventName == "SessionStart" and .hookSpecificOutput.additionalContext == .systemMessage' <<<"$hook_out" >/dev/null; echo $?)"
+hook 111 SessionEnd s-old clear
+ok "--hook at SessionEnd: nothing printed (got '$hook_out')" "$(silent)"
+hook 111 SessionStart s-mid clear
+ok "after /clear: the one run this session led, one line (#719; got '$(msg)')" "$(only90)"
+hook 111 SessionEnd s-mid clear; hook 111 SessionStart s-third clear
+ok "after a second /clear: still named (got '$(msg)')" "$(only90)"
+hook 111 SessionStart s-third compact
+ok "on compact: nothing (got '$hook_out')" "$(silent)"
+hook 222 SessionStart s-z startup; hook 222 SessionEnd s-z clear; hook 222 SessionStart s-z2 clear
+ok "after /clear of a session that led no run: nothing, neither live, unknown nor quiet (got '$hook_out')" "$(silent)"
+hook 333 SessionStart s-old startup; hook 333 SessionStart s-q clear
+ok "SessionStart before SessionEnd: the run is still named (got '$(msg)')" "$(only90)"
+hook 444 SessionEnd s-old clear; hook 444 SessionStart s-r clear
+ok "no SessionStart noted before (plugin loaded mid-session): SessionEnd's note is enough (got '$(msg)')" "$(only90)"
+hook 111 SessionStart s-new startup; hook 111 SessionEnd s-new clear; hook 111 SessionStart s-new2 clear
+ok "a new process with a reused pid starts a new chain (got '$hook_out')" "$(silent)"
+writes 95 2026-12-09T07:00:00Z 2026-12-09T08:30:00Z
+hook 555 SessionStart s-y startup
+m="$(msg)"
+ok "two quiet runs: one line together (got '$m')" "$([ "$(grep -c . <<<"$m")" = 1 ] && grep -q 'o/hq#93' <<<"$m" && grep -q 'o/hq#95' <<<"$m"; echo $?)"
+hook 555 SessionStart s-y startup nobody
+ok "--hook: no orphan of this computer: nothing printed (got '$hook_out')" "$(silent)"
+hook '' SessionStart s-n clear
+ok "no CLAUDE_PID on a clear: said, not guessed (got '$hook_out')" "$([ "$rc" -eq 0 ] && msg | grep -q 'CLAUDE_PID' && ! msg | grep -q 'o/hq#'; echo $?)"
+ok "hooks.json runs it at SessionEnd on clear" "$(jq -e '.hooks.SessionEnd[] | select(.matcher == "clear") | .hooks[].command | test("run-ticket.sh. orphans --hook")' "$scripts/../hooks/hooks.json" >/dev/null 2>&1; echo $?)"
 echo 'not json' > "$STUB_DIR/runs.json"   # the run list read fails
 hook_out="$(printf '{"session_id":"s-now"}' | bash "$scripts/run-ticket.sh" -C "$tmp/clone" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"; rc=$?
 ok "--hook: a failed read is said, never taken as no orphan, exit 0 (got $rc '$hook_out')" "$([ "$rc" -eq 0 ] && jq -e '.systemMessage | startswith("optivem: could not check for orphaned implement runs: ")' <<<"$hook_out" >/dev/null; echo $?)"
