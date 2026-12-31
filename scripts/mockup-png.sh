@@ -176,10 +176,12 @@ function ready(f) {
     if (frame(h) > h + 1) h = frame(h);
     if (frame(h) > h + 1) return fail('content would be cut off: the page grows with its frame (a vh size that cannot be held, e.g. on ::before or ::after)');
     var pinned = pins.map(function (p) { return p[0]; });
-    for (var i = 2; i < all.length; i++) {
-      var y = w.getComputedStyle(all[i]).overflowY;
-      var clips = y === 'auto' || y === 'scroll' || ((y === 'hidden' || y === 'clip') && pinned.indexOf(all[i]) >= 0);
-      if (clips && all[i].clientHeight > 0 && all[i].scrollHeight > all[i].clientHeight + 1) {
+    // The page body scrolls inside itself only when <html> has an overflow of its own: otherwise it is the window's.
+    for (var i = w.getComputedStyle(root).overflowY === 'visible' ? 2 : 1; i < all.length; i++) {
+      var c = w.getComputedStyle(all[i]), held = pinned.indexOf(all[i]) >= 0;
+      var clips = function (o) { return o === 'auto' || o === 'scroll' || ((o === 'hidden' || o === 'clip') && held); };
+      if ((clips(c.overflowY) && all[i].clientHeight > 0 && all[i].scrollHeight > all[i].clientHeight + 1) ||
+          ((c.overflowX === 'auto' || c.overflowX === 'scroll') && all[i].clientWidth > 0 && all[i].scrollWidth > all[i].clientWidth + 1)) {
         return fail('content would be cut off: a ' + all[i].tagName.toLowerCase() + ' element scrolls or clips inside itself');
       }
     }
