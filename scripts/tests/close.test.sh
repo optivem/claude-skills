@@ -77,6 +77,19 @@ case "$*" in
   "api -X PATCH repos/o/r/issues/"@(4[013])" "*) echo closed ;;
   "api repos/o/r/issues/1/comments -F body=@"*) echo https://x ;;
   "api -X PATCH repos/o/r/issues/1 "*) echo closed ;;
+  # #60-#62: GitHub ties the closing status to the reason (optivem/claude-skills#1089): setting one sets the other.
+  "api repos/o/r/issues/"@(6[0-2])) n="${2##*/}"; jq -nc --arg s "$(cat "$STUB_DIR/state-$n")" --arg r "$(cat "$STUB_DIR/reason-$n")" '{state: $s, state_reason: $r}' ;;
+  "api repos/o/r/issues/"@(6[0-2])"/comments -F body=@"*) echo https://x ;;
+  "api -X PATCH repos/o/r/issues/"@(6[0-2])" -f state=closed -f state_reason="*) n="${4##*/}"; r="${8#state_reason=}"
+    echo closed > "$STUB_DIR/state-$n"; echo "$r" > "$STUB_DIR/reason-$n"
+    [ -n "${STUB_LAGS:-}" ] && [ ! -f "$STUB_DIR/lagged-$n" ] && { : > "$STUB_DIR/lagged-$n"; exit 0; }   # the first close leaves the status
+    case "$r" in not_planned) echo "Not planned" ;; duplicate) echo Duplicate ;; *) echo Done ;; esac > "$STUB_DIR/status-$n" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(6[0-2])" -f status="*) n="${6##*/}"; t="${8#status=}"
+    echo "$t" > "$STUB_DIR/status-$n"; case "$t" in Done) echo completed ;; "Not planned") echo "${STUB_REASON:-not_planned}" ;; *) exit 1 ;; esac > "$STUB_DIR/reason-$n"; echo "{}" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(6[0-2])" --jq "*) n="${4##*/}"
+    jq -nr --arg s "$(cat "$STUB_DIR/status-$n")" --arg r "$(cat "$STUB_DIR/reason-$n")" '{state_reason: $r, status: {name: $s}}' | jq -r "$f" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(1|40|41)" -f status=Not planned") echo "{}" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(1|40|41)" --jq "*state_reason*) echo "not_planned Not planned" ;;
   *) echo "gh stub: unexpected: $*" >&2; exit 1 ;;
 esac
 SH
@@ -102,6 +115,25 @@ case="--reason not_planned"
 run o/r#1 "$tmp/c.md" --reason not_planned
 ok "exit 0 (got $rc)" "$rc"
 ok "closed as not_planned" "$(grep -q 'state_reason=not_planned' "$STUB_DIR/calls"; echo $?)"
+
+case="the close reason asked for is the one that stays (optivem/claude-skills#1089)"
+seed() { echo "$2" > "$STUB_DIR/state-$1"; echo "$3" > "$STUB_DIR/reason-$1"; echo "$4" > "$STUB_DIR/status-$1"; rm -f "$STUB_DIR/lagged-$1"; }
+is() { [ "$(cat "$STUB_DIR/reason-$1")/$(cat "$STUB_DIR/status-$1")" = "$2" ]; echo $?; }
+got() { echo "exit $rc, $(cat "$STUB_DIR/reason-$1")/$(cat "$STUB_DIR/status-$1"): $(cat "$tmp/err")"; }
+seed 60 open "" "In progress"; run o/r#60 "$tmp/c.md" --reason not_planned
+ok "not_planned: not moved to Done, which makes it completed ($(got 60))" "$([ "$rc" = 0 ] && is 60 "not_planned/Not planned")"
+seed 61 open "" "In progress"; run o/r#61 "$tmp/c.md" --reason duplicate
+ok "duplicate ($(got 61))" "$([ "$rc" = 0 ] && is 61 duplicate/Duplicate)"
+export STUB_LAGS=1
+seed 60 open "" "In progress"; run o/r#60 "$tmp/c.md" --reason not_planned
+ok "not_planned, the close left the status: set to Not planned ($(got 60))" "$([ "$rc" = 0 ] && is 60 "not_planned/Not planned")"
+seed 61 open "" "In progress"; run o/r#61 "$tmp/c.md" --reason duplicate
+ok "duplicate, the close left the status ($(got 61))" "$([ "$rc" = 0 ] && is 61 duplicate/Duplicate)"
+seed 60 open "" "In progress"; STUB_REASON=completed run o/r#60 "$tmp/c.md" --reason not_planned
+ok "a move that changes the reason fails, naming both ($(got 60))" "$([ "$rc" = 1 ] && grep -q "not_planned.*completed" "$tmp/err"; echo $?)"
+unset STUB_LAGS
+seed 62 closed not_planned "Not planned"; run o/r#62 "$tmp/c.md"
+ok "already closed as not planned: stays so ($(got 62))" "$([ "$rc" = 0 ] && is 62 "not_planned/Not planned")"
 
 case="already closed"
 run o/r#2 "$tmp/c.md"

@@ -12,8 +12,10 @@
 # An issue already closed is left as it is (no comment); prints `closed <ref>` or `already closed <ref>`.
 # An open issue is not closed as completed while it has the `stuck` label or an unticked `- [ ]` under `Open questions`
 # (optivem/claude-skills#904): nothing is written, the message names which, exit 3. --reason not_planned and duplicate close it.
-# Its native status is then set to Done (optivem/claude-skills#259), also for an issue already closed (a retry after a
-# failed move): closing does not move the status itself. A story (a `status:` label) keeps its status, which only the story
+# Its native status is then set to Done (optivem/claude-skills#259), or to Not planned or Duplicate for those reasons, since
+# GitHub ties the two and Done would turn the reason into completed; the reason is read back, and another one is an error
+# (optivem/claude-skills#1089). Also for an issue already closed (a retry after a failed move), which keeps its reason:
+# closing does not move the status itself. A story (a `status:` label) keeps its status, which only the story
 # flow moves (`gh optivem tickets move` refuses it): prints `left the status of <ref> - ...`, and the rest still runs.
 # A parent follows its children (optivem/claude-skills#708): when the closed issue is a sub-issue and its open parent then
 # has no open sub-issue left, the parent is closed as completed too (this script, so up the chain), with a comment listing
@@ -75,6 +77,7 @@ esac
 issue="$(ghs api "repos/$repo/issues/$num")" || die "could not read $repo#$num"
 state="$(jq -r .state <<<"$issue" | tr -d '\r')"
 if [ "$state" = closed ]; then
+  reason="$(jqr '.state_reason // "completed"' <<<"$issue")" || die "could not read the close reason of $repo#$num"  # it stays as it is
   echo "already closed $repo#$num"   # still falls through to the label swap, so a retry after a failed move fixes it
 else
   if [ "$reason" = completed ]; then
@@ -97,16 +100,27 @@ else
 fi
 bash "${OPTIVEM_TICKET_LOCK_SH:-$here/ticket-lock.sh}" release "$repo#$num" --any >/dev/null || die "closed $repo#$num, but could not release its lock (run close.sh again to retry)"  # optivem/claude-skills#1084
 
+# GitHub ties the closing status to the reason (optivem/claude-skills#1089): Done makes any ticket `completed`.
+case "$reason" in not_planned) end="Not planned" ;; duplicate) end=Duplicate ;; *) end=Done ;; esac
 # Set the native status to Done, or the closed ticket keeps In progress (optivem/claude-skills#355, #259). Idempotent.
 st="$(bash "$here/gh-optivem.sh" tickets -R "$repo" status "$repo#$num")" \
-  || die "closed $repo#$num, but could not read its status, so it was not moved to Done (run close.sh again to retry)"
+  || die "closed $repo#$num, but could not read its status, so it was not moved to $end (run close.sh again to retry)"
 story="$(jqr '[.labels[]?.name | select(startswith("status:"))] | first // ""' <<<"$issue")" || die "closed $repo#$num, but could not read its labels"
-if [ "$st" != Done ] && [ -n "$story" ]; then
+if [ "$st" != "$end" ] && [ -n "$story" ]; then
   echo "left the status of $repo#$num - ${st:-none}: it is a story (label $story), which only the story flow moves"
-elif [ "$st" != Done ]; then
-  bash "$here/gh-optivem.sh" tickets -R "$repo" move "$repo#$num" done >/dev/null \
-    || die "closed $repo#$num, but could not move it to Done (run close.sh again to retry)"
-  echo "moved $repo#$num to Done"
+elif [ "$st" != "$end" ]; then
+  case "$end" in
+    Done) bash "$here/gh-optivem.sh" tickets -R "$repo" move "$repo#$num" done >/dev/null ;;
+    Duplicate) ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f state_reason=duplicate --jq .state >/dev/null ;;  # the status alone is refused
+    *) ghs api "${status_api[@]}" -X PATCH "repos/$repo/issues/$num" -f "status=$end" >/dev/null ;;
+  esac || die "closed $repo#$num, but could not move it to $end (run close.sh again to retry)"
+  echo "moved $repo#$num to $end"
+fi
+if [ "$end" != Done ]; then
+  now="$(ghs api "${status_api[@]}" "repos/$repo/issues/$num" --jq '"\(.state_reason // "none") \(.status.name // "none")"')" \
+    || die "closed $repo#$num, but could not read its close reason back"
+  [ "${now%% *}" = "$reason" ] || die "closed $repo#$num as $reason, but GitHub now says ${now%% *} (status ${now#* }): set it on the ticket's page (Close as ...)"
+  [ "${now#* }" = "$end" ] || [ -n "$story" ] || die "closed $repo#$num as $reason, but its status is ${now#* }, not $end"
 fi
 
 # A parent follows its children (optivem/claude-skills#708): the last sub-issue closed closes its parent.
