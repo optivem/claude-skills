@@ -14,16 +14,19 @@
 #          did not read gets none and is not counted as unchanged next time
 #
 # Did a ticket change between the read and the write of one sitting? (optivem/claude-skills#1032)
-# Usage: fingerprints.sh note <ref>...                  remember how each ticket looks now: run it when it is read, and
+# Usage: fingerprints.sh note [--scope <s>] <ref>...    remember how each ticket looks now: run it when it is read, and
 #                                                       again after your own write to it (`noted <ref>`, `closed <ref> <reason>`)
 #        fingerprints.sh check [--if-noted] <ref>...    right before a write: `same <ref>`, `changed <ref>` or
-#                                                       `closed <ref> <reason>` (--if-noted: a ticket never noted is skipped)
+#                                                       `closed <ref> <reason>` (--if-noted: a ticket never noted is `unnoted <ref>`, or
+#                                                       `closed`)
 #        fingerprints.sh against --list <file> <ref>... the same three answers, against the list the tickets were read from
-#        fingerprints.sh gone                           `closed <ref> <reason>` for each ticket noted today and closed
-#                                                       since (one call per repo; each said once)
+#        fingerprints.sh gone                           `closed <ref> <reason>` for each ticket this session noted today and
+#                                                       closed since (every page of each repo; each said once)
 #        fingerprints.sh forget <ref>...
 # A ticket looks the same while its title, body and comment count are (note and check leave out the plugin's own `In run`
-# and claim comments). Stored per ticket in ~/.claude/optivem-seen (OPTIVEM_SEEN_DIR overrides it). A read that fails is
+# and claim comments). Stored per session and ticket in ~/.claude/optivem-seen (OPTIVEM_SEEN_DIR overrides it), so one
+# session never sees another's note or takes its notice. The session: OPTIVEM_SEEN_SCOPE, else $CLAUDE_CODE_SESSION_ID,
+# else $CLAUDE_SESSION_ID; `note --scope` notes for another one (the session whose stored answer waits). A read that fails is
 # an error, never `same`. check and against exit 3 when a ticket changed or is closed, 1 when one could not be judged.
 #
 # <file> is the output of `priority.sh open-list --body` (it carries title, body and `comments`). The fingerprint is a short
@@ -40,6 +43,10 @@ usage() { sed -n '3,15p;/^# Usage: fingerprints.sh note/,/^#        fingerprints
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 
 seen="${OPTIVEM_SEEN_DIR:-$HOME/.claude/optivem-seen}"
+scope="${OPTIVEM_SEEN_SCOPE-${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}}"
+[ "$cmd" != note ] || [ "${1:-}" != --scope ] || { [ -n "${2:-}" ] || usage; scope="$2"; shift 2; }
+scope="${scope//[^A-Za-z0-9._-]/_}"
+[ -z "$scope" ] || seen="$seen/$scope"
 seen_file() { local r="${1%#*}"; echo "$seen/${r//\//__}__${1##*#}"; }
 # The ticket $1 now: l_state, l_reason and, as JSON, l_json.
 look() {
@@ -76,7 +83,11 @@ case "$cmd" in
     for ref in "$@"; do
       is_ticket "$ref"; f="$(seen_file "$ref")"
       if [ "$cmd" = check ] && [ ! -f "$f" ]; then
-        $ifnoted && continue
+        if $ifnoted; then
+          look "$ref"
+          if [ "$l_state" = closed ]; then echo "closed $ref $l_reason"; rc=3; else echo "unnoted $ref"; fi
+          continue
+        fi
         die "$ref was never noted (fingerprints.sh note): what it looked like when it was read is unknown"
       fi
       look "$ref"
@@ -112,7 +123,7 @@ case "$cmd" in
     since="$(date -u -d '-1 day' +%Y-%m-%dT%H:%M:%SZ)"
     for r in $(printf '%s\n' "${open[@]##*/}" | sed -E 's/__[0-9]+$//' | sort -u); do
       repo="${r/__//}"
-      out="$(ghs api "repos/$repo/issues?state=closed&since=$since&per_page=100" --jq '.[] | "\(.number) \(.state_reason // "")"')" \
+      out="$(ghs api --paginate "repos/$repo/issues?state=closed&since=$since&per_page=100" --jq '.[] | "\(.number) \(.state_reason // "")"')" \
         || { cat "$errf" >&2; die "could not list the closed tickets of $repo"; }
       while read -r n reason; do
         f="$seen/${r}__$n"

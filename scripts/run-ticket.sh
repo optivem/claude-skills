@@ -5,6 +5,8 @@
 #                      [--covers <owner/repo>]... [--item "<owner/repo#N> <title>"]...
 #        run-ticket.sh [-C <dir>] lock <run> <ticket>...        take each ticket's lock for a refine or triage run
 #        run-ticket.sh [-C <dir>] release <run> [<ticket>...]   free the run's locks (default: every ticket of its checklist)
+#        run-ticket.sh [-C <dir>] takeover <run> [--session <id>] [--computer <name>]
+#                                                               this session goes on with an earlier refine or triage run
 #        run-ticket.sh [-C <dir>] others --repos <list> [--self <run>]   the other live or waiting refine and triage runs
 #        run-ticket.sh [-C <dir>] waiting <run> | resumed <run> the run waits for the user's answers: its locks stay
 #        run-ticket.sh [-C <dir>] add <run> "<owner/repo#N> <title>"   at the end of the `## Tickets` checklist
@@ -26,9 +28,15 @@
 #                                                               `live|dead|paused <run> <last write>` or `closed <run>`
 # lock (optivem/claude-skills#1032; ticket-lock.sh) prints per ticket `locked <ticket>` (noted with fingerprints.sh, and
 # put on the checklist), `held <ticket> by <run> (<login> on <computer>) since <time>`, `closed <ticket>` or `failed
-# <ticket> <why>` (exit 1; a lock that can't be read is never free). <run> is the run ticket, or any id when run tickets
+# <ticket> <why>` (exit 1; a lock that can't be read is never free; a lock taken for a ticket that then fails is
+# released again, or named as staying). A `held` line of a refine or triage run ends with the command that takes it over.
+# <run> is the run ticket, or any id when run tickets
 # are off (its locks then last runStaleHours). tick releases its ticket's lock and close releases all of them, for a
 # refine or triage run; dead --apply too.
+# takeover (optivem/claude-skills#1032), only when the user says the run's own session is over (/clear, crash): the run
+# ticket's `Session:` and `Computer:` become this one's, a `Resumed` comment ends a pause, and it prints `taken over
+# <run>` and `ticket <ref>` per unticked ticket. Its locks stay: the session locks with the same <run>. A closed run:
+# exit 4 (its locks are free).
 # others prints `other <run> <kind> <live|paused> <start time> <computer>` for each open refine or triage run on those
 # repos (comma-separated; its `--covers` or its checklist) that is not dead.
 # waiting comments `Paused: waiting for the user's answers`: the run is not dead by the timeout until `resumed` (or a
@@ -100,7 +108,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '3,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 . "$here/public-text.sh"
 gh_time_limit
@@ -351,14 +359,23 @@ case "$cmd" in
     [ $# -ge 2 ] || usage
     run="$1"; shift
     for ref in "$@"; do check_ref "$ref"; done
-    listed=""
+    listed="" mine="${run%%-*}"
     if [[ "$run" =~ $ref_re ]]; then
       listed="$(ghs api "repos/${run%%#*}/issues/${run#*#}" --jq '.body // ""')" || die "could not read the run ticket $run"
+      mine="$(run_kind <<<"$listed")"
       listed="$(checklist <<<"$listed")"
     fi
+    case "$mine" in refine|triage) ;; *) mine=refine ;; esac
     me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the current account (gh api user)"
     err=0 lerr="$(mktemp)"; trap 'rm -f "$errf" "$lerr"' EXIT
     failed() { echo "failed $1 $(tr -d '\r' <<<"$2" | tail -n1)"; err=1; }
+    # The ticket $1 failed ($2) with its lock taken: free it, so it is not held by a run that does not work it.
+    undo() {
+      local why="$2" out
+      out="$(bash "$ticket_lock_sh" release "$1" --run "$run" 2>&1)" \
+        || why="$(tail -n1 <<<"$why"); its lock stays ($(tail -n1 <<<"$out")): free it with run-ticket.sh release $run $1"
+      failed "$1" "$why"
+    }
     for ref in "$@"; do
       if ! st="$(ghs api "repos/${ref%%#*}/issues/${ref#*#}" --jq .state 2>"$lerr" | tr -d '\r')"; then
         failed "$ref" "could not read it: $(cat "$lerr" "$errf" 2>/dev/null)"; continue
@@ -368,12 +385,18 @@ case "$cmd" in
       if [ "$rc" -eq 4 ]; then
         out="$(bash "$ticket_lock_sh" read "$ref" 2>"$lerr")" || { failed "$ref" "$(cat "$lerr")"; continue; }
         read -r _ _ taken _ login computer holder <<<"$out"
-        echo "held $ref by $holder ($login on $computer) since $taken"; continue
+        kind="${holder%%-*}" hint=""
+        if [[ "$holder" =~ $ref_re ]]; then
+          if body="$(ghs api "repos/${holder%%#*}/issues/${holder#*#}" --jq '.body // ""' 2>"$lerr")"; then kind="$(run_kind <<<"$body")"
+          else kind="" hint=" (could not read that run: $(tail -n1 "$lerr"))"; fi
+        fi
+        case "$kind" in refine|triage) hint="; if that session is over (/clear, crash), take its locks over: /optivem:$mine --run $holder" ;; esac
+        echo "held $ref by $holder ($login on $computer) since $taken$hint"; continue
       fi
       [ "$rc" -eq 0 ] || { failed "$ref" "$(cat "$lerr")"; continue; }
-      if ! out="$(bash "$here/fingerprints.sh" note "$ref" 2>&1)"; then failed "$ref" "$out"; continue; fi
+      if ! out="$(bash "$here/fingerprints.sh" note "$ref" 2>&1)"; then undo "$ref" "$out"; continue; fi
       if [[ "$run" =~ $ref_re ]] && ! grep -qxF -- "$ref" <<<"$listed"; then
-        out="$(bash "${BASH_SOURCE[0]}" -C "$dir" add "$run" "$ref" 2>&1)" || { failed "$ref" "$out"; continue; }
+        out="$(bash "${BASH_SOURCE[0]}" -C "$dir" add "$run" "$ref" 2>&1)" || { undo "$ref" "$out"; continue; }
       fi
       echo "locked $ref"
     done
@@ -391,11 +414,41 @@ case "$cmd" in
     for ref in ${refs[@]+"${refs[@]}"}; do check_ref "$ref"; done
     release_locks "$run" ${refs[@]+"${refs[@]}"} || exit 1
     ;;
+  takeover)
+    [ $# -ge 1 ] || usage
+    run="$1"; shift
+    check_ref "$run"
+    session="${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}" computer=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --session) [ $# -ge 2 ] || usage; session="$2"; shift 2 ;;
+        --computer) [ $# -ge 2 ] || usage; computer="$2"; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    [ -n "$computer" ] || computer="${COMPUTERNAME:-$(hostname)}"
+    [ -n "$session" ] || session="not known"
+    repo="${run%%#*}" num="${run#*#}"
+    j="$(ghs api "repos/$repo/issues/$num" --jq '{state, body: (.body // "")}')" || die "could not read the run ticket $run"
+    body="$(jqr .body <<<"$j" | tr -d '\r')"
+    case "$(run_kind <<<"$body")" in refine|triage) ;; *) die "$run is not a refine or triage run: nothing to take over" ;; esac
+    [ "$(jqr .state <<<"$j")" = open ] || { echo "optivem: the run $run is closed: nothing to take over, its locks are free" >&2; exit 4; }
+    new="$(S="$session" C="$computer" awk '/^Session: / { next } /^Computer: / { next }
+      { print } /^Run kind: / { print "Session: " ENVIRON["S"]; print "Computer: " ENVIRON["C"] }' <<<"$body")"
+    text="Resumed: taken up by session $session on $computer ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
+    check_public_text "$repo" "$dir" body "$new" comment "$text" || exit 1
+    ghs api -X PATCH "repos/$repo/issues/$num" -f "body=$new" >/dev/null || die "could not update the run ticket $run"
+    ghs api "repos/$repo/issues/$num/comments" -f "body=$text" >/dev/null || die "could not comment on the run ticket $run"
+    echo "taken over $run"
+    sed -nE 's/^[[:space:]]*- \[ \] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/ticket \1/p' <<<"$body"
+    ;;
   waiting|resumed)
     [ $# -eq 1 ] || usage
     check_ref "$1"
     if [ "$cmd" = waiting ]; then
-      text="Paused: waiting for the user's answers since $(date -u +%Y-%m-%dT%H:%M:%SZ). Its tickets stay locked: answer in that session, or end it with /optivem:implement --abandon $1"
+      kind="$(ghs api "repos/${1%%#*}/issues/${1#*#}" --jq '.body // ""')" || die "could not read the run ticket $1"
+      kind="$(run_kind <<<"$kind")"
+      text="Paused: waiting for the user's answers since $(date -u +%Y-%m-%dT%H:%M:%SZ). Its tickets stay locked: answer in that session; when it is over (/clear, crash), go on with /optivem:${kind:-refine} --run $1, or end it with /optivem:implement --abandon $1"
     else text="Resumed: the user answered ($(date -u +%Y-%m-%dT%H:%M:%SZ))"; fi
     check_public_text "${1%%#*}" "$dir" comment "$text" || exit 1
     ghs api "repos/${1%%#*}/issues/${1#*#}/comments" -f "body=$text" >/dev/null || die "could not comment on the run ticket $1"
@@ -686,7 +739,7 @@ case "$cmd" in
         if [ "$prc" -eq 0 ]; then
           cmp_="$(jqr .body <<<"$j" | sed -n 's/^Computer: //p' | head -n1)"
           if [[ "$note_" == *"waiting for the user"* ]]; then
-            echo "paused $run $last - it waits for the user's answers (computer ${cmp_:-not known}), so its tickets stay locked: answer it there, or /optivem:implement --abandon $run"
+            echo "paused $run $last - it waits for the user's answers (computer ${cmp_:-not known}), so its tickets stay locked: answer it there, or, that session being over, /optivem:$(jqr .body <<<"$j" | run_kind) --run $run, or /optivem:implement --abandon $run"
             continue
           fi
           echo "paused $run $last - its last comment says it is paused (computer ${cmp_:-not known}); its work may exist only in its clone, so its tickets stay held: resume it there, or /optivem:implement --abandon $run"

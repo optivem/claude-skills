@@ -16,7 +16,10 @@
 #          remove one stored answer for good (only after it was written or settled another way); prints what it held
 # Before each write the ticket is compared with what was read (fingerprints.sh note, optivem/claude-skills#1032): a
 # changed one is not written until it is noted again, a closed one is not written at all and its answer is dropped with
-# the line in the report. After the writes, noted tickets closed elsewhere are reported.
+# the line in the report. The note is that of the session that gave the answer (fingerprints.sh). A ticket it never noted
+# is not written when closed, and otherwise written with a line saying it was not compared. After the writes, noted
+# tickets closed elsewhere are reported. What is reported goes to the session that answered (and to the one writing),
+# never to another one.
 # Report lines: `closed elsewhere: <ref> (<reason>): ...`, `already on the ticket: <ref>`, `already decided elsewhere on <ref>: <line>` (the other answer stands),
 # `not on the ticket yet: <ref> (<id>): <decision>: <error>` (kept, tried again by the next call; a later answer for the
 # same ticket waits behind it).
@@ -26,6 +29,8 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dir="${OPTIVEM_ANSWERS_DIR:-$HOME/.claude/optivem-answers}"
 lock="$dir/lock"
+scope="${OPTIVEM_SEEN_SCOPE-${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}}"
+scope="${scope//[^A-Za-z0-9._-]/_}"
 usage() {
   echo 'Usage: answers.sh add <owner/repo#N> [--draft "<text>"] [--decision "<line>"] [--tick "<text>"]... [--append-section <file>]
        answers.sh send | pending | drop <id>' >&2
@@ -38,13 +43,23 @@ load() { rec=(); local a; while IFS= read -r -d '' a; do rec+=("$a"); done < "$1
 option() { local i; for ((i = 2; i + 1 < ${#rec[@]}; i += 2)); do [ "${rec[i]}" != "$1" ] || printf '%s\n' "${rec[i+1]}"; done; }
 label() { local l; l="$(option --decision)"; [ -n "$l" ] || l="$(option --tick | head -n1)"; printf '%s' "${l:-section}"; }
 
-report() { printf '%s\n' "$1" >> "$dir/report"; }
+# The report of session $1 (empty: of no known session).
+report_of() { echo "$dir/report${1:+-$1}"; }
+# $1 = the line, to the session of the record being written ($asker), and to this one when it is another.
+report() {
+  printf '%s\n' "$1" >> "$(report_of "$asker")"
+  [ "$asker" = "$scope" ] || printf '%s\n' "$1" >> "$(report_of "$scope")"
+}
+asker="$scope"
 # Print and clear what the writes reported; $1: a line prefix to leave out.
 drain() {
-  [ -s "$dir/report" ] || return 0
-  mv "$dir/report" "$dir/report.$$" 2>/dev/null || return 0
-  if [ -n "${1:-}" ]; then grep -v "^$1" "$dir/report.$$" || [ $? -eq 1 ]; else cat "$dir/report.$$"; fi
-  rm -f "$dir/report.$$"
+  local f t
+  for f in "$dir/report" "$(report_of "$scope")"; do
+    [ -s "$f" ] || continue
+    t="$f.$$"; mv "$f" "$t" 2>/dev/null || continue
+    if [ -n "${1:-}" ]; then grep -v "^$1" "$t" || [ $? -eq 1 ]; else cat "$t"; fi
+    rm -f "$t"
+  done
 }
 
 # The lock's holder is gone (killed, rebooted), or it has not moved for 15 minutes (its pid may be reused).
@@ -75,15 +90,16 @@ take_lock() {
 write_one() {  # $1 = record file; fails when the answer is not on its ticket
   local f="$1" id ref out rc=0 line said seen
   id="$(basename "$f" .rec)"; load "$f"; ref="${rec[1]}"
-  seen="$(bash "$here/fingerprints.sh" check --if-noted "$ref" 2>&1)" || rc=$?
+  [ ! -f "$dir/$id.scope" ] || asker="$(cat "$dir/$id.scope")"
+  seen="$(OPTIVEM_SEEN_SCOPE="$asker" bash "$here/fingerprints.sh" check --if-noted "$ref" 2>&1)" || rc=$?
   if [ "$rc" -eq 3 ] && [[ "$seen" == closed\ * ]]; then
     line="${seen#closed "$ref"}"
     report "closed elsewhere: $ref (${line# }): answer not written: $(label)"
-    rm -f "$f" "$dir/$id.err" "$dir/$id.section"
+    rm -f "$f" "$dir/$id.err" "$dir/$id.section" "$dir/$id.scope"
     return 0
   fi
   if [ "$rc" -ne 0 ]; then
-    if [ "$rc" -eq 3 ]; then said="changed since it was read: read it again, then fingerprints.sh note $ref and answers.sh send"
+    if [ "$rc" -eq 3 ]; then said="changed since it was read: read it again, then fingerprints.sh note ${asker:+--scope $asker }$ref and answers.sh send"
     else said="not compared with what was read: $(tail -n1 <<<"$seen")"; fi
     printf '%s\n' "$said" > "$dir/$id.err"
     report "not on the ticket yet: $ref ($id): $(label): $said"
@@ -106,10 +122,12 @@ write_one() {  # $1 = record file; fails when the answer is not on its ticket
       ! grep -q '^their answer: ' <<<"$out" || report "$(grep '^their answer: ' <<<"$out")"
     fi
   fi
-  rm -f "$f" "$dir/$id.err" "$dir/$id.section"
-  # Our own write is no change: the next one compares with the ticket as it is now.
-  if [ -n "$seen" ]; then
-    out="$(bash "$here/fingerprints.sh" note "$ref" 2>&1)" || report "note: $ref was not noted again, its next write will say it changed: $(tail -n1 <<<"$out")"
+  rm -f "$f" "$dir/$id.err" "$dir/$id.section" "$dir/$id.scope"
+  if [[ "$seen" == unnoted\ * ]]; then
+    report "note: $ref was written without comparing: it was never noted, so what it looked like when it was asked about is unknown; it is open, look at it"
+  elif [ -n "$seen" ]; then
+    # Our own write is no change: the next one compares with the ticket as it is now.
+    out="$(OPTIVEM_SEEN_SCOPE="$asker" bash "$here/fingerprints.sh" note "$ref" 2>&1)" || report "note: $ref was not noted again, its next write will say it changed: $(tail -n1 <<<"$out")"
   fi
 }
 
@@ -126,6 +144,7 @@ write_all() {
       case "$held" in *" $ref "*) continue ;; esac   # its earlier answer failed: keep the order
       touch "$lock"
       write_one "$f" || held+="$ref "
+      asker="$scope"
     done
     $found || break
   done
@@ -165,6 +184,7 @@ case "$cmd" in
       cp "$section" "$dir/$id.section" || die "could not store the section; the answer is NOT saved"
       args+=(--append-section "$dir/$id.section")
     fi
+    [ -z "$scope" ] || echo "$scope" > "$dir/$id.scope" || die "could not store the answer in $dir; it is NOT saved"
     { printf '%s\0' "$PWD" "$ref" "${args[@]}" > "$dir/$id.tmp" && mv "$dir/$id.tmp" "$dir/$id.rec"; } \
       || die "could not store the answer in $dir; it is NOT saved"
     echo "stored: $ref"
@@ -202,7 +222,7 @@ case "$cmd" in
     [ -f "$dir/$id.rec" ] || die "no stored answer '$id' in $dir (answers.sh pending lists them)"
     load "$dir/$id.rec"
     echo "dropped: ${rec[1]}: $(label)"
-    rm -f "$dir/$id.rec" "$dir/$id.err" "$dir/$id.section"
+    rm -f "$dir/$id.rec" "$dir/$id.err" "$dir/$id.section" "$dir/$id.scope"
     ;;
   *) usage ;;
 esac

@@ -19,6 +19,7 @@ run() { out="$(bash "$scripts/run-ticket.sh" -C "$tmp/clone" "$@" 2>"$tmp/err")"
 # repo (ticket-lock-stub.sh), and a gh stub with one JSON file per issue.
 export I="$tmp/issues" LOCK_GIT="$tmp/locks.git" LOCK_STUB="$scripts/tests/ticket-lock-stub.sh" OPTIVEM_SEEN_DIR="$tmp/seen"
 export OPTIVEM_ANSWERS_DIR="$tmp/answers"
+unset OPTIVEM_SEEN_SCOPE
 mkdir -p "$I"; printf '{"homeRepo":"o/hq"}' > "$HOME/.claude/optivem.json"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -41,8 +42,10 @@ case "$method $path" in
     for f in "$I"/o_hq_*.json; do jq -c 'select(.state == "open")' "$f"; done | jq -s . | jq -c "$filter" ;;
   "GET repos/"*"/comments"*) jq '.comments' "$(file)" | out ;;
   "POST repos/"*"/comments") edit --arg b "$body" --arg t "$now" '.comments += [{body: $b, created_at: $t, updated_at: $t}]' ;;
-  "PATCH repos/"*) [ -z "$body" ] || edit --arg b "$body" '.body = $b'; [ -z "$state" ] || edit --arg s "$state" '.state = $s' ;;
-  "GET repos/"*/issues/*) jq '.comments = (.comments | length)' "$(file)" | out ;;
+  "PATCH repos/"*) [ -z "${STUB_PATCH_FAIL:-}" ] || { echo "gh: HTTP 500" >&2; exit 1; }
+    [ -z "$body" ] || edit --arg b "$body" '.body = $b'; [ -z "$state" ] || edit --arg s "$state" '.state = $s' ;;
+  "GET repos/"*/issues/*) [ -z "${STUB_NOTE_FAIL:-}" ] || [[ "$filter" != *state_reason* ]] || { echo "gh: HTTP 500" >&2; exit 1; }
+    jq '.comments = (.comments | length)' "$(file)" | out ;;
   "GET repos/"*) echo private ;;
   *) echo "gh stub: unexpected $method $path" >&2; exit 1 ;;
 esac
@@ -112,6 +115,35 @@ run lock o/hq#100 o/r#1; ok "says closed (got $out)" "$([ "$out" = 'closed o/r#1
 case="run tickets off: a run id that is no ref"; runs
 run lock refine-s1 o/r#1; ok "locked (got $rc: $out $(cat "$tmp/err"))" "$([ "$out" = 'locked o/r#1' ]; echo $?)"
 run release refine-s1 o/r#1; ok "released (got $rc: $out)" "$([ "$rc" = 0 ] && [ -z "$(holder 1)" ]; echo $?)"
+
+body() { jq -r .body "$I/o_hq_$1.json"; }
+case="a resumed session takes its run over"; runs
+issue o/hq 100 $'Run kind: refine\nSession: s1\nComputer: pc-a\n\n## Tickets\n'
+run lock o/hq#100 o/r#1 o/r#2
+run lock o/hq#101 o/r#1
+ok "held, with the command that takes it over (got $out)" "$([[ "$out" == 'held o/r#1 by o/hq#100 '*'/optivem:triage --run o/hq#100'* ]] && [ "$(holder 1)" = o/hq#100 ]; echo $?)"
+run takeover o/hq#100 --session s2 --computer pc-b
+ok "taken over, its open tickets listed (got $rc: $out $(cat "$tmp/err"))" "$([ "$rc" = 0 ] && grep -qx 'ticket o/r#2' <<<"$out"; echo $?)"
+ok "this session leads it" "$(body 100 | grep -qx 'Session: s2' && body 100 | grep -qx 'Computer: pc-b'; echo $?)"
+run lock o/hq#100 o/r#1; ok "its tickets are its own again (got $out)" "$([ "$out" = 'locked o/r#1' ]; echo $?)"
+run lock o/hq#101 o/r#2; ok "another session stays locked out (got $out)" "$([[ "$out" == 'held o/r#2 by o/hq#100 '* ]]; echo $?)"
+run waiting o/hq#100
+ok "the paused note names the command" "$(jq -r '.comments[-1].body' "$I/o_hq_100.json" | grep -q '/optivem:refine --run o/hq#100'; echo $?)"
+run close o/hq#100 --summary done; run takeover o/hq#100
+ok "a closed run is not taken over (got $rc)" "$([ "$rc" = 4 ] && grep -q 'is closed' "$tmp/err"; echo $?)"
+issue o/hq 102 $'Run kind: implement\n\n## Tickets\n'
+run takeover o/hq#102; ok "an implement run is not (got $rc)" "$([ "$rc" = 1 ] && grep -q 'not a refine or triage run' "$tmp/err"; echo $?)"
+plant 3 o/hq#102; run lock o/hq#101 o/r#3
+ok "no command for an implement run's lock (got $out)" "$([[ "$out" == 'held o/r#3 by o/hq#102 '* && "$out" != *--run* ]]; echo $?)"
+
+case="a note that fails frees the lock"; runs
+STUB_NOTE_FAIL=1 run lock o/hq#100 o/r#1
+ok "failed, not held (got $rc: $out)" "$([ "$rc" = 1 ] && [[ "$out" == 'failed o/r#1 '* ]] && [ -z "$(holder 1)" ]; echo $?)"
+STUB_PATCH_FAIL=1 run lock o/hq#100 o/r#2
+ok "a failed add too (got $rc: $out)" "$([ "$rc" = 1 ] && [[ "$out" == 'failed o/r#2 '* ]] && [ -z "$(holder 2)" ]; echo $?)"
+printf 'case "$1" in release) echo "optivem: no release" >&2; exit 1 ;; esac\nexec bash "%s" "$@"\n' "$scripts/ticket-lock.sh" > "$tmp/lock.sh"
+STUB_NOTE_FAIL=1 OPTIVEM_TICKET_LOCK_SH="$tmp/lock.sh" run lock o/hq#100 o/r#3
+ok "a release that fails is named (got $out)" "$(grep -q '^failed o/r#3 .*its lock stays.*release o/hq#100 o/r#3' <<<"$out"; echo $?)"
 rm -f "$HOME/.claude/optivem.json"
 
 echo "run-ticket-lock: $pass passed, $fail failed"

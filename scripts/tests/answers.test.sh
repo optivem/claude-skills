@@ -10,6 +10,8 @@ pass=0; fail=0
 export STUB_DIR="$tmp/stub" OPTIVEM_ANSWERS_DIR="$tmp/answers"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
 export OPTIVEM_BODY_SETTLE=0
+export OPTIVEM_SEEN_DIR="$tmp/seen"
+unset CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID OPTIVEM_SEEN_SCOPE
 
 # gh stub for one issue body. $STUB_DIR/hold: every call waits while it is there (GitHub is slow). STUB_KILL=before|after:
 # kill the writing answers.sh before or after the PATCH lands. STUB_FAIL: the PATCH fails.
@@ -32,6 +34,7 @@ if $patch; then
   if [ "${STUB_KILL:-}" = after ]; then kill -9 "$(cat "$OPTIVEM_ANSWERS_DIR/lock/pid")"; exit 1; fi
   exit 0
 fi
+case "$jq" in *state_reason*) echo '{"state":"open","reason":"","title":"T","body":"","comments":0}'; exit 0 ;; esac
 case "$jq" in *html_url*) echo "https://github.com/o/r/issues/5"; exit 0 ;; esac
 cat "$STUB_DIR/body"
 SH
@@ -108,11 +111,11 @@ run add o/r#5; ok "no answer is bad arguments" "$([ "$rc" -eq 2 ]; echo $?)"
 # as GitHub does, from $STUB_DIR/body, $STUB_DIR/state-<N> and $STUB_DIR/comments.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
-method=GET file="" filter="" path=""
+method=GET file="" filter="" path="" paginate=false
 while [ $# -gt 0 ]; do
   case "$1" in
     -X) method="$2"; shift 2 ;; -F) file="${2#body=@}"; shift 2 ;; --jq) filter="$2"; shift 2 ;;
-    api|--paginate) shift ;; *) path="$1"; shift ;;
+    api) shift ;; --paginate) paginate=true; shift ;; *) path="$1"; shift ;;
   esac
 done
 if [ "$method" = PATCH ]; then cp "$file" "$STUB_DIR/body"; echo x >> "$STUB_DIR/patches"; exit 0; fi
@@ -120,7 +123,9 @@ state() { cat "$STUB_DIR/state-$1" 2>/dev/null || echo open; }
 case "$path" in
   *"/issues?state=closed"*)
     for f in "$STUB_DIR"/state-*; do [ -e "$f" ] && printf '{"number":%s,"state_reason":"duplicate"}\n' "${f##*-}"; done \
-      | jq -s . | jq -r "$filter" ;;
+      | jq -s . | jq -r "$filter"
+    # A second page, as GitHub gives it: only to a call that asks for every page.
+    ! $paginate || [ ! -f "$STUB_DIR/page2" ] || jq -r "$filter" < "$STUB_DIR/page2" ;;
   */comments) jq -r "$filter" <"$STUB_DIR/comments" ;;
   *) n="${path##*/}"
     jq -n --rawfile b "$STUB_DIR/body" --arg s "$(state "$n")" --argjson c "$(jq length "$STUB_DIR/comments")" \
@@ -128,9 +133,8 @@ case "$path" in
         state_reason: (if $s == "closed" then "duplicate" else null end)}' | jq -r "$filter" ;;
 esac
 SH
-export OPTIVEM_SEEN_DIR="$tmp/seen"
 fp() { out="$(bash "$scripts/fingerprints.sh" "$@" 2>&1)"; rc=$?; }
-reread() { start "$1"; rm -rf "$OPTIVEM_SEEN_DIR" "$STUB_DIR"/state-*; echo '[]' > "$STUB_DIR/comments"; }
+reread() { start "$1"; rm -rf "$OPTIVEM_SEEN_DIR" "$STUB_DIR"/state-* "$STUB_DIR/page2"; unset OPTIVEM_SEEN_SCOPE; echo '[]' > "$STUB_DIR/comments"; }
 
 reread changed-between-read-and-write
 fp note o/r#5; said "noted o/r#5"
@@ -160,6 +164,37 @@ fp note o/r#5; fp note o/r#6; echo closed > "$STUB_DIR/state-6"
 run add o/r#5 --decision "$A" --tick "Pick A or B?"; run send
 said "closed elsewhere: o/r#6 (duplicate): drop its remaining questions"
 run send; ok "said once" "$([[ "$out" != *"o/r#6"* ]]; echo $?)"
+
+reread never-noted-and-open
+run add o/r#5 --decision "$A"; run send
+ok "written (rc $rc)" "$rc"; said "o/r#5 was written without comparing: it was never noted"; lines "$A" 1; pending 0
+
+reread never-noted-and-closed
+echo closed > "$STUB_DIR/state-5"
+run add o/r#5 --decision "$A"; run send
+ok "nothing left to send (rc $rc)" "$rc"; said "closed elsewhere: o/r#5 (duplicate): answer not written: $A"; patches 0; pending 0
+
+reread closed-on-the-second-page
+fp note o/r#6; echo '[{"number":6,"state_reason":"completed"}]' > "$STUB_DIR/page2"
+fp gone; ok "found on page 2 (rc $rc: $out)" "$([ "$out" = "closed o/r#6 completed" ]; echo $?)"
+
+reread each-session-is-told-itself
+export OPTIVEM_SEEN_SCOPE=s1; fp note o/r#6; export OPTIVEM_SEEN_SCOPE=s2; fp note o/r#6
+echo closed > "$STUB_DIR/state-6"
+export OPTIVEM_SEEN_SCOPE=s1; run add o/r#5 --decision "$A"; run send --background
+export OPTIVEM_SEEN_SCOPE=s2; run send
+said "closed elsewhere: o/r#6 (duplicate): drop its remaining questions"
+ok "not the other session's report" "$([[ "$out" != *"o/r#5 was written without comparing"* ]]; echo $?)"
+export OPTIVEM_SEEN_SCOPE=s1; run add o/r#5 --decision "- Name it?: x (d)"
+said "closed elsewhere: o/r#6"; said "o/r#5 was written without comparing"
+
+reread an-answer-is-compared-with-its-own-session
+export OPTIVEM_SEEN_SCOPE=s1; fp note o/r#5; run add o/r#5 --decision "$A" --tick "Pick A or B?"
+printf 'Changed.\n- [ ] Pick A or B?\n\n## Decisions\n' > "$STUB_DIR/body"
+export OPTIVEM_SEEN_SCOPE=s2; fp note o/r#5; run send
+ok "not written on the other session's read (rc $rc)" "$([ "$rc" = 1 ]; echo $?)"; said "fingerprints.sh note --scope s1 o/r#5"; patches 0
+fp note --scope s1 o/r#5; run send
+ok "written once noted for it (rc $rc: $out)" "$rc"; lines "$A" 1; pending 0
 
 reread unreadable
 fp check o/r#5; ok "never noted is not 'same' (rc $rc)" "$([ "$rc" = 1 ]; echo $?)"
