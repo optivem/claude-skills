@@ -4,13 +4,20 @@
 # are fetched, their working trees untouched. The one write: with --run, a `clash` releases that run's lock on the ticket
 # (ticket-lock.sh, optivem/claude-skills#1084), which it now skips.
 #
-# Usage: run-clash.sh -C <clone>... [--run <id>] [--named <refs>] [--files <ref>=<files>]... <ref>...
+# Usage: run-clash.sh -C <clone>... [--run <id>] [--named <refs>] [--files <ref>=<files>]... [--any-file] <ref>...
+#        run-clash.sh --any-file --among -C <clone>    stdin: the lines of `brief.sh groups`
 #   -C <clone>            a clone of a candidate's repo (one per repo)
 #   --run <id>            this run's id: a ticket whose latest `In run <ref>` or `optivem-claim: run <id>` comment names it
 #                         is this run's own, never a clash
 #   --named <refs>        candidates the user named by ref (comma or space separated): a clash is `warn`, they are worked
 #   --files <ref>=<files> the files of a ticket (candidate or held), for its `Touches:` line (comma or space separated,
 #                         `<file>::<part>` allowed): what the caller found in the code for an `unknown` one
+#   --any-file            one shared code file is a clash, not half of them: the all-day round's rule (pick.sh;
+#                         optivem/claude-skills#1085). Docs, ignored paths and two named parts of a file still are none
+#   --among               no GitHub read, no held ticket: compares the tickets of stdin (`<ref><TAB><size><TAB><files>`)
+#                         with each other and prints the lines again, a common `::overlap-<i>-<j>` entry on each pair
+#                         that overlaps, so `brief.sh groups` keeps the two in one worker; one `shared:` line per pair
+#                         on stderr
 # Held tickets: the open issues In progress or In review of each candidate's repo (gh-optivem.sh tickets list), epics and
 # parents apart, that another live run holds: the latest run marker names a run other than --run that `run-ticket.sh
 # alive` calls live (or paused); no marker, a dead or a closed run holds nothing. A run that is no issue ref (homeRepo
@@ -30,30 +37,123 @@
 # A ticket's files are not known without a `Touches:` line or --files: its pushed commits show only the work so far, so
 # they can make a `clash`, never a `clear`.
 # The clash rule is the lane rule: the same `<file>::<part>`, or at least half of the candidate's code files (docs not
-# counted) are the held ticket's, a directory or glob covering the files below it.
+# counted) are the held ticket's, a directory or glob covering the files below it; with --any-file, one of them.
 # Exit codes: 0 ok, 1 a read failed (no line is printed: never read as clear), 2 bad arguments, 5 the repo isn't
 # attached to this session, 124 a gh call timed out.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"  # a stub in scripts/tests/run-clash.test.sh
-usage() { sed -n '7,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '/^# Usage:/,/^# Held tickets:/{/^# Held tickets:/!p;}' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 . "$here/claim-rule.sh"
 gh_time_limit
 
 lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
-clones=() cands=() named=" " run="" given=""
+clones=() cands=() named=" " run="" given="" any=0 among=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; clones+=("$2"); shift 2 ;;
     --run) [ -n "${2:-}" ] || usage; run="$2"; shift 2 ;;
+    --any-file) any=1; shift ;;
+    --among) among=1; shift ;;
     --named) [ $# -ge 2 ] || usage; named+="${2//,/ } "; shift 2 ;;
     --files) [[ "${2:-}" == *=* ]] && is_ref "${2%%=*}" || usage; given+="${2%%=*}"$'\t'"${2#*=}"$'\n'; shift 2 ;;
     -*) usage ;;
     *) is_ref "$1" || { echo "optivem: '$1' is not an issue ref (owner/repo#N)" >&2; exit 2; }; cands+=("$1"); shift ;;
   esac
 done
-[ ${#clones[@]} -gt 0 ] && [ ${#cands[@]} -gt 0 ] || usage
+[ ${#clones[@]} -gt 0 ] && { [ "$among" = 1 ] || [ ${#cands[@]} -gt 0 ]; } || usage
+
+# The files of candidate list $1 that clash with held list $2, one per line; nothing when they don't clash.
+# Twin of the lane rule: glob2re, lit, shares, meet, isdoc and majority in speedup.sh (and `groups` in brief.sh). Keep
+# them in step; scripts/tests/run-clash.test.sh pins the same cases.
+shared() {
+  awk -v x="$1" -v y="$2" -v z="${3:-}" -v any="$any" '
+    function glob2re(g,   i, c, out) {
+      out = ""
+      for (i = 1; i <= length(g); i++) {
+        c = substr(g, i, 1)
+        if (c == "*" && substr(g, i + 1, 1) == "*") { out = out ".*"; i++ }
+        else if (c == "*") out = out "[^/]*"
+        else if (c == "?") out = out "[^/]"
+        else if (index("\\^$.[]|()+{}", c)) out = out "\\" c
+        else out = out c
+      }
+      return "^" out "(/.*)?$"
+    }
+    function lit(g,   i) { i = match(g, /[*?]/); return i ? substr(g, 1, i - 1) : g }
+    function shares(a, b,   ga, gb, pa, pb) {
+      sub(/::.*$/, "", a); sub(/::.*$/, "", b)
+      if (a == b) return 1
+      ga = (a ~ /[*?]/); gb = (b ~ /[*?]/)
+      if (!gb && b ~ glob2re(a)) return 1
+      if (!ga && a ~ glob2re(b)) return 1
+      if (ga && gb) { pa = lit(a); pb = lit(b); return index(pa, pb) == 1 || index(pb, pa) == 1 }
+      if (ga) { pa = lit(a); return pa == b || index(pa, b "/") == 1 }
+      if (gb) { pb = lit(b); return pb == a || index(pb, a "/") == 1 }
+      return 0
+    }
+    function isdoc(f) { return f ~ /(^|\/)docs\// || f ~ /(^|\/)(README|CONTRIBUTING|LAYOUT|CHANGELOG|LICENSE|CLAUDE)(\.md)?$/ }
+    function add(f) { if (!(f in listed)) { listed[f] = 1; out[++no] = f } }
+    # The files of list s that match no ignored path, into out; returns their number.
+    function kept(s, out,   all, n, i, k, f, no) {
+      n = split(s, all, " ")
+      for (i = 1; i <= n; i++) {
+        f = all[i]; sub(/::.*$/, "", f)
+        for (k = 1; k <= nz; k++) if (f ~ glob2re(fz[k])) break
+        if (k > nz) out[++no] = all[i]
+      }
+      return no
+    }
+    BEGIN {
+      nz = split(z, fz, " "); nx = kept(x, fx); ny = kept(y, fy)
+      for (a = 1; a <= nx; a++) {
+        f = fx[a]; sub(/::.*$/, "", f); px = index(fx[a], "::")
+        for (b = 1; b <= ny; b++) {
+          py = index(fy[b], "::")
+          if (px && py && substr(fx[a], px) == substr(fy[b], py) && shares(fx[a], fy[b])) { same = 1; add(fx[a]) }
+        }
+        if (f == "" || isdoc(f)) continue
+        if (!(f in seen)) { seen[f] = 1; nc++ }
+        for (b = 1; b <= ny; b++) if (!(f in hit) && !(px && index(fy[b], "::")) && shares(fx[a], fy[b])) { hit[f] = 1; cnt++; h[++nh] = f }
+      }
+      major = cnt > 0 && (any || 2 * cnt >= nc)
+      if (major) for (i = 1; i <= nh; i++) add(h[i])
+      if (same || major) for (i = 1; i <= no; i++) print out[i]
+    }'
+}
+
+# The implement.overlapIgnorePaths setting of each clone, space separated.
+ignored=()
+for i in "${!clones[@]}"; do
+  j="$(bash "$here/config.sh" --get implement.overlapIgnorePaths "${clones[$i]}")" || die "could not read the implement.overlapIgnorePaths setting"
+  [ -n "$j" ] || j='[]'
+  ignored[$i]="$(jq -r 'join(" ")' <<<"$j" | tr -d '\r')" || die "the implement.overlapIgnorePaths setting is not a list of paths: $j"
+done
+
+# --among: the tickets of one round against each other, by the same rule.
+if [ "$among" = 1 ]; then
+  [ ${#cands[@]} -eq 0 ] || usage
+  lines=() lists=() extra=()
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    [ -n "$line" ] || continue
+    IFS=$'\t' read -r ref _ files <<<"$line"
+    read -ra words <<<"${files//,/ }"   # a directory's trailing slash off, as a `Touches:` line's
+    lines+=("$line"); lists+=("${words[*]%/}"); extra+=("")
+  done
+  for ((j = 1; j < ${#lines[@]}; j++)); do
+    for ((i = 0; i < j; i++)); do
+      s="$(shared "${lists[$j]}" "${lists[$i]}" "${ignored[0]}")" || die "could not compare the tickets of the round"
+      [ -n "$s" ] || continue
+      tag="::overlap-$((i + 1))-$((j + 1))"
+      extra[$i]+=" $tag"; extra[$j]+=" $tag"
+      echo "shared: ${lines[$j]%%$'\t'*} with ${lines[$i]%%$'\t'*}: $(paste -sd , - <<<"$s")" >&2
+    done
+  done
+  for ((i = 0; i < ${#lines[@]}; i++)); do printf '%s%s\n' "${lines[$i]}" "${extra[$i]}"; done
+  exit 0
+fi
 
 repos=()
 for d in "${clones[@]}"; do
@@ -171,73 +271,6 @@ while IFS=$'\t' read -r i ref theirs; do
   list="${files// /,}"
   result+="held"$'\t'"$ref"$'\t'"$theirs"$'\t'"${list:--}"$'\n'
 done <<<"$held"
-
-# The files of candidate list $1 that clash with held list $2, one per line; nothing when they don't clash.
-# Twin of the lane rule: glob2re, lit, shares, meet, isdoc and majority in speedup.sh (and `groups` in brief.sh). Keep
-# them in step; scripts/tests/run-clash.test.sh pins the same cases.
-shared() {
-  awk -v x="$1" -v y="$2" -v z="${3:-}" '
-    function glob2re(g,   i, c, out) {
-      out = ""
-      for (i = 1; i <= length(g); i++) {
-        c = substr(g, i, 1)
-        if (c == "*" && substr(g, i + 1, 1) == "*") { out = out ".*"; i++ }
-        else if (c == "*") out = out "[^/]*"
-        else if (c == "?") out = out "[^/]"
-        else if (index("\\^$.[]|()+{}", c)) out = out "\\" c
-        else out = out c
-      }
-      return "^" out "(/.*)?$"
-    }
-    function lit(g,   i) { i = match(g, /[*?]/); return i ? substr(g, 1, i - 1) : g }
-    function shares(a, b,   ga, gb, pa, pb) {
-      sub(/::.*$/, "", a); sub(/::.*$/, "", b)
-      if (a == b) return 1
-      ga = (a ~ /[*?]/); gb = (b ~ /[*?]/)
-      if (!gb && b ~ glob2re(a)) return 1
-      if (!ga && a ~ glob2re(b)) return 1
-      if (ga && gb) { pa = lit(a); pb = lit(b); return index(pa, pb) == 1 || index(pb, pa) == 1 }
-      if (ga) { pa = lit(a); return pa == b || index(pa, b "/") == 1 }
-      if (gb) { pb = lit(b); return pb == a || index(pb, a "/") == 1 }
-      return 0
-    }
-    function isdoc(f) { return f ~ /(^|\/)docs\// || f ~ /(^|\/)(README|CONTRIBUTING|LAYOUT|CHANGELOG|LICENSE|CLAUDE)(\.md)?$/ }
-    function add(f) { if (!(f in listed)) { listed[f] = 1; out[++no] = f } }
-    # The files of list s that match no ignored path, into out; returns their number.
-    function kept(s, out,   all, n, i, k, f, no) {
-      n = split(s, all, " ")
-      for (i = 1; i <= n; i++) {
-        f = all[i]; sub(/::.*$/, "", f)
-        for (k = 1; k <= nz; k++) if (f ~ glob2re(fz[k])) break
-        if (k > nz) out[++no] = all[i]
-      }
-      return no
-    }
-    BEGIN {
-      nz = split(z, fz, " "); nx = kept(x, fx); ny = kept(y, fy)
-      for (a = 1; a <= nx; a++) {
-        f = fx[a]; sub(/::.*$/, "", f); px = index(fx[a], "::")
-        for (b = 1; b <= ny; b++) {
-          py = index(fy[b], "::")
-          if (px && py && substr(fx[a], px) == substr(fy[b], py) && shares(fx[a], fy[b])) { same = 1; add(fx[a]) }
-        }
-        if (f == "" || isdoc(f)) continue
-        if (!(f in seen)) { seen[f] = 1; nc++ }
-        for (b = 1; b <= ny; b++) if (!(f in hit) && !(px && index(fy[b], "::")) && shares(fx[a], fy[b])) { hit[f] = 1; cnt++; h[++nh] = f }
-      }
-      major = cnt > 0 && 2 * cnt >= nc
-      if (major) for (i = 1; i <= nh; i++) add(h[i])
-      if (same || major) for (i = 1; i <= no; i++) print out[i]
-    }'
-}
-
-# The implement.overlapIgnorePaths setting of each clone, space separated.
-ignored=()
-for i in "${!clones[@]}"; do
-  j="$(bash "$here/config.sh" --get implement.overlapIgnorePaths "${clones[$i]}")" || die "could not read the implement.overlapIgnorePaths setting"
-  [ -n "$j" ] || j='[]'
-  ignored[$i]="$(jq -r 'join(" ")' <<<"$j" | tr -d '\r')" || die "the implement.overlapIgnorePaths setting is not a list of paths: $j"
-done
 
 # Every line is built before the first is printed, so a failed read prints none.
 for c in "${cands[@]}"; do

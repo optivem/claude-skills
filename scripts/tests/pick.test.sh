@@ -29,7 +29,8 @@ while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; api|--paginate
 n="${path#repos/o/r/issues/}"
 case "$n" in
   */comments) echo -n; exit 0 ;;
-  *) [ -f "$STUB/issue-$n" ] || { echo "HTTP 502" >&2; exit 1; }
+  *) [ ! -f "$STUB/updated-$n" ] || [ "$filter" != '.updated_at // ""' ] || { cat "$STUB/updated-$n"; exit 0; }
+     [ -f "$STUB/issue-$n" ] || { echo "HTTP 502" >&2; exit 1; }
      jq -r "$filter" "$STUB/issue-$n" ;;
 esac
 SH
@@ -61,7 +62,7 @@ while [ $# -gt 0 ]; do case "$1" in --run) run="$2"; shift 2 ;; *) shift ;; esac
 f="$LOCKS/${t##*#}"; now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 case "$cmd" in
   take) [ ! -f "$f" ] || [ "$(cat "$f")" = "$run" ] || { echo "optivem: $t is locked by run $(cat "$f")" >&2; exit 4; }
-    echo "$run" > "$f" ;;
+    echo "$run" > "$f"; [ ! -f "$STUB/takefail-${t##*#}" ] || exit 1 ;;
   release) [ ! -f "$f" ] || [ "$(cat "$f")" != "$run" ] || rm -f "$f" ;;
   list) for f in "$LOCKS"/*; do [ -f "$f" ] || continue; echo "$t#${f##*/} $now $now me pc $(cat "$f")"; done ;;
   read) if [ -f "$f" ]; then echo "held $t $now $now me pc $(cat "$f")"; else echo "free $t"; fi ;;
@@ -98,7 +99,7 @@ reset; ticket 1 P1 "a.sh"; ticket 2 P1 "a.sh"; ticket 3 P1 -; ticket 4 P1 "d.sh"
 run_a --count 1
 run_b
 ok "a shared file waits for the ticket and file; no Touches line is unknown" \
-  "$([ "$rc" -eq 0 ] && grep -qx "waiting o/r#2 o/r#1 a.sh" <<<"$out" && grep -qx "waiting o/r#3 o/r#3 -" <<<"$out" && grep -qx "pick o/r#4" <<<"$out"; echo $?)"
+  "$([ "$rc" -eq 0 ] && grep -qx "waiting o/r#2 o/r#1 a.sh" <<<"$out" && grep -qx "waiting o/r#3 o/r#1 - o/r#3" <<<"$out" && grep -qx "pick o/r#4" <<<"$out"; echo $?)"
 ok "a waiting ticket is not locked" "$([ "$(locks)" = "1 4" ]; echo $?)"
 rm -f "$LOCKS/4"; echo '{"implement":{"overlapIgnorePaths":["a.sh"]}}' > "$HOME/.claude/optivem.json"
 run_b --count 1
@@ -137,6 +138,48 @@ ok "a queue that can't be read is an error, the choosing lock released" "$([ "$r
 rm -f "$STUB/down"; printf '{"ref":"o/r#2","error":"HTTP 502"}\n' > "$STUB/pre-2"; : > "$STUB/ready"; : > "$STUB/open"; ticket 1 P1 a.sh; ticket 2 P1 b.sh
 run_b
 ok "an unreadable ticket stops the round and frees what it locked" "$([ "$rc" -eq 3 ] && [ -z "$(locks)" ]; echo $?)"
+
+# Any shared code file is an overlap; shared docs and two different parts of one file are not.
+reset; ticket 1 P1 "a.sh, b.sh::one, docs/x.md"; echo o/h#1 > "$LOCKS/1"
+ticket 2 P1 "a.sh, c.sh, d.sh"; ticket 3 P1 "b.sh::two, docs/x.md"; ticket 4 P1 "b.sh, e.sh, f.sh"
+run_b
+ok "one shared file of several waits; docs and another part don't count" "$([ "$rc" -eq 0 ] \
+  && grep -qx "waiting o/r#2 o/r#1 a.sh" <<<"$out" && grep -qx "waiting o/r#4 o/r#1 b.sh" <<<"$out" && grep -qx "pick o/r#3" <<<"$out"; echo $?)"
+
+# A ticket pre-work skips but leaves in Ready is remembered until it changes.
+reset; ticket 1 P1 a.sh
+printf '{"ref":"o/r#1","number":1,"priority":"P1","labels":[],"updated_at":"2027-01-01T00:00:00Z","body":"Touches: a.sh"}\n' > "$STUB/open"
+echo 2027-01-01T00:00:00Z > "$STUB/updated-1"
+run_a --count 1
+run_a --leave o/r#1 --why "not code"
+ok "--leave frees the lock and remembers the ticket" "$([ "$rc" -eq 0 ] && [ -z "$(locks)" ]; echo $?)"
+run_a
+ok "an unchanged skipped ticket is not picked again" "$([ "$rc" -eq 1 ] && grep -qx "skip o/r#1 not code" <<<"$out" && [ -z "$(locks)" ]; echo $?)"
+out="$(bash "$scripts/gate.sh" implement -C "$tmp/a" --round 2>"$tmp/err")"; rc=$?
+ok "gate.sh --round: nothing to take when only skipped ones are left" "$([ "$rc" -eq 1 ]; echo $?)"
+sed -i 's/2027-01-01/2027-01-02/' "$STUB/open"
+run_a
+ok "a changed ticket is picked again" "$([ "$rc" -eq 0 ] && grep -qx "pick o/r#1" <<<"$out"; echo $?)"
+
+# A take that fails after it wrote the lock leaves nothing locked.
+reset; ticket 1 P1 a.sh; ticket 2 P1 b.sh; touch "$STUB/takefail-2"
+run_a
+ok "a failed take frees the ticket it may have locked" "$([ "$rc" -eq 3 ] && [ -z "$(locks)" ]; echo $?)"
+reset; ticket 1 P1 a.sh; touch "$STUB/takefail-choose"
+run_a
+ok "a failed take frees the choosing lock it may have written" "$([ "$rc" -eq 3 ] && [ -z "$(locks)" ]; echo $?)"
+
+# A finished ticket that can't be read only loses its say in the order.
+reset; ticket 1 P1 a.sh; printf 'o/r#99\n' > "$tmp/a/.git/optivem-last-round"
+run_a
+ok "an unreadable ref of the last round is named and the pick goes on" \
+  "$([ "$rc" -eq 0 ] && grep -qx "pick o/r#1" <<<"$out" && grep -q "o/r#99.*skipped" "$tmp/err"; echo $?)"
+
+# A warn verdict (run-clash.sh prints it for a --named clash) is a clash for a pick: nobody named it.
+reset; ticket 1 P1 a.sh
+printf '#!/usr/bin/env bash\nprintf "warn\\to/r#1\\to/r#9\\ta.sh\\n"\n' > "$tmp/bin/clash.sh"
+OPTIVEM_CLASH_SH="$tmp/bin/clash.sh" run_a
+ok "warn waits like a clash" "$([ "$rc" -eq 1 ] && grep -qx "waiting o/r#1 o/r#9 a.sh" <<<"$out"; echo $?)"
 
 echo "pick: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

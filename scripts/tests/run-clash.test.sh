@@ -278,5 +278,21 @@ ok "a failed fetch: exit 1, no line" "$([ "$rc" -eq 1 ] && [ -z "$out" ]; echo $
 clash o/x#1
 ok "a candidate with no clone: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 
+# --any-file: the all-day round's rule, any shared code file (optivem/claude-skills#1085).
+git -C "$tmp/r" remote set-url origin "$tmp/origin.git"
+reset; t 1 > "$STUB/inProgress"; body 1 "a.sh, p.sh::one, docs/x.md"
+body 2 "a.sh, c.sh, d.sh"; body 3 "p.sh::two, docs/x.md"
+clash o/r#2 o/r#3
+ok "without --any-file, one file of three does not clash" "$(is 0 "clear"$'\t'"o/r#2"$'\n'"clear"$'\t'"o/r#3")"
+clash --any-file o/r#2 o/r#3
+ok "--any-file: one shared file clashes; docs and another part don't" "$(is 0 "clash"$'\t'"o/r#2"$'\t'"o/r#1"$'\t'"a.sh"$'\n'"clear"$'\t'"o/r#3")"
+# --among: the round's own tickets, tied by a common `::` entry for brief.sh groups.
+reset
+among() { out="$(printf '%b' "$1" | bash "$scripts/run-clash.sh" -C "$tmp/r" --any-file --among 2>"$tmp/err")"; rc=$?; }
+among 'o/r#1\tsmall\ta.sh b.sh c.sh\no/r#2\tsmall\tc.sh d.sh e.sh\no/r#3\tsmall\tscripts/\no/r#4\tsmall\tscripts/x.sh p.sh::one\no/r#5\tsmall\tp.sh::two\n'
+ok "--among tags the pairs that share a file" "$(is 0 "o/r#1"$'\t'"small"$'\t'"a.sh b.sh c.sh ::overlap-1-2"$'\n'"o/r#2"$'\t'"small"$'\t'"c.sh d.sh e.sh ::overlap-1-2"$'\n'"o/r#3"$'\t'"small"$'\t'"scripts/ ::overlap-3-4"$'\n'"o/r#4"$'\t'"small"$'\t'"scripts/x.sh p.sh::one ::overlap-3-4"$'\n'"o/r#5"$'\t'"small"$'\t'"p.sh::two")"
+out="$(bash "$scripts/brief.sh" groups --workers 5 <<<"$out")"; rc=$?
+ok "brief.sh groups keeps each tagged pair in one worker" "$([ "$rc" -eq 0 ] && [ "$(grep -c '^group' <<<"$out")" -eq 3 ]; echo $?)"
+
 echo "run-clash.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
