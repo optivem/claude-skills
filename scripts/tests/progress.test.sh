@@ -318,4 +318,26 @@ printf 'o/r#1\ta.sh::x\t-\no/r#2\ta.sh::x\t-\n' >"$tmp/sp.tickets"; spcheck 3000
 check "speed-up line: no saving, with why" '[[ "$(speed 3060)" == "Speed-up: none, "*" (checked 1m ago)" ]]'
 check "speed-up line: progress stays read-only" '[ "$(cut -f1 "$tmp/sp.speedup.result")" = 3000 ]'
 
+# The full table starts the same processes for 3 tickets with 2 agent steps as for 40 tickets with 30
+# (optivem/claude-skills#1005: a process start is slow on Windows). Counted with stubs on PATH, never timed.
+mkdir -p "$tmp/stubs" "$tmp/home"
+for c in awk basename bash cat cut date dirname find git grep head jq ls sed sort tail tr uniq wc; do
+  real="$(command -v "$c")" || continue
+  printf '#!%s\necho %s >>"$STARTED"\nexec "%s" "$@"\n' "$BASH" "$c" "$real" >"$tmp/stubs/$c"; chmod +x "$tmp/stubs/$c"
+done
+started() {  # <tickets> <agent steps>: the full table of such a run; its processes, one name per line, sorted
+  local d="$tmp/n$1" i; mkdir -p "$d/logs/p/s/subagents"
+  for ((i = 1; i <= $1; i++)); do row "a" "o/r#$i" "T$i" sonnet small done 100 400 - x; done >"$d/state.tsv"
+  for ((i = 1; i <= $2; i++)); do
+    printf '1\tend\to/r#%s\tworker\tok\t50\tw%s\n' "$i" "$i" >>"$d/run-log.tsv"
+    echo '{"type":"assistant","message":{"id":"m","usage":{"input_tokens":1000}}}' >"$d/logs/p/s/subagents/agent-w$i.jsonl"
+  done
+  HOME="$tmp/home" OPTIVEM_TRANSCRIPTS="$d/logs" STARTED="$d/started" PATH="$tmp/stubs:$PATH" \
+    "$BASH" "$scripts/progress.sh" "$d/state.tsv" --now 800 >"$d/out"
+  sort "$d/started" | uniq -c
+}
+few="$(started 3 2)"; many="$(started 40 30)"
+check "process count: every agent is read (30 agents of 1k)" 'grep -q "workers 30k (100%, 30 agents)" "$tmp/n40/out"'
+check "process count: does not grow with rows or agent steps (few: $(echo $few); many: $(echo $many))" '[ -n "$few" ] && [ "$few" = "$many" ]'
+
 echo "progress.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

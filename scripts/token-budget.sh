@@ -71,25 +71,32 @@ weighted_jq='def weighted:
   | (.input_tokens // 0) + 1.25 * ($write - $hour) + 2 * $hour + 0.1 * (.cache_read_input_tokens // 0)
     + 5 * (.output_tokens // 0);'
 # `<agent id> TAB <processed tokens>` for each agent of the rows on stdin that has a transcript with a request in it.
+# The same number of processes and one glob whatever the number of agents (optivem/claude-skills#1005): a process per
+# agent, or a glob over every session's folder per agent, takes seconds on Windows.
 processed() {
-  local logs="${OPTIVEM_TRANSCRIPTS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}" ids id n files
+  local logs="${OPTIVEM_TRANSCRIPTS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}" ids id f want=" " files=()
   ids="$(awk -F'\t' 'NF == 7 && $7 != "" && !seen[$7]++ { print $7 }')"
   command -v jq >/dev/null 2>&1 || { echo "optivem: jq is needed to read the agents' transcripts" >&2; exit 2; }
-  shopt -s nullglob
   for id in $ids; do
-    [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || continue
-    files=("$logs"/*/*/subagents/agent-"$id".jsonl)
-    [ ${#files[@]} -gt 0 ] || continue
-    n="$(cat "${files[@]}" | jq -nR "$weighted_jq"'
-      reduce (inputs | fromjson? | objects) as $o ({};
-        if $o.type == "assistant" and ($o.message.usage? != null) and $o.message.model != "<synthetic>"
-        then ($o.message.id // $o.requestId // $o.uuid) as $r | .[$r] = ([.[$r] // 0, ($o.message.usage | weighted)] | max)
-        else . end)
-      | if length == 0 then empty else add | round end' | tr -d '\r')" \
-      || { echo "optivem: could not read the transcript of agent $id" >&2; exit 2; }
-    [ -z "$n" ] || printf '%s\t%s\n' "$id" "$n"
+    [[ ! "$id" =~ ^[A-Za-z0-9_-]+$ ]] || want="$want$id "
+  done
+  [ "$want" != " " ] || return 0
+  shopt -s nullglob
+  for f in "$logs"/*/*/subagents/agent-*.jsonl; do
+    id="${f##*/agent-}"
+    [[ "$want" != *" ${id%.jsonl} "* ]] || files+=("$f")
   done
   shopt -u nullglob
+  [ ${#files[@]} -gt 0 ] || return 0
+  # awk puts the agent id of its file before each line that has a usage (the only ones counted).
+  awk 'index($0, "\"usage\"") { id = FILENAME; sub(/.*\/agent-/, "", id); sub(/\.jsonl$/, "", id); print id "\t" $0 }' "${files[@]}" \
+    | jq -nrR "$weighted_jq"'
+      reduce (inputs | index("\t") as $i | .[0:$i] as $id | .[$i + 1:] | fromjson? | objects | [$id, .]) as [$id, $o] ({};
+        if $o.type == "assistant" and ($o.message.usage? != null) and $o.message.model != "<synthetic>"
+        then ($o.message.id // $o.requestId // $o.uuid) as $r | .[$id][$r] = ([.[$id][$r] // 0, ($o.message.usage | weighted)] | max)
+        else . end)
+      | to_entries[] | "\(.key)\t\(.value | add | round)"' | tr -d '\r' \
+    || { echo "optivem: could not read the agents' transcripts" >&2; exit 2; }
 }
 # The leading session of the rows of a log ($1), measured from its transcript (optivem/claude-skills#984). Sets `orch`
 # (the `Leading session:` line) and `inline` (`<row number> TAB <tokens>` for each inline step that has a figure).
