@@ -96,6 +96,13 @@ if [ -n "$free" ]; then
   # Files that clash: run-clash.sh's own function, so the rule is written once.
   eval "$(tr -d '\r' <"$here/run-clash.sh" | sed -n '/^shared() {$/,/^}$/p')"
   declare -F shared >/dev/null || die "could not read the clash rule: no shared() function in $here/run-clash.sh"
+  any=0  # shared() reads it: the lane rule, not an all-day round's --any-file
+  declare -A ignored=()  # per repo, the paths that never count (implement.overlapIgnorePaths), as run-clash.sh reads them
+  for i in "${!slugs[@]}"; do
+    j="$(bash "$here/config.sh" --get implement.overlapIgnorePaths "${clones[$i]}")" \
+      && ignored["${slugs[$i],,}"]="$(jq -r 'join(" ")' <<<"${j:-[]}" | tr -d '\r')" \
+      || die "could not read the implement.overlapIgnorePaths setting of ${slugs[$i]}"
+  done
   held="$(jq -r 'select(.kind == "implement" and (.stale | not)) | .items[] | select(.done | not) | .ref' "$tmp/live" | tr -d '\r')"
   # `<ref><TAB><files of its Touches line>` for the free and the held tickets that have one: one jq picks the lines
   # (touches_line's match), so only a ticket with a line costs a process start.
@@ -126,10 +133,11 @@ if [ -n "$free" ]; then
   for c in $free; do
     mine="${files["${c,,}"]:-}"
     [ -n "$mine" ] || continue
+    slug="${c%%#*}"; slug="${slug,,}"
     for h in $held; do
       theirs="${files["${h,,}"]:-}"
       [ -n "$theirs" ] && [ "${h%%#*}" = "${c%%#*}" ] && may_share "$mine" "$theirs" || continue
-      s="$(shared "$mine" "$theirs")" || die "could not compare the files of $c and $h"
+      s="$(shared "$mine" "$theirs" "${ignored["$slug"]:-}")" || die "could not compare the files of $c and $h"
       [ -z "$s" ] || printf '%s\t%s\n' "$c" "$h" >>"$tmp/clash"
     done
   done

@@ -146,6 +146,14 @@ issues "$(issue 80 'Not before: 2026-12-01')" "$(issue 81 'Not before: 2027-02-0
 run --width 200
 ok "a passed date is no wait, an unreadable one is said" "$(has 'Not given to a computer: #80   Waiting: #81 (not before 2027-02-01), #82 (not before 2026-12-01 10:00 CET, could not check)')"
 
+case="an ignored path is no wait (optivem/claude-skills#1085)"
+reset; laptop; ready 87; ready 88
+issues "$(issue 87 'Touches: gen/list.md, own.sh')" "$(issue 88 'Touches: a.sh')" "$(issue 33 'Touches: gen/list.md, a.sh')"
+run --width 200; ok "both wait" "$(has 'Waiting: #87 (same files as #33), #88 (same files as #33)')"
+echo '{"implement": {"overlapIgnorePaths": ["gen/list.md"]}}' > "$HOME/.claude/optivem.json"
+run --width 200; ok "only the other one waits" "$(has 'Not given to a computer: #87   Waiting: #88 (same files as #33)')"
+rm "$HOME/.claude/optivem.json"
+
 case="assigned to this account alone is free"
 reset; laptop; ready 85 T '{assignees: ["me"], own_free: true}'; ready 86 T '{assignees: ["you"]}'
 run --width 200
