@@ -64,7 +64,7 @@ find_clones() {
     [ "$r" != / ] && [ "$r" != "$(resolve "$HOME")" ] || continue
     for sp in "$r"/*/scratchpad "$r"/*/*/scratchpad; do
       [ -d "$sp" ] || continue
-      if [ -L "$sp" ] || [ "$(resolve "$sp")" != "$sp" ]; then echo "note: $sp is reached through a link, not searched"; continue; fi
+      if [ -L "$sp" ] || [ "$(resolve "$sp")" != "$sp" ]; then echo "note: $sp is reached through a link, not searched"; find_fail="$sp"; continue; fi
       case "$seen" in *"|$sp|"*) continue ;; esac; seen="$seen|$sp|"
       found="$(find -P "$sp" -maxdepth 4 -name node_modules -prune -o -name .git -print 2>/dev/null)" || { find_fail="$sp"; echo "note: $sp could not be searched completely"; }
       while IFS= read -r g; do
