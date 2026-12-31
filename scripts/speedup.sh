@@ -2,9 +2,11 @@
 # Finds the faster schedule for an implement run, before its first estimate and again on every change
 # (optivem/claude-skills#857, #925): reads the progress state file (lanes, refs, sizes, batch) and each ticket's files and
 # blocked-by links, and prints the critical path and every safe move, so the speed-up check is a script, not a judgment.
-# Usage: speedup.sh <state-file> --tickets <file> [-C <clone>] [--estimates <small>,<medium>,<big>] [--start | --workers <N>]
+# Usage: speedup.sh <state-file> --tickets <file> [-C <clone>] [--estimates <small>,<medium>,<big>] [--test-run <minutes>] [--start | --workers <N>]
 #   <state-file>  progress.sh's state file (its header has the fields); only queued and running tickets count, each at
 #                 its size's estimate (--estimates minutes, default 10,30,90: pass progress-estimates.sh get's line)
+#   --test-run    the length of one full test run, for push-now (default 5: a full run of the plugin repo takes about
+#                 5 minutes, optivem/claude-skills#1031; pass the minutes of the repo's last full run when known)
 #   --tickets     one tab-separated line per ticket: `<ref>  <files, space-separated>  <blocked-by refs, space-separated>
 #                 [<build unit>]  [after <refs>]` (files: the ticket's Touches, repo-relative, globs allowed; `-` for none)
 #                 (a glob or a directory covers the files under it; a ticket with no known files, `-`, is never moved
@@ -36,6 +38,7 @@
 #                   made <ref> <files>                  files a running ticket has committed or created and is done with
 #                   swept <ref> <sha>                   a full test run covering this commit was started or passed
 #                   idle <N>                            idle workers (no line: the lanes whose tickets are all finished)
+#                   priority <ref> P0|P1|P2|P3          the ticket's priority label (no line: not a P0; only P0 changes a move)
 #                   room no                             the computer is at its job limit: moves that add work are `held`
 #                   release <owner/repo>                its closing work was started
 #                   closeout <owner/repo>               its end-of-run checks were started
@@ -65,14 +68,17 @@
 #   later-push    a big lane (at least the big estimate, and at least 2x the longest of the lanes that ship before it) that no
 #                 open ticket of another lane waits for: it works on beside them, but its commits ship in the push named
 #                 (the state file's push field), so the small finished work does not wait for it (optivem/claude-skills#961).
-#                 Only once this check splits nothing: a split can make the lane short enough
+#                 Only once this check splits nothing: a split can make the lane short enough. Never a lane with an open P0
 #   review-now    a committed ticket with no review started, whatever its lane is still doing
 #   hand-over     a queued ticket, or a committed one waiting for its review fixes, in a busy lane, sharing no part with a
 #                 running ticket's open files nor with a later ticket of its lane, while a worker is idle: that worker takes it
 #   split-seam    a queued ticket held only by the same parts, when each running ticket it shares one with has already made a
 #                 separate file: start it in new files against a short fixed contract
-#   push-now      a repo whose commits all passed review while other tickets of it are still open: test and push them now
-#                 (only the commits of its next push: those of a later one neither go with it nor hold it)
+#   push-now      a push of its own, only in two cases, since each costs a full test run (optivem/claude-skills#1031): a
+#                 P0 (`priority` line) that passed review, at once, whatever else waits; or reviewed commits of the next push
+#                 that the slowest lane of that push (its open tickets and review fixes) would hold longer than --test-run,
+#                 or that are all of that push while a later one is still open. It names what goes: each ticket only with
+#                 the tickets it needs (blocked-by or `after`); a need neither pushed nor going holds it
 #   early-sweep   commits no full test run covers yet (not when push-now tests them): run it on a clean copy of HEAD, its
 #                 independent checks side by side, as many as the worker cap leaves room for
 #   prepare-release  a repo with only running tickets left next to its committed ones: start its closing work
@@ -85,12 +91,13 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '5,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-state=""; tickets=""; dir=""; estimates="10,30,90"; start=false; workers=""
+state=""; tickets=""; dir=""; estimates="10,30,90"; start=false; workers=""; testrun=5
 while [ $# -gt 0 ]; do
   case "$1" in
     --tickets) [ $# -ge 2 ] || usage; tickets="$2"; shift 2 ;;
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
     --estimates) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+,[0-9]+,[0-9]+$ ]] || usage; estimates="$2"; shift 2 ;;
+    --test-run) [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]{0,3}$ ]] || usage; testrun="$2"; shift 2 ;;
     --start) start=true; shift ;;
     --workers) [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]{0,2}$ ]] || usage; workers="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -148,7 +155,7 @@ else
   [[ "$workers" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: speedup.sh: worker-cap.sh printed no cap: $capline" >&2; exit 1; }
 fi
 
-CAPLINE="$capline" awk -F'\t' -v cap="$workers" -v estimates="$estimates" -v actname="$state.activity" '
+CAPLINE="$capline" awk -F'\t' -v cap="$workers" -v estimates="$estimates" -v testrun="$testrun" -v actname="$state.activity" '
 function fmt(m) { m = int(m + 0.5); return m >= 60 ? int(m / 60) "h " (m % 60) "m" : m "m" }
 function repo(r) { return substr(r, 1, index(r, "#") - 1) }
 # total of a schedule: per batch the longest lane, batches summed; lb[] the lane batches, ll[] the lane lengths
@@ -246,8 +253,10 @@ function waits(p,   bl, q, c) {
   for (q = 1; q <= c; q++) if (!(bl[q] in idx) || (!finished(idx[bl[q]]) && (lane[idx[bl[q]]] != lane[p] || !open[idx[bl[q]]]))) return 1
   return 0
 }
-# another lane has an open ticket that waits for one of lane l that is not finished
+# another lane has an open ticket that waits for one of lane l that is not finished; also true for a lane with an open
+# P0, which never goes to a later push
 function waitedfor(l,   p, q, c, bl) {
+  for (p = 1; p <= n; p++) if (open[p] && lane[p] == l && (ref[p] in p0)) return 1
   for (p = 1; p <= n; p++) if (open[p] && lane[p] != l) { c = split(tb[ref[p]], bl, " "); for (q = 1; q <= c; q++) if ((bl[q] in idx) && open[idx[bl[q]]] && lane[idx[bl[q]]] == l) return 1 }
   return 0
 }
@@ -268,6 +277,65 @@ function laterpush(r,   j, i, k, l, m, t, cur, nx, lo, x, refs, c, ti3) {
     }
     return
   }
+}
+# --- push-now (optivem/claude-skills#1031) ---
+# drop from set[] each ticket that needs one which is neither pushed already nor in set[]
+function needmet(set,   q, k, c, bl, o, changed) {
+  do {
+    changed = 0
+    for (q = 1; q <= n; q++) {
+      if (!(q in set)) continue
+      c = split(tb[ref[q]], bl, " ")
+      for (k = 1; k <= c; k++) { o = (bl[k] in idx) ? idx[bl[k]] : 0; if (!(o && (st[o] == "done" || st[o] == "rerun" || (o in set)))) { delete set[q]; changed = 1; break } }
+    }
+  } while (changed)
+}
+function pushnow(r,   q, k, c, bl, o, changed, cur, unpushed, ready, next_, go, h, l, hold, behind, later, refs, urgent, nset, sweep, why, how) {
+  cur = 0; unpushed = 0
+  for (q = 1; q <= n; q++) {
+    if (repo(ref[q]) != r) continue
+    if ((open[q] || st[q] == "committed" || st[q] == "reviewing") && (!cur || tpush[q] < cur)) cur = tpush[q]
+    if (st[q] == "running" || st[q] == "queued" || st[q] == "committed" || st[q] == "reviewing") unpushed++
+    if ((st[q] == "committed" || st[q] == "reviewing") && !fixing(q) && ((r in noreview) || review[ref[q]] == "passed")) ready[q] = 1
+  }
+  # a reviewed P0 and what it needs, whatever push it was in
+  copy(ready, next_); needmet(next_)
+  for (q = 1; q <= n; q++) if ((q in next_) && (ref[q] in p0)) { go[q] = 1; urgent = urgent (urgent == "" ? "" : ", ") ref[q] }
+  do {
+    changed = 0
+    for (q = 1; q <= n; q++) {
+      if (!(q in go)) continue
+      c = split(tb[ref[q]], bl, " ")
+      for (k = 1; k <= c; k++) { o = (bl[k] in idx) ? idx[bl[k]] : 0; if (o && (o in next_) && !(o in go)) { go[o] = 1; changed = 1 } }
+    }
+  } while (changed)
+  if (urgent != "") why = "passed review, " urgent " is a P0 and goes out at once"
+  else {
+    # else the reviewed work of the next push
+    split("", next_); for (q in ready) if (tpush[q] == cur) next_[q] = 1
+    needmet(next_); copy(next_, go)
+    hold = 0; behind = 0; later = 0
+    for (q = 1; q <= n; q++) {
+      if (repo(ref[q]) != r || !(open[q] || st[q] == "committed" || st[q] == "reviewing") || (q in go)) continue
+      if (tpush[q] != cur) { later = 1; continue }
+      behind = 1; l = lane[q]
+      if (open[q]) h[l] += est[q]; else if (review[ref[q]] == "fixes" || review[ref[q]] == "fixing") h[l] += ev[1]
+      if (h[l] > hold) hold = h[l]
+    }
+    if (hold > testrun) why = "passed review and the slowest group would hold them ~" fmt(hold) ", longer than a test run (~" fmt(testrun) ")"
+    else if (!behind && later) why = "passed review and only wait for a later push"
+    else return 0
+  }
+  for (q = 1; q <= n; q++) if (q in go) {
+    nset++; refs = refs (refs == "" ? "" : ",") ref[q]
+    if (!(ref[q] in swept) || swept[ref[q]] != sha[q]) sweep = 1
+  }
+  if (!nset || unpushed <= nset) return 0
+  for (q = 1; q <= n; q++) if (repo(ref[q]) == r && (st[q] == "committed" || st[q] == "reviewing") && !(q in go)) behind = 2
+  if (behind == 2) how = "pick only their commits onto a clean copy of the pushed branch, test them there" sidebyside() ", and "
+  else if (sweep) how = "test them on a clean copy of HEAD" sidebyside() ", and "
+  say("push-now", r, refs " " why ", " how "push them now", 0, 1)
+  return 1
 }
 # how many checks of a full test run fit beside the workers
 function sidebyside(   k) { k = any ? room[first] : cap; if (k < 1) k = 1; return ", its independent checks side by side, at most " k " at once" }
@@ -439,10 +507,11 @@ END {
     else if (a == "release" || a == "closeout") { if (!(w in inrepo)) e = "repo " w " has no ticket in the state file"; else if (a == "release") released[w] = 1; else closed[w] = 1 }
     else if (a == "idle") { if (w ~ /^[0-9]+$/) idle = w + 0; else e = "idle needs a number" }
     else if (a == "room") { if (w == "no" || w == "yes") noroom = (w == "no"); else e = "room is yes or no" }
-    else if (a != "review" && a != "open" && a != "made" && a != "swept") e = "unknown kind " a
+    else if (a != "review" && a != "open" && a != "made" && a != "swept" && a != "priority") e = "unknown kind " a
     else if (!(w in idx)) e = "ticket " w " is not in the state file"
     else if (v == "") e = a " " w " has no value"
     else if (a == "review") { if (v == "started" || v == "passed" || v == "fixes" || v == "fixing") review[w] = v; else e = "review is started, passed, fixes, fixing or (for a repo) none" }
+    else if (a == "priority") { if (v !~ /^P[0-3]$/) e = "priority is P0, P1, P2 or P3"; else if (v == "P0") p0[w] = 1; else delete p0[w] }
     else if (a == "open") aopen[w] = (v == "-") ? "" : v
     else if (a == "made") made[w] = (v == "-") ? "" : v
     else swept[w] = v
@@ -598,22 +667,19 @@ END {
   }
   for (p = 1; p <= n; p++) {
     r = repo(ref[p]); if (r in rseen) continue
-    rseen[r] = 1; nowc = 0; run = 0; que = 0; com = 0; push = 0; unrev = 0; other = 0; cl = ""; sl = ""; psl = ""; cur = 0
-    for (q = p; q <= n; q++) if (repo(ref[q]) == r && (open[q] || st[q] == "committed" || st[q] == "reviewing") && (!cur || tpush[q] < cur)) cur = tpush[q]
+    rseen[r] = 1; run = 0; que = 0; com = 0; push = 0; other = 0; sl = ""
     for (q = p; q <= n; q++) {
       if (repo(ref[q]) != r) continue
       if (st[q] == "running") run++
       else if (st[q] == "queued") que++
       else if (st[q] == "committed" || st[q] == "reviewing") {
-        com++; now1 = (tpush[q] == cur)
-        if (now1) { nowc++; cl = cl (cl == "" ? "" : ",") ref[q]; if (!(r in noreview) && review[ref[q]] != "passed") unrev++ }
-        if (!fixing(q) && (!(ref[q] in swept) || swept[ref[q]] != sha[q])) { sl = sl (sl == "" ? "" : ",") ref[q]; if (now1) psl = psl (psl == "" ? "" : ",") ref[q] }
+        com++
+        if (!fixing(q) && (!(ref[q] in swept) || swept[ref[q]] != sha[q])) sl = sl (sl == "" ? "" : ",") ref[q]
       }
       else if (st[q] == "done" || st[q] == "rerun") push++
       else if (st[q] != "stuck") other++
     }
-    pn = nowc > 0 && unrev == 0 && run + que + com > nowc
-    if (pn) say("push-now", r, cl " passed review and only wait for other tickets, " (psl == "" ? "" : "test them on a clean copy of HEAD" sidebyside() ", and ") "push them now", 0, 1)
+    pn = pushnow(r)
     if (sl != "" && !pn) say("early-sweep", sl, "committed in " r " and not covered by a full test run, run it now on a clean copy of HEAD" sidebyside(), 0, 1)
     if (run > 0 && que == 0 && other == 0 && com + push > 0 && !(r in released)) say("prepare-release", r, "only running tickets are left, start its closing work (docs rows, version bump, a full test run) in an integration checkout", 0, 1)
     if (push > 0 && run + que + com + other == 0 && !(r in closed)) say("close-out", r, "all its tickets are pushed, run its end-of-run checks now", 0, 0)

@@ -118,8 +118,9 @@ no "early-sweep: not when a sweep covers them all" 'early-sweep'
 act 'review|o/r#1|passed' 'review|o/r#2|passed'; run
 yes "push-now: reviewed commits waiting for another ticket" '^speedup push-now o/r: o/r#1,o/r#2 passed review .*test them on a clean copy'
 no "push-now covers the sweep" 'early-sweep'
-act 'review|o/r#1|passed' 'review|o/r#2|started'; run; no "push-now: not with an unreviewed commit" 'push-now'
-act 'review|o/r#1|passed' 'review|o/r#2|fixes'; run; no "push-now: not with open review fixes" 'push-now'
+act 'review|o/r#1|passed' 'review|o/r#2|started'; run; yes "push-now: an unreviewed commit stays behind" '^speedup push-now o/r: o/r#1 passed review .*pick only their commits'
+act 'review|o/r#1|passed' 'review|o/r#2|fixes'; run; yes "push-now: open review fixes stay behind" '^speedup push-now o/r: o/r#1 passed review '
+act 'review|o/r#1|started' 'review|o/r#2|started'; run; no "push-now: nothing reviewed" 'push-now'
 act 'review|o/r#1|passed' 'review|o/r#2|passed' 'room|no'; run
 yes "no room: the push is held, and said" '^held push-now o/r: .*no room for more jobs'
 no "no room: it is not printed as a move" '^speedup push-now'
@@ -411,5 +412,30 @@ files 'o/r#1|a.sh|-' 'o/r#5|c.sh|-'; act 'review|o/r#4|passed'
 run; no "push-now: a later push never goes before the next one" 'push-now'
 yes "early-sweep: also for a later push, its checks side by side within the cap" '^speedup early-sweep o/r#4: .*clean copy of HEAD, its independent checks side by side, at most 6 at once$'
 cap=2; run; yes "early-sweep: one at a time when the workers fill the cap" 'side by side, at most 1 at once$'; cap=8
+
+# push-now (optivem/claude-skills#1031): long-waiting work, a P0, and blocked-by links.
+{ st a o/r#1 committed abc; size=small st '' o/r#2 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-'; act 'review|o/r#1|passed'
+run; yes "push-now: the slowest group holds it longer than a test run" '^speedup push-now o/r: o/r#1 passed review and the slowest group would hold them ~10m, longer than a test run \(~5m\)'
+run --test-run 10; no "push-now: not when it is held no longer than a test run" 'push-now'
+{ st a o/r#1 committed abc; st '' o/r#2 committed def; } > "$tmp/state"
+run; no "push-now: no push of its own while only a review is waited for" 'push-now'
+{ st a o/r#1 committed abc; st '' o/r#2 committed def; size=small st '' o/r#3 running; } > "$tmp/state"
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|-'; act 'review|o/r#2|passed' 'priority|o/r#2|P0'
+run --test-run 60; yes "push-now: a reviewed P0 at once, while another commit waits for review" '^speedup push-now o/r: o/r#2 passed review, o/r#2 is a P0 .*pick only their commits'
+act 'review|o/r#1|passed' 'priority|o/r#2|P0'
+run --test-run 60; no "push-now: not before the P0 is reviewed" 'push-now'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|o/r#1' 'o/r#3|c.sh|-'; act 'review|o/r#1|passed' 'review|o/r#2|passed' 'priority|o/r#2|P0'
+run --test-run 60; yes "push-now: a P0 takes the ticket it needs" '^speedup push-now o/r: o/r#1,o/r#2 passed review, o/r#2 is a P0 '
+act 'review|o/r#2|passed' 'priority|o/r#2|P0'; run; no "push-now: a P0 waits for the review of what it needs" 'push-now'
+files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|c.sh|-'; act 'review|o/r#1|passed' 'review|o/r#2|passed' 'priority|o/r#2|P0'
+run --test-run 60; yes "push-now: a P0 goes without the unlinked reviewed work" '^speedup push-now o/r: o/r#2 passed review'
+files 'o/r#1|a.sh|o/r#3' 'o/r#2|b.sh|-' 'o/r#3|c.sh|-'; act 'review|o/r#1|passed' 'review|o/r#2|passed'
+run; yes "push-now: a ticket whose blocker is not ready stays behind" '^speedup push-now o/r: o/r#2 passed review '
+act 'priority|o/r#2|high'; run; ok "priority: only P0 to P3 ($rc $out)" "$([ "$rc" -eq 1 ] && grep -q 'priority is P0' <<<"$out"; echo $?)"
+# a P0 lane never goes to a later push
+{ lp a o/r#1 small ''; lp c o/r#4 big ''; } > "$tmp/state"; files 'o/r#1|a.sh|-' 'o/r#4|c.sh|-'; act 'priority|o/r#4|P0'
+run; no "later-push: not a P0 lane" 'later-push'
+act
 
 printf 'speedup.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
