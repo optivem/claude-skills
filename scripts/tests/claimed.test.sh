@@ -62,5 +62,47 @@ check "a stale marker is taken over" '[ "$rc" -eq 0 ] && [[ "$out" == *"took ove
 out="$(own --own)"; rc=$?; check "--own without who is a usage error" '[ "$rc" -eq 2 ]'
 out="$(own --owner o/r#1)"; rc=$?; check "--owner with a ref is a usage error" '[ "$rc" -eq 2 ]'
 
+# --wait-owner (optivem/claude-skills#979): held then free, stale or dead holder, failed checks, the time limit.
+marker="$tmp/r/.git/optivem-owner" hold="$tmp/r/.git/optivem-push-hold"
+mark() { printf '%s\n%s\n' "$1" "$(( $(date +%s) - ${2:-0} * 3600 ))" > "$marker"; }
+cat >"$tmp/alive.sh" <<'EOS'
+echo "${ALIVE:-live} o/hq#1 2026-01-01T00:00:00Z"
+EOS
+cat >"$tmp/flaky.sh" <<'EOS'
+n=$(( $(cat "$FLAKY_COUNT" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$FLAKY_COUNT"
+[ "$n" -gt "$FLAKY_FAILS" ] || { echo "fork: Resource temporarily unavailable" >&2; exit 254; }
+echo "$FLAKY_THEN"
+EOS
+export OPTIVEM_RUN_TICKET_SH="$tmp/alive.sh" OPTIVEM_WAIT_POLL=1 OPTIVEM_WAIT_MAX_SECONDS=20
+wait_() { own --wait-owner "implement run o/hq#2" "$@"; }
+
+rm -f "$marker"; out="$(wait_)"; rc=$?
+check "wait: a free clone returns at once" '[ "$rc" -eq 0 ] && [[ "$out" == free* ]]'
+mark "implement run o/hq#1" 7; echo "implement run o/hq#1" >"$hold"
+( sleep 1; rm -f "$marker"; sleep 2; rm -f "$hold" ) & out="$(wait_)"; rc=$?
+check "wait: held then free; a live run's old marker is not stale, and the push hold is waited out too" '[ "$rc" -eq 0 ] && [[ "$out" == free* ]] && [ ! -e "$hold" ]'
+wait
+mark "implement run o/hq#2"; echo "implement run o/hq#2" >"$hold"
+out="$(wait_)"; rc=$?; check "wait: the waiting run's own marker and hold are free" '[ "$rc" -eq 0 ]'
+rm -f "$hold"; mark "implement run o/hq#1"
+out="$(ALIVE=dead wait_)"; rc=$?
+check "wait: a dead run ends the wait, names finish and abandon" '[ "$rc" -eq 5 ] && [[ "$out" == dead*"--finish o/hq#1"*"--abandon o/hq#1"* ]]'
+check "wait: the dead run's marker is left as it is" '[ "$(sed -n 1p "$marker")" = "implement run o/hq#1" ]'
+mark "session on the laptop" 7
+out="$(wait_)"; rc=$?; check "wait: a stale marker of no run ticket ends the wait" '[ "$rc" -eq 5 ] && [[ "$out" == *"older than runStaleHours"* ]]'
+mark "implement run o/hq#1"
+out="$(OPTIVEM_WAIT_MAX_SECONDS=2 wait_)"; rc=$?
+check "wait: the time limit names the holder" '[ "$rc" -eq 4 ] && [[ "$out" == "timeout implement run o/hq#1 still holds"* ]]'
+export OPTIVEM_CLAIMED_OWNER_SH="$tmp/flaky.sh" FLAKY_COUNT="$tmp/count" FLAKY_THEN="owner session x (1 min ago)"
+out="$(FLAKY_FAILS=1 OPTIVEM_WAIT_MAX_SECONDS=3 wait_)"; rc=$?
+check "wait: one failed check does not end the wait" '[ "$rc" -eq 4 ] && [ "$(cat "$tmp/count")" -ge 2 ]'
+rm -f "$tmp/count"; out="$(FLAKY_FAILS=99 OPTIVEM_WAIT_FAILS=3 wait_)"; rc=$?
+check "wait: repeated failed checks end it with the error, never free" '[ "$rc" -eq 6 ] && [[ "$out" == "failed 3 checks"*"Resource temporarily unavailable"* ]]'
+unset OPTIVEM_CLAIMED_OWNER_SH OPTIVEM_RUN_TICKET_SH OPTIVEM_WAIT_POLL OPTIVEM_WAIT_MAX_SECONDS
+rm -f "$marker"
+mkdir "$tmp/plain"; out="$(bash "$scripts/claimed.sh" --owner -C "$tmp/plain" 2>&1)"; rc=$?
+check "a failed git lookup is an error, never free" '[ "$rc" -eq 1 ] && [[ "$out" == *"not a git clone"* ]]'
+out="$(own --max-hours 2 --owner)"; rc=$?; check "--max-hours without --wait-owner is a usage error" '[ "$rc" -eq 2 ]'
+
 echo "claimed.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

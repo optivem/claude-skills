@@ -20,24 +20,108 @@
 #                                                    exit 3 `taken <other>` when another owner holds it (left as it is)
 #        claimed.sh --owner [-C <clone>]             prints `owner <who> (N min ago)`, `stale <who> (N min ago)` (older than
 #                                                    runStaleHours: a run that ended without releasing it) or `free`
+#        claimed.sh --wait-owner "<who>" [--max-hours <N>] [-C <clone>]
+#                                                    wait (in the background) until neither the owner marker nor the push
+#                                                    hold (sync.sh --hold) of anyone but <who> is left, at most <N> hours
+#                                                    (default 3; optivem/claude-skills#979). It only reads. A holder that names a
+#                                                    run ticket is judged by `run-ticket.sh alive`, any other by the marker's age.
+#                                                    Prints one line: `free ...` (exit 0), `timeout ...` (4), `dead ...` (5: the
+#                                                    holder is dead, paused or stale, seen twice in a row) or `failed ...` (6:
+#                                                    several checks in a row failed). OPTIVEM_WAIT_POLL (seconds, 120),
+#                                                    OPTIVEM_WAIT_FAILS (5) and OPTIVEM_WAIT_MAX_SECONDS override the defaults.
 # Exit codes: 0 ok, 2 bad arguments, 1 not a git clone, 3 (--own, --release) another owner holds the clone.
 set -euo pipefail
-usage() { sed -n '3,4p;15,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,4p;15,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ref="" dir="." mode="" who=""
+ref="" dir="." mode="" who="" max_hours=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
     --own|--release) [ -z "$mode" ] && [ -n "${2:-}" ] || usage; mode="${1#--}"; who="$2"; shift 2 ;;
     --owner) [ -z "$mode" ] || usage; mode=owner; shift ;;
+    --wait-owner) [ -z "$mode" ] && [ -n "${2:-}" ] || usage; mode=wait; who="$2"; shift 2 ;;
+    --max-hours) [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage; max_hours="$2"; shift 2 ;;
     -h|--help|-*) usage ;;
     *) [ -z "$ref" ] || usage; ref="$1"; shift ;;
   esac
 done
+[ -z "$max_hours" ] || [ "$mode" = wait ] || usage
+
+# One look at who holds the clone: `free`, `wait <holder>` or `gone <why>|<holder>`; non-zero when the look failed,
+# never read as free. Every step checks its own result: `set -e` is off inside `||`.
+wait_look() {
+  local out owner="" hold="" stale=0 gd f holder run state
+  out="$(bash "${OPTIVEM_CLAIMED_OWNER_SH:-${BASH_SOURCE[0]}}" --owner -C "$dir")" || { echo "$out"; return 1; }
+  case "$out" in
+    free) ;;
+    "owner "*" min ago)") owner="${out#owner }"; owner="${owner% (*}" ;;
+    "stale "*" min ago)") owner="${out#stale }"; owner="${owner% (*}"; stale=1 ;;
+    *) echo "unexpected --owner answer: $out"; return 1 ;;
+  esac
+  gd="$(cd "$dir" && c="$(git rev-parse --git-common-dir)" && cd "$c" && pwd)" || return 1
+  f="$gd/optivem-push-hold"
+  if [ -f "$f" ]; then hold="$(sed -n 1p "$f")" || return 1; hold="${hold%$'\r'}"; hold="${hold:-an unnamed run}"; fi
+  [ "$owner" != "$who" ] || owner=""
+  [ "$hold" != "$who" ] || hold=""
+  holder="${owner:-$hold}"
+  if [ -z "$holder" ]; then echo free; return 0; fi
+  if [[ "$holder" =~ [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+ ]]; then
+    # A run's heartbeats say more than the marker's age: the marker is written once, at the run's start.
+    run="${BASH_REMATCH[0]}"
+    state="$(bash "${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}" -C "$dir" alive "$run")" || { echo "$state"; return 1; }
+    case "$state" in
+      "live "*) echo "wait $holder" ;;
+      "dead "*|"paused "*|"closed "*) echo "gone its run ticket is ${state%% *}|$holder" ;;
+      *) echo "unexpected alive answer: $state"; return 1 ;;
+    esac
+  elif [ -z "$owner" ]; then echo "gone a push hold with no owner marker|$holder"
+  elif [ "$stale" = 1 ]; then echo "gone its marker is older than runStaleHours|$holder"
+  else echo "wait $holder"; fi
+}
+
+if [ "$mode" = wait ]; then
+  [ -z "$ref" ] && [[ "$who" != *$'\n'* ]] || usage
+  [ -d "$dir" ] || { echo "optivem: $dir is not a git clone" >&2; exit 1; }
+  poll="${OPTIVEM_WAIT_POLL:-120}" max_fails="${OPTIVEM_WAIT_FAILS:-5}"
+  limit="${OPTIVEM_WAIT_MAX_SECONDS:-$(( ${max_hours:-3} * 3600 ))}"
+  [[ "$poll" =~ ^[0-9]+$ && "$max_fails" =~ ^[1-9][0-9]*$ && "$limit" =~ ^[0-9]+$ ]] \
+    || { echo "optivem: OPTIVEM_WAIT_POLL, OPTIVEM_WAIT_FAILS and OPTIVEM_WAIT_MAX_SECONDS take whole numbers" >&2; exit 2; }
+  SECONDS=0 fails=0 gone=0 holder="an unknown run (no check succeeded)"
+  while :; do
+    if look="$(wait_look 2>&1)"; then
+      fails=0
+      look="$(tail -n 1 <<<"$look")"
+      case "$look" in
+        free) echo "free $dir (waited $(( SECONDS / 60 )) min)"; exit 0 ;;
+        "wait "*) holder="${look#wait }"; gone=0 ;;
+        "gone "*)
+          holder="${look#*|}" why="${look#gone }"; why="${why%%|*}"; gone=$(( gone + 1 ))
+          # Twice in a row: a run that is just ending, or just setting its hold, is not reported as dead.
+          if [ "$gone" -ge 2 ]; then
+            if [[ "$holder" =~ [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+ ]]; then
+              fix="finish it with \`/optivem:implement --finish ${BASH_REMATCH[0]}\` or drop it with \`/optivem:implement --abandon ${BASH_REMATCH[0]}\`"
+            else
+              fix="if that run is gone, lift its hold with \`bash $here/sync.sh --release --no-push $dir\` and its marker with \`bash $here/claimed.sh --release \"$holder\" -C $dir\`"
+            fi
+            echo "dead $holder still holds $dir ($why), not taken over: $fix"; exit 5
+          fi ;;
+      esac
+    else
+      fails=$(( fails + 1 ))
+      if [ "$fails" -ge "$max_fails" ]; then
+        echo "failed $fails checks of $dir in a row, last: $(tr '\n' ' ' <<<"$look")(held by $holder; not read as free)"; exit 6
+      fi
+    fi
+    if [ "$SECONDS" -ge "$limit" ]; then echo "timeout $holder still holds $dir after $(( SECONDS / 60 )) min"; exit 4; fi
+    left=$(( limit - SECONDS ))
+    sleep "$(( poll < left ? poll : left ))"
+  done
+fi
+
 if [ -n "$mode" ]; then
   [ -z "$ref" ] || usage
   [[ "$who" != *$'\n'* ]] || usage
-  gd="$(cd "$dir" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd)" \
+  gd="$(cd "$dir" 2>/dev/null && c="$(git rev-parse --git-common-dir 2>/dev/null)" && cd "$c" 2>/dev/null && pwd)" \
     || { echo "optivem: $dir is not a git clone" >&2; exit 1; }
   f="$gd/optivem-owner" now="$(date +%s)"
   hours="$(bash "$here/config.sh" --get runStaleHours "$dir" 2>/dev/null | tr -d '\r')" || hours=""
