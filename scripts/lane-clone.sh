@@ -4,6 +4,8 @@
 # Usage: lane-clone.sh make -C <main clone> --dir <scratchpad> --run <run id> --lane <n> [--skip-deps]
 #          Clones the main clone's HEAD (its uncommitted files stay out) to <scratchpad>/<repo>-<n>, on a new local branch
 #          <run>-<n>. origin is the main clone's GitHub URL, so owner/repo resolves, with a push URL that fails.
+#          origin/<branch> is the main clone's origin/<branch> (what was pushed), never its local branch, so
+#          `run.sh --changed origin/<branch>` in the clone picks the tests of the unpushed commits too.
 #          core.autocrlf, core.filemode, core.longpaths, user.name and user.email are the main clone's.
 #          The installed dependencies the gate needs are copied: each untracked node_modules or vendor folder of the main
 #          clone with a tracked lock file in a folder above it. Fails when one cannot be copied: a Python environment, a
@@ -158,6 +160,7 @@ make_clone() {
   done
   git -C "$path" remote set-url origin "$url"
   git -C "$path" remote set-url --push origin "DISABLED-lane-clone"
+  pushed_origin "$main" "$path"
   git -C "$path" switch -q -c "$branch" "$head"
   # A settings file the main clone does not track would silently change the commit command: take it along, out of git's sight.
   if [ -f "$main/.claude/optivem.json" ] && [ ! -e "$path/.claude/optivem.json" ]; then
@@ -183,6 +186,21 @@ make_clone() {
   else echo "deps: $(if [ -n "$deps" ]; then paste -sd ' ' - <<<"$deps"; else echo none; fi)"; fi
   printf '%s' "$notes"
   printf '%s\n' "$v"
+}
+# A clone's origin/<branch> is the source's local branch, unpushed commits and all, so a diff against it finds nothing
+# (optivem/claude-skills#1054). Takes the main clone's remote-tracking refs instead. $1 = main clone, $2 = the clone.
+pushed_origin() {
+  local ref head
+  while IFS= read -r ref; do
+    [ -z "$ref" ] || git -C "$2" update-ref --no-deref -d "$ref" || die "cannot remove $ref in $2"
+  done <<<"$(git -C "$2" for-each-ref --format='%(refname)' refs/remotes/origin)"
+  git -C "$2" fetch -q --no-tags "$1" '+refs/remotes/origin/*:refs/remotes/origin/*' || die "cannot read what $1 has pushed (see above)"
+  # origin/HEAD came along as a plain ref: make it name the branch again
+  git -C "$2" update-ref --no-deref -d refs/remotes/origin/HEAD || die "cannot remove origin/HEAD in $2"
+  head="$(git -C "$1" symbolic-ref -q refs/remotes/origin/HEAD)" || head="refs/remotes/origin/$(git -C "$1" rev-parse --abbrev-ref HEAD)"
+  if git -C "$2" rev-parse -q --verify "$head" >/dev/null; then
+    git -C "$2" symbolic-ref refs/remotes/origin/HEAD "$head" || die "cannot set origin/HEAD in $2"
+  fi
 }
 # $1 = a clone, $2 = a commit in its history: would applying it again cleanly change the files? A conflict: cannot tell.
 reverted() {

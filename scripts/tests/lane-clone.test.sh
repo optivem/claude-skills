@@ -144,4 +144,19 @@ printf '#!/usr/bin/env bash\nprintf "dep\\tmeanwhile\\n" >>"%s"\nexec "%s" "$@"\
 PATH="$tmp/datebin:$PATH" lc pick -C "$m" "$tmp/beat/shop-5" 1234567
 ok "heartbeat: a line appended meanwhile stays" "$(grep -q '^dep	meanwhile$' "$marker" && [ "$(grep -c '^heartbeat	' "$marker")" -ge 2 ]; echo $?)"
 
+# make: origin/ is what was pushed, not the main clone's own branch, so --changed picks the unpushed commits' tests (#1054)
+git init -q --bare -b main "$tmp/up.git"; git init -q -b main "$tmp/unp"; u="$(git -C "$tmp/unp" rev-parse --show-toplevel)"
+git -C "$u" config user.name "Ana Test"; git -C "$u" config user.email ana@test
+mkdir -p "$u/scripts/tests"; cp "$scripts/tests/run.sh" "$u/scripts/tests/run.sh"; echo 'echo 1' > "$u/scripts/x.sh"; echo 'true' > "$u/scripts/tests/x.test.sh"
+commit "$u" start; git -C "$u" remote add origin "$tmp/up.git"; git -C "$u" push -q -u origin main; git -C "$u" remote set-head origin main
+sent="$(git -C "$u" rev-parse HEAD)"; echo 'echo 2' > "$u/scripts/x.sh"; commit "$u" "unpushed (o/r#10)"
+mk_u() { lc make -C "$u" --dir "$tmp/sp" --run u --lane "$1"; }
+mk_u 21; n="$(sed -n 's/^clone: //p' <<<"$out")"
+ok "make: origin/main is the pushed commit" "$([ "$(git -C "$n" rev-parse origin/main)" = "$sent" ]; echo $?)"
+ok "make: origin/HEAD still names the default branch" "$([ "$(git -C "$n" symbolic-ref -q refs/remotes/origin/HEAD)" = refs/remotes/origin/main ]; echo $?)"
+out="$(bash "$n/scripts/tests/run.sh" --changed origin/main --list 2>&1)"
+ok "make: the unpushed commit's test is picked" "$([ "$out" = scripts/tests/x.test.sh ]; echo $?)"
+git -C "$u" remote set-head origin -d; git -C "$u" switch -q -c local-only; mk_u 22; n="$(sed -n 's/^clone: //p' <<<"$out")"
+ok "make: a branch that was never pushed has no origin/ entry" "$([ "$rc" -eq 0 ] && ! git -C "$n" rev-parse -q --verify refs/remotes/origin/local-only >/dev/null && ! git -C "$n" symbolic-ref -q refs/remotes/origin/HEAD >/dev/null; echo $?)"
+
 echo "lane-clone.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
