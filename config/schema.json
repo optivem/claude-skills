@@ -446,6 +446,11 @@
         }
       }
     },
+    "opusReviews": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "The kinds of change, in plain words, whose review /optivem:implement runs on Opus; every other review runs on Sonnet (optivem/claude-skills#1046). A repo's own list replaces the default one, so it can be narrower or wider. [] = no review on Opus."
+    },
     "reviewSharePercent": {
       "type": "integer",
       "minimum": 0,

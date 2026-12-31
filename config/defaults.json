@@ -43,6 +43,7 @@
   "largeContextTokens": 120000,
   "ruleFileTokens": 2500,
   "tokenBudgets": { "triage": 1000, "refine": 2000, "implement": 650000, "subagent": 30000, "bare": 4000, "triagePass": 18000, "triageHuman": 2000, "mockup": 75000 },
+  "opusReviews": ["mail or messages to real people", "joining, migrating or deleting data", "money", "security"],
   "reviewSharePercent": 30,
   "largeChange": {
     "lines": 300,
