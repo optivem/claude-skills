@@ -141,10 +141,17 @@ ignored_refs() {
 # The claim rule over `list --json` lines on stdin (repo $1, clone $2): a ticket only this account's assignment kept from
 # `workable` is workable. $3 true: the intake list, where a parent with open sub-issues is workable too.
 own_workable() {
-  local rows
+  local rows ref no stale=''
   rows="$(mark_own_free "$1" "$2")" || return
   [ -n "$rows" ] || return 0
-  jq -c --argjson intake "$3" "$nld_jq"'if .own_free == true and .outside != true and (held((.labels // []); "") | not)
+  # The rows carry no body, and a `decision` label holds only while the body doesn't say it is no longer one.
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    no="$(ghs api "repos/${ref%%#*}/issues/${ref#*#}" --jq "$nld_jq"'.body | no_longer_decision' </dev/null | tr -d '\r')" || { echo "optivem: could not read the body of $ref" >&2; return 1; }
+    case "$no" in true) stale+="$ref " ;; false) ;; *) echo "optivem: could not read whether $ref is still a decision (got '$no')" >&2; return 1 ;; esac
+  done < <(jqr 'select(.own_free == true and .outside != true) | select(any(.labels[]?; ascii_downcase | IN("decision", "discussion"))) | .ref' <<<"$rows")
+  jq -c --argjson intake "$3" --arg stale "$stale" "$nld_jq"'.ref as $r | if .own_free == true and .outside != true
+      and (held((.labels // []) | if ($r | IN($stale | split(" ")[])) then map(select(ascii_downcase | IN("decision", "discussion") | not)) else . end; "") | not)
       and ($intake or .parent != true) then .workable = true else . end' <<<"$rows" | tr -d '\r' \
     || { echo "optivem: gh optivem tickets list did not print JSON" >&2; return 1; }
 }

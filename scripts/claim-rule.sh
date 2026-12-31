@@ -1,6 +1,6 @@
 # Sourced after lib.sh ($here set), never run: the one rule of what an assignee holds (optivem/claude-skills#1055).
 # An assignment to the current account alone holds a ticket only while a live claim does: an `optivem-claim: run <id>`
-# comment (issue.sh claim) newer than the last `unassigned` event whose run is still open. Anybody else assigned, alone
+# comment (issue.sh claim) newer than the last `unassigned` event of its own account, whose run is still open. Anybody else assigned, alone
 # or with the current account, holds it as ever, and so does the status In progress or In review.
 # A read that fails stops the caller: never read as free or as taken.
 run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests
@@ -17,15 +17,21 @@ young_marker() {
   if [ $(( $(date +%s) - t )) -lt $(( hours * 3600 )) ]; then echo yes; else echo no; fi
 }
 
-# The claim comments of issue $1 #$2 posted after its last `unassigned` event (an earlier claim belongs to a run that
-# handed back or was returned as stale), oldest first: `<comment id> <time> <login> <run id>` lines.
+# The claim comments of issue $1 #$2 posted after the last `unassigned` event that removed the commenter's own login (an
+# earlier claim belongs to a run that handed back or was returned as stale; somebody else's removal, e.g. a losing rival
+# of another account taking itself off, says nothing about this claim), oldest first: `<comment id> <time> <login>
+# <run id>` lines. Only a comment of an OWNER, MEMBER or COLLABORATOR is a claim (as in run-clash.sh).
 claim_comments() {
-  local since
-  since="$(ghs api --paginate "repos/$1/issues/$2/events" --jq '.[] | select(.event == "unassigned") | .created_at' | sort | tail -n1)" \
-    || die "could not read the events of $1#$2"
+  local ev off
+  ev="$(ghs api --paginate "repos/$1/issues/$2/events" --jq '.[] | select(.event == "unassigned") | select(.assignee.login != null)
+      | "\(.assignee.login | ascii_downcase)\t\(.created_at)"')" || die "could not read the events of $1#$2"
+  off="$(jq -Rnc '[inputs | rtrimstr("\r") | select(. != "") | split("\t")] | sort_by(.[1]) | map({(.[0]): .[1]}) | add // {}' <<<"$ev" | tr -d '\r')" \
+    || die "could not read the unassigned events of $1#$2"
   ghs api --paginate "repos/$1/issues/$2/comments" \
-    --jq ".[] | select((.body // \"\") | startswith(\"optivem-claim: run \")) | select(.created_at > \"$since\")
-          | \"\\(.id) \\(.created_at) \\(.user.login) \\(.body | split(\"\\n\")[0] | ltrimstr(\"optivem-claim: run \"))\"" \
+    --jq "$off as \$off | .[] | select((.body // \"\") | startswith(\"optivem-claim: run \"))
+          | select((.author_association // \"OWNER\") | IN(\"OWNER\", \"MEMBER\", \"COLLABORATOR\"))
+          | select(.created_at > (\$off[.user.login | ascii_downcase] // \"\"))
+          | \"\(.id) \(.created_at) \(.user.login) \(.body | split(\"\n\")[0] | ltrimstr(\"optivem-claim: run \"))\"" \
     | tr -d '\r' | sort -n || die "could not read the comments of $1#$2"
 }
 

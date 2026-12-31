@@ -32,7 +32,7 @@ case "$method $path" in
     '{assignees: ($a[0] | map({login: .})), status: (if $s == "" then null else {name: $s} end), user: {login: $u}, body: $b}' | out ;;
   "POST repos/o/r/issues/1/assignees") lock; jq -c --arg u "${STUB_LOGIN:-me}" '(. + [$u]) | unique' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"; unlock; echo '{"number":1}' | out ;;
   "DELETE repos/o/r/issues/1/assignees") lock; jq -c --arg u "${STUB_LOGIN:-me}" 'map(select(. != $u))' "$d/assignees" > "$d/a.tmp" && mv "$d/a.tmp" "$d/assignees"
-    jq -c --arg t "$(now)" '. + [{event: "unassigned", created_at: $t}]' "$d/events" > "$d/e.tmp" && mv "$d/e.tmp" "$d/events"; unlock; echo '{"number":1}' | out ;;
+    jq -c --arg t "$(now)" --arg u "${STUB_LOGIN:-me}" '. + [{event: "unassigned", assignee: {login: $u}, created_at: $t}]' "$d/events" > "$d/e.tmp" && mv "$d/e.tmp" "$d/events"; unlock; echo '{"number":1}' | out ;;
   "GET repos/o/r/issues/1/events") cat "$d/events" | out ;;
   "GET repos/o/r/issues/1/comments") cat "$d/comments" | out ;;
   "POST repos/o/r/issues/1/comments") lock
@@ -137,8 +137,14 @@ ok "unassigned (the winner is another login)" "$(jq -e 'index("me") | not' "$STU
 
 case="stale claim comment"; reset
 echo '[{"id":5,"user":{"login":"me"},"body":"optivem-claim: run old","created_at":"2020-01-01T00:00:00Z"}]' > "$STUB_DIR/comments"
-echo '[{"event":"unassigned","created_at":"2020-01-02T00:00:00Z"}]' > "$STUB_DIR/events"; run --run r1
+echo '[{"event":"unassigned","assignee":{"login":"Me"},"created_at":"2020-01-02T00:00:00Z"}]' > "$STUB_DIR/events"; run --run r1
 ok "a claim older than the last unassignment never wins (got $rc: $err)" "$rc"
+
+case="a losing rival of another account took itself off"; reset; run --run r1
+ok "the winner claims it (got $rc: $err)" "$rc"
+jq -c '. + [{event: "unassigned", assignee: {login: "other"}, created_at: "2099-01-01T00:00:00Z"}]' "$STUB_DIR/events" > "$tmp/e" && mv "$tmp/e" "$STUB_DIR/events"
+run --run r2; ok "another run of the winner's account does not get it (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
+verify --run r1; ok "the winner still holds it (got $rc: $err)" "$rc"
 
 case="two concurrent claims"; reset
 ( bash "$scripts/issue.sh" claim o/r#1 --run a >/dev/null 2>&1; echo $? > "$tmp/rc-a" ) &

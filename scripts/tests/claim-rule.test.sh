@@ -18,16 +18,21 @@ case "${!#}" in o/home#1) echo "live o/home#1 x" ;; o/home#2) echo "closed o/hom
 SH
 
 # #1 own, no claim; #2 own, live claim; #3 own, closed run's claim; #4 another's; #5 both; #6 own, In progress;
-# #7 own, no claim, labelled human; #8 nobody's.
+# #7 own, no claim, labelled human; #8 nobody's; #9 own, no claim, a stale `decision` label (its body, longer than a Windows command line, says so).
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 issue() { jq -nc --argjson n "$1" --argjson a "$2" --arg s "${3:-Todo}" --arg l "${4:-}" '{number: $n, title: "t\($n)", state: "open",
   author_association: "OWNER", user: {login: "me"}, body: "## Done when\n- ok\n", comments: 0, status: {name: $s},
   assignees: ($a | map({login: .})), labels: ([$l | select(. != "") | {name: .}]), created_at: "2026-01-0\($n)T00:00:00Z",
   updated_at: "2026-01-09T00:00:00Z"}'; }
 { issue 1 '["me"]'; issue 2 '["Me"]'; issue 3 '["me"]'; issue 4 '["other"]'; issue 5 '["me","other"]'
-  issue 6 '["me"]' 'In progress'; issue 7 '["me"]' Todo human; issue 8 '[]'; } | jq -s . > "$STUB_DIR/issues.json"
+  issue 6 '["me"]' 'In progress'; issue 7 '["me"]' Todo human; issue 8 '[]'
+  issue 9 '["me"]' Todo decision | jq -c '.body = ("x" * 40000) + "\n## Decisions\n- No longer a decision\n"'; } | jq -s . > "$STUB_DIR/issues.json"
 claim() { echo '[{"id":1,"body":"optivem-claim: run '"$2"'","created_at":"'"$now"'","user":{"login":"me"},"author_association":"OWNER"}]' > "$STUB_DIR/comments.$1"; }
 claim 2 o/home#1; claim 3 o/home#2
+# #2: a losing rival of another account took itself off after the claim, which says nothing about the claim.
+echo '[{"event":"unassigned","assignee":{"login":"other"},"created_at":"2099-01-01T00:00:00Z"}]' > "$STUB_DIR/events.2"
+# #1: a claim written by an account that can't write to the repo is no claim.
+echo '[{"id":1,"body":"optivem-claim: run o/home#1","created_at":"'"$now"'","user":{"login":"x"},"author_association":"CONTRIBUTOR"}]' > "$STUB_DIR/comments.1"
 # gh optivem's own list: an assigned ticket is never workable there.
 jq -c '.[] | {ref: "o/r#\(.number)", number, title, priority: "P2", labels: [.labels[].name], assignees: [.assignees[].login],
   status: .status.name, parent: false, outside: false, workable: ((.assignees | length) == 0)}' "$STUB_DIR/issues.json" > "$STUB_DIR/list.jsonl"
@@ -49,7 +54,8 @@ case "$path" in
   repos/o/r/issues/*/comments*) n="${path#repos/o/r/issues/}"; n="${n%%/*}"
     [ "$n" != "${STUB_NO_COMMENTS:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     cat "$STUB_DIR/comments.$n" 2>/dev/null | { [ -s "$STUB_DIR/comments.$n" ] && cat || echo '[]'; } | out ;;
-  repos/o/r/issues/*/events*) echo '[]' | out ;;
+  repos/o/r/issues/*/events*) n="${path#repos/o/r/issues/}"; n="${n%%/*}"
+    { cat "$STUB_DIR/events.$n" 2>/dev/null || echo '[]'; } | out ;;
   repos/o/r/issues/*/dependencies/*) echo '[]' | out ;;
   *) echo "gh stub: unexpected path $path" >&2; exit 1 ;;
 esac
@@ -57,22 +63,22 @@ SH
 chmod +x "$tmp/bin/gh"
 
 pick() { jq -r "$1" <<<"$out" | tr -d '\r' | sort -n | tr '\n' ' '; }
-free='1 3 '
+free='1 3 '; work='1 3 8 9 '
 
 : > "$STUB_DIR/calls"
 out="$(bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$tmp/err")"; rc=$?
 ok "open-list: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "open-list: own_free only for own with no claim or a closed run's (got $(pick 'select(.own_free) | .number'))" "$([ "$(pick 'select(.own_free) | .number')" = '1 3 7 ' ]; echo $?)"
-ok "open-list: workable is own_free without a holding label, and unassigned (got $(pick 'select(.workable) | .number'))" "$([ "$(pick 'select(.workable) | .number')" = "${free}8 " ]; echo $?)"
+ok "open-list: own_free only for own with no claim or a closed run's (got $(pick 'select(.own_free) | .number'))" "$([ "$(pick 'select(.own_free) | .number')" = '1 3 7 9 ' ]; echo $?)"
+ok "open-list: workable is own_free without a holding label, and unassigned (got $(pick 'select(.workable) | .number'))" "$([ "$(pick 'select(.workable) | .number')" = "$work" ]; echo $?)"
 ok "the login is read once" "$([ "$(grep -cx user "$STUB_DIR/calls")" = 1 ]; echo $?)"
-ok "claims read only for this account's tickets not in progress" "$([ "$(grep -o 'issues/[0-9]*/comments' "$STUB_DIR/calls" | sort -u | tr -dc '0-9\n' | tr '\n' ' ')" = '1 2 3 7 ' ]; echo $?)"
+ok "claims read only for this account's tickets not in progress" "$([ "$(grep -o 'issues/[0-9]*/comments' "$STUB_DIR/calls" | sort -u | tr -dc '0-9\n' | tr '\n' ' ')" = '1 2 3 7 9 ' ]; echo $?)"
 
 out="$(bash "$scripts/gh-optivem.sh" tickets -C "$tmp/clone" list ready --json 2>"$tmp/err")"; rc=$?
 ok "tickets list: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
-ok "tickets list: same workable set (got $(pick 'select(.workable) | .number'))" "$([ "$(pick 'select(.workable) | .number')" = "${free}8 " ]; echo $?)"
+ok "tickets list: same workable set (got $(pick 'select(.workable) | .number'))" "$([ "$(pick 'select(.workable) | .number')" = "$work" ]; echo $?)"
 
 out="$(bash "$scripts/gh-optivem.sh" tickets -C "$tmp/clone" list intake --json 2>"$tmp/err")"; rc=$?
-ok "tickets list intake (refine): same workable set (got $rc: $(pick 'select(.workable) | .number'))" "$([ "$rc" = 0 ] && [ "$(pick 'select(.workable) | .number')" = "${free}8 " ]; echo $?)"
+ok "tickets list intake (refine): same workable set (got $rc: $(pick 'select(.workable) | .number'))" "$([ "$rc" = 0 ] && [ "$(pick 'select(.workable) | .number')" = "$work" ]; echo $?)"
 
 out="$(bash "$scripts/prework.sh" -C "$tmp/clone" o/r#1 o/r#2 o/r#3 o/r#4 o/r#5 o/r#6 2>"$tmp/err")"; rc=$?
 ok "prework: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
