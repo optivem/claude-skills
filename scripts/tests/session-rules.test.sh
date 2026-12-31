@@ -2,10 +2,11 @@
 # Tests for scripts/session-rules.sh (optivem/claude-skills#471): the SessionStart hook prints valid hook JSON whose
 # additionalContext is hooks/session-rules.md, the hook is registered, and the always-loaded text stays small.
 # No network. Run: bash scripts/tests/session-rules.test.sh
-# Covers: hooks/session-rules.md hooks/hooks.json
+# Covers: hooks/session-rules.md hooks/hooks.json scripts/mockup-png.sh
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 pass=0; fail=0
+mode_file="$(mktemp -u)"; export OPTIVEM_MOBILE_REVIEW_FILE="$mode_file"  # off, whatever this computer has
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; printf '%s\n' "$out" | sed 's/^/  | /'; fi; }
 
 out="$(bash "$src/scripts/session-rules.sh")"; rc=$?
@@ -16,6 +17,11 @@ check "SessionStart event" '[ "$(jq -r .hookSpecificOutput.hookEventName <<<"$ou
 ctx="$(jq -r .hookSpecificOutput.additionalContext <<<"$out" | tr -d "\r")"
 want="$(tr -d "\r" < "$src/hooks/session-rules.md")"
 check "context is the rules file" '[ "$ctx" = "$want" ]'
+# Mobile review (optivem/claude-skills#1013): a new session is told while it is on, so no skill falls back to dialogs.
+date +%F > "$mode_file"
+out="$(bash "$src/scripts/session-rules.sh")"; on="$(jq -r .hookSpecificOutput.additionalContext <<<"$out" | tr -d "\r")"
+rm -f "$mode_file"
+check "mobile review on: one more line, naming the skill" '[ "${on#"$want"}" != "$on" ] && grep -q "Mobile review is on.*/optivem:mobile-review" <<<"$on" && [ "$(wc -l <<<"$on")" -le "$(($(wc -l <<<"$want") + 2))" ]'
 for w in "Fail fast" "TODO" "hardcoded local paths" "recommended" "Cheaper tool first" "plan file" "rate limit"; do
   check "rules name: $w" 'grep -qF "$w" "$src/hooks/session-rules.md"'
 done

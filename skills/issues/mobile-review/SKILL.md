@@ -6,7 +6,7 @@ argument-hint: "[off]"
 
 The user is on their phone: no local page opens there, and dialogs, wide tables and several files at once are hard to use. `S="${CLAUDE_SKILL_DIR}/../../../scripts"`.
 
-- **On**: `bash "$S/mockup-png.sh" on`. **Off** (`off`, or they say they are back at the computer): `bash "$S/mockup-png.sh" off`, then list what was collected for the computer. It stays on until then, also after a `/clear`; `bash "$S/mockup-png.sh" status` tells. Say which in one line.
+- **On**: `bash "$S/mockup-png.sh" on`. **Off** (`off`, or they say they are back at the computer): `bash "$S/mockup-png.sh" off`, then list what was collected for the computer. It stays on until then, also after a `/clear`; `bash "$S/mockup-png.sh" status` tells, and a new session is told at its start. Say which in one line.
 
 While it is on, in every skill, these rules win over the skill's own way of asking and showing (optivem/claude-skills#1013):
 

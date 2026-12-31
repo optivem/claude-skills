@@ -4,8 +4,12 @@
 # Usage: mockup-png.sh render <page.html> <out.png> [--note <text file>] [--only <css selector>]
 #          --note  plain text shown above the page, in the picture
 #          --only  show only this element of the page (one decision of a decisions page)
-#          An element with data-new="<reason>" gets a frame and that reason. The page is laid out 390 CSS px wide and
-#          written 1000 px wide. Prints `picture: <out.png> (<w>x<h>)`. An older <out.png> is removed first.
+#          An element with data-new="<reason>" gets a frame and that reason: above its text, or, where that would change
+#          the layout (a field, an image, a table row, an inline or flex element), a number on it and the reason listed
+#          above the page. The page is laid out as on a 390 x 844 CSS px phone (vh sizes stay those of 844 px, however
+#          long the page is) and written 1000 px wide. Content that would be cut off (a box that scrolls inside itself,
+#          a page that grows with its frame) is an error. Prints `picture: <out.png> (<w>x<h>)`. An older <out.png> is
+#          removed first.
 #        mockup-png.sh on | off | status
 #          set or read the mode, kept in ~/.claude/optivem-mobile-review (OPTIVEM_MOBILE_REVIEW_FILE overrides it)
 #          until `off`; each prints `mobile review: on` or `mobile review: off`.
@@ -13,9 +17,9 @@
 # fresh temporary profile. MOCKUP_PNG_TIMEOUT: seconds per browser run (default 60).
 # Exit codes: 0 ok, 1 the render failed (no picture written), 2 bad arguments, 3 no browser.
 set -euo pipefail
-phone=390; window=500; scale=2; max_height=8000
+phone=390; screen=844; window=500; scale=2; max_height=8000
 state="${OPTIVEM_MOBILE_REVIEW_FILE:-$HOME/.claude/optivem-mobile-review}"
-usage() { sed -n '4,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "mockup-png.sh: $*" >&2; exit 1; }
 mode() { if [ -f "$state" ]; then echo "mobile review: on"; else echo "mobile review: off"; fi; }
 
@@ -114,16 +118,22 @@ abs="$(cd "$(dirname "$page")" && pwd)/$(basename "$page")"
   html, body { margin: 0; padding: 0; background: #fff; width: ${window}px; overflow: hidden; }
   #note { padding: 16px; font: 17px/1.45 system-ui, sans-serif; color: #1f2328; background: #fff8c5; white-space: pre-wrap; overflow-wrap: anywhere; }
   #note:empty { display: none; }
-  #frame { width: ${window}px; overflow: hidden; }
-  iframe { border: 0; display: block; width: ${phone}px; height: 844px; transform-origin: 0 0; }
+  #frame { width: ${window}px; overflow: hidden; position: relative; }
+  #legend { padding: 4px 16px; font: 600 15px/1.5 system-ui, sans-serif; color: #fff; background: #bc4c00; overflow-wrap: anywhere; }
+  #legend:empty { display: none; }
+  .new-mark { position: absolute; min-width: 22px; height: 22px; border-radius: 11px; font: 700 13px/22px system-ui, sans-serif; text-align: center; color: #fff; background: #bc4c00; }
+  iframe { border: 0; display: block; width: ${phone}px; height: ${screen}px; transform-origin: 0 0; }
 </style></head>
 HTML
   printf '<body data-only="%s">\n<div id="all"><div id="note">' "$(printf '%s' "$only" | html)"
   [ -z "$note" ] || tr -d '\r' < "$note" | html
-  printf '</div>\n<div id="frame">'
+  printf '</div>\n<div id="legend"></div>\n<div id="frame">'
   cat <<HTML
 <script>
-var PHONE = ${phone}, ZOOM = ${window} / ${phone};
+var PHONE = ${phone}, SCREEN = ${screen}, ZOOM = ${window} / ${phone};
+// What a vh size can reach; a label needs the ::before box of a plain block.
+var SIZES = ['width', 'height', 'min-height', 'max-height', 'margin-top', 'margin-bottom', 'padding-top', 'padding-bottom', 'font-size', 'line-height', 'flex-basis', 'row-gap'];
+var BLOCKS = ' block list-item table-cell table-caption ', REPLACED = ' input img select textarea video canvas svg iframe hr object embed ';
 function fail(m) { document.body.setAttribute('data-mockup-error', m); }
 function ready(f) {
   try {
@@ -131,22 +141,65 @@ function ready(f) {
     if (!d || !d.body) return fail('the page did not load');
     var style = d.createElement('style');
     style.textContent = '[data-new]{outline:3px solid #bc4c00!important;outline-offset:2px}' +
-      '[data-new]::before{content:"New: " attr(data-new);display:block;font:600 13px/1.4 system-ui,sans-serif;color:#fff;background:#bc4c00;padding:2px 8px;white-space:normal}';
+      '[data-mockup-flow]::before{content:"New: " attr(data-new);display:block;font:600 13px/1.4 system-ui,sans-serif;color:#fff;background:#bc4c00;padding:2px 8px;white-space:normal}' +
+      '*,*::before,*::after{transition:none!important}';
     d.head.appendChild(style);
     var only = document.body.getAttribute('data-only');
     if (only) {
       var e = d.querySelector(only);
       if (!e) return fail('nothing on the page matches --only ' + only);
       for (var n = e; n && n !== d.body; n = n.parentElement) {
-        Array.prototype.forEach.call(n.parentElement.children, function (s) { if (s !== n) s.style.setProperty('display', 'none', 'important'); });
+        Array.prototype.forEach.call(n.parentElement.children, function (s) { if (s !== n) { s.style.setProperty('display', 'none', 'important'); s.setAttribute('data-mockup-out', ''); } });
       }
       d.body.style.paddingBottom = '16px';
     }
     if (!d.body.innerText.trim() && !d.body.querySelector('img,svg,canvas,input,button,select,textarea,video')) return fail('the page is blank');
     var root = d.documentElement;
     if (root.scrollWidth > PHONE + 1) return fail('the page is ' + root.scrollWidth + ' px wide, more than the ' + PHONE + ' px of a phone');
-    var h = root.scrollHeight > f.clientHeight ? root.scrollHeight : Math.ceil(root.getBoundingClientRect().height);
-    f.style.height = h + 'px';
+    var w = f.contentWindow, news = Array.prototype.slice.call(d.querySelectorAll('[data-new]'));
+    news.forEach(function (e) {
+      if (BLOCKS.indexOf(' ' + w.getComputedStyle(e).display + ' ') >= 0 && REPLACED.indexOf(' ' + e.tagName.toLowerCase() + ' ') < 0) e.setAttribute('data-mockup-flow', '');
+    });
+    // Keep every vh size at the phone's: what changes in a taller frame is pinned to its value on the phone.
+    var all = [root, d.body].concat(Array.prototype.slice.call(d.body.querySelectorAll('*')));
+    function sizes(e) { var c = w.getComputedStyle(e); return SIZES.map(function (p) { return c.getPropertyValue(p); }); }
+    function frame(px) { f.style.height = px + 'px'; return root.scrollHeight; }
+    frame(SCREEN);
+    var before = all.map(sizes), pins = [];
+    frame(SCREEN + 1000);
+    all.forEach(function (e, i) {
+      sizes(e).forEach(function (v, k) { if (v !== before[i][k]) pins.push([e, SIZES[k], before[i][k]]); });
+    });
+    pins.forEach(function (p) { p[0].style.setProperty(p[1], p[2], 'important'); });
+    var h = frame(SCREEN);
+    if (h <= SCREEN) h = Math.ceil(root.getBoundingClientRect().height);
+    if (frame(h) > h + 1) h = frame(h);
+    if (frame(h) > h + 1) return fail('content would be cut off: the page grows with its frame (a vh size that cannot be held, e.g. on ::before or ::after)');
+    var pinned = pins.map(function (p) { return p[0]; });
+    for (var i = 2; i < all.length; i++) {
+      var y = w.getComputedStyle(all[i]).overflowY;
+      var clips = y === 'auto' || y === 'scroll' || ((y === 'hidden' || y === 'clip') && pinned.indexOf(all[i]) >= 0);
+      if (clips && all[i].clientHeight > 0 && all[i].scrollHeight > all[i].clientHeight + 1) {
+        return fail('content would be cut off: a ' + all[i].tagName.toLowerCase() + ' element scrolls or clips inside itself');
+      }
+    }
+    // The labels that have no place in the page: drawn over it, so the layout stays as it is.
+    var number = 0;
+    news.forEach(function (e) {
+      if (e.hasAttribute('data-mockup-flow') || e.closest('[data-mockup-out]')) return;
+      var r = e.getBoundingClientRect(), shown = r.width > 0 && r.height > 0;
+      var line = document.createElement('div');
+      line.className = 'new-label';
+      line.textContent = (shown ? ++number + ' ' : '') + 'New: ' + e.getAttribute('data-new') + (shown ? '' : ' (not visible in the picture)');
+      document.getElementById('legend').appendChild(line);
+      if (!shown) return;
+      var mark = document.createElement('div');
+      mark.className = 'new-mark';
+      mark.textContent = number;
+      mark.style.left = Math.max(0, Math.min(r.right * ZOOM - 11, ${window} - 22)) + 'px';
+      mark.style.top = Math.max(0, r.top * ZOOM - 11) + 'px';
+      f.parentElement.appendChild(mark);
+    });
     f.style.transform = 'scale(' + ZOOM + ')';
     f.parentElement.style.height = Math.ceil(h * ZOOM) + 'px';
     document.body.setAttribute('data-mockup-height', Math.ceil(document.getElementById('all').getBoundingClientRect().height));
