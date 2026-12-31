@@ -82,6 +82,7 @@ Which one when:
   Cover a legacy app with tests           /optivem:characterize
   Sort the backlog, set priorities         /optivem:triage
   Decisions and questions, get it ready    /optivem:refine
+  Review mockups from your phone           /optivem:mobile-review [off]
   Get red pipelines green, with you        /optivem:fix-pipelines
   Watch running pipelines                  /optivem:monitor
   Do the work (unattended)                 /optivem:implement
