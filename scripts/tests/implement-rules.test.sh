@@ -486,5 +486,13 @@ has "speedup.sh prints split-queued" 'say("split-queued"' "$src/scripts/speedup.
 has "schedule.md: the result line is always printed" 'as `Speed-up result: ...`' "$impl/schedule.md"
 has "SKILL.md: the result line" '`Speed-up result: <what was split' "$impl/SKILL.md"
 
+# optivem/claude-skills#1022: a worker hands over before its context grows past 200k tokens.
+has "implementer checks its context size" '**before each ticket** (the first too) **and after each gate run**, run `bash "<plugin dir>/scripts/context-size.sh"' "$src/agents/implementer.md"
+has "implementer: an unknown size is never fine" '`context: unknown` (exit 3) is never "fine"' "$src/agents/implementer.md"
+has "implementer: the handover status line" "<done|blocked|stuck|skipped|handover>" "$src/agents/implementer.md"
+has "lanes.md: a fresh worker takes over" "Start a fresh worker for those tickets and the lane's rest **in the same clone**" "$impl/lanes.md"
+has "work.md: a handover result points to lanes.md" "**A \`handover\` result**" "$impl/work.md"
+has "context-size.sh: the limit" "limit=200000" "$src/scripts/context-size.sh"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
