@@ -28,6 +28,27 @@ gh_t() {
   [[ "$t" =~ ^[0-9]+$ ]] || { echo "optivem: OPTIVEM_GH_TIMEOUT '$t' is not a whole number of seconds" >&2; return 2; }
   if [ "$t" -gt 0 ] && command -v timeout >/dev/null 2>&1; then timeout -k 5 "$t" gh "$@"; else gh "$@"; fi
 }
+# The text of the first `Touches:` line of an issue body read from stdin (a bold `**Touches**:` too); empty when none.
+touches_line() {
+  tr -d '\r' | grep -iE -m1 '^[[:space:]]*(\*\*)?Touches(\*\*)?[[:space:]]*:' \
+    | sed -E 's/^[[:space:]]*(\*\*)?[Tt][Oo][Uu][Cc][Hh][Ee][Ss](\*\*)?[[:space:]]*:(\*\*)?//' || true
+}
+# The files of a `Touches:` text: words that look like a path, and a segment of one word; the build unit is not one.
+touches_words() {
+  awk '{
+    sub(/[Bb]uild [Uu]nit.*$/, ""); gsub(/`/, "")
+    n = split($0, seg, /[,;]/)
+    for (s = 1; s <= n; s++) {
+      m = split(seg[s], w, /[ \t]+/); one = 0
+      for (i = 1; i <= m; i++) if (w[i] != "") one++
+      for (i = 1; i <= m; i++) {
+        t = w[i]; sub(/^\(/, "", t); sub(/[.):]+$/, "", t); sub(/\/$/, "", t)
+        if (t == "" || t == "e.g" || t == "i.e") continue
+        if (one == 1 || t ~ /[\/*]/ || t ~ /\.[A-Za-z0-9]+(::.*)?$/ || t ~ /::/) print t
+      }
+    }
+  }' <<<"$1" | paste -sd ' ' -
+}
 # The gh call for a message: its words without --jq/-q filters and field values, cut to 200 characters.
 gh_call() {
   local a s="gh" skip=""

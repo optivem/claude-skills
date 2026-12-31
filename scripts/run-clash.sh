@@ -111,32 +111,15 @@ if [ -z "$held" ]; then
   exit 0
 fi
 
-# The files of a `Touches:` text: words that look like a path, and a segment of one word; the build unit is not one.
-words() {
-  awk '{
-    sub(/[Bb]uild [Uu]nit.*$/, ""); gsub(/`/, "")
-    n = split($0, seg, /[,;]/)
-    for (s = 1; s <= n; s++) {
-      m = split(seg[s], w, /[ \t]+/); one = 0
-      for (i = 1; i <= m; i++) if (w[i] != "") one++
-      for (i = 1; i <= m; i++) {
-        t = w[i]; sub(/^\(/, "", t); sub(/[.):]+$/, "", t); sub(/\/$/, "", t)
-        if (t == "" || t == "e.g" || t == "i.e") continue
-        if (one == 1 || t ~ /[\/*]/ || t ~ /\.[A-Za-z0-9]+(::.*)?$/ || t ~ /::/) print t
-      }
-    }
-  }' <<<"$1" | paste -sd ' ' -
-}
 # The files of ticket $1: those given with --files, else its `Touches:` line.
 touches() {
   local body line
   line="$(awk -F'\t' -v r="$1" '$1 == r { f = f " " $2 } END { print f }' <<<"$given")"
   if [ -z "${line// /}" ]; then
     body="$(ghs api "repos/${1%%#*}/issues/${1#*#}" --jq '.body // ""')" || die "could not read $1"
-    line="$(tr -d '\r' <<<"$body" | grep -iE -m1 '^[[:space:]]*(\*\*)?Touches(\*\*)?[[:space:]]*:' \
-      | sed -E 's/^[[:space:]]*(\*\*)?[Tt][Oo][Uu][Cc][Hh][Ee][Ss](\*\*)?[[:space:]]*:(\*\*)?//' || true)"
+    line="$(touches_line <<<"$body")"
   fi
-  words "$line"
+  touches_words "$line"
 }
 # The files of the pushed commits that name ticket $2 in clone $1, `Bump to` commits apart.
 commit_files() {

@@ -27,7 +27,9 @@
 # It also warns when this copy is older than the installed plugin (stale-hook.sh, optivem/claude-skills#276, #541):
 # on every block appended to the reason, and on the first allow per session as a systemMessage (the user) plus a
 # PreToolUse additionalContext (the model).
-# Tests: scripts/tests/guard-shell.test.sh.
+# The ticket rule (optivem/claude-skills#974): a commit command whose files do not overlap the `Touches:` line of the
+# ticket its message names is blocked (commit-scope.sh); what it can't check is allowed with a note.
+# Tests: scripts/tests/guard-shell.test.sh, scripts/tests/commit-scope.test.sh.
 set -euo pipefail
 set -f  # no globbing while splitting words
 export LC_ALL=C  # byte-wise string indexing (fast on long heredocs)
@@ -354,5 +356,15 @@ shopt -u nocasematch
 # If sanitizing fails, fall back to the raw text (fail closed).
 if text="$(keep_quotes=1; sanitize "$cmd")"; then check_download_run "$text"; check gh "$text"; else check_download_run "$cmd"; check gh "$cmd"; fi
 if code="$(sanitize "$cmd")"; then check git "$code"; else check git "$cmd"; fi
-[ "$stale_first" = 0 ] || jq -n --arg m "$stale_note" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $m}}'
+note="" scope_rc=0
+if [[ "$cmd" == *commit* && "$cmd" == *"#"* ]]; then
+  note="$(printf '%s' "$input" | bash "$here/commit-scope.sh")" || scope_rc=$?
+  case "$scope_rc" in
+    0) ;;
+    2) block "$note" ;;
+    *) note="optivem: the commit was not compared with its ticket's Touches line: commit-scope.sh failed (exit $scope_rc)" ;;
+  esac
+fi
+[ "$stale_first" = 0 ] || note="$stale_note${note:+$'\n'$note}"
+[ -z "$note" ] || jq -n --arg m "$note" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $m}}'
 exit 0
