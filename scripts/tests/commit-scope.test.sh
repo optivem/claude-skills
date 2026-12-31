@@ -132,5 +132,11 @@ broken "$tmp/noawk" "awk can't read the command line" "$c y.txt \"Fix (o/r#2)\""
 broken "$tmp/nounit" "awk can't read the Touches line" "$c y.txt \"Fix (o/r#2)\""
 broken "$tmp/nols" "untracked files" "gh optivem commit --yes --include-untracked \"Fix (o/r#2)\""
 
+# From a subdirectory: a new file is compared by its path from the repo root, as a changed one is.
+printf 'Touches: sub/deep/*.md\n' > "$tmp/body/1"
+mkdir -p "$tmp/r/sub/deep"; echo x > "$tmp/r/sub/deep/new.md"
+allow "gh optivem commit --yes --repo $tmp/r/sub/deep --paths . \"Fix (o/r#1)\""
+rm -r "$tmp/r/sub"
+
 echo "commit-scope: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

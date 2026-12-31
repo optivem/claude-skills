@@ -103,7 +103,7 @@ gitd() { git -C "$dir" -c core.quotepath=false "$@" 2>/dev/null; }
 
 # One command's words: compare when it commits and names a ticket. Exits 2 itself on no overlap.
 check_command() {
-  local -a w=("$@") paths=() refs=()
+  local -a w=("$@") paths=() refs=() words=()
   local i n=$# a val optivem=0 yes=0 repo="" listed=0 from="" untracked=0 text="" head="" unread="" all
   local dir ref list others line t f g p shown="" unjudged=""
   local -a why=()
@@ -130,7 +130,7 @@ check_command() {
       --trailer) ;;
       --yes) yes=1 ;;
       --include-untracked) untracked=1 ;;
-      *) text+=" $a"; head+=" $(first_line "$a")" ;;
+      *) text+=" $a"; words+=("$a") ;;
     esac
   done
   [ "$optivem" = 1 ] || { [ "$listed" = 1 ] && [ "$yes" = 1 ] && [ -n "$repo" ]; } || return 0
@@ -142,6 +142,7 @@ check_command() {
   all="${w[*]}"
   [[ " ${all//$'\002'/ } " != *" Acceptance test: "* ]] || return 0
   [ -z "$unread" ] || { say "$unread"; return 0; }
+  for a in "${words[@]:-}"; do head+=" $(first_line "$a")"; done  # only now: a subshell per word
 
   dir="$cwd"
   if [ -n "$repo" ] && [ -d "$repo" ]; then dir="$repo"; fi
@@ -155,7 +156,7 @@ check_command() {
     [ -z "$repo" ] || [ -d "$repo" ] || { say "the files of repo $repo can't be told"; return 0; }
     list="$(gitd diff --name-only --no-renames HEAD)" || { say "git can't list the changed files of $dir"; return 0; }
     if [ "$untracked" = 1 ]; then
-      others="$(gitd ls-files --others --exclude-standard)" || { say "git can't list the untracked files of $dir"; return 0; }
+      others="$(gitd ls-files --full-name --others --exclude-standard)" || { say "git can't list the untracked files of $dir"; return 0; }
       list+=$'\n'"$others"
     fi
     mapfile -t paths <<<"${list//$'\r'/}"
@@ -166,7 +167,7 @@ check_command() {
     f="${f//\\//}"; g="${dir//\\//}"; f="${f%/}"; [ "$f" != "$g" ] || f=.
     f="${f#"$g"/}"; f="${f#./}"; [ -n "$f" ] || f=.
     if [ "$listed" = 1 ] && { [ "$f" = . ] || [[ "$f" == *[*?[]* ]]; }; then
-      list="$(gitd diff --name-only --no-renames HEAD -- "$f")" && others="$(gitd ls-files --others --exclude-standard -- "$f")" \
+      list="$(gitd diff --name-only --no-renames HEAD -- "$f")" && others="$(gitd ls-files --full-name --others --exclude-standard -- "$f")" \
         || { say "git can't list the files of $f in $dir"; return 0; }
       list+="${others:+$'\n'$others}"; list="${list#$'\n'}"
       [ -n "$list" ] || { say "$f matches no changed file of $dir"; return 0; }
@@ -197,7 +198,7 @@ check_command() {
     read -r -a globs <<<"$t"
     for f in "${files[@]}"; do
       for p in "${globs[@]}"; do
-        p="${p%%::*}"; p="${p#./}"; p="${p//\*\*\//*(*\/)}"  # `**/` is any number of directories, none too
+        p="${p%%::*}"; p="${p#./}"; p="${p//\*\*\//\*}"  # `**/` is any number of directories, none too (`*` crosses `/` here)
         # The file is the entry, is under it (a directory or glob), or is a directory around it.
         # shellcheck disable=SC2053
         if [[ "$f" == $p || "$f" == $p/* || "$p" == "$f"/* || "$f" == */$p ]]; then return 0; fi
