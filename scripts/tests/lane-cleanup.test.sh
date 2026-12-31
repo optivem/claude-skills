@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Tests for lane-cleanup.sh (optivem/claude-skills#991): which clone and branch is deleted, which is kept and why.
+# Everything lives in one mktemp folder: the scratchpads (OPTIVEM_SCRATCH_ROOT), the transcripts (CLAUDE_CONFIG_DIR) and
+# "GitHub" (a bare repo); gh is a stub. No real link is made: find and readlink are stubbed to report one.
+# Run: bash scripts/tests/lane-cleanup.test.sh
+set -uo pipefail
+scripts="$(cd "$(dirname "$0")/.." && pwd)"
+tmp="$(mktemp -d)" || exit 1; tmp="$(cd "$tmp" && pwd -P)"; trap 'rm -rf "$tmp"' EXIT
+. "$scripts/tests/gh-optivem-stub.sh"; gh_optivem_stub "$tmp/bin"; mv "$tmp/bin/gh" "$tmp/bin/gh-optivem"
+cat >"$tmp/bin/gh" <<STUB
+#!/usr/bin/env bash
+[ "\${1:-}" = api ] || exec "$tmp/bin/gh-optivem" "\$@"
+case "\$*" in
+  *"/pulls?"*) [ ! -f "$tmp/pr-fail" ] || exit 1; cat "$tmp/prs" ;;
+  *"/issues/"*) n="\${2##*/}"; [ -f "$tmp/issues/\$n" ] || exit 1; cat "$tmp/issues/\$n" ;;
+  *) exit 1 ;;
+esac
+STUB
+# a "link" in every clone named linked*: find reports <clone>/alink, readlink says it points at $tmp/outside
+cat >"$tmp/bin/find" <<STUB
+#!/usr/bin/env bash
+if [ "\${3:-}" = -type ] && [ "\${4:-}" = l ]; then case "\$2" in */linked*) echo "\$2/alink"; exit 0 ;; esac; fi
+exec "$(command -v find)" "\$@"
+STUB
+cat >"$tmp/bin/readlink" <<STUB
+#!/usr/bin/env bash
+case "\${1:-}" in */alink) echo "$tmp/outside" ;; *) exec "$(command -v readlink)" "\$@" ;; esac
+STUB
+chmod +x "$tmp/bin/"*
+export PATH="$tmp/bin:$PATH" HOME="$tmp/home" GIT_CONFIG_NOSYSTEM=1
+export OPTIVEM_SCRATCH_ROOT="$tmp/claude" CLAUDE_CONFIG_DIR="$tmp/cfg"
+unset CLAUDE_CODE_SESSION_ID LOCALAPPDATA
+mkdir -p "$HOME" "$tmp/claude" "$tmp/cfg/projects/p" "$tmp/cfg/sessions" "$tmp/issues" "$tmp/outside" "$tmp/o"
+echo precious >"$tmp/outside/file"; : >"$tmp/prs"
+pass=0; fail=0; out=""
+ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s\n%s\n' "$1" "$out"; fi; }
+has() { ok "$1" "$(grep -qE -- "$2" <<<"$out"; echo $?)"; }
+# $1 = name, $2 = a clone path suffix, $3 = what its block of the report must say
+block() { awk -v c="$2" '/^(clone|branch|clones)/ { on = ($1 == "clone" && substr($2, length($2) - length(c) + 1) == c) } on' <<<"$out"; }
+says() { ok "$1" "$(block x "$2" | grep -qE -- "$3"; echo $?)"; }
+lc() { out="$(bash "$scripts/lane-cleanup.sh" "$@" 2>&1)"; rc=$?; }
+commit() { git -C "$1" add -A && git -C "$1" commit -qm "$2"; }
+old() { GIT_COMMITTER_DATE="$(($(date +%s) - 300000)) +0000" "$@"; }
+
+git init -q --bare -b main "$tmp/o/shop.git"
+git init -q -b main "$tmp/main"; m="$tmp/main"
+git -C "$m" config user.name "Ana Test"; git -C "$m" config user.email ana@test; git -C "$m" config core.autocrlf false
+export GIT_AUTHOR_NAME="Ana Test" GIT_AUTHOR_EMAIL=ana@test GIT_COMMITTER_NAME="Ana Test" GIT_COMMITTER_EMAIL=ana@test
+seq 1 30 >"$m/a.txt"; echo 'build/' >"$m/.gitignore"; commit "$m" start
+git -C "$m" remote add origin "$tmp/o/shop.git"; git -C "$m" push -q -u origin main
+
+# scratchpads: s/1 ended, s/2 running (fresh transcript), s/3 open, s/4 unknown, <project>/<uuid> ended
+u=11111111-2222-3333-4444-555555555555
+pad() { mkdir -p "$tmp/claude/$1/scratchpad"; }
+transcript() { printf '{"attachment":{"type":"environment","scratchpadDirectory":"%s"}}\n' "$tmp/claude/$2/scratchpad" >"$tmp/cfg/projects/p/$1.jsonl"; }
+for d in s/1 s/2 s/3 s/4 "proj/$u"; do pad "$d"; done
+transcript ended1 s/1; transcript running2 s/2; transcript open3 s/3; echo '{}' >"$tmp/cfg/projects/p/$u.jsonl"
+touch -d '3 days ago' "$tmp/cfg/projects/p/ended1.jsonl" "$tmp/cfg/projects/p/open3.jsonl" "$tmp/cfg/projects/p/$u.jsonl"
+echo '{"pid":1,"sessionId":"open3"}' >"$tmp/cfg/sessions/1.json"
+e="$tmp/claude/s/1/scratchpad"
+clone() { git clone -q "$m" "$1"; git -C "$1" remote set-url origin "$tmp/o/shop.git"; }
+clone "$e/clean"; clone "$e/unpushed"; clone "$e/reworked"; clone "$e/dirty"; clone "$e/stashed"; clone "$e/ignored"; clone "$e/linked"
+clone "$tmp/claude/s/2/scratchpad/busy"; clone "$tmp/claude/s/3/scratchpad/open"; clone "$tmp/claude/s/4/scratchpad/nobody"
+clone "$tmp/claude/proj/$u/scratchpad/long"; clone "$tmp/elsewhere"
+git init -q "$e/other-repo"; git -C "$e/other-repo" remote add origin https://example.invalid/o/other.git
+made="$(bash "$scripts/lane-clone.sh" make -C "$m" --dir "$e" --run o/home#1 --lane 1 2>&1)"
+ok "make: a clone with a heartbeat" "$(grep -q '^heartbeat	[0-9]' "$e/shop-1/.git/optivem-lane" 2>/dev/null; echo $?)"
+out="$made"
+# the made clone's heartbeat is fresh: running until it ages
+lc delete -C "$m" --unsaved-ok "$e/shop-1"
+ok "a fresh heartbeat: running, refused" "$([ "$rc" -eq 3 ] && [ -d "$e/shop-1" ]; echo $?)"
+has "a fresh heartbeat: said" 'its heartbeat is recent'
+sed -i 's/^heartbeat	.*/heartbeat	1000/' "$e/shop-1/.git/optivem-lane"
+
+echo one >"$e/unpushed/new.txt"; commit "$e/unpushed" "Add the thing (o/shop#3)"
+printf 'on main\nonly in the clone\n' >"$e/reworked/r.txt"; commit "$e/reworked" "Reworked (o/shop#4)"
+echo 'on main' >"$m/r.txt"; commit "$m" "Reworked, merged with changes"; git -C "$m" push -q
+echo x >"$e/dirty/scrap.txt"
+echo y >>"$e/stashed/a.txt"; git -C "$e/stashed" stash -q
+mkdir "$e/ignored/build"; echo z >"$e/ignored/build/out"
+
+lc list -C "$m"
+ok "list: exit 0" "$rc"
+says "list: clean would be deleted" /s/1/scratchpad/clean 'would delete: nothing unsaved'
+ok "list: deletes nothing" "$([ -d "$e/clean" ] && [ -d "$e/shop-1" ]; echo $?)"
+says "session and age" /s/1/scratchpad/clean 'session: ended1, ended'
+says "age" /s/1/scratchpad/clean 'age: [0-9]+ hours'
+says "unpushed commit, ticket and session" /unpushed 'commit not pushed: [0-9a-f]+ Add the thing \(o/shop#3\) \(ticket o/shop#3, session ended\)'
+says "reworked: the lines missing on main" /reworked 'missing on main: r.txt: only in the clone'
+says "uncommitted files" /dirty 'uncommitted: scrap.txt'
+says "stash" /stashed 'stash: stash@'
+says "ignored files" /ignored 'ignored files: build/'
+says "a link out of the clone" /linked 'a link points out of it: alink -> '
+says "a running session" /busy 'kept: its session is running'
+says "an open session" /open 'running \(open on this computer\)'
+says "an unknown session" /nobody 'not known'
+ok "another repo's clone is not listed" "$(! grep -q 'other-repo' <<<"$out"; echo $?)"
+ok "a clone outside the scratchpads is not listed" "$(! grep -q 'elsewhere' <<<"$out"; echo $?)"
+
+lc run -C "$m"
+ok "run: exit 0" "$rc"
+for d in "$e/clean" "$e/shop-1" "$tmp/claude/proj/$u/scratchpad/long"; do ok "run: deleted ${d##*/}" "$([ ! -e "$d" ]; echo $?)"; done
+for d in "$e/unpushed" "$e/reworked" "$e/dirty" "$e/stashed" "$e/ignored" "$e/linked" "$tmp/claude/s/2/scratchpad/busy" \
+  "$tmp/claude/s/3/scratchpad/open" "$tmp/claude/s/4/scratchpad/nobody" "$tmp/elsewhere" "$m"; do ok "run: kept $d" "$([ -d "$d/.git" ]; echo $?)"; done
+
+# delete on the user's yes
+lc delete -C "$m" --unsaved-ok "$tmp/claude/s/2/scratchpad/busy"; ok "yes: a running session's clone is refused" "$([ "$rc" -eq 3 ] && [ -d "$tmp/claude/s/2/scratchpad/busy" ]; echo $?)"
+lc delete -C "$m" --unsaved-ok "$tmp/elsewhere"; ok "yes: outside the scratchpads is refused" "$([ "$rc" -eq 3 ] && [ -d "$tmp/elsewhere" ]; echo $?)"
+lc delete -C "$m" --unsaved-ok "$m"; ok "yes: the main clone is refused" "$([ "$rc" -eq 3 ] && [ -d "$m/.git" ]; echo $?)"
+lc delete -C "$m" --unsaved-ok "$e/linked"; ok "yes: a link out is still refused, its target kept" "$([ "$rc" -eq 3 ] && [ -d "$e/linked" ] && [ -f "$tmp/outside/file" ]; echo $?)"
+lc delete -C "$m" --unsaved-ok "$e/dirty"; ok "yes: deleted" "$([ "$rc" -eq 0 ] && [ ! -e "$e/dirty" ]; echo $?)"
+has "yes: names what went" 'uncommitted: scrap.txt'
+lc delete -C "$m" "$e/stashed"; ok "without --unsaved-ok: bad arguments" "$([ "$rc" -eq 2 ] && [ -d "$e/stashed" ]; echo $?)"
+
+# origin unreadable: every clone and branch is kept, also on a yes
+mv "$tmp/o/shop.git" "$tmp/o/gone.git"
+lc run -C "$m"; has "no origin: branches not checked" '^branches: not checked'
+lc delete -C "$m" --unsaved-ok "$e/stashed"; ok "no origin: kept even on a yes" "$([ "$rc" -eq 3 ] && [ -d "$e/stashed" ]; echo $?)"
+mv "$tmp/o/gone.git" "$tmp/o/shop.git"
+
+# branches (only the running session's clone stays: the clone cases are done)
+rm -rf "$tmp/claude/s/1" "$tmp/claude/s/3" "$tmp/claude/s/4" "$tmp/claude/proj"
+# $1 = branch, $2 = file, $3 = subject: one old commit on top of main, pushed
+br() { git -C "$m" switch -q -c "$1" main && echo "$1" >"$m/$2" && git -C "$m" add -A && old git -C "$m" commit -qm "$3" && git -C "$m" push -q origin "$1" && git -C "$m" switch -q main && git -C "$m" branch -q -D "$1"; }
+br merged f1 "m (o/shop#1)"; br squashed f2 "s1"; br reverted f3 "r"; br gone-tracking f4 "g"
+br issue-5-done f5 "five"; br issue-6-open f6 "six"; br issue-8-unread f8 "eight"; br issue-9-dropped f9 "nine"
+br in-review f10 "pr"; br rehearsal/x f11 "keep"; br no-ticket f12 "loose work"
+git -C "$m" switch -q -c issue-7-young main; echo y >"$m/f7"; commit "$m" seven; git -C "$m" push -q origin issue-7-young; git -C "$m" switch -q main
+git -C "$m" branch -q -D issue-7-young
+git -C "$m" fetch -q origin
+git -C "$m" merge -q --ff-only origin/merged
+git -C "$m" cherry-pick origin/squashed >/dev/null
+git -C "$m" cherry-pick origin/reverted >/dev/null; git -C "$m" revert --no-edit HEAD >/dev/null
+git -C "$m" cherry-pick origin/gone-tracking >/dev/null
+git -C "$m" push -q origin main
+git -C "$tmp/o/shop.git" update-ref -d refs/heads/gone-tracking
+git -C "$m" branch -q local-merged main
+git -C "$m" branch -q local-only origin/no-ticket
+echo 'closed completed' >"$tmp/issues/5"; echo 'open ' >"$tmp/issues/6"; echo 'closed completed' >"$tmp/issues/7"; echo 'closed not_planned' >"$tmp/issues/9"
+echo in-review >"$tmp/prs"
+on_origin() { git -C "$tmp/o/shop.git" rev-parse --verify -q "refs/heads/$1" >/dev/null; }
+
+touch "$tmp/pr-fail"
+lc run -C "$m"
+has "PR list unreadable: kept and said" '^branch remote merged: kept: the open pull requests cannot be read'
+ok "PR list unreadable: nothing deleted" "$(on_origin merged && on_origin issue-5-done; echo $?)"
+rm "$tmp/pr-fail"
+
+five="$(git -C "$tmp/o/shop.git" rev-parse issue-5-done)"
+lc run -C "$m"
+has "merged: deleted" '^branch remote merged: deleted'
+has "squash or picked: deleted" '^branch remote squashed: deleted'
+has "ticket closed: deleted, SHA named" "^branch remote issue-5-done: deleted, was $five \\(ticket closed: o/shop#5 closed completed\\)"
+has "tracking entry gone: removed" '^branch tracking gone-tracking: deleted'
+has "local merged: deleted" '^branch local local-merged: deleted'
+for b in merged squashed issue-5-done; do ok "gone from origin: $b" "$(! on_origin $b; echo $?)"; done
+for b in main reverted issue-6-open issue-7-young issue-8-unread issue-9-dropped in-review rehearsal/x no-ticket; do ok "kept on origin: $b" "$(on_origin $b; echo $?)"; done
+has "reverted work: kept" '^branch remote reverted: kept'
+has "open ticket: kept, one line" '^branch remote issue-6-open: kept.*1 commit\(s\).*o/shop#6 open'
+has "young: left alone" '^branch remote issue-7-young: left alone \(younger'
+has "unreadable ticket: kept and said" '^branch remote issue-8-unread: kept.*o/shop#8 could not be read'
+has "not planned: kept" '^branch remote issue-9-dropped: kept'
+has "open PR" '^branch remote in-review: left alone \(open pull request\)'
+has "keepBranches" '^branch remote rehearsal/x: left alone \(keepBranches\)'
+has "local work: kept" '^branch local local-only: kept'
+ok "local work: still there" "$(git -C "$m" rev-parse --verify -q refs/heads/local-only >/dev/null; echo $?)"
+
+# a running session's branch; a refused delete
+br mine f13 "mine (o/shop#1)"; br refused f14 "no (o/shop#5)"
+git -C "$m" fetch -q origin; git -C "$tmp/claude/s/2/scratchpad/busy" branch -q mine
+printf '#!/bin/sh\n[ "$1" != refs/heads/refused ]\n' >"$tmp/o/shop.git/hooks/update"; chmod +x "$tmp/o/shop.git/hooks/update"
+echo 'closed completed' >"$tmp/issues/1"
+lc run -C "$m"
+has "running session's branch" '^branch remote mine: left alone \(a running'
+has "refused: kept, the command printed" '^branch remote refused: kept: .*push origin --delete "refused"'
+
+echo "lane-cleanup: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

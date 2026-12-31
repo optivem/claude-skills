@@ -90,6 +90,7 @@ Which one when:
   Find a ticket by words                   /optivem:search <words>
   One pipeline run, in detail              /optivem:fix-pipelines --run <id|url>
   Things only you can do                   /optivem:unblock
+  Delete leftover clones and branches      /optivem:cleanup
   Save work / end the session              /optivem:commit, /optivem:wrap-up
   Pull and push without committing         /optivem:sync [--all]
   Add or remove a repo in the workspace    /optivem:workspace

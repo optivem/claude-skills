@@ -198,7 +198,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Branch-name globs (* also matches /) of remote branches a repo keeps on purpose: preflight never reports them as stray, only counts them in one info line (optivem/claude-skills#406). Default [\"rehearsal/*\"]."
+      "description": "Branch-name globs (* also matches /) of branches a repo keeps on purpose: preflight never reports them as stray, only counts them in one info line (optivem/claude-skills#406), and lane-cleanup.sh never deletes them (optivem/claude-skills#991). Default [\"rehearsal/*\"]."
     },
     "commitCommand": {
       "type": [

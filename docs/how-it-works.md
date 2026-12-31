@@ -33,7 +33,7 @@ A worker runs in the foreground unless the session has other work on separate fi
 
 ## Layout
 
-Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `unblock`, `plugin-feedback`, `kickoff`, `characterize`; `git/`: `commit`, `sync`, `wrap-up`; `maintenance/`: `setup`, `version`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/pipelines.md`, `implement/stuck.md`), read only at that step, so it costs no context otherwise.
+Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `unblock`, `plugin-feedback`, `kickoff`, `characterize`; `git/`: `commit`, `sync`, `wrap-up`; `maintenance/`: `setup`, `version`, `cleanup`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/pipelines.md`, `implement/stuck.md`), read only at that step, so it costs no context otherwise.
 
 `/optivem:kickoff` takes a greenfield idea through `gh optivem kickoff`'s four checkpoints, each approved by you: description, system context, use case diagram and an optional prototype (`docs/prototype/`). It ends there, naming the next command, `gh optivem use-case UC-NNN`, which writes one use case and its stories just before you build it (optivem/claude-skills#989).
 

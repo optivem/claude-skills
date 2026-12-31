@@ -1,0 +1,369 @@
+#!/usr/bin/env bash
+# Leftover lane clones in this computer's session scratchpads, and leftover branches, of one repo
+# (optivem/claude-skills#991). The default is to keep: a check that fails or cannot be read keeps, and says why.
+# Usage: lane-cleanup.sh list -C <main clone>    report only: what would be deleted, what is kept and why
+#        lane-cleanup.sh run -C <main clone>     delete what is safe, report the rest
+#        lane-cleanup.sh delete -C <main clone> --unsaved-ok <clone>
+#          Only on the user's yes for that clone: deletes it although it has possibly unsaved work, and names that work.
+#          Still refused (exit 3): a running session's clone, the main clone, a folder outside the scratchpads or reached
+#          through a link, and a clone with a link pointing out of it or with worktrees.
+# Clones: every folder with .git under <root>/*/scratchpad and <root>/*/*/scratchpad whose origin is the main clone's.
+#   A session is running when it is this one, is open (~/.claude/sessions), wrote its transcript or its clone's heartbeat
+#   within runStaleHours, or is not known at all. A running session's clone is never deleted.
+#   An ended session's clone is deleted when it has nothing unsaved (the checks of lane-clone.sh delete), marker or not.
+#   Links are never unlinked or followed: a clone with a link pointing out of it (on Windows: with any junction or
+#   symlink) is kept, so no target outside can be deleted.
+# Branches (local, origin's, and origin/ entries gone from origin), the first rule that fits: a running session's or an
+#   open PR's is left alone; the default one and keepBranches are never touched; work all on the default branch: deleted;
+#   tickets closed as completed and over 24 hours old: deleted, its SHA named; else over 24 hours old: kept, one line.
+# Tests override: OPTIVEM_SCRATCH_ROOT (the one root searched), CLAUDE_CONFIG_DIR (projects/ and sessions/).
+# Exit codes: 0 ok, 1 a failure, 2 bad arguments, 3 delete refused.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lane-clone.sh
+. "$here/lane-clone.sh"
+set +e   # every failure here is handled where it happens: it keeps
+usage() { sed -n 's/^#  *\(Usage: \)*\(lane-cleanup\.sh \)/\2/p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+die() { echo "optivem: lane-cleanup.sh: $1" >&2; exit "${2:-1}"; }
+
+resolve() { (cd -P -- "$1" 2>/dev/null && pwd -P); }
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+join_some() { awk 'NR <= 10 { s = s (NR > 1 ? " " : "") $0 } END { if (NR > 10) s = s " (and " NR - 10 " more)"; print s }'; }
+# github.com:o/r, https://github.com/o/r.git and the like read the same
+norm_url() { local u="${1%/}"; u="${u%.git}"; u="${u#*://}"; u="${u#*@}"; printf '%s' "${u/:/\/}" | tr 'A-Z' 'a-z'; }
+
+scratch_roots() {
+  if [ -n "${OPTIVEM_SCRATCH_ROOT:-}" ]; then printf '%s\n' "$OPTIVEM_SCRATCH_ROOT"; return; fi
+  local t
+  if [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath >/dev/null; then printf '%s\n' "$(cygpath -u "$LOCALAPPDATA")/Temp/claude"; fi
+  for t in "${CLAUDE_CODE_TMPDIR:-}" "${TMPDIR:-}" /tmp /private/tmp; do
+    if [ -n "$t" ]; then printf '%s\n' "${t%/}/claude-$(id -u)"; fi
+  done
+}
+# $1 = a clone: is its origin the main clone's, directly or through the clones it was cloned from?
+same_repo() {
+  local d="$1" url i top
+  [ "$(field "$d/.git/optivem-lane" main)" != "$main" ] || return 0
+  for i in 1 2 3; do
+    url="$(git -C "$d" config --get remote.origin.url)" || return 1
+    [ "$(norm_url "$url")" != "$(norm_url "$main_url")" ] || return 0
+    [ -d "$url" ] || return 1
+    top="$(resolve "$url")" || return 1
+    [ "$top" != "$main_res" ] || return 0
+    d="$url"
+  done
+  return 1
+}
+# Sets clones (resolved paths) and pads (the scratchpad of each, same index).
+find_clones() {
+  local root r sp found g d seen=""
+  clones=(); pads=()
+  while IFS= read -r root; do
+    r="$(resolve "$root")" || continue
+    [ "$r" != / ] && [ "$r" != "$(resolve "$HOME")" ] || continue
+    for sp in "$r"/*/scratchpad "$r"/*/*/scratchpad; do
+      [ -d "$sp" ] || continue
+      if [ -L "$sp" ] || [ "$(resolve "$sp")" != "$sp" ]; then echo "note: $sp is reached through a link, not searched"; continue; fi
+      case "$seen" in *"|$sp|"*) continue ;; esac; seen="$seen|$sp|"
+      found="$(find -P "$sp" -maxdepth 4 -name node_modules -prune -o -name .git -print 2>/dev/null)" || echo "note: $sp could not be searched completely"
+      while IFS= read -r g; do
+        [ -n "$g" ] || continue
+        d="${g%/.git}"
+        [ "$d" != "$main_res" ] && [ "$(resolve "$d")" = "$d" ] || continue
+        if [ -d "$g" ] && [ ! -L "$g" ]; then same_repo "$d" || continue
+        else grep -qF -- "gitdir: $main/.git/worktrees/" "$g" 2>/dev/null || continue; fi
+        clones+=("$d"); pads+=("$sp")
+      done <<<"$found"
+    done
+  done <<<"$(scratch_roots)"
+}
+# Sets owners: a line `<key> <session>` per transcript that had a scratchpad; the key is its path's last three parts.
+load_owners() {
+  local out rc line file val id
+  owners=""; transcripts_ok=false
+  [ -d "$cfg_dir/projects" ] || return 0
+  out="$(grep -rHoE '"scratchpadDirectory":"[^"]*"' "$cfg_dir/projects" --include='*.jsonl' 2>/dev/null)"; rc=$?
+  [ "$rc" -le 1 ] || return 0
+  transcripts_ok=true
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    file="${line%%:\"scratchpadDirectory\":*}"; val="${line#*:\"scratchpadDirectory\":\"}"; val="${val%\"}"; val="${val//\\\\//}"
+    case "$file" in */subagents/*) id="${file%%/subagents/*}"; id="${id##*/}" ;; *) id="${file##*/}"; id="${id%.jsonl}" ;; esac
+    owners="$owners$(key_of "$val") $id"$'\n'
+  done <<<"$out"
+}
+key_of() { local p="${1%/}" c b a; c="${p##*/}"; p="${p%/*}"; b="${p##*/}"; p="${p%/*}"; a="${p##*/}"; printf '%s/%s/%s' "$a" "$b" "$c"; }
+# $1 = a clone, $2 = its scratchpad. Sets ids (its sessions), state (running|ended) and why.
+session_of() {
+  local marker="$1/.git/optivem-lane" key hb id parent known=false
+  key="$(key_of "$2")"; parent="${2%/*}"; parent="${parent##*/}"
+  ids="$( { field "$marker" session
+            K="$key" awk '$1 == ENVIRON["K"] { print $2 }' <<<"$owners"
+            if [[ "$parent" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then echo "$parent"; fi
+          } 2>/dev/null | grep -E '^[A-Za-z0-9-]+$' | sort -u)"
+  state=running
+  hb="$(field "$marker" heartbeat | tail -n 1)"
+  if [[ "$hb" =~ ^[0-9]+$ ]]; then
+    if [ $(($(date +%s) - hb)) -lt $((quiet * 60)) ]; then why="its heartbeat is recent"; return; fi
+    known=true
+  fi
+  if [ -z "$ids" ] || ! $transcripts_ok; then why="its session is not known, so it is treated as running"; return; fi
+  for id in $ids; do
+    if [ "$id" = "${CLAUDE_CODE_SESSION_ID:-}" ]; then why="this session"; return; fi
+    if grep -qsF "\"sessionId\":\"$id\"" "$cfg_dir"/sessions/*.json; then why="open on this computer"; return; fi
+    if [ -n "$(find "$cfg_dir/projects" \( -path "*/$id.jsonl" -o -path "*/$id/*" \) -type f -mmin "-$quiet" -print 2>/dev/null | head -n 1)" ]; then why="its transcript was written recently"; return; fi
+    if [ -n "$(find "$cfg_dir/projects" \( -path "*/$id.jsonl" -o -path "*/$id/*" \) -type f -print 2>/dev/null | head -n 1)" ]; then known=true; fi
+  done
+  if $known; then state=ended; why="ended"; else why="no transcript of its session, so it is treated as running"; fi
+}
+# Reads lane. Prints `block<TAB>...` for each link pointing out of the clone and for worktrees: not deleted, yes or not.
+find_blocks() {
+  local out rc l t abs r
+  if [ -n "$(ls -A "$lane/.git/worktrees" 2>/dev/null)" ]; then printf 'block\thas worktrees of its own\n'; fi
+  out="$(find -P "$lane" -type l -print)" || die "cannot search $lane for links"
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    t="$(readlink "$l")" || die "cannot read the link $l"
+    case "$t" in /*|[A-Za-z]:*) abs="$t" ;; *) abs="${l%/*}/$t" ;; esac
+    if [ -d "$abs" ]; then r="$(resolve "$abs")"
+    elif [ -L "$abs" ]; then r=""
+    else r="$(resolve "$(dirname "$abs")")" && r="$r/$(basename "$abs")"; fi
+    case "$r/" in "$lane"/*) ;; *) printf 'block\ta link points out of it: %s -> %s\n' "${l#"$lane"/}" "$t" ;; esac
+  done <<<"$out"
+  # Windows: list every junction and symlink natively too, whatever Git Bash takes for a link; any one keeps the clone.
+  command -v cygpath >/dev/null && command -v cmd >/dev/null || return 0
+  out="$(cmd //c dir //al //s //b "$(cygpath -w "$lane")" 2>&1)"; rc=$?
+  if [ "$rc" -eq 0 ]; then
+    while IFS= read -r l; do [ -z "$l" ] || printf 'block\thas a junction or symlink: %s\n' "${l%$'\r'}"; done <<<"$out"
+  else
+    grep -q 'File Not Found' <<<"$out" || die "cannot list the junctions of $lane"
+  fi
+}
+ticket_in() { grep -oE '[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+' <<<"$1" | sort -u; }
+# The added lines of commit $1 that the same file on the default branch does not have.
+missing_lines() {
+  local f added there miss n=0 files
+  files="$(git -C "$main" -c core.quotePath=false diff-tree -r --root --no-commit-id --name-only -M --diff-filter=AMR "$1")" || die "cannot read commit $1"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    there="$(git -C "$main" show "$default_ref:$f" 2>/dev/null)" || { echo "    $f is not on $default"; n=1; continue; }
+    added="$(git -C "$main" show --format= -M -U0 "$1" -- "$f" | sed -n '/^@@/,$ s/^+//p' | grep -v '^[[:space:]]*$')"
+    if [ -z "$added" ]; then
+      if git -C "$main" show --format= --numstat "$1" -- "$f" | grep -q '^-'; then echo "    $f is binary: compare it by hand"; n=1; fi
+      continue
+    fi
+    miss="$(grep -vxF -f <(printf '%s\n' "$there") <<<"$added")"
+    [ -n "$miss" ] || continue
+    n=1; head -n 3 <<<"$miss" | sed "s|^|    missing on $default: $f: |"
+    miss="$(grep -c . <<<"$miss")"; [ "$miss" -le 3 ] || echo "    ... and $((miss - 3)) more lines of $f"
+  done <<<"$files"
+  [ "$n" -ne 0 ] || echo "    its added lines are all on $default (removed lines are not compared)"
+}
+# Reads lane, state. Prints the possibly unsaved work, `item<TAB>text` each. Run in a subshell.
+inspect() {
+  local marker="$lane/.git/optivem-lane" sha s t hidden refs name obj
+  $origin_ok || die "origin cannot be read, so what is pushed cannot be told"
+  find_changed
+  if [ -n "$changed" ]; then printf 'item\tuncommitted: %s\n' "$(join_some <<<"$changed")"; fi
+  hidden="$(git -C "$lane" ls-files -v)" || die "cannot list the files of $lane"
+  hidden="$(grep -E '^([a-z]|S) ' <<<"$hidden" | cut -c3-)"
+  if [ -n "$hidden" ]; then printf 'item\tchanges hidden from git status (assume-unchanged, skip-worktree): %s\n' "$(join_some <<<"$hidden")"; fi
+  find_stashes
+  if [ -n "$stashes" ]; then printf 'item\tstash: %s\n' "$(join_some <<<"$stashes")"; fi
+  find_unpushed
+  for sha in $unpushed; do
+    s="$(git -C "$main" log -1 --format='%h %s' "$sha")" || die "cannot read $sha"
+    t="$(ticket_in "$s" | paste -sd ' ' -)"
+    printf 'item\tcommit not pushed: %s (ticket %s, session %s)\n' "$s" "${t:-none}" "$state"
+    missing_lines "$sha" | sed 's/^/item\t/'
+  done
+  refs="$(git -C "$lane" for-each-ref --format='%(refname) %(objectname)')" || die "cannot read the refs of $lane"
+  while read -r name obj; do
+    case "$name" in ''|refs/heads/*|refs/remotes/*|refs/stash) continue ;; esac
+    git -C "$main" fetch -q --no-tags "$lane" "$obj" || die "cannot read $name of $lane"
+    s="$(git -C "$main" rev-list -n 1 "$obj" --not ${pushed_refs[@]+"${pushed_refs[@]}"} "$up")" || die "cannot list the commits of $name"
+    [ -z "$s" ] || printf 'item\t%s holds commits that are not pushed\n' "$name"
+  done <<<"$refs"
+  find_ignored
+  if [ -n "$ignored" ]; then printf 'item\tignored files: %s\n' "$(join_some <<<"$ignored")"; fi
+}
+# $1 = the clone, $2 = its scratchpad: the last guard before rm.
+remove_clone() {
+  [ ! -L "$1" ] && [ "$(resolve "$1")" = "$1" ] && [[ "$1" == "$2"/?* ]] && [ "$(resolve "$2")" = "$2" ] &&
+    [ "$1" != "$main_res" ] && [[ "$main_res/" != "$1"/* ]] && [[ "$1/" != "$main_res"/* ]] || return 1
+  rm -rf -- "$1" && [ ! -e "$1" ]
+}
+# $1 = index, $2 = list|run|delete
+do_clone() {
+  local lane="${clones[$1]}" pad="${pads[$1]}" ids state why out rc age blocks items
+  session_of "$lane" "$pad"
+  age=$((($(date +%s) - $(mtime "$lane/.git/config" || mtime "$lane/.git")) / 3600))
+  if [ "$age" -ge 48 ]; then age="$((age / 24)) days"; else age="$age hours"; fi
+  echo "clone $lane"
+  echo "  session: $(paste -sd ' ' - <<<"${ids:-unknown}"), $([ "$state" = ended ] && echo ended || echo "running ($why)")"
+  echo "  age: $age"
+  if [ ! -d "$lane/.git" ]; then echo "  kept: a worktree of the main clone, not a clone"; [ "$2" != delete ] || return 3; return 0; fi
+  # the links apart, so that a check that fails elsewhere never skips them
+  out="$(find_blocks 2>&1)"; rc=$?
+  blocks="$(sed -n 's/^block\t//p' <<<"$out")"
+  [ "$rc" -eq 0 ] || blocks="${blocks:+$blocks$'\n'}check failed: $(grep -v '^block	' <<<"$out" | paste -sd ' ' -)"
+  out="$(inspect 2>&1)"; rc=$?
+  items="$(sed -n 's/^item\t//p' <<<"$out")"
+  [ -z "$items" ] || sed 's/^/  /' <<<"$items"
+  [ -z "$blocks" ] || sed 's/^/  /' <<<"$blocks"
+  if [ "$rc" -ne 0 ]; then echo "  check failed: $(grep -v '^item	' <<<"$out" | paste -sd ' ' -)"; fi
+  if [ "$state" != ended ]; then echo "  kept: its session is running"
+  elif [ -n "$blocks" ]; then echo "  kept: deleting could reach outside it; remove what is named above first"
+  elif [ "$rc" -ne 0 ]; then echo "  kept: a check failed"
+  elif [ "$2" != delete ] && [ -n "$items" ]; then echo "  kept: possibly unsaved work"
+  elif [ "$2" = list ]; then echo "  would delete: nothing unsaved"; return 0
+  elif remove_clone "$lane" "$pad"; then
+    echo "  deleted$([ -z "$items" ] || echo ", with the work named above, on the user's yes")"; deleted=$((deleted + 1)); return 0
+  else echo "  kept: it could not be deleted completely (is a program still using it?)"; fi
+  [ "$2" != delete ] || return 3
+}
+# Sets origin_ok, default, default_ref, heads (`<sha> <name>` lines of origin's branches) and pushed_refs.
+read_origin() {
+  local out
+  origin_ok=false; default=""; default_ref=""; heads=""
+  out="$(git -C "$main" ls-remote --symref origin)" || return 0
+  default="$(sed -n 's|^ref: refs/heads/\(.*\)\tHEAD$|\1|p' <<<"$out")"
+  [ -n "$default" ] || return 0
+  git -C "$main" fetch -q --no-tags --no-prune origin || return 0
+  heads="$(sed -n 's|^\([0-9a-f]*\)\trefs/heads/\(.*\)$|\1 \2|p' <<<"$out")"
+  default_ref="refs/remotes/origin/$default"
+  git -C "$main" rev-parse --verify -q "$default_ref" >/dev/null || return 0
+  origin_ok=true
+  mapfile -t pushed_refs < <(cut -d ' ' -f 1 <<<"$heads")
+}
+# Is all the work of commit $1 on the default branch? Also after a rebase or a squash; a reverted change is not.
+all_on_default() {
+  local merges cherry tree rc base top
+  git -C "$main" merge-base --is-ancestor "$1" "$default_ref" && return 0
+  top="$(git -C "$main" rev-parse "$default_ref^{tree}")" || return 1
+  base="$(git -C "$main" merge-base "$default_ref" "$1")" || return 1
+  tree="$(git -C "$main" merge-tree --write-tree "$default_ref" "$1")"; rc=$?
+  [ "$rc" -le 1 ] || return 1
+  if [ "$rc" -eq 0 ] && [ "${tree%%$'\n'*}" = "$top" ]; then
+    git -C "$main" diff --quiet "$base" "$1"; [ $? -eq 1 ] && return 0
+  fi
+  merges="$(git -C "$main" rev-list --min-parents=2 "$default_ref..$1")" || return 1
+  cherry="$(git -C "$main" cherry "$default_ref" "$1")" || return 1
+  [ -z "$merges" ] && ! grep -q '^+' <<<"$cherry" || return 1
+  [ "$rc" -eq 1 ] || [ "${tree%%$'\n'*}" = "$top" ]
+}
+# $1 = remote|local|tracking, $2 = branch, $3 = sha. Prints its line, and deletes it in `run`.
+do_branch() {
+  local kind="$1" name="$2" sha="$3" short g ct commits subjects refs named="" closed=true states="" t st out all n
+  short="${sha:0:9}"
+  [ "$name" != "$default" ] || return 0
+  say() { echo "branch $kind $name: $1"; }
+  for g in ${keep_globs[@]+"${keep_globs[@]}"}; do
+    # shellcheck disable=SC2053  # a glob
+    if [[ "$name" == $g ]]; then say "left alone (keepBranches)"; return 0; fi
+  done
+  [ -z "$branch_fail" ] || { say "kept: $branch_fail"; return 0; }
+  if grep -qxF -- "$name" <<<"$running_branches"; then say "left alone (a running session's)"; return 0; fi
+  if grep -qxF -- "$name" <<<"$pr_branches"; then say "left alone (open pull request)"; return 0; fi
+  if all_on_default "$sha"; then drop "$kind" "$name" "$sha" "its work is all on $default"; return 0; fi
+  ct="$(git -C "$main" log -1 --format=%ct "$sha")" || { say "kept: its last commit cannot be read"; return 0; }
+  commits="$(git -C "$main" log --format='%h %s' "$default_ref..$sha")" || { say "kept: its commits cannot be read"; return 0; }
+  subjects="$(cut -d ' ' -f 2- <<<"$commits")"
+  case "$name" in
+    stuck/*-*) n="${name#stuck/}"; named="${slug%/*}/${n%-*}#${n##*-}" ;;
+    issue-[0-9]*) n="${name#issue-}"; named="$slug#${n%%-*}" ;;
+    feature/[0-9]*) n="${name#feature/}"; named="$slug#${n%%-*}" ;;
+  esac
+  [[ "$named" =~ \#[0-9]+$ ]] || named=""
+  refs="$( { echo "$named"; ticket_in "$subjects"; } | grep . | sort -u)"
+  # without a ticket in its name, every commit must name one: else some of the work belongs to no closed ticket
+  all=true
+  if [ -z "$named" ]; then grep -qvE '[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+' <<<"$subjects" && all=false; fi
+  [ -n "$refs" ] || closed=false
+  for t in $refs; do
+    if st="$(gh api "repos/${t%#*}/issues/${t#*#}" --jq '.state + " " + (.state_reason // "")' 2>/dev/null | tr -d '\r')"; then
+      [ "$st" = "closed completed" ] || closed=false
+      st="${st% }"
+    else st="could not be read"; closed=false; fi
+    states="$states${states:+, }$t $st"
+  done
+  if [ $(($(date +%s) - ct)) -le 86400 ]; then say "left alone (younger than 24 hours)"; return 0; fi
+  if $closed && $all; then drop "$kind" "$name" "$sha" "ticket closed: $states"; return 0; fi
+  say "kept, at $short: $(grep -c . <<<"$commits") commit(s) not on $default ($(head -n 3 <<<"$commits" | paste -sd ';' -)); ticket ${states:-none}"
+}
+drop() { # kind, name, sha, why
+  local out
+  if [ "$mode" = list ]; then echo "branch $1 $2: would delete, at ${3:0:9} ($4)"
+  else
+    case "$1" in
+      remote) # with a lease: it goes only while it is still at the commit that was judged
+        out="$(git -C "$main" push -q --force-with-lease="refs/heads/$2:$3" origin ":refs/heads/$2" 2>&1)" || {
+          echo "branch $1 $2: kept: origin refused or the delete failed ($(tail -n 1 <<<"$out")); to delete it yourself: git -C \"$main\" push origin --delete \"$2\""; return 0; } ;;
+      tracking) git -C "$main" update-ref -d "refs/remotes/origin/$2" "$3" || { echo "branch $1 $2: kept: it could not be removed"; return 0; } ;;
+      local)
+        [ "$(git -C "$main" rev-parse "refs/heads/$2")" = "$3" ] && git -C "$main" branch -q -D "$2" || { echo "branch $1 $2: kept: it could not be deleted"; return 0; } ;;
+    esac
+    echo "branch $1 $2: deleted, was $3 ($4)"
+  fi
+  if [ "$1" = remote ]; then gone="$gone$3 $2"$'\n'; fi
+}
+do_branches() {
+  local sha name locals tracking globs lane pad ids state why i out wt
+  gone=""; branch_fail=""; running_branches=""; pr_branches=""; keep_globs=()
+  $origin_ok || { echo "branches: not checked: origin cannot be read"; return 0; }
+  if globs="$(bash "$here/config.sh" --get keepBranches "$main")" && globs="$(jq -r '.[]?' <<<"${globs:-[]}" | tr -d '\r')"; then
+    if [ -n "$globs" ]; then mapfile -t keep_globs <<<"$globs"; fi
+  else branch_fail="the keepBranches setting cannot be read"; fi
+  slug="$(norm_url "$main_url")"; slug="$(awk -F/ '{ print $(NF - 1) "/" $NF }' <<<"$slug")"
+  pr_branches="$(gh api --paginate "repos/$slug/pulls?state=open&per_page=100" --jq '.[] | .head.ref, .base.ref' 2>/dev/null | tr -d '\r')" || branch_fail="the open pull requests cannot be read"
+  wt="$(git -C "$main" worktree list --porcelain)" || branch_fail="the main clone's checked-out branches cannot be read"
+  running_branches="$(sed -n 's|^branch refs/heads/||p' <<<"$wt")"
+  for i in ${clones[@]+"${!clones[@]}"}; do
+    lane="${clones[$i]}"; pad="${pads[$i]}"
+    session_of "$lane" "$pad"
+    [ "$state" != ended ] || continue
+    out="$(git -C "$lane" for-each-ref --format='%(refname:lstrip=2)' refs/heads)" || branch_fail="the branches of a running session's clone cannot be read ($lane)"
+    running_branches="$running_branches"$'\n'"$out"
+  done
+  locals="$(git -C "$main" for-each-ref --format='%(objectname) %(refname:lstrip=2)' refs/heads)" || { echo "branches: the local branches cannot be read"; return 0; }
+  tracking="$(git -C "$main" for-each-ref --format='%(objectname) %(refname:lstrip=3)' refs/remotes/origin)" || tracking=""
+  while read -r sha name; do [ -n "$name" ] && do_branch remote "$name" "$sha"; done <<<"$heads"
+  while read -r sha name; do
+    [ -n "$name" ] && [ "$name" != HEAD ] || continue
+    cut -d ' ' -f 2- <<<"$heads" | grep -qxF -- "$name" || do_branch tracking "$name" "$sha"
+  done <<<"$tracking"
+  while read -r sha name; do [ -n "$name" ] && do_branch local "$name" "$sha"; done <<<"$locals"
+  # what is deleted no longer counts as pushed when the clones are judged
+  if [ -n "$gone" ]; then
+    mapfile -t pushed_refs < <(G="$gone" awk 'BEGIN { n = split(ENVIRON["G"], g, "\n"); for (i = 1; i <= n; i++) if (g[i] != "") x[g[i]] = 1 } !($0 in x) { print $1 }' <<<"$heads")
+  fi
+}
+
+mode="${1:-}"; case "$mode" in list|run|delete) shift ;; *) usage ;; esac
+[ "${1:-}" = -C ] && [ $# -ge 2 ] || usage
+main="$2"; shift 2
+target=""
+if [ "$mode" = delete ]; then
+  [ $# -eq 2 ] && [ "$1" = --unsaved-ok ] || usage
+  target="$2"
+else [ $# -eq 0 ] || usage; fi
+main="$(top_of "$main")" || exit 1
+[ ! -f "$(marker_of "$main")" ] || die "$main is a lane's clone itself; name the main clone"
+main_res="$(resolve "$main")"
+main_url="$(git -C "$main" remote get-url origin)" || die "$main has no origin remote"
+cfg_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+hours="$(bash "$here/config.sh" --get runStaleHours "$main")" || die "the settings cannot be read; run config.sh --validate"
+quiet="$(awk -v h="${hours:-2}" 'BEGIN { m = int(h * 60); print (m < 60 ? 60 : m) }')"
+find_clones
+load_owners
+read_origin
+deleted=0
+if [ "$mode" = delete ]; then
+  t="$(resolve "$target")" || die "no folder $target" 3
+  for i in ${clones[@]+"${!clones[@]}"}; do
+    if [ "${clones[$i]}" = "$t" ]; then do_clone "$i" delete; exit $?; fi
+  done
+  die "$target is not a clone of this repo in a scratchpad, so it is not deleted" 3
+fi
+do_branches
+for i in ${clones[@]+"${!clones[@]}"}; do do_clone "$i" "$mode"; done
+echo "clones: ${#clones[@]} found, $deleted deleted"
