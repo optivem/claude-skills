@@ -18,8 +18,10 @@
 # changed one is not written until it is noted again, a closed one is not written at all and its answer is dropped with
 # the line in the report. The note is that of the session that gave the answer (fingerprints.sh). A ticket it never noted
 # is not written when closed, and otherwise written with a line saying it was not compared. After the writes, noted
-# tickets closed elsewhere are reported. What is reported goes to the session that answered (and to the one writing),
-# never to another one.
+# tickets closed elsewhere are reported. What is reported goes to the session that answered (and to the one writing).
+# `send` also shows, once, what other sessions of this computer were not told yet, as `from another session on this
+# computer: <line>`: such a session may be over (a /clear, a crash), and the line is then the only trace of its answer.
+# It stays there for that session, until it is a day old.
 # Report lines: `closed elsewhere: <ref> (<reason>): ...`, `already on the ticket: <ref>`, `already decided elsewhere on <ref>: <line>` (the other answer stands),
 # `not on the ticket yet: <ref> (<id>): <decision>: <error>` (kept, tried again by the next call; a later answer for the
 # same ticket waits behind it).
@@ -59,6 +61,23 @@ drain() {
     t="$f.$$"; mv "$f" "$t" 2>/dev/null || continue
     if [ -n "${1:-}" ]; then grep -v "^$1" "$t" || [ $? -eq 1 ]; else cat "$t"; fi
     rm -f "$t"
+  done
+}
+
+# Show what other sessions were not told yet, each line once per session ($dir/shown-<session>); see the header.
+drain_others() {
+  local f new shown="$dir/shown-${scope:-none}"
+  touch "$shown" || die "could not write $shown"
+  for f in "$dir"/report "$dir"/report-*; do
+    [ -s "$f" ] && [ "$f" != "$(report_of "$scope")" ] && [[ "${f##*/}" != *.[0-9]* ]] || continue  # <report>.<pid>: being read
+    # `not on the ticket yet`: send lists every answer still kept itself.
+    new="$(awk -v shown="$shown" 'BEGIN { while ((r = (getline l < shown)) > 0) seen[l] = 1; if (r < 0) exit 1 }
+      !($0 in seen) && !/^not on the ticket yet: /' "$f")" || die "could not read $f"
+    if [ -n "$new" ]; then
+      sed 's/^/from another session on this computer: /' <<<"$new"
+      printf '%s\n' "$new" >> "$shown"
+    fi
+    [ -z "$(find "$f" -mmin +1440)" ] || rm -f "$f"
   done
 }
 
@@ -200,6 +219,7 @@ case "$cmd" in
     write_all
     $background && exit 0
     drain "not on the ticket yet: "
+    drain_others
     left=0
     for f in "$dir"/*.rec; do
       [ -e "$f" ] || continue

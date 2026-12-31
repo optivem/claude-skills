@@ -184,9 +184,22 @@ echo closed > "$STUB_DIR/state-6"
 export OPTIVEM_SEEN_SCOPE=s1; run add o/r#5 --decision "$A"; run send --background
 export OPTIVEM_SEEN_SCOPE=s2; run send
 said "closed elsewhere: o/r#6 (duplicate): drop its remaining questions"
-ok "not the other session's report" "$([[ "$out" != *"o/r#5 was written without comparing"* ]]; echo $?)"
+# The other session may be over (a /clear, a crash) with nobody else to say it: shown here too, as another session's,
+# once, and still there for that session if it lives.
+said "from another session on this computer: note: o/r#5 was written without comparing"
+run send; ok "another session's line is said once" "$([[ "$out" != *"o/r#5"* ]]; echo $?)"
 export OPTIVEM_SEEN_SCOPE=s1; run add o/r#5 --decision "- Name it?: x (d)"
 said "closed elsewhere: o/r#6"; said "o/r#5 was written without comparing"
+
+reread the-answer-of-a-cleared-session-is-not-lost-silently
+export OPTIVEM_SEEN_SCOPE=s1; fp note o/r#5; echo closed > "$STUB_DIR/state-5"
+run add o/r#5 --decision "$A"; run send --background
+export OPTIVEM_SEEN_SCOPE=s3; run send
+said "from another session on this computer: closed elsewhere: o/r#5 (duplicate): answer not written: $A"
+export OPTIVEM_SEEN_SCOPE=; run send
+said "from another session on this computer: closed elsewhere: o/r#5 (duplicate): answer not written: $A"
+touch -d '-2 days' "$OPTIVEM_ANSWERS_DIR/report-s1"; export OPTIVEM_SEEN_SCOPE=s4; run send; said "answer not written: $A"
+export OPTIVEM_SEEN_SCOPE=s5; run send; ok "a day old and shown: cleared" "$([[ "$out" != *"o/r#5"* ]]; echo $?)"
 
 reread an-answer-is-compared-with-its-own-session
 export OPTIVEM_SEEN_SCOPE=s1; fp note o/r#5; run add o/r#5 --decision "$A" --tick "Pick A or B?"
