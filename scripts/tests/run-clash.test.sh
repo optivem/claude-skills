@@ -258,6 +258,7 @@ holder() { bash "$scripts/ticket-lock.sh" read "o/r#$1" | awk '$1 == "held" { su
 
 # A `clash` makes this run skip the ticket, so it releases the lock this run holds on it (optivem/claude-skills#1084).
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+export OPTIVEM_TICKET_LOCK_SH="$scripts/ticket-lock.sh"  # the real script from here, on the locks in $LOCK_GIT
 plant 2 o/h#1 "$now"; plant 3 o/h#2 "$now"
 clash --run o/h#1 --named o/r#4 o/r#2 o/r#3
 ok "clash: this run's lock released, another run's kept" "$([ "$rc" = 0 ] && [ -z "$(holder 2)" ] && [ "$(holder 3)" = o/h#2 ]; echo $?)"
