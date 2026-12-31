@@ -52,6 +52,16 @@ run implement -C "$repo" --skip "o/r#3"; rc_is 1 "implement --skip: the only wor
 STUB_BOARD_RC=5 run implement -C "$repo"; rc_is 3 "implement: unreachable board is an error"
 STUB_BOARD_RC=1 run implement -C "$repo"; rc_is 3 "implement: board error"
 
+# implement --round: what a round would take (pick.sh --check, optivem/claude-skills#1085)
+cat > "$tmp/bin/pick.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%b' "$STUB_PICK_OUT"; exit "$STUB_PICK_RC"
+SH
+export OPTIVEM_PICK_SH="$tmp/bin/pick.sh"
+STUB_PICK_OUT='pick\to/r#4\n' STUB_PICK_RC=0 run implement -C "$repo" --round; rc_is 0 "implement --round: a ticket to take"
+STUB_PICK_OUT='none\tevery ready ticket waits\n' STUB_PICK_RC=1 run implement -C "$repo" --round; rc_is 1 "implement --round: every ticket waits"
+STUB_PICK_OUT='' STUB_PICK_RC=3 run implement -C "$repo" --round; rc_is 3 "implement --round: an error is never no work"
+
 # refine
 STUB_REFINE_OUT='o/r#4\tP0\tfour\n' run refine -C "$repo"; rc_is 0 "refine: a ticket to refine"
 grep -q -- "--to-target" "$STUB_DIR/next-refine.args" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: refine asks next-refine.sh --to-target"; }

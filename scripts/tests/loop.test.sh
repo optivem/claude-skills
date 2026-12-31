@@ -43,6 +43,7 @@ mkdir -p "$repo/.claude"; echo '{"remoteControl": false}' > "$repo/.claude/optiv
 run refine -C "$repo" --dry-run; ok "remoteControl false: no flag" '! grep -q -- "--remote-control" <<<"$out"'
 rm -f "$repo/.claude/optivem.json"
 run implement -C "$repo"; ok "implement prompt has no --unattended" 'grep -q -- "-p /optivem:implement --permission-mode" "$STUB_DIR/claude.args"'
+ok "an implement loop is an all-day round (optivem/claude-skills#1085)" 'grep -q "^implement -C . --round" "$STUB_DIR/gate.args"'
 run triage -C "$repo"; ok "triage prompt" 'grep -q -- "-p /optivem:triage --unattended" "$STUB_DIR/claude.args"'
 STUB_CLAUDE_RC=4 run refine -C "$repo"; rc_is 4 "the claude exit code is passed on"
 STUB_GATE_RC=1 STUB_GATE_MSG="no work: ready queue full (5 of 5)" run refine -C "$repo"; rc_is 0 "no work: exit 0"

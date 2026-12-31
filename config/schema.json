@@ -391,6 +391,16 @@
           "type": ["integer", "null"],
           "minimum": 1,
           "description": "Small tickets one worker does before the lane goes on with a new one; a ticket that is not small counts as the whole limit; null: no limit"
+        },
+        "roundTickets": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Tickets one all-day round (morning.sh --watch, loop.sh implement) takes from the ready queue, leaving the rest to other computers"
+        },
+        "overlapIgnorePaths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Path globs (** any depth) that never count as overlap between tickets worked at the same time, e.g. LAYOUT.md"
         }
       }
     },

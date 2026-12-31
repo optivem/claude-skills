@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Does a scheduled loop have work? (optivem/claude-skills#491) A free check with `gh` only, no AI, so a scheduler
 # starts Claude only when the loop's queue has work: an empty wake-up costs no AI turn.
-# Usage: gate.sh <triage|refine|implement> [-C <clone>] [--skip <refs>]
+# Usage: gate.sh <triage|refine|implement> [-C <clone>] [--skip <refs>] [--round]
 #        gate.sh units [-C <clone>] <changed file>...
 #   triage     a full pass is due (triage-set.sh anchor: mode=full), or an open issue has no priority label, or one
 #              was opened since the last pass (its anchor); issues opened by an outside account don't count
@@ -10,6 +10,8 @@
 #   implement  the ready queue has a workable ticket (gh-optivem.sh tickets list ready --json)
 #   -C <clone> the clone (default: the current directory)
 #   --skip <refs>  implement only: refs (owner/repo#N, or a bare number) pre-work skipped; they don't count as workable
+#   --round    implement only: an all-day round (optivem/claude-skills#1085): work only when pick.sh --check says this
+#              computer could take a ticket now (not when every ready one waits for another computer's work)
 #   units      a ticket's verification gate for its changed files (optivem/claude-skills#580): the repo's gateUnits
 #              setting maps path globs (`**` any depth) to commands; prints one `unit <command>` line per matched unit
 #              (settings order, each once), or one `full <why>` line when gateUnits is empty or a file matches no unit:
@@ -18,19 +20,21 @@
 # or gh call failed, or the repo isn't attached: gh-optivem.sh tickets exit 5): never read as "no work".
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 fail() { echo "optivem gate: $*" >&2; exit 3; }
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"          # stubs in scripts/tests/gate.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 next_refine_sh="${OPTIVEM_NEXT_REFINE_SH:-$here/next-refine.sh}"
 triage_set_sh="${OPTIVEM_TRIAGE_SET_SH:-$here/triage-set.sh}"
+pick_sh="${OPTIVEM_PICK_SH:-$here/pick.sh}"
 
 loop="${1:-}"; [ $# -gt 0 ] && shift
 case "$loop" in triage|refine|implement|units) ;; -h|--help|*) usage ;; esac
-dir=. skip="" files=()
+dir=. skip="" files=() round=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
+    --round) [ "$loop" = implement ] || usage; round=1; shift ;;
     --skip) [ "$loop" = units ] && usage; skip="$skip ${2:-}"; shift 2 ;;
     -*) usage ;;
     *) [ "$loop" = units ] || usage; files+=("$1"); shift ;;
@@ -91,6 +95,14 @@ case "$loop" in
     [ -n "$msg" ] && none "$msg"
     none "no workable backlog ticket" ;;
   implement)
+    if [ "$round" = 1 ]; then
+      out="$(bash "$pick_sh" -C "$dir" --check)"; rc=$?
+      case "$rc" in
+        0) work "a round can take $(awk -F'\t' '$1 == "pick" { print $2; exit }' <<<"$out")" ;;
+        1) none "$(awk -F'\t' '$1 == "none" { print $2 }' <<<"$out" | tr -d '\r')" ;;
+        *) fail "could not check what a round would take (pick.sh exit $rc)" ;;
+      esac
+    fi
     out="$(bash "$gho_sh" tickets -C "$dir" list ready --json)"; rc=$?
     case "$rc" in
       0) src="the ready queue" ;;

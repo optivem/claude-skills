@@ -166,7 +166,7 @@ case="--watch: waits on an empty queue, re-checks, stops at the daily cap"
 settings '"dailyBudgetUsd": 50, "watchWaitMinutes": 3'; watch_reset 1 3 0; STUB_RAW=1 run done --watch
 ok "two cycles ran (cap 50, no cost given: 25 a cycle)" "$(grep -c 'cycle [12] (watch) finished' <<<"$out" | grep -qx 2 && ! grep -q 'cycle 3' <<<"$out"; echo $?)"
 ok "waited 3 times, 180 s each" "$(grep -c '^180$' "$STUB_DIR/sleep" | grep -qx 3; echo $?)"
-ok "queue checked by the script, not claude" "$(grep -c '^implement -C \.$' "$STUB_DIR/gate-calls" | grep -qx 3; echo $?)"
+ok "queue checked by the script, not claude" "$(grep -c '^implement -C \. --round$' "$STUB_DIR/gate-calls" | grep -qx 3; echo $?)"
 ok "a queue it can't read is not read as empty or ready" "$(grep -q 'could not read the ready queue (exit 3' <<<"$out"; echo $?)"
 ok "stops on the cap" "$(grep -q 'optivem: stopped: it reached the daily cap (spent 50.00 of 50 USD' <<<"$out"; echo $?)"
 ok "stop notice posted with the reason" "$(grep -q 'daily cap' "$STUB_DIR/comment-40"; echo $?)"

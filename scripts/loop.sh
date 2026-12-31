@@ -82,7 +82,10 @@ until (set -C; echo "$$" >"$lockf") 2>/dev/null; do
 done
 trap 'rm -f "$lockf"' EXIT
 
-msg="$(bash "$gate_sh" "$loop" -C .)"; rc=$?
+# An implement loop's run is an all-day round: a few tickets, the rest for other computers (optivem/claude-skills#1085).
+round=()
+if [ "$loop" = implement ]; then round=(--round); export OPTIVEM_ROUND=all-day; fi
+msg="$(bash "$gate_sh" "$loop" -C . ${round[@]+"${round[@]}"})"; rc=$?
 case "$rc" in
   0) echo "optivem: $loop: $msg" ;;
   1) echo "optivem: $loop: $msg: Claude not started"; cycle skipped 0 "$msg"; exit 0 ;;

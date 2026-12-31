@@ -155,7 +155,7 @@ Three scheduled loops can run the board for you on your own computer, each a loc
 - **Stop**: `/optivem:setup --loops remove`. A run already going finishes on its own.
 
 **One computer**: start the loops there and keep working in a session beside them (`/optivem:create` for new ideas, `/optivem:unblock` and `/optivem:refine` for what the loops leave you); a loop never starts while its previous run is still going.
-**Two computers**: start the loops on the one that stays on, and use the other for your own sessions; both work through the same tickets and pushed commits. Start a repo's loops on one computer only (each computer's lock sees only its own clone); to use both, give each its own repos.
+**Two computers**: start the loops on both, or on the one that stays on and use the other for your own sessions; all work through the same tickets and pushed commits. Each implement round takes its next few ready tickets (the `implement.roundTickets` setting) and leaves the rest; a ticket lock and a `Touches:` comparison keep two computers off the same ticket and the same files.
 
 ## Prerequisites
 

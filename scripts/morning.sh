@@ -13,7 +13,9 @@
 #                        waits (watchWaitMinutes setting, default 10), checks the queue with gate.sh implement (a
 #                        script, no model tokens) and starts a cycle once a ticket is ready. Stops at --until, at the
 #                        dailyBudgetUsd setting (default 100; each cycle counts its cost, else its --max-budget-usd), or
-#                        on `no-progress` (or a missing outcome), each with a stop notice
+#                        on `no-progress` (or a missing outcome), each with a stop notice. Its cycles are all-day rounds
+#                        (OPTIVEM_ROUND=all-day, optivem/claude-skills#1085): each takes a few tickets (pick.sh), so
+#                        several computers can watch one repo
 #   --until HH:MM        with --watch: stop at this local time (default none; earlier than now means tomorrow)
 #   --max-turns N        per cycle: stop after N agentic turns (default 300)
 #   --max-budget-usd X   per cycle: stop once the estimated spend passes X dollars (default 25; a client-side
@@ -61,7 +63,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,35p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,37p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 if [ "${1:-}" = --install ]; then
   bin="${2:-$HOME/.local/bin}"
@@ -104,6 +106,7 @@ command -v claude >/dev/null 2>&1 || { echo "optivem: claude is not on PATH (a s
 cd "$dir" || { echo "optivem: cannot cd to $dir" >&2; exit 1; }
 
 export OPTIVEM_RUN=script   # tells implement a script started the run (optivem/claude-skills#328)
+if $watch; then export OPTIVEM_ROUND=all-day; fi
 # claude -p stops background lane subagents 10 minutes after the last turn, cutting a long lane off mid-ticket;
 # wait for them however long they take: --max-budget-usd and --max-turns bound the cycle (optivem/claude-skills#419)
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
@@ -152,7 +155,7 @@ watch_stop() {
 }
 
 if $dry && $watch; then
-  echo "# watch: cycles until ${until:+$until or }the daily cap ($cap USD) or no-progress; an empty queue is re-checked every $wait_min min (gate.sh implement):"
+  echo "# watch: cycles until ${until:+$until or }the daily cap ($cap USD) or no-progress; an empty queue is re-checked every $wait_min min (gate.sh implement --round):"
   printf '%q ' "${cmd[@]}"; echo
   exit 0
 fi
@@ -353,7 +356,7 @@ while $watch || [ "$n" -lt "$cycles" ]; do
       echo "optivem: the ready queue is empty; checking it again in $wait_min min"
       sleep $((wait_min * 60))
       stop="$(watch_stop)"; [ -z "$stop" ] || break 2
-      g=0; gout="$(bash "$gate_sh" implement -C . 2>&1)" || g=$?
+      g=0; gout="$(bash "$gate_sh" implement -C . --round 2>&1)" || g=$?
       [ "$g" -eq 0 ] && break
       [ "$g" -eq 1 ] || echo "optivem: could not read the ready queue (exit $g: $(tail -n1 <<<"$gout")); checking again later"
     done

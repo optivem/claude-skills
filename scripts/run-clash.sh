@@ -14,7 +14,9 @@
 # Held tickets: the open issues In progress or In review of each candidate's repo (gh-optivem.sh tickets list), epics and
 # parents apart, that another live run holds: the latest run marker names a run other than --run that `run-ticket.sh
 # alive` calls live (or paused); no marker, a dead or a closed run holds nothing. A run that is no issue ref (homeRepo
-# none) holds while the marker comment is younger than the runStaleHours setting. A held ticket's files: its `Touches:`
+# none) holds while the marker comment is younger than the runStaleHours setting. Held too: a ticket another run has
+# locked (ticket-lock.sh, claim-rule.sh lock_holds), still in Ready included (optivem/claude-skills#1085). Files that
+# match the implement.overlapIgnorePaths setting never count as overlap. A held ticket's files: its `Touches:`
 # line, plus the files of the commits on the upstream default branch (fetched here) that name it, its full ref.
 # Prints first one tab-separated line per held ticket (none when nothing is held), its files `-` when none are known:
 #   held     <ref>  <run>  <files, comma-separated>
@@ -105,6 +107,19 @@ for i in "${!clones[@]}"; do
     fi
     held+="$i"$'\t'"$ref"$'\t'"$theirs"$'\n'
   done
+  # A locked ticket is another run's too, before its status moves.
+  slug=""
+  for c in "${cands[@]}"; do [ "$(lower "${c%%#*}")" != "${repos[$i]}" ] || { slug="${c%%#*}"; break; }; done
+  locks="$(bash "$ticket_lock_sh" list "$slug" </dev/null)" || die "could not list the ticket locks of $slug"
+  while read -r ref _ renewed _ _ theirs; do
+    [ -n "$ref" ] && [ "${ref##*#}" != choose ] && [ "$theirs" != "$run" ] || continue
+    [[ "${held,,}" != *$'\t'"${ref,,}"$'\t'* ]] || continue
+    if [[ "$live" != *" $theirs "* ]]; then
+      holds="$(lock_holds "$ref" "$theirs" "$renewed" "${clones[$i]}")" || die "could not read whether the lock of $ref still holds"
+      [ "$holds" = yes ] || continue
+    fi
+    held+="$i"$'\t'"$ref"$'\t'"$theirs"$'\n'
+  done <<<"${locks//$'\r'/}"
 done
 if [ -z "$held" ]; then
   printf '%s' "$stale"
@@ -161,7 +176,7 @@ done <<<"$held"
 # Twin of the lane rule: glob2re, lit, shares, meet, isdoc and majority in speedup.sh (and `groups` in brief.sh). Keep
 # them in step; scripts/tests/run-clash.test.sh pins the same cases.
 shared() {
-  awk -v x="$1" -v y="$2" '
+  awk -v x="$1" -v y="$2" -v z="${3:-}" '
     function glob2re(g,   i, c, out) {
       out = ""
       for (i = 1; i <= length(g); i++) {
@@ -188,8 +203,18 @@ shared() {
     }
     function isdoc(f) { return f ~ /(^|\/)docs\// || f ~ /(^|\/)(README|CONTRIBUTING|LAYOUT|CHANGELOG|LICENSE|CLAUDE)(\.md)?$/ }
     function add(f) { if (!(f in listed)) { listed[f] = 1; out[++no] = f } }
+    # The files of list s that match no ignored path, into out; returns their number.
+    function kept(s, out,   all, n, i, k, f, no) {
+      n = split(s, all, " ")
+      for (i = 1; i <= n; i++) {
+        f = all[i]; sub(/::.*$/, "", f)
+        for (k = 1; k <= nz; k++) if (f ~ glob2re(fz[k])) break
+        if (k > nz) out[++no] = all[i]
+      }
+      return no
+    }
     BEGIN {
-      nx = split(x, fx, " "); ny = split(y, fy, " ")
+      nz = split(z, fz, " "); nx = kept(x, fx); ny = kept(y, fy)
       for (a = 1; a <= nx; a++) {
         f = fx[a]; sub(/::.*$/, "", f); px = index(fx[a], "::")
         for (b = 1; b <= ny; b++) {
@@ -206,23 +231,32 @@ shared() {
     }'
 }
 
+# The implement.overlapIgnorePaths setting of each clone, space separated.
+ignored=()
+for i in "${!clones[@]}"; do
+  j="$(bash "$here/config.sh" --get implement.overlapIgnorePaths "${clones[$i]}")" || die "could not read the implement.overlapIgnorePaths setting"
+  [ -n "$j" ] || j='[]'
+  ignored[$i]="$(jq -r 'join(" ")' <<<"$j" | tr -d '\r')" || die "the implement.overlapIgnorePaths setting is not a list of paths: $j"
+done
+
 # Every line is built before the first is printed, so a failed read prints none.
 for c in "${cands[@]}"; do
   others="" mine="" hits="" files="" unk=""
   others="$(awk -F'\t' -v r="$(lower "${c%%#*}")#" -v self="$(lower "$c")" 'index(tolower($2), r) == 1 && tolower($2) != self { print $2 "\t" $3 "\t" $4 }' <<<"$rows")"
+  for i in "${!clones[@]}"; do
+    [ "${repos[$i]}" != "$(lower "${c%%#*}")" ] || break
+  done
   if [ -n "$others" ]; then
     mine="$(touches "$c")" || die "could not read the files of $c"
     if [ -z "$mine" ]; then
       unk="$c"
-      for i in "${!clones[@]}"; do
-        [ "${repos[$i]}" != "$(lower "${c%%#*}")" ] || break
-      done
       mine="$(commit_files "${clones[$i]}" "$c")" || die "could not read the commits of $c"
     fi
+    ci=$i
     while IFS=$'\t' read -r ref known theirs; do
       [ "$known" = 1 ] || unk="${unk:+$unk,}$ref"
       [ -n "$mine" ] && [ -n "$theirs" ] || continue
-      s="$(shared "$mine" "$theirs")" || die "could not compare $c with $ref"
+      s="$(shared "$mine" "$theirs" "${ignored[$ci]}")" || die "could not compare $c with $ref"
       [ -n "$s" ] || continue
       hits="${hits:+$hits,}$ref"; files+="$s"$'\n'
     done <<<"$others"

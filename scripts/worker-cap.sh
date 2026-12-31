@@ -1,26 +1,48 @@
 #!/usr/bin/env bash
 # How many workers an implement run may have now, from the computer's free memory and CPU load
 # (optivem/claude-skills#944). Read-only, no dependency beyond what the system ships.
-# Usage: worker-cap.sh [--running <N>]
+# Usage: worker-cap.sh [--running <N>] [--round <tickets> [-C <dir>]]
 #   --running <N>  workers already at work (default 0): the measured load includes them, so the cap is N plus the room left
 # Prints one line, `workers <cap>: <why>`. Room is one worker per 2 GB of free memory above a 2 GB reserve, and per idle
 # core, whichever is less; the cap is at least 1 and at most 8 (each worker also costs tokens to start). A load that
+# --round <tickets> (an all-day round, optivem/claude-skills#1085): also no more workers than tickets, and the start-up
+# tokens of the extra ones (tokenBudgets.subagent each) stay within 10% of the round's expected tokens (tickets times
+# tokenBudgets.implement, of the repo at -C); the line then ends with that limit.
 # cannot be read: `workers 4: the computer's load cannot be read (<what>), so 4 is used`, still exit 0.
 # Windows (Git Bash) and Linux are read from /proc (stat over one second, meminfo), macOS from top, vm_stat and sysctl.
 # WORKER_CAP_PROC: another folder than /proc (tests).
 # Exit codes: 0 ok, 2 bad arguments.
 set -euo pipefail
-max=8; fallback=4; reserve_mb=2048; worker_mb=2048
+max=8; fallback=4; reserve_mb=2048; worker_mb=2048; extra_share=10
 usage() { sed -n '4p' "${BASH_SOURCE[0]}" | sed 's/^# //' >&2; exit 2; }
-running=0
+running=0 tickets="" dir=.
 while [ $# -gt 0 ]; do
   case "$1" in
     --running) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; running=$((10#$2)); shift 2 ;;
+    --round) [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || usage; tickets="$2"; shift 2 ;;
+    -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
 proc="${WORKER_CAP_PROC:-/proc}"
-unreadable() { echo "workers $fallback: the computer's load cannot be read ($1), so $fallback is used"; exit 0; }
+# Prints the line for cap $1 with its why $2, lowered to what an all-day round's token limit allows.
+answer() {
+  local n="$1" why="$2" here budget start allowed
+  if [ -n "$tickets" ]; then
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    budget="$(bash "$here/config.sh" --get tokenBudgets.implement "$dir" | tr -d '\r')" \
+      && start="$(bash "$here/config.sh" --get tokenBudgets.subagent "$dir" | tr -d '\r')" \
+      && [[ "$budget" =~ ^[0-9]+$ && "$start" =~ ^[0-9]+$ ]] \
+      || { echo "optivem: worker-cap.sh: could not read the tokenBudgets setting (implement, subagent)" >&2; exit 1; }
+    allowed=$tickets
+    if [ "$start" -gt 0 ]; then allowed=$((1 + tickets * budget * extra_share / 100 / start)); fi
+    [ "$allowed" -le "$tickets" ] || allowed=$tickets
+    [ "$n" -le "$allowed" ] || n=$allowed
+    why+="; a round of $tickets tickets takes at most $allowed: an extra worker's start-up costs ~$start tokens, all of them within $extra_share% of the round's ~$((tickets * budget))"
+  fi
+  echo "workers $n: $why"
+}
+unreadable() { answer "$fallback" "the computer's load cannot be read ($1), so $fallback is used"; exit 0; }
 
 # busy and total CPU ticks since start: every field but idle and iowait is busy
 ticks() { awk '$1 == "cpu" { for (i = 2; i <= 9; i++) t += $i; printf "%.0f %.0f\n", t - $5 - $6, t; exit }' "$proc/stat" 2>/dev/null; }
@@ -53,4 +75,4 @@ room=$by_mem; [ "$by_cpu" -ge "$room" ] || room=$by_cpu
 cap=$((running + room)); note=""
 if [ "$cap" -gt "$max" ]; then cap=$max; note=", at most $max"; fi
 if [ "$cap" -lt 1 ]; then cap=1; note=", at least 1"; fi
-echo "workers $cap: $running running and room for $room more ($((free_mb / 1024)) GB memory free, CPU $busy% busy on $cores cores)$note"
+answer "$cap" "$running running and room for $room more ($((free_mb / 1024)) GB memory free, CPU $busy% busy on $cores cores)$note"

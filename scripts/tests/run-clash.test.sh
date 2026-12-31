@@ -40,6 +40,13 @@ echo "$4" >> "$STUB/alive.calls"
 s=live; [ ! -f "$STUB/state-${4#*#}" ] || s="$(cat "$STUB/state-${4#*#}")"
 echo "$s $4"
 SH
+# ticket-lock.sh list: $STUB/locks (lines `<target> <taken> <renewed> <login> <computer> <run>`); $STUB/nolocks: it fails.
+export OPTIVEM_TICKET_LOCK_SH="$tmp/bin/ticket-lock.sh"
+cat > "$OPTIVEM_TICKET_LOCK_SH" <<'SH'
+#!/usr/bin/env bash
+[ ! -f "$STUB/nolocks" ] || { echo "HTTP 502" >&2; exit 1; }
+cat "$STUB/locks" 2>/dev/null || true
+SH
 # $STUB/body-<N>, $STUB/comments-<N> (a JSON array); $STUB/nobody-<N>: the read fails.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -156,6 +163,24 @@ ok "the same for a candidate: commits and no Touches line: unknown" "$(is 0 "unk
 printf 'no line\n' > "$STUB/body-8"; push "Part (o/r#8)" scripts/h.sh
 clash o/r#8
 ok "a candidate's committed files make a certain clash" "$(is 0 "clash${T}o/r#8${T}o/r#11${T}scripts/h.sh")"
+
+# A locked ticket another run holds, not yet In progress; the ignored paths (optivem/claude-skills#1085).
+reset; body 10 "scripts/b.sh, scripts/i.sh"; body 2 "scripts/b.sh"
+lock() { local at; at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; printf 'o/r#%s %s %s me pc %s\n' "$1" "$at" "$at" "$2" >> "$STUB/locks"; }
+lock 10 o/h#9; lock choose o/h#9
+clash o/r#2
+ok "a ticket another live run locked is held" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")"
+clash --run o/h#9 o/r#2
+ok "this run's own lock is never a clash" "$(is 0 "clear${T}o/r#2")"
+echo closed > "$STUB/state-9"
+clash o/r#2
+ok "the lock of a closed run holds nothing" "$(is 0 "clear${T}o/r#2")"
+rm "$STUB/state-9"; mkdir -p "$HOME/.claude"; echo '{"implement":{"overlapIgnorePaths":["scripts/b.sh"]}}' > "$HOME/.claude/optivem.json"
+clash o/r#2
+ok "an ignored path never counts as overlap" "$(is 0 "clear${T}o/r#2")"
+rm "$HOME/.claude/optivem.json"; touch "$STUB/nolocks"
+clash o/r#2
+ok "locks that can't be listed: exit 1, no line" "$([ "$rc" -eq 1 ] && [ -z "$out$held" ]; echo $?)"
 
 # This run's own tickets.
 reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh"; body 2 "scripts/b.sh"

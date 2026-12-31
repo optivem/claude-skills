@@ -51,5 +51,11 @@ printf 'MemFree: 9048576 kB\n' > "$proc/meminfo"; cpu 8 0; cp "$proc/stat" "$pro
 rm "$proc/stat" "$proc/stat2"; stub sleep ':'; run; is "linux: no stat" '^workers 4: .*\(no CPU count\)'
 stub uname 'echo Plan9'; run; is "an unknown system" '^workers 4: .*\(unknown system Plan9\)'
 
+# An all-day round (optivem/claude-skills#1085): no more workers than tickets, and the start-up token limit.
+export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
+run --round 3 -C "$tmp"; is "a round: no more workers than tickets" '^workers 3: .*; a round of 3 tickets takes at most 3: .* within 10% of the round.s ~1950000$'
+echo '{"tokenBudgets":{"subagent":150000}}' > "$HOME/.claude/optivem.json"
+run --round 3 -C "$tmp"; is "a round: the start-up token limit lowers it" '^workers 2: .*; a round of 3 tickets takes at most 2: .*~150000 tokens'
+
 run --running x; ok "a bad --running: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 printf 'worker-cap.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
