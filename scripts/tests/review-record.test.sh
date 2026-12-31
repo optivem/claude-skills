@@ -191,6 +191,33 @@ unsaved "a header without the counts" "o/r#61" "${a}o/r#61 review: fine\\n"
 unsaved "a review for a ticket not named" "o/r#62" "$a${h}Findings: none\\n${h//61/62}Findings: none\\n"
 unsaved "a Done when with no review line above it" "line 1" "Done when:\\n- met: B | evidence: f:2\\nFindings: none\\n$a"
 
+# save --agent: the hand-back read from the reviewer's own transcript (optivem/claude-skills#1011).
+export OPTIVEM_TRANSCRIPTS="$tmp/logs"; t="$tmp/logs/p/s/subagents"; mkdir -p "$t"
+hb() { jq -nc --arg m "$1" '{type:"assistant",message:{content:[{type:"tool_use",name:"SubagentHandback",input:{message:$m}}]}}'; }
+txt() { jq -nc --arg m "$1" '{type:"assistant",message:{content:[{type:"text",text:$m}]}}'; }
+asked='{"type":"user","origin":{"kind":"coordinator"},"message":{"content":"Re-check the fix"}}'
+agent() { out="$(bash "$scripts/review-record.sh" save --agent "$1" --results "$r" "${@:2}" 2>"$tmp/err")"; rc=$?; }
+rev() { printf 'o/r#60 review: 0 important, 0 minor, x\nDone when:\n- met: %s | evidence: f:1 `$(touch %s/ran)`\nFindings: none' "$1" "$tmp"; }
+saidv() { [ "$rc" -eq 0 ] && grep -qF -- "- met: $1 |" "$r/o-r-60.review.md"; echo $?; }
+{ echo '{"type":"api-request"}'; echo 'not json'; hb "$(rev first)"; txt "Sent."; echo "$asked"; hb "$(rev second)"; txt "Sent."; } >"$t/agent-a1.jsonl"
+agent a1 o/r#60; ok "agent: the last hand-back is saved" "$(saidv second)"
+ok "agent: the text is data, never run" "$([ ! -e "$tmp/ran" ] && grep -qF '$(touch' "$r/o-r-60.review.md"; echo $?)"
+{ hb "$(rev first)"; echo "$asked"; txt "$(printf 'Refused a second hand-back, so here:\n\n%s' "$(rev later)")"; } >"$t/agent-a2.jsonl"
+agent a2 o/r#60; ok "agent: a later review returned as text wins" "$(saidv later)"
+# failed <what> <error text> <id>
+failed() { agent "$3" o/r#60; ok "agent fails: $1" "$([ "$rc" -eq 1 ] && grep -qF -- "$2" "$tmp/err" && grep -qF -- '--handback' "$tmp/err" && [ ! -e "$r/o-r-60.review.md" ]; echo $?)"; }
+{ hb "$(rev first)"; echo "$asked"; txt "Looking."; } >"$t/agent-a3.jsonl"
+failed "asked again, no newer review" "asked again" a3
+txt "Looking." >"$t/agent-a4.jsonl"; failed "no hand-back" "no review" a4
+failed "no transcript" "no transcript" a9
+mkdir -p "$tmp/logs/q/s/subagents"; cp "$t/agent-a1.jsonl" "$tmp/logs/q/s/subagents/"
+failed "two transcripts" "2 transcripts" a1
+agent ../x o/r#60; ok "agent: a bad id is bad arguments" "$([ "$rc" -eq 2 ]; echo $?)"
+out="$(bash "$scripts/review-record.sh" save --agent a2 --handback "$tmp/back.md" --results "$r" o/r#60 2>"$tmp/err")"; rc=$?
+ok "save: --agent and --handback together are bad arguments" "$([ "$rc" -eq 2 ]; echo $?)"
+out="$(bash "$scripts/review-record.sh" save --handback "$tmp/none.md" --results "$r" o/r#60 2>"$tmp/err")"; rc=$?
+ok "a missing hand-back: the error says how to create it" "$([ "$rc" -eq 1 ] && grep -qF -- '--agent <agent id>' "$tmp/err"; echo $?)"
+
 # Errors and edges.
 printf '## Done when\n- x\n' > "$tmp/body-11"; echo '[]' > "$tmp/comments-11"; issues 11; check
 ok "a ticket no commit names: no line" "$(is 0 "")"

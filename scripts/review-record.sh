@@ -3,11 +3,15 @@
 # Done-when line against the code; its comment on the ticket records each line with its evidence and the reviewed commits, so
 # a later triage closes the ticket from that record instead of reading the code again.
 #
-# Usage: review-record.sh save --handback <file> --results <dir> <owner/repo#N>...
-#          the reviewer's hand-back (agents/reviewer.md → Return), saved as it came, becomes one review file per named ticket,
+# Usage: review-record.sh save (--agent <id> | --handback <file>) --results <dir> <owner/repo#N>...
+#          the reviewer's hand-back (agents/reviewer.md → Return) becomes one review file per named ticket,
 #          <dir>/<owner>-<repo>-<N>.review.md, printed `saved <ref>: <I> important, <M> minor, <file>` (optivem/claude-skills#956).
 #          Free text around the reviews is left out. It exits 1, naming the ticket and the line, and leaves no review file of
-#          the named tickets, when a review does not parse, counts other findings than it lists, or a named ticket has none
+#          the named tickets, when a review does not parse, counts other findings than it lists, or a named ticket has none.
+#          --agent (optivem/claude-skills#1011): the hand-back is read from the reviewer's own transcript, agent-<id>.jsonl under
+#          $OPTIVEM_TRANSCRIPTS, else ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects: its newest SubagentHandback message, or a
+#          later review it returned as text. It exits 1 when there is no single transcript, it holds no review, or the reviewer
+#          was asked again since its last one. --handback: the returned text, written as it came to a file, for those cases
 #        review-record.sh write -C <clone> <owner/repo#N> --review <review file> --commits "<sha>..." --out <comment file>
 #          make the comment to post on the ticket from the saved review (agents/reviewer.md → Return). --commits: every commit
 #          of the ticket that was reviewed, fixes included. Prints `recorded <ref>: <K> of <T> Done-when lines met` and one
@@ -32,17 +36,18 @@
 # comments could not be read, the lines say so, the others hold), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '6,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
 cmd="${1:-}"; [ $# -eq 0 ] || shift
 case "$cmd" in save|write|check) ;; *) usage ;; esac
-dir="" ref="" review="" commits="" out="" list="" only="" handback="" results="" refs=()
+dir="" ref="" review="" commits="" out="" list="" only="" handback="" agent="" results="" refs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --handback) [ -n "${2:-}" ] || usage; handback="$2"; shift 2 ;;
+    --agent) [ -n "${2:-}" ] || usage; agent="$2"; shift 2 ;;
     --results) [ -n "${2:-}" ] || usage; results="$2"; shift 2 ;;
     --review) [ -n "${2:-}" ] || usage; review="$2"; shift 2 ;;
     --commits) [ -n "${2:-}" ] || usage; commits="$2"; shift 2 ;;
@@ -54,9 +59,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ "$cmd" = save ]; then
-  [ -n "$handback" ] && [ -n "$results" ] && [ ${#refs[@]} -gt 0 ] && [ -z "$dir$review$commits$out$list$only" ] || usage
+  [ -n "$handback$agent" ] && { [ -z "$handback" ] || [ -z "$agent" ]; } && [ -n "$results" ] && [ ${#refs[@]} -gt 0 ] && [ -z "$dir$review$commits$out$list$only" ] || usage
 else
-  [ -n "$dir" ] && [ -z "$handback$results" ] && [ ${#refs[@]} -le 1 ] || usage
+  [ -n "$dir" ] && [ -z "$handback$agent$results" ] && [ ${#refs[@]} -le 1 ] || usage
 fi
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp" "$errf"' EXIT
 
@@ -150,12 +155,37 @@ if [ "$cmd" = save ]; then
   for r in "${refs[@]}"; do
     [[ "$r" =~ ^[^/[:space:]]+/[^#[:space:]]+#[0-9]+$ ]] || { echo "optivem: '$r' is not an issue ref (owner/repo#N)" >&2; exit 2; }
   done
-  [ -r "$handback" ] || die "cannot read the hand-back $handback"
+  [[ "$agent" =~ ^[A-Za-z0-9_-]*$ ]] || { echo "optivem: '$agent' is not an agent id" >&2; exit 2; }
+  [ -n "$agent" ] || [ -r "$handback" ] \
+    || die "cannot read the hand-back $handback: use --agent <agent id> (the reviewer's) instead, or write the text the reviewer returned, as it came, to that file"
   mkdir -p "$results" || die "could not create $results"
   # An earlier review of these tickets must not pass for this one when this one fails.
   files=()
   for r in "${refs[@]}"; do f="${r//[\/#]/-}.review.md"; files+=("$f"); rm -f "$results/$f" || die "could not remove $results/$f"; done
   mkdir "$tmp/save" || die "could not create $tmp/save"
+  if [ -n "$agent" ]; then
+    other="write the text the reviewer returned, as it came, to a file and pass --handback <file>"
+    command -v jq >/dev/null 2>&1 || die "jq is needed to read the reviewer's transcript: $other"
+    logs="${OPTIVEM_TRANSCRIPTS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}"
+    shopt -s nullglob; transcripts=("$logs"/*/*/subagents/agent-"$agent".jsonl); shopt -u nullglob
+    [ ${#transcripts[@]} -gt 0 ] || die "no transcript of agent $agent under $logs: $other"
+    [ ${#transcripts[@]} -eq 1 ] || die "${#transcripts[@]} transcripts of agent $agent under $logs, so the newest review is not known: $other"
+    handback="$tmp/handback"
+    # The text is data: jq copies it out, nothing evaluates it. A review line is what the save below looks for.
+    jq -nRr 'reduce (inputs | fromjson? | objects) as $o ({text: null, asked: false};
+        if $o.type == "assistant" then reduce ($o.message.content | arrays | .[] | objects) as $b (.;
+          if $b.type == "tool_use" and $b.name == "SubagentHandback" then {text: ($b.input.message // ""), asked: false}
+          elif $b.type == "text" and ($b.text | test("(^|\\n)[ \\t#>*`_-]*[^ /\\n]+/[^ #\\n]+#[0-9]+[*`]* review: [0-9]+ important"))
+          then {text: $b.text, asked: false} else . end)
+        elif $o.type == "user" and $o.origin.kind? == "coordinator" then .asked = true else . end)
+      | if .text == null then "none" elif .asked then "asked" else "ok\n" + .text end' "${transcripts[0]}" >"$tmp/said" \
+      || die "could not read ${transcripts[0]}: $other"
+    case "$(head -n1 "$tmp/said" | tr -d '\r')" in
+      ok) sed '1d' "$tmp/said" >"$handback" || die "could not write $handback" ;;
+      asked) die "agent $agent was asked again and has not returned a review since: wait for it, or $other" ;;
+      *) die "no review in the transcript of agent $agent (no SubagentHandback, no review text): $other" ;;
+    esac
+  fi
   tr -d '\r' <"$handback" | awk -v refs="${refs[*]}" -v outdir="$tmp/save" '
     function fail(line, who, why) { printf "line %d: %s%s\n", line, (who == "" ? "" : who ": "), why; bad = 1; exit 1 }
     # a finding as write reads it: indented, bulleted, bold or capitalised is still one
@@ -230,7 +260,7 @@ if [ "$cmd" = save ]; then
       if (bad) exit 1
       for (i = 1; i <= n; i++) if (!(tolower(want[i]) in saved)) fail(NR, want[i], "no review in the hand-back: ask the reviewer for it")
       for (i = 1; i <= n; i++) print "saved " want[i] ": " saved[tolower(want[i])]
-    }' >"$tmp/saved" || die "$handback $(tail -n1 "$tmp/saved")"
+    }' >"$tmp/saved" || { [ -z "$agent" ] || handback="the hand-back of agent $agent,"; die "$handback $(tail -n1 "$tmp/saved")"; }
   i=0
   while IFS= read -r line; do
     mv "$tmp/save/${files[$i]}" "$results/${files[$i]}" || die "could not write $results/${files[$i]}"
