@@ -82,6 +82,17 @@ git -C "$tmp/clone" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
 run() { out="$(bash "$scripts/in-progress.sh" -C "$tmp/clone" --tracking o/r "$@" 2>"$tmp/err" | tr -d '\r')"; rc=${PIPESTATUS[0]}; }
 has() { grep -qx -- "$1" <<<"$out"; echo $?; }
+# A ticket lock written by hand: <number> <run> <renewed>
+plant() {
+  local tree sha blob
+  [ -d "$LOCK_GIT" ] || git init -q --bare "$LOCK_GIT"
+  blob="$(printf optivem-lock | git --git-dir="$LOCK_GIT" hash-object -w --stdin)"
+  tree="$(printf '100644 blob %s\tlock\n' "$blob" | git --git-dir="$LOCK_GIT" mktree)"
+  sha="$(printf 'tree %s\nauthor t <t@t> 0 +0000\ncommitter t <t@t> 0 +0000\n\noptivem-lock\nrun: %s\ncomputer: pc9\nlogin: me\ntaken: %s\nrenewed: %s\n' "$tree" "$2" "$3" "$3" \
+    | git --git-dir="$LOCK_GIT" hash-object -t commit -w --stdin)"
+  git --git-dir="$LOCK_GIT" update-ref "refs/optivem/locks/ticket-$1/1" "$sha"
+}
+holder() { bash "$scripts/ticket-lock.sh" read "o/r#$1" | awk '$1 == "held" { sub(/^([^ ]+ ){6}/, ""); print }'; }
 
 case="live and stale"
 run
@@ -140,6 +151,8 @@ ok "just pushed: never moved by --apply" "$(! grep -q '^o/r#12 ' "$STUB_DIR/move
 rm -f "$STUB_DIR/moves" "$STUB_DIR/deletes"
 
 case="apply"
+# o/r#13 is held by the quiet run o/r#42 (its lock goes with it); o/r#14 carries a lock of a run that was not judged.
+rm -rf "$LOCK_GIT"; plant 13 o/r#42 "$old"; plant 14 o/r#99 "$old"
 run --apply
 ok "exit 0" "$rc"
 ok "moves only the stale ones, never a shipped one" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#2 ready' 'o/r#3 backlog' 'o/r#8 backlog' 'o/r#10 ready' 'o/r#11 backlog' 'o/r#13 backlog' 'o/r#14 backlog')" ]; echo $?)"
@@ -176,7 +189,13 @@ ok "dead run named by the newest claim: stale-ready" "$(has 'stale-ready o/r#50 
 ok "closed run: stale-ready" "$(has 'stale-ready o/r#53 o/r#92 - its claim names the run o/r#92, which is closed: nothing holds it - T53')"
 ok "live run, no run claim, unassigned, someone else's: not listed" "$(! grep -qE '^stale-ready o/r#(51|52|54|55) ' <<<"$out"; echo $?)"
 ok "nothing unassigned without --apply" "$([ ! -f "$STUB_DIR/deletes" ]; echo $?)"
+# #53: the lock of the closed run judged stale; #50: a lock of another run than the one judged stale (#1084 review).
+plant 53 o/r#92 "$old"; plant 50 o/r#92 "$old"
+run
+ok "no lock released without --apply" "$([ "$(holder 53)" = o/r#92 ]; echo $?)"
 run --apply
+ok "the returned ticket's lock is released (got $(holder 53))" "$([ -z "$(holder 53)" ]; echo $?)"
+ok "another run's lock stays" "$([ "$(holder 50)" = o/r#92 ]; echo $?)"
 ok "--apply unassigns the stale-ready ones only, no move" "$(grep -q '^unassigned o/r#50$' <<<"$out" && [ "$(grep -c 'issues/5[0-9]/assignees' "$STUB_DIR/deletes")" = 2 ] && ! grep -q '^o/r#5' "$STUB_DIR/moves"; echo $?)"
 : > "$STUB_DIR/list"; rm -f "$STUB_DIR/deletes"
 run

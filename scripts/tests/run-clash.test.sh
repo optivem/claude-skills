@@ -9,6 +9,7 @@ scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0; out="" held="" rc=0
 export HOME="$tmp/home"; mkdir -p "$HOME" "$tmp/bin" "$tmp/stub"
+export LOCK_GIT="$tmp/locks.git" LOCK_STUB="$scripts/tests/ticket-lock-stub.sh"
 export STUB="$tmp/stub" OPTIVEM_GHO_SH="$tmp/bin/gho.sh" PATH="$tmp/bin:$PATH"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 
@@ -43,6 +44,7 @@ SH
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 if [ "$1 $2" = "repo view" ]; then echo o/r; exit 0; fi
+case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 filter="" path=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; api|--paginate) shift ;; *) path="$1"; shift ;; esac; done
 echo "$path" >> "$STUB/gh.calls"
@@ -216,6 +218,26 @@ ok "epics and parents are left out" "$(is 0 "clear${T}o/r#2")"
 reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh"; body 2 "scripts/b.sh"; body 3 "scripts/b.sh"
 clash --named o/r#2 o/r#2 o/r#3
 ok "a named ticket is warned, the other left out" "$(is 0 "warn${T}o/r#2${T}o/r#10${T}scripts/b.sh"$'\n'"clash${T}o/r#3${T}o/r#10${T}scripts/b.sh")"
+
+# A ticket lock written by hand: <number> <run> <renewed>
+plant() {
+  local tree sha blob
+  [ -d "$LOCK_GIT" ] || git init -q --bare "$LOCK_GIT"
+  blob="$(printf optivem-lock | git --git-dir="$LOCK_GIT" hash-object -w --stdin)"
+  tree="$(printf '100644 blob %s\tlock\n' "$blob" | git --git-dir="$LOCK_GIT" mktree)"
+  sha="$(printf 'tree %s\nauthor t <t@t> 0 +0000\ncommitter t <t@t> 0 +0000\n\noptivem-lock\nrun: %s\ncomputer: pc9\nlogin: me\ntaken: %s\nrenewed: %s\n' "$tree" "$2" "$3" "$3" \
+    | git --git-dir="$LOCK_GIT" hash-object -t commit -w --stdin)"
+  git --git-dir="$LOCK_GIT" update-ref "refs/optivem/locks/ticket-$1/1" "$sha"
+}
+holder() { bash "$scripts/ticket-lock.sh" read "o/r#$1" | awk '$1 == "held" { sub(/^([^ ]+ ){6}/, ""); print }'; }
+
+# A `clash` makes this run skip the ticket, so it releases the lock this run holds on it (optivem/claude-skills#1084).
+now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+plant 2 o/h#1 "$now"; plant 3 o/h#2 "$now"
+clash --run o/h#1 --named o/r#4 o/r#2 o/r#3
+ok "clash: this run's lock released, another run's kept" "$([ "$rc" = 0 ] && [ -z "$(holder 2)" ] && [ "$(holder 3)" = o/h#2 ]; echo $?)"
+rm -rf "$LOCK_GIT"; plant 2 o/h#1 "$now"; clash --run o/h#1 --named o/r#2 o/r#2
+ok "a warned ticket is worked: its lock stays" "$([ "$(holder 2)" = o/h#1 ]; echo $?)"
 
 # A failed read is an error, never clear.
 touch "$STUB/nobody-10"

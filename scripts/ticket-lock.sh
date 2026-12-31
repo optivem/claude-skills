@@ -18,6 +18,7 @@
 # and no clock comparison to decide who wins. References are never updated: GitHub moves a reference outside the
 # branches even when the update is not a fast forward. Lower generations are deleted, the highest one never.
 # Released is a fixed commit, so `list` skips released locks without reading them.
+# Update all computers that work the same repos together: plugin 2.66.0 and older takes and sees no locks.
 #
 # A held lock can be taken over (claim-rule.sh, lock_holds): when its run is closed; when it was not renewed for
 # runStaleHours and its run is not an open run ticket that is live or paused; the choosing lock after 10 minutes
@@ -25,7 +26,8 @@
 # A lock's text is data from the repo: it is parsed line by line, never evaluated.
 #
 # Exit codes: 0 ok (take: this run holds it), 1 error, 2 bad arguments, 4 held by another (the holder is named),
-# 5 the repo isn't attached to this session (cloud session), 124 gh timed out.
+# 5 the repo isn't attached to this session or the session blocks the call (cloud session), 124 gh timed out (a write may
+# or may not have happened: running it again for the same run is safe).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -120,19 +122,34 @@ commit_of() {
   echo "$sha"
 }
 
+# A gh call whose stderr is kept in $derr runs in a subshell: ghs exits on a timeout or a blocked session, and would
+# otherwise end the script with its message still in the file.
 delete_gen() {
-  ghs api -X DELETE "repos/$repo/git/refs/$ns/$name/$1" >/dev/null 2>"$derr" \
-    || grep -q 'Reference does not exist' "$derr" \
-    || echo "optivem: could not delete the old lock reference refs/$ns/$name/$1 of $repo (it does no harm): $(head -n1 "$derr")" >&2
+  local rc=0
+  (ghs api -X DELETE "repos/$repo/git/refs/$ns/$name/$1") >/dev/null 2>"$derr" || rc=$?
+  case "$rc" in
+    0) ;;
+    124|5) cat "$derr" >&2
+      echo "optivem: $target: the new reference is written, but the old one (generation $1) may be left; run it again for the same run (safe)" >&2
+      exit "$rc" ;;
+    *) grep -q 'Reference does not exist' "$derr" \
+      || echo "optivem: could not delete the old lock reference refs/$ns/$name/$1 of $repo (it does no harm): $(head -n1 "$derr")" >&2 ;;
+  esac
 }
 
 # Write the message $1 as generation gen+1 (`current` just read). 0: written; 1: somebody else wrote first.
 write_next() {
-  local sha next=$((gen + 1)) out g top
+  local sha next=$((gen + 1)) out g top rc=0
   sha="$(commit_of "$1")" || exit $?
-  if ! ghs api "repos/$repo/git/refs" -f "ref=refs/$ns/$name/$next" -f "sha=$sha" --jq .ref >/dev/null 2>"$derr"; then
+  (ghs api "repos/$repo/git/refs" -f "ref=refs/$ns/$name/$next" -f "sha=$sha" --jq .ref) >/dev/null 2>"$derr" || rc=$?
+  if [ "$rc" != 0 ]; then
     grep -q 'Reference already exists' "$derr" && return 1
-    cat "$derr" >&2; die "could not write the lock of $target"
+    cat "$derr" >&2
+    case "$rc" in
+      124) echo "optivem: the lock of $target may or may not have been written; run it again for the same run (safe: a lock of this run is renewed or released, never refused)" >&2; exit 124 ;;
+      5) exit 5 ;;
+    esac
+    die "could not write the lock of $target"
   fi
   # A generation deleted after a later one was written can be created again: the later one shows this write was stale.
   out="$(refs "$name/")" || die "wrote the lock of $target, but could not read it back; take it again"

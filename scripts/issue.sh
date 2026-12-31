@@ -22,7 +22,9 @@
 #                                            assignee and no claim whose latest `In run <ref>` comment names <id> (this
 #                                            run's own status move after a failed claim, #658). A live
 #                                            `optivem-claim: run <other>` comment (plugin 2.66.0) still holds it. A lock
-#                                            of this <id> counts as this run's and is renewed: exit 0.
+#                                            of this <id> counts as this run's and is renewed; the assignment and the
+#                                            2.66.0 comment check still run before it says claimed, so a retry finishes
+#                                            a claim that stopped half way.
 #                                            <id>: --run, else OPTIVEM_RUN_ID, else <host>-<pid>-<epoch>
 #        issue.sh claim <ref> --run <id> --verify [-C <clone>]
 #                                            re-check right before the ticket's work starts (optivem/claude-skills#832),
@@ -32,9 +34,12 @@
 #                                            `claimed.sh` finds no uncommitted diff in <clone> naming it, unless the
 #                                            clone's owner marker is this run's (`implement run <id>` or OPTIVEM_OWNER:
 #                                            its own lane workers' diff, #858); else exit 4
-#                                            `claimed by <who> at <time>` (skip it, never stuck)
-#        issue.sh unclaim <ref>              remove the logged-in user from the assignees and release the ticket's lock
-#                                            when this login holds it
+#                                            `claimed by <who> at <time>` (skip it, never stuck), releasing the lock
+#                                            when this run holds it
+#        issue.sh unclaim <ref> [--run <id>]   remove the logged-in user from the assignees and release the ticket's
+#                                            lock. With a run (--run, else OPTIVEM_RUN_ID): only what that run holds,
+#                                            exit 4 with nothing changed when another run holds the ticket's lock.
+#                                            Without: the lock is released when this login holds it
 #        issue.sh label <ref> <label>...     add labels
 #        issue.sh unlabel <ref> <label>      remove a label (no error when it is not on the issue)
 #        issue.sh pending-verification <ref> [<login>] [-C <clone>]
@@ -81,11 +86,11 @@
 # set-body, comment, title, create and claim (its lock text) refuse (exit 1, nothing written) text going into a public repo that names a
 # private repo of the account (public-text.sh, optivem/claude-skills#973).
 # <ref> is owner/repo#N.
-# Exit codes: 0 ok, 1 error, 2 bad arguments, 4 claim: taken by another run (skip the ticket), 5 a repo isn't
+# Exit codes: 0 ok, 1 error, 2 bad arguments, 4 claim or unclaim: another run holds it (skip the ticket), 5 a repo isn't
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,80p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,89p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 . "$here/claim-rule.sh"
 . "$here/public-text.sh"
@@ -120,7 +125,9 @@ own_marker() {
     || die "could not read the comments of $repo#$num"
   [ -n "$last" ] && [ "$last" = "In run $1" ]
 }
-# claim --verify: see the usage above. Read-only; exit 0 when this run's claim holds the ticket, else 4 (taken).
+# A verify that makes this run skip the ticket gives back the lock this run holds (verify's `mine` and `run`).
+skip() { [ "$mine" != 1 ] || release_lock "$run"; taken "$1"; }
+# claim --verify: see the usage above. Exit 0 when this run's claim holds the ticket, else 4 (taken).
 verify() {
   local run="$1" clone="$2" login j lock legacy mine=0 ct cl cr others marker mt mr loc own
   [ -n "$run" ] || { echo "optivem: claim --verify needs --run <id> (or OPTIVEM_RUN_ID)" >&2; exit 2; }
@@ -135,20 +142,20 @@ verify() {
   legacy="$(comment_claim "$repo" "$num" "${clone:-.}" "$run")" || exit $?
   if [ -n "$legacy" ]; then
     read -r _ mt cl mr <<<"$legacy"
-    [ "$mr" = "$run" ] || taken "claimed by $cl (run $mr) at $mt"
+    [ "$mr" = "$run" ] || skip "claimed by $cl (run $mr) at $mt"
     [ "$mine" = 1 ] || ct="$mt"
   fi
   [ "$mine" = 1 ] || [ -n "$legacy" ] || taken "never claimed by this run, or handed back: no live claim by run $run"
   j="$(ghs api "repos/$repo/issues/$num" --jq '[.assignees[].login]')" || die "could not read $repo#$num"
   others="$(jq -r --arg l "$login" '[.[] | select(. != $l)] | join(", ")' <<<"$j")"
-  [ -z "$others" ] || taken "claimed by $others (assigned) at $ct or later"
+  [ -z "$others" ] || skip "claimed by $others (assigned) at $ct or later"
   # The latest `In run <ref>` marker posted after this run's claim and naming another run.
   marker="$(ghs api --paginate "repos/$repo/issues/$num/comments" \
     --jq ".[] | select((.body // \"\") | startswith(\"In run \")) | select(.created_at >= \"$ct\") | \"\\(.created_at) \\(.user.login) \\(.body | split(\"\\n\")[0] | ltrimstr(\"In run \"))\"" \
     | tr -d '\r' | tail -n 1)" || die "could not read the comments of $repo#$num"
   if [ -n "$marker" ]; then
     read -r mt _ mr <<<"$marker"
-    [ "$mr" = "$run" ] || taken "claimed by run $mr at $mt"
+    [ "$mr" = "$run" ] || skip "claimed by run $mr at $mt"
   fi
   if [ -n "$clone" ]; then
     loc="$(bash "$here/claimed.sh" "$repo#$num" -C "$clone" | tr -d '\r')" || die "could not check $clone for local work on $repo#$num"
@@ -158,7 +165,7 @@ verify() {
       own="$(bash "$here/claimed.sh" --owner -C "$clone" | tr -d '\r')" || die "could not read the owner of $clone"
       case "$own" in owner\ *|stale\ *) own="${own#* }"; own="${own% (* min ago)}" ;; *) own="" ;; esac
       [ -n "$own" ] && { [ "$own" = "implement run $run" ] || [ "$own" = "${OPTIVEM_OWNER:-}" ]; } \
-        || taken "claimed by another session at $(date -u +%Y-%m-%dT%H:%M:%SZ): ${loc#taken }" ;;
+        || skip "claimed by another session at $(date -u +%Y-%m-%dT%H:%M:%SZ): ${loc#taken }" ;;
     esac
   fi
   # Renew the lock (a claim by comment only, made before this version, gets one now).
@@ -172,7 +179,7 @@ release_lock() { # <run>: undo a claim that failed; a failure is named, the clai
     || echo "optivem: could not release the lock of $repo#$num (ticket-lock.sh release $repo#$num --run $1)" >&2
 }
 claim() {
-  local run="${OPTIVEM_RUN_ID:-}" login j who inprog st claims open lock lrun llogin holds other wl wr vf=0 clone=""
+  local run="${OPTIVEM_RUN_ID:-}" login j who inprog st claims open lock lrun llogin holds other wl wr vf=0 clone="" ours=""
   while [ $# -gt 0 ]; do case "$1" in --run) [ -n "${2:-}" ] || usage; run="$2"; shift 2 ;; --verify) vf=1; shift ;;
     -C) [ -n "${2:-}" ] || usage; clone="$2"; shift 2 ;; *) usage ;; esac; done
   run="${run//[$'\r\n']/ }"
@@ -187,21 +194,19 @@ claim() {
   lock="$(lock_claim "$repo" "$num" . "$run")" || exit $?
   if [ -n "$lock" ]; then
     read -r _ _ llogin lrun <<<"$lock"
-    if [ "$lrun" = "$run" ]; then
-      take_lock "$run" "$login"
-      echo "claim $repo#$num ($login, run $run: already this run's)"; return 0
+    if [ "$lrun" != "$run" ]; then
+      [ -z "$who" ] || taken "assigned to $who, held by the claim of run $lrun"
+      taken "claimed by another run ($lrun, $llogin)"
     fi
-    [ -z "$who" ] || taken "assigned to $who, held by the claim of run $lrun"
-    taken "claimed by another run ($lrun, $llogin)"
+    ours=1
   fi
-  if [ -n "$who" ] || [ "$inprog" = 1 ]; then
+  # This run's lock or claim comment: still assign and check below, a claim may have stopped half way.
+  if [ -z "$ours" ] && { [ -n "$who" ] || [ "$inprog" = 1 ]; }; then
     claims="$(claim_comments "$repo" "$num")" || exit $?
     if awk -v r="$run" '{ $1 = ""; $2 = ""; $3 = ""; sub(/^   /, "") } $0 == r { f = 1 } END { exit !f }' <<<"$claims"; then
-      take_lock "$run" "$login"
-      echo "claim $repo#$num ($login, run $run: already this run's)"; return 0
-    fi
+      ours=1
     # A pipeline Bug assigned only by its filer, with no live claim and not in progress, is unclaimed (#636).
-    if [ "$inprog" = 0 ] && [ -z "$claims" ] && [ "$(jqr .pbug <<<"$j")" = true ] \
+    elif [ "$inprog" = 0 ] && [ -z "$claims" ] && [ "$(jqr .pbug <<<"$j")" = true ] \
       && filer_assigned "$(jqr '.assignees[]' <<<"$j")" "$(jqr .author <<<"$j")"; then
       echo "optivem: $repo#$num is assigned to $who by its filer only (a pipeline Bug, no claim): claiming it" >&2
     # In progress with no assignee and no live claim, marked by this run's own `In run` comment: a status move left
@@ -220,7 +225,7 @@ claim() {
   fi
   take_lock "$run" "$login"
   ghs api -X POST "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null \
-    || { release_lock "$run"; die "could not claim $repo#$num"; }
+    || { [ -n "$ours" ] || release_lock "$run"; die "could not claim $repo#$num"; }
   # A run of plugin 2.66.0 knows no lock: its live claim comment still holds the ticket.
   other="$(comment_claim "$repo" "$num" . "$run")" || exit $?
   if [ -n "$other" ]; then
@@ -232,7 +237,8 @@ claim() {
       taken "claimed by another run ($wr, $wl) a moment earlier"
     fi
   fi
-  echo "claim $repo#$num ($login, run $run)"
+  [ -z "$ours" ] || ours=": already this run's"
+  echo "claim $repo#$num ($login, run $run$ours)"
 }
 # search --list: see the usage above. Every repo is read first, because GitHub's search silently leaves out a repo it
 # can't read when another one in the query matches.
@@ -423,13 +429,22 @@ case "$cmd" in
   pending-return) ref_parse "$1"; shift; pending_opts "$@"; [ ${#pending_args[@]} -eq 0 ] || usage; pending_return ;;
   pending-list) repo="$1"; shift; pending_opts "$@"; [ ${#pending_args[@]} -eq 0 ] || usage
     [[ "$repo" =~ ^[^/[:space:]]+/[^/#[:space:]]+$ ]] || usage; pending_list ;;
-  unclaim) ref_parse "$1"
+  unclaim) ref_parse "$1"; shift; run="${OPTIVEM_RUN_ID:-}"
+    while [ $# -gt 0 ]; do case "$1" in --run) [ -n "${2:-}" ] || usage; run="$2"; shift 2 ;; *) usage ;; esac; done
+    run="${run//[$'\r\n']/ }"
     login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
+    if [ -n "$run" ]; then
+      lock="$(lock_claim "$repo" "$num" . "$run")" || exit $?
+      read -r _ _ llogin lrun <<<"$lock"
+      [ -z "$lock" ] || [ "$lrun" = "$run" ] \
+        || { echo "optivem: $repo#$num is held by run $lrun ($llogin), not by run $run: its assignment and lock are left as they are" >&2; exit 4; }
+    fi
     ghs api -X DELETE "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null || die "could not unclaim $repo#$num"
-    rc=0; bash "$ticket_lock_sh" release "$repo#$num" --login "$login" >/dev/null || rc=$?
+    by=(--login "$login"); [ -z "$run" ] || by=(--run "$run")
+    rc=0; bash "$ticket_lock_sh" release "$repo#$num" "${by[@]}" >/dev/null || rc=$?
     case "$rc" in
       0) ;;
-      4) echo "optivem: left the lock of $repo#$num: another login holds it (above)" >&2 ;;
+      4) echo "optivem: left the lock of $repo#$num: another run or login holds it (above)" >&2 ;;
       *) echo "optivem: unassigned from $repo#$num, but could not release its lock (run issue.sh unclaim again)" >&2; exit "$rc" ;;
     esac
     echo "unclaim $repo#$num ($login)" ;;

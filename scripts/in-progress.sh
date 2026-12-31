@@ -46,6 +46,7 @@
 #                                             optivem/claude-skills#1092): nothing holds it, implement works it like any
 #                                             ready ticket; an assignment with no run claim is the user's and is not listed.
 #                                             A claim that can't be read is named on stderr and the ticket stays assigned
+# --apply also releases a returned ticket's lock (ticket-lock.sh) when the run judged stale holds it; another run's stays.
 # With --apply each stale-ready line is followed by `unassigned <ref>` (it stays in Ready); each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
 #
 # Every gh call, and every one of the scripts it runs, has a time limit (optivem/claude-skills#861): OPTIVEM_GH_TIMEOUT
@@ -66,6 +67,13 @@ gh_time_limit
 # $skip_err, and a timeout shows it and stops the script.
 skip_err="$(mktemp)"; trap 'rm -f "$errf" "$skip_err"' EXIT
 timed_out() { [ "$1" -eq 124 ] || return 0; cat "$skip_err" >&2; exit 124; }
+# Free the lock of the returned ticket $1 when it is run $2's, the one judged stale; another run's stays (#1084).
+free_lock_of() {
+  local rc=0
+  bash "$ticket_lock_sh" release "$1" --run "$2" >/dev/null 2>"$skip_err" </dev/null || rc=$?
+  case "$rc" in 0|4) return 0 ;; esac
+  timed_out "$rc"; cat "$skip_err" >&2; return 1
+}
 
 dir="." tracking="" tracking_set="" ending="" recent="" me="" apply=""
 while [ $# -gt 0 ]; do
@@ -119,6 +127,7 @@ stale_ready() {
     echo "stale-ready $ref $run - its claim names the run $run, which is ${out%% *}: nothing holds it - $(jqr .title <<<"$j")"
     [ -n "$apply" ] || continue
     if (ghs api -X DELETE "repos/${ref%%#*}/issues/$n/assignees" -f "assignees[]=$me" >/dev/null 2>"$skip_err"); then echo "unassigned $ref"
+      free_lock_of "$ref" "$run" || { echo "failed $ref could not release its lock"; err=1; }
     else timed_out "$?"; echo "failed $ref could not unassign $me"; err=1; fi
   done <<<"$(tr -d '\r' <<<"$rl")"
 }
@@ -249,6 +258,9 @@ while IFS= read -r j; do
       || { echo "failed $ref could not unassign $me"; err=1; continue; }
   fi
   if out="$(bash "$gho_sh" tickets -C "$top" move "$ref" "$to" 2>&1)"; then echo "moved $ref $to"
+    for h in $holders; do  # none of them is live: a live holder left the ticket above
+      free_lock_of "$ref" "$h" || { echo "failed $ref could not release its lock"; err=1; }
+    done
   else echo "failed $ref $(tr -d '\r' <<<"$out" | tail -n1)"; err=1; fi
 done <<<"$list"
 stale_ready

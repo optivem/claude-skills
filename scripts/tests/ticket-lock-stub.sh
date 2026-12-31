@@ -2,7 +2,8 @@
 # The git-reference part of a `gh` stub for tests of ticket-lock.sh and its callers (optivem/claude-skills#1084): the
 # references live in the bare repo $LOCK_GIT (made on first use), so creating one is as atomic as on GitHub.
 # A test's gh stub hands it every git call: case "$*" in *"/git/"*) exec bash <this file> "$@" ;; esac
-# STUB_LOCK_FAIL=read|commit|create|list  that call fails; STUB_BARRIER=<n>  a reference create waits for n of them.
+# STUB_LOCK_FAIL=read|commit|create|list  that call fails; blocked: a reference create or delete is blocked by the session;
+# hang-create|hang-delete: that call is done, then never answers. STUB_BARRIER=<n>  a reference create waits for n of them.
 set -uo pipefail
 d="${LOCK_GIT:?}"
 [ -d "$d" ] || git init -q --bare "$d" 2>/dev/null
@@ -32,6 +33,7 @@ case "$method $p" in
     printf 'tree %s\nauthor %s %s +0000\ncommitter %s %s +0000\n\n%s' "$(field tree)" "$who" "$at" "$who" "$at" "$(field message)" \
       | g hash-object -t commit -w --stdin | jq -R '{sha: .}' | out ;;
   "POST refs") [ "${STUB_LOCK_FAIL:-}" != create ] || fail 403 'Resource not accessible'
+    [ "${STUB_LOCK_FAIL:-}" != blocked ] || fail 403 'sessions are bound to their configured repositories'
     ref="$(field ref)" sha="$(field sha)"
     if [ -n "${STUB_BARRIER:-}" ]; then
       mkdir -p "$d/barrier"; : > "$d/barrier/$$"
@@ -40,12 +42,13 @@ case "$method $p" in
     if [ -n "${STUB_OVERTAKE:-}" ]; then g update-ref "${ref%/*}/$STUB_OVERTAKE" "$(cat "$d/overtake")"; fi
     for _ in $(seq 100); do
       if g update-ref "$ref" "$sha" 0000000000000000000000000000000000000000 2>/dev/null; then
+        [ "${STUB_LOCK_FAIL:-}" != hang-create ] || exec sleep 60
         jq -n --arg r "$ref" '{ref: $r}' | out; exit 0
       fi
       ! g show-ref -q --verify "$ref" || fail 422 'Reference already exists'
       sleep 0.05
     done
     fail ;;
-  "DELETE refs/"*) g update-ref -d "$p" ;;
+  "DELETE refs/"*) g update-ref -d "$p"; [ "${STUB_LOCK_FAIL:-}" != hang-delete ] || exec sleep 60 ;;
   *) echo "gh stub: unexpected $method $path" >&2; exit 1 ;;
 esac

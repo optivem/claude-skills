@@ -56,6 +56,7 @@ verify() { out="$(bash "$scripts/issue.sh" claim o/r#1 --verify "$@" 2>"$tmp/err
 claims() { jq '[.[] | select(.body | startswith("optivem-claim: run "))] | length' "$STUB_DIR/comments"; }
 holder() { bash "$scripts/ticket-lock.sh" read o/r#1 | awk '$1 == "held" { sub(/^([^ ]+ ){6}/, ""); print }'; }
 no_writes() { ! grep -q -- "-X\|-f " "$STUB_DIR/calls"; }
+mine() { reset; echo '["me"]' > "$STUB_DIR/assignees"; }
 
 case="free ticket"; reset; run --run r1
 ok "exit 0 (got $rc: $err)" "$rc"; ok "assigned" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
@@ -64,9 +65,19 @@ ok "prints claim" "$([[ "$out" == "claim o/r#1 (me, run r1)" ]]; echo $?)"
 
 case="same run again"; run --run r1; ok "exit 0, already this run's (got $rc: $out)" "$([ "$rc" = 0 ] && [[ "$out" == *"already this run's"* ]]; echo $?)"
 ok "still this run's lock" "$([ "$(holder)" = r1 ]; echo $?)"
-
 case="assigned to the same login, another run"; run --run r2; ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
 ok "message says taken" "$([[ "$err" == *"is taken: assigned to me"* ]]; echo $?)"
+
+# A retry after a claim that stopped half way (lock taken, not assigned): it assigns and checks before it says claimed.
+case="same run, lock held but not assigned"; reset; bash "$scripts/ticket-lock.sh" take o/r#1 --run r1 >/dev/null; run --run r1
+ok "exit 0 (got $rc: $err)" "$rc"; ok "assigned now" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
+for st in "lock" "claim comment"; do
+  case="this run's $st, another run's live 2.66.0 claim"; reset
+  jq -nc --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '[["rX", 5], ["r1", 6]] | map({id: .[1], user: {login: "other"}, body: "optivem-claim: run \(.[0])", created_at: $t})' > "$STUB_DIR/comments"
+  if [ "$st" = lock ]; then bash "$scripts/ticket-lock.sh" take o/r#1 --run r1 >/dev/null; else echo '["me"]' > "$STUB_DIR/assignees"; fi
+  run --run r1; ok "exit 4, never reported as claimed (got $rc: $out $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"run (rX"* || "$err" == *"rX, other"* ]]; echo $?)"
+  ok "this run's lock released" "$([ -z "$(holder)" ]; echo $?)"
+done
 
 # Assigned to this account alone: only a live claim holds it (claim-rule.sh, optivem/claude-skills#1055).
 # run-ticket.sh alive, stubbed: o/home#1 is live, o/home#2 closed, o/home#3 dead, o/home#4 can't be read.
@@ -83,9 +94,21 @@ ok "exit 0 (got $rc: $err)" "$rc"; ok "the lock is this run's" "$([ "$(holder)" 
 case="unclaim releases the lock"; reset; run --run r1; out="$(bash "$scripts/issue.sh" unclaim o/r#1 2>"$tmp/err")"; rc=$?
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"; ok "lock free" "$([ -z "$(holder)" ]; echo $?)"
 run --run r2; ok "another run claims it then (got $rc: $err)" "$rc"
+# Another computer of this account took the stale lock over: the old run's hand-back leaves it (--run or OPTIVEM_RUN_ID).
+unclaim() { out="$(bash "$scripts/issue.sh" unclaim o/r#1 "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
+assigned_me() { jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; }
+for how in flag env; do
+  case="unclaim by a run that lost the lock ($how)"; reset; run --run r2
+  if [ "$how" = flag ]; then unclaim --run r1; else OPTIVEM_RUN_ID=r1 unclaim; fi
+  ok "exit 4, names the holder (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"r2"* ]]; echo $?)"
+  ok "assignment and lock kept" "$(assigned_me && [ "$(holder)" = r2 ]; echo $?)"
+done
+case="unclaim by the run that holds it"; reset; run --run r1; unclaim --run r1
+ok "exit 0, unassigned and released (got $rc: $err)" "$([ "$rc" = 0 ] && ! assigned_me && [ -z "$(holder)" ]; echo $?)"
+case="unclaim by a run, nothing locked"; mine; unclaim --run r1
+ok "exit 0, unassigned (got $rc: $err)" "$([ "$rc" = 0 ] && ! assigned_me; echo $?)"
 case="the lock can't be read"; reset; STUB_LOCK_FAIL=read run --run r1
 ok "exit 1, never read as free (got $rc: $err)" "$([ "$rc" = 1 ] && [[ "$err" == *"could not read the lock"* ]] && no_writes; echo $?)"
-mine() { reset; echo '["me"]' > "$STUB_DIR/assignees"; }
 claim_of() { echo '[{"id":5,"user":{"login":"me"},"body":"optivem-claim: run '"$1"'","created_at":"'"${2:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"'"}]' > "$STUB_DIR/comments"; }
 case="own assignment, no claim"; mine; run --run r1
 ok "exit 0, claimed (got $rc: $err)" "$rc"; ok "says it is this account's only" "$([[ "$err" == *"assigned to me only, with no live claim"* ]]; echo $?)"
@@ -214,9 +237,14 @@ echo '["other"]' > "$STUB_DIR/assignees"; verify --run r1
 ok "exit 4, claimed by who at when (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by other (run rX) at $at"* ]]; echo $?)"
 case="verify: another person assigned after the claim"; reset; run --run r1; echo '["me","other"]' > "$STUB_DIR/assignees"; verify --run r1
 ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by other"* ]]; echo $?)"
+ok "the skipped ticket's lock is released" "$([ -z "$(holder)" ]; echo $?)"
+case="verify: a 2.66.0 claim against this run's lock"; reset; run --run r1
+echo '[{"id":5,"user":{"login":"other"},"body":"optivem-claim: run rX","created_at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'"}]' > "$STUB_DIR/comments"
+verify --run r1; ok "exit 4, lock released (got $rc: $err)" "$([ "$rc" = 4 ] && [ -z "$(holder)" ]; echo $?)"
 case="verify: a later In run marker of another run"; reset; run --run o/home#9
 jq -c '. + [{id: 900, user: {login: "me"}, body: "In run o/home#8", created_at: "2999-01-01T00:00:00Z"}]' "$STUB_DIR/comments" > "$tmp/c" && mv "$tmp/c" "$STUB_DIR/comments"
 verify --run o/home#9; ok "exit 4, names the other run (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by run o/home#8 at 2999-01-01T00:00:00Z"* ]]; echo $?)"
+ok "lock released" "$([ -z "$(holder)" ]; echo $?)"
 case="verify: this run's own In run marker"; reset; run --run o/home#9
 jq -c '. + [{id: 900, user: {login: "me"}, body: "In run o/home#9", created_at: "2999-01-01T00:00:00Z"}]' "$STUB_DIR/comments" > "$tmp/c" && mv "$tmp/c" "$STUB_DIR/comments"
 verify --run o/home#9; ok "exit 0 (got $rc: $err)" "$rc"
@@ -231,6 +259,7 @@ case="verify: another session's uncommitted diff names it"; reset; run --run r1
 git init -q "$tmp/clone" && git -C "$tmp/clone" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 echo "work on o/r#1" > "$tmp/clone/notes.md"; git -C "$tmp/clone" -c core.autocrlf=false add notes.md
 verify --run r1 -C "$tmp/clone"; ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another session at "* ]]; echo $?)"
+ok "lock released" "$([ -z "$(holder)" ]; echo $?)"; run --run r1
 # optivem/claude-skills#858: the diff of this run's own lane workers (the clone's owner marker is this run's) is no claim.
 case="verify: this run's own uncommitted diff"
 bash "$scripts/claimed.sh" --own "implement run r1" -C "$tmp/clone" >/dev/null

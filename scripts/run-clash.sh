@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Which candidate tickets would clash with what other runs, on any computer, have in progress
-# (optivem/claude-skills#1049; optivem/claude-skills#1004 can reuse it). Read-only: nothing is claimed, moved or edited;
-# the clones are fetched, their working trees untouched.
+# (optivem/claude-skills#1049; optivem/claude-skills#1004 can reuse it). Nothing is claimed, moved or edited; the clones
+# are fetched, their working trees untouched. The one write: with --run, a `clash` releases that run's lock on the ticket
+# (ticket-lock.sh, optivem/claude-skills#1084), which it now skips.
 #
 # Usage: run-clash.sh -C <clone>... [--run <id>] [--named <refs>] [--files <ref>=<files>]... <ref>...
 #   -C <clone>            a clone of a candidate's repo (one per repo)
@@ -33,7 +34,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"  # a stub in scripts/tests/run-clash.test.sh
-usage() { sed -n '6,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 . "$here/claim-rule.sh"
 gh_time_limit
@@ -233,4 +234,12 @@ for c in "${cands[@]}"; do
   else result+="clear"$'\t'"$c"$'\n'
   fi
 done
+if [ -n "$run" ]; then
+  while IFS=$'\t' read -r v c _; do
+    [ "$v" = clash ] || continue
+    rc=0; why="$(bash "$ticket_lock_sh" release "$c" --run "$run" 2>&1 >/dev/null </dev/null)" || rc=$?
+    # 4: another run holds it, nothing of this run's to give back.
+    [ "$rc" = 0 ] || [ "$rc" = 4 ] || echo "optivem: could not release the lock of $c (exit $rc), still held by run $run: $why" >&2
+  done <<<"$result"
+fi
 printf '%s' "$result"

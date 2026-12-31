@@ -131,6 +131,20 @@ for f in read create; do
   ok "exit 1, says what failed (got $rc: $err)" "$([ "$rc" = 1 ] && [[ "$err" == *"lock of o/r#1"* && "$out" != *locked* ]]; echo $?)"
   ok "nothing taken" "$([ -z "$(lrefs)" ]; echo $?)"
 done
+# A timeout or a blocked session inside a call whose stderr is captured: the message still reaches stderr, the exit code
+# stays, and the same run can simply run it again (optivem/claude-skills#1084 review).
+hung() { STUB_LOCK_FAIL="$1" OPTIVEM_GH_TIMEOUT=8 lock "${@:2}"; }
+case="the create times out"; reset; hung hang-create take o/r#1 --run r1
+ok "exit 124, says so (got $rc: $err)" "$([ "$rc" = 124 ] && [[ "$err" == *"timed out"*"may or may not"*"run it again"* ]]; echo $?)"
+lock take o/r#1 --run r1; ok "the same run takes it again (got $rc: $err)" "$rc"
+hung hang-create release o/r#1 --run r1
+ok "release: exit 124, says so (got $rc: $err)" "$([ "$rc" = 124 ] && [[ "$err" == *"timed out"*"may or may not"* ]]; echo $?)"
+lock release o/r#1 --run r1; ok "release again is fine (got $rc: $err)" "$rc"
+case="the delete of the old reference times out"; reset; lock take o/r#1 --run r1; hung hang-delete take o/r#1 --run r1
+ok "exit 124, says so (got $rc: $err)" "$([ "$rc" = 124 ] && [[ "$err" == *"timed out"*"is written"*"run it again"* ]]; echo $?)"
+lock take o/r#1 --run r1; ok "the same run takes it again (got $rc: $err)" "$rc"
+case="the create is blocked by the session"; reset; STUB_LOCK_FAIL=blocked lock take o/r#1 --run r1
+ok "exit 5, says so (got $rc: $err)" "$([ "$rc" = 5 ] && [[ "$err" == *"from this session"* && "$out" != *locked* ]]; echo $?)"
 case="the lock text can't be read"; reset; plant ticket-1 1 r9 "$(now)"; STUB_LOCK_FAIL=commit lock take o/r#1 --run r1
 ok "exit 1 (got $rc: $err)" "$([ "$rc" = 1 ] && [[ "$err" == *"could not read the lock of o/r#1"* ]]; echo $?)"
 case="not a lock text"; reset; plant ticket-1 1 r9 "$old" "hello"; lock take o/r#1 --run r1
