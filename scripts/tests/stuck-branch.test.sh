@@ -88,5 +88,42 @@ run drop -C "$tmp/b" "$ref"; eq "0 dropped stuck/tools-42" "$rc $out" "drop"
 run drop -C "$tmp/b" "$ref"; eq "0 none" "$rc $out" "drop again"
 run resume -C "$tmp/b" "acme/tools#99"; eq "0 none" "$rc $out" "resume with no branch"
 
+# drop-commit: a stuck ticket's unpushed commit and its revert leave the history, the files stay (optivem/claude-skills#1002).
+git clone -q "$tmp/origin.git" "$tmp/e" 2>/dev/null
+e() { git -C "$tmp/e" "$@"; }
+add() { printf '%s\n' "$2" > "$tmp/e/$1"; e add "$1"; e commit -qm "$3"; }
+dc() { run drop-commit -C "$tmp/e" "acme/tools#50" "$@"; }
+dc; eq "0 none" "$rc $out" "drop-commit with nothing unpushed"
+add s.txt stuck "Stuck work (acme/tools#50)"; stuck="$(e rev-parse HEAD)"
+add o.txt other "Other session's work"
+dc; eq 4 "$rc" "drop-commit without a revert is refused"
+grep -q 'revert' "$tmp/err"; eq 0 $? "the refusal says to revert first"
+e revert --no-edit "$stuck" >/dev/null
+add p.txt more "Good work (acme/tools#500)"
+head="$(e rev-parse HEAD)"; tree="$(e rev-parse 'HEAD^{tree}')"
+echo "implement run OTHER" > "$tmp/e/.git/optivem-push-hold"
+dc --who "implement run R"; eq "4 $head" "$rc $(e rev-parse HEAD)" "refused while another run holds the clone"
+dc; eq 4 "$rc" "refused on a held clone without --who"
+echo "implement run R" > "$tmp/e/.git/optivem-push-hold"
+printf 'local\n' > "$tmp/e/s.txt"
+dc --who "implement run R"; eq "4 $head local" "$rc $(e rev-parse HEAD) $(cat "$tmp/e/s.txt")" "refused with an uncommitted change in a file it covers"
+rm "$tmp/e/s.txt"; printf 'wip\n' >> "$tmp/e/o.txt"; before="$(e status --porcelain | tr -d '\r')"
+dc --who "implement run R"
+eq 0 "$rc" "drop-commit exit"
+eq 2 "$(grep -c '^dropped ' <<<"$out")" "drop-commit names the commit and its revert"
+eq "Good work (acme/tools#500)|Other session's work|" "$(e log --format=%s '@{u}..HEAD' | tr -d '\r' | tr '\n' '|')" "the other commits stay"
+eq "$tree" "$(e rev-parse 'HEAD^{tree}')" "the end tree is identical"
+eq "$before wip" "$(e status --porcelain | tr -d '\r') $(tail -n1 "$tmp/e/o.txt")" "the working tree is untouched"
+backup="$(sed -n 's/^backup //p' <<<"$out")"
+eq "$head" "$(e rev-parse "$backup")" "the backup ref named in the output holds the old HEAD"
+# A replay that conflicts leaves HEAD where it was.
+e checkout -q -- o.txt; rm "$tmp/e/.git/optivem-push-hold"
+add c.txt one "Stuck (acme/tools#51)"; c1="$(e rev-parse HEAD)"
+add c.txt two "Builds on it"
+e rm -q c.txt; e commit -qm "Undo (acme/tools#51)"
+head="$(e rev-parse HEAD)"
+run drop-commit -C "$tmp/e" "acme/tools#51"
+eq "6 conflict $head" "$rc $(cut -d' ' -f1 <<<"$out") $(e rev-parse HEAD)" "a conflicting replay is refused"
+
 echo "stuck-branch.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -35,7 +35,13 @@ bash "$scripts/sync.sh" --hold "implement run R" "$tmp/w" >/dev/null 2>&1
 check "--hold again by the same run keeps the stuck line" 'grep -qx "stuck o/r#2" .git/optivem-push-hold'
 out="$(bash "$scripts/sync.sh" --release --who "implement run R" "$tmp/w" 2>&1)"; rc=$?
 check "release: a stuck ticket's commit refuses (exit 4), names it, nothing pushed, hold kept" '[ "$rc" -eq 4 ] && [[ "$out" == *"Stuck work (o/r#2)"* ]] && [[ "$out" != *"Good work"* ]] && [ "$(git rev-list --count @{u}..HEAD)" -eq 2 ] && [ -e .git/optivem-push-hold ] || { echo "$out"; false; }'
-git reset -q --hard HEAD~1
+# Stuck-ticket commits and the others are named apart, each with what to do (optivem/claude-skills#1002).
+git commit -q --allow-empty -m "Another session's fix"
+out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1" "$tmp/w" 2>&1)"; rc=$?
+stuckline="$(grep "stuck ticket's" <<<"$out")"; otherline="$(grep "another session" <<<"$out")"
+check "release: a stuck ticket's commit on its own line, with drop-commit" '[ "$rc" -eq 4 ] && [[ "$stuckline" == *"Stuck work (o/r#2)"* ]] && [[ "$stuckline" != *"Another session"* ]] && [[ "$stuckline" == *"drop-commit"* ]] || { echo "$out"; false; }'
+check "release: another session's commit on its own line, never to be dropped" '[[ "$otherline" == *"fix"* ]] && [[ "$otherline" != *"Stuck work"* ]] && [[ "$otherline" == *"never drop"* ]] || { echo "$out"; false; }'
+git reset -q --hard HEAD~2
 git commit -q --allow-empty -m "Unreviewed work (o/r#3)"
 git commit -q --allow-empty -m "More (o/r#10)"
 out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1 o/r#1" "$tmp/w" 2>&1)"; rc=$?

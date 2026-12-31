@@ -22,18 +22,27 @@
 #        stuck-branch.sh drop   -C <clone> <owner/repo>#<N>
 #          Deletes the ticket's stuck branch on origin once its work is committed and pushed. Prints `dropped <branch>`
 #          or `none`.
+#        stuck-branch.sh drop-commit -C <clone> <owner/repo>#<N> [--who "<who>"]
+#          Drops the ticket's unpushed commits (those in @{u}..HEAD naming the ref, and their reverts) from the history
+#          and replays the other commits, without touching the working tree or index (optivem/claude-skills#1002).
+#          Prints `dropped <sha> <subject>` per commit, `head <old> <new>` and `backup <ref>` (holds the old HEAD);
+#          `none` when no unpushed commit names the ref (exit 0). Nothing is changed and the reason is printed to
+#          stderr, exit 4: a push hold that is not --who's; the files at HEAD would change (revert the commit first);
+#          uncommitted changes in a file the dropped commits touch; a merge among the commits. A commit that does not
+#          replay: prints `conflict <sha>`, exit 6.
 #        stuck-branch.sh name <owner/repo>#<N>          print the branch name
-# Exit: 0 ok, 2 usage, 3 push refused (patch written), 6 conflict, 1 other git failure.
+# Exit: 0 ok, 2 usage, 3 push refused (patch written), 4 drop-commit refused, 6 conflict, 1 other git failure.
 set -uo pipefail
-usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//' >&2; exit "${1:-2}"; }
+usage() { sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//' >&2; exit "${1:-2}"; }
 die() { echo "stuck-branch.sh: $*" >&2; exit "${2:-1}"; }
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
-case "$cmd" in -h|--help) usage 0 ;; save|resume|drop|name) ;; *) usage ;; esac
-clone="" ref="" paths="" patch_dir="" commits=()
+case "$cmd" in -h|--help) usage 0 ;; save|resume|drop|drop-commit|name) ;; *) usage ;; esac
+clone="" ref="" paths="" patch_dir="" who="" commits=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) clone="${2:-}"; shift 2 || usage ;;
+    --who) who="${2:-}"; shift 2 || usage ;;
     --commit) commits+=("${2:-}"); shift 2 || usage ;;
     --paths) paths="${2:-}"; shift 2 || usage ;;
     --patch-dir) patch_dir="${2:-}"; shift 2 || usage ;;
@@ -52,6 +61,69 @@ g() { git -C "$clone" "$@"; }
 g rev-parse --git-dir >/dev/null 2>&1 || die "not a git clone: $clone" 2
 
 remote_has() { g ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; }
+
+# replay <sha> <onto>: <sha>'s change on <onto> with its author and message; prints the new commit. Plumbing only.
+# Returns 6 when it does not replay, 1 when the commit can't be written.
+replay() {
+  local sha="$1" parent tree
+  parent="$(g rev-parse --verify -q "$sha^")" || die "a root commit can't be replayed: $sha"
+  tree="$(g merge-tree --write-tree --merge-base "$parent" "$2" "$sha" 2>/dev/null | head -n1)" \
+    && g cat-file -e "$tree^{tree}" 2>/dev/null || return 6
+  fmt() { g log -1 --format="$1" "$sha"; }
+  fmt %B | GIT_AUTHOR_NAME="$(fmt %an)" GIT_AUTHOR_EMAIL="$(fmt %ae)" GIT_AUTHOR_DATE="$(fmt %aI)" \
+    g commit-tree "$tree" -p "$2" || return 1
+}
+
+if [ "$cmd" = drop-commit ]; then
+  no() { echo "stuck-branch.sh: refused, nothing changed: $*" >&2; exit 4; }
+  hold="$(cd "$clone" && cd "$(git rev-parse --git-common-dir)" && pwd)/optivem-push-hold" || die "can't find the clone's git dir"
+  if [ -f "$hold" ]; then
+    holder="$(head -n1 "$hold" | tr -d '\r')"
+    [ -z "$holder" ] || [ "$holder" = "$who" ] || no "the clone is held by $holder ($hold)"
+  fi
+  head="$(g rev-parse --verify -q HEAD)" || die "no commit in $clone"
+  g rev-parse --verify -q '@{u}' >/dev/null || no "no upstream for the clone's branch, so which commits are unpushed is unknown"
+  list="$(g rev-list --reverse --topo-order '@{u}..HEAD')" || die "can't list the unpushed commits"
+  re="$(printf '%s' "$ref" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+  drop=" " first="" rest=() files=()
+  for sha in $list; do
+    msg="$(g log -1 --format=%B "$sha")" || die "can't read $sha"
+    hit=false
+    grep -qE -- "${re}([^0-9]|\$)" <<<"$msg" && hit=true
+    reverted="$(sed -n 's/^This reverts commit \([0-9a-f]\{40,\}\).*/\1/p' <<<"$msg" | head -n1)"
+    [ -n "$reverted" ] && [[ "$drop" == *" $reverted "* ]] && hit=true
+    [ -n "$first" ] || { $hit && first="$sha"; }
+    [ -n "$first" ] || continue
+    ! g rev-parse --verify -q "$sha^2" >/dev/null || no "$sha is a merge commit"
+    if $hit; then
+      drop+="$sha "
+      mapfile -t -O "${#files[@]}" files < <(g -c core.quotepath=false diff-tree -r --root --no-commit-id --name-only "$sha")
+    else
+      rest+=("$sha")
+    fi
+  done
+  [ -n "$first" ] || { echo none; exit 0; }
+  if [ ${#files[@]} -gt 0 ]; then
+    top="$(g rev-parse --show-toplevel)" || die "no working tree in $clone"
+    dirty="$(git -C "$top" status --porcelain -- "${files[@]}")" || die "git status failed"
+    [ -z "$dirty" ] || no "uncommitted changes in a file the dropped commits touch: $(paste -sd ';' - <<<"$dirty")"
+  fi
+  tip="$(g rev-parse --verify -q "$first^")" || die "a root commit can't be dropped: $first"
+  for sha in "${rest[@]}"; do
+    tip="$(replay "$sha" "$tip")"; rc=$?
+    [ "$rc" -ne 6 ] || { echo "conflict $sha"; exit 6; }
+    [ "$rc" -eq 0 ] || die "could not replay $sha"
+  done
+  [ "$(g rev-parse "$tip^{tree}")" = "$(g rev-parse "$head^{tree}")" ] \
+    || no "dropping the commits of $ref would change the files at HEAD: revert them first (git revert, newest first), then run drop-commit again"
+  backup="refs/stuck-backup/$repo-$num-$(g rev-parse --short "$head")"
+  g update-ref "$backup" "$head" || die "could not write the backup ref $backup"
+  g update-ref -m "drop-commit $ref" HEAD "$tip" "$head" || die "HEAD moved meanwhile, nothing changed; run it again"
+  for sha in $drop; do g log -1 --format='dropped %h %s' "$sha"; done
+  echo "head $head $tip"
+  echo "backup $backup"
+  exit 0
+fi
 
 if [ "$cmd" = drop ]; then
   remote_has || { echo none; exit 0; }
@@ -84,12 +156,9 @@ read -r -a plist <<<"$paths"
 tip="$up"
 for c in "${commits[@]}"; do
   sha="$(g rev-parse --verify -q "$c^{commit}")" || die "not a commit: $c"
-  parent="$(g rev-parse --verify -q "$sha^")" || die "a root commit can't be replayed: $c"
-  tree="$(g merge-tree --write-tree --merge-base "$parent" "$tip" "$sha" 2>/dev/null | head -n1)" \
-    && g cat-file -e "$tree^{tree}" 2>/dev/null || { echo "conflict $sha"; exit 6; }
-  fmt() { g log -1 --format="$1" "$sha"; }
-  tip="$(fmt %B | GIT_AUTHOR_NAME="$(fmt %an)" GIT_AUTHOR_EMAIL="$(fmt %ae)" GIT_AUTHOR_DATE="$(fmt %aI)" \
-    g commit-tree "$tree" -p "$tip")" || die "could not replay $sha"
+  tip="$(replay "$sha" "$tip")"; rc=$?
+  [ "$rc" -ne 6 ] || { echo "conflict $sha"; exit 6; }
+  [ "$rc" -eq 0 ] || die "could not replay $sha"
 done
 if [ ${#plist[@]} -gt 0 ] && [ -n "$(g status --porcelain -- "${plist[@]}")" ]; then
   idx="$(mktemp)"; rm -f "$idx"
