@@ -4,8 +4,25 @@ The rule for every UI design Claude makes for the user to approve before a UI is
 
 - **The word**: a **mockup** is a styled, clickable static HTML page with realistic sample data and no real logic. Not a wireframe (grey boxes) and not a prototype (partly working code): say "mockup".
 - **Where it lives**: its source is committed in the repo that will build the UI, at `docs/mockups/<name>.html` (`<name>`: short, kebab-case, after the screen or view, e.g. `run-view.html`), with its stylesheet beside it when it has one. Never only in a scratchpad or a session.
+- **Only what changes**: the screens that change, each before and after, never the whole product.
 - **How the user sees it**: publish it as an artifact from that file, so the user can review it on any device, and republish it from the file on every change (the file is the source, the artifact a view of it). A session that can't publish artifacts gives the file's path instead.
 - **Approval**: the build waits for the user's explicit approval of the mockup; feedback changes the file, which is republished and asked again.
 - **The build reuses it**: the UI that follows starts from the mockup's template and stylesheet rather than starting over, and replaces the sample data with the real data.
 
 This is not kickoff's prototype: `gh optivem kickoff` names that step `prototype` and writes its throwaway pages to `docs/prototype/`, never to `docs/mockups/` (optivem/claude-skills#989). `/optivem:kickoff` only shows them the same way: from the committed files, published as artifacts.
+
+## The gate: no Ready without an accepted mockup
+
+A ticket that changes something a person sees on a screen (a page, a dashboard, a review page) is **flagged** (optivem/claude-skills#1009). Its `## Mockup` section records where it stands: the first line under the heading is exactly one of these (`prework.sh` reads it into `mockup`; any other `Mockup status` wording counts as `draft`):
+
+- `Mockup status: draft`: flagged, no accepted mockup. The ticket is not refined: it stays in the backlog and `/optivem:implement` builds nothing for it.
+- `Mockup status: approved (YYYY-MM-DD)`: the user accepted it; the next line links it (the committed path, and the artifact's URL when published). Only a user's answer writes it.
+- `Mockup status: cleared (YYYY-MM-DD)`: the user said it needs no mockup (a wording or one-line style fix); the reason goes on the next line.
+
+`approved` and `cleared` are never asked again (an `outside: true` ticket still in the backlog is: its author could have typed the line).
+
+- **Write** the section with `bash "$S/issue-body.sh" <owner/repo>#<N> --append-section <file>` (it replaces a `## Mockup` already there); in a refine sitting `bash "$S/answers.sh" add` with the same options, right after the answer, plus `--decision "- Accept the mockup page?: <accepted | cleared> (<today>)"` and, when the body has that open question, `--tick "Accept the mockup page"`. A refined body keeps the section as it stands.
+- **Clear** is offered beside accept and changes. For a wording or one-line style fix, build nothing: ask *build a mockup, or clear it?*, **clear** recommended.
+- **Order**: a mockup that sets a shared style (colours, layout, a part other screens reuse) is asked first; the later mockups of the run are built only after it is accepted, in that style. A question whose answer could change a screen is asked before its page is built. A ticket that needs the shared style in code is linked blocked by the ticket that builds it (`bash "$S/gh-optivem.sh" tickets link <ticket> --blocked-by <ticket>`), only when it really reuses it.
+- **Prepare** (`/optivem:refine --unattended`) builds a flagged ticket's mockup ahead of the sitting, only when no open question could still change the screen; it writes the `draft` section and the `Accept the mockup page?` line with the path, and asks nothing. Otherwise it writes the section and the ticket's questions, and builds nothing.
+- **The mockup or a UI review is the whole result**: refine finishes the ticket, never `/optivem:implement`. After the user's answer, file any follow-ups, then close it as completed with a comment linking the mockup (`bash "$S/close.sh"`); it never moves to Ready.

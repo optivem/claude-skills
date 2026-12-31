@@ -152,6 +152,7 @@ if [ -s "$tmp/candidates" ]; then
         elif .outside == true then "opened by an outside account"
         elif .restuck == true then "stuck before and came back unchanged"
         elif .design == "draft" then "not refined: its design note is a draft"
+        elif .mockup == "draft" then "not refined: it has no accepted mockup"
         elif .done_when != true then "not refined: no Done when"
         elif ((.open_questions // 0) > 0 and .decisions != true) then "not refined: \(.open_questions) open questions"
         elif any($bk[]; .kind | IN("needs-you", "needs-refining", "parked"))

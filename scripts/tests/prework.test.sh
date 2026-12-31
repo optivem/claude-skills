@@ -59,7 +59,7 @@ case "$path" in
 - ok
 ' open "" '[]' '[]' ;;
   repos/o/r/issues/250) issue 250 $'<!-- from the app -->\r\n![Screenshot](https://github.com/user-attachments/assets/ab-12)\r\n<img width="400" alt="x" src="https://github.com/user-attachments/assets/cd-34" />\r\n' open "" '[]' '[]' ;;
-  repos/o/r/issues/26[0-8]) n="${path##*/}"; dw=$'## Done when\n- ok\n\n'
+  repos/o/r/issues/26[0-9]|repos/o/r/issues/27[0-2]) n="${path##*/}"; dw=$'## Done when\n- ok\n\n'
     case "$n" in
       260) b=$'## Design\r\n\r\nDesign status: approved (2026-12-22)\r\n\r\n- **Boundaries**: x\r\n' ;;
       261) b=$'## Design\n\nDesign status: draft\n\n- **Boundaries**: x\n\nDesign status: approved (2026-12-22)\n' ;;
@@ -70,6 +70,10 @@ case "$path" in
       266) b=$'```\n## Design\n\nDesign status: approved (2026-12-22)\n```\n' ;;
       267) b=$'## Design\n\nDesign status: not approved (2026-12-22)\n' ;;
       268) b=$'## Design\n' ;;
+      269) b=$'## Mockup\n\nMockup status: draft\n' ;;
+      270) b=$'## Mockup\r\n\r\nMockup status: approved (2026-12-31)\r\n\r\ndocs/mockups/x.html\r\n' ;;
+      271) b=$'## Mockup\n\nMockup status: cleared (2026-12-31)\na wording fix\n' ;;
+      272) b=$'## Mockup\n\nMockup status: accepted\n' ;;
     esac; issue "$n" "$dw$b" open "" '[]' '[]' ;;
   repos/o/r/issues/251) issue 251 '' open "" '[]' '[]' ;;
   repos/o/r/issues/252) issue 252 $'https://github.com/user-attachments/assets/ab-12\nThe total is wrong here.' open "" '[]' '[]' ;;
@@ -468,6 +472,13 @@ got="$(jq -sr 'map(.design // "null") | join(",")' <<<"$out")"
 ok "design: the status of the ## Design section (got: $got)" "$([ "$got" = "$want" ]; echo $?)"
 got="$(jq -sr 'map(select(.refined | not) | .ref) | join(",")' <<<"$out")"
 ok "a draft design is not refined, every other one is (not refined: $got)" "$([ "$got" = o/r#261,o/r#262,o/r#267 ]; echo $?)"
+
+# mockup (optivem/claude-skills#1009): the same rule on the ## Mockup section; only approved or cleared lets it be refined.
+run 269 270 271 272 260
+got="$(jq -sr 'map(.mockup // "null") | join(",")' <<<"$out")"
+ok "mockup: the status of the ## Mockup section (got: $got)" "$([ "$got" = draft,approved,cleared,draft,null ]; echo $?)"
+got="$(jq -sr 'map(select(.refined | not) | .ref) | join(",")' <<<"$out")"
+ok "a ticket without its accepted mockup is not refined (not refined: $got)" "$([ "$got" = o/r#269,o/r#272 ]; echo $?)"
 
 # A prose 'Not before' line with no version: verdict unknown, never none (optivem/claude-skills#878).
 run o/r#63 o/r#24

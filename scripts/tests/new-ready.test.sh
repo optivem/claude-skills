@@ -58,7 +58,7 @@ ok "a ticket that left Ready and came back is added" "$(is 0 "add${T}o/a#2${T}Tw
 
 # What pre-work leaves out, with the reason.
 { t o/a#20 S '{"workable":false,"labels":["P1","stuck"]}'; t o/a#21 A '{"workable":false,"assignees":["ann"]}'; t o/a#22 Q; t o/a#23 B; t o/a#24 W
-  t o/a#25 Out; t o/a#26 Chain; t o/a#27 Draft
+  t o/a#25 Out; t o/a#26 Chain; t o/a#27 Draft; t o/a#28 Screen
   t o/a#29 Mine '{"workable":false,"parent":true,"assignees":["me"],"own_free":true}'; } > "$tmp/ready-a"
 echo '{"done_when":false}' > "$tmp/pw-22"
 echo '{"blocked_kind":"needs-you","blocker_kinds":[{"ref":"o/a#90","kind":"needs-you"}]}' > "$tmp/pw-23"
@@ -66,6 +66,7 @@ echo '{"not_before":{"version":"2.0.0","verdict":"waiting"}}' > "$tmp/pw-24"
 echo '{"blocked_kind":"queue-wait","blocker_kinds":[{"ref":"o/z#1","kind":"queue-wait"}]}' > "$tmp/pw-25"
 echo '{"blocked_kind":"queue-wait","blocker_kinds":[{"ref":"o/a#1","kind":"queue-wait"}]}' > "$tmp/pw-26"
 echo '{"design":"draft"}' > "$tmp/pw-27"
+echo '{"mockup":"draft"}' > "$tmp/pw-28"
 look
 ok "left out with the reason, a chain inside the run is added" "$(is 0 "left${T}o/a#20${T}S${T}labelled stuck
 left${T}o/a#21${T}A${T}assigned to ann
@@ -75,6 +76,7 @@ left${T}o/a#24${T}W${T}waiting on release 2.0.0
 left${T}o/a#25${T}Out${T}blocked by a ticket outside this run: o/z#1
 add${T}o/a#26${T}Chain
 left${T}o/a#27${T}Draft${T}not refined: its design note is a draft
+left${T}o/a#28${T}Screen${T}not refined: it has no accepted mockup
 left${T}o/a#29${T}Mine${T}a parent with open sub-issues")"
 
 # The rest of prework.md's skip list (review of optivem/claude-skills#945): an unreadable wait and an archived repo are never

@@ -371,6 +371,14 @@ has "pre-work: a draft design is not refined" '`design: "draft"`' "$impl/prework
 has "the Gate checks the ADR" "**Approved design**" "$impl/work.md"
 has "implementer commits the approved design as an ADR" 'docs/adr/<N>-<title>.md' "$src/agents/implementer.md"
 
+# optivem/claude-skills#1009: the mockup gate for a ticket that changes a screen.
+mockups="$src/skills/issues/kickoff/mockups.md"
+has "refine flags a screen ticket" "**Mockup gate**" "$refine/SKILL.md"
+has "mockups.md: the approved line prework.sh reads" "Mockup status: approved (YYYY-MM-DD)" "$mockups"
+has "mockups.md: only the changed screens, before and after" "never the whole product" "$mockups"
+has "pre-work: a draft mockup is not refined" '`mockup: "draft"`' "$impl/prework.md"
+has "create: a screen ticket waits in Backlog for its mockup" "**Mockup gate before Ready**" "$src/skills/issues/create/SKILL.md"
+
 # optivem/claude-skills#939: implement and refine on an epic end with the one epic-next.sh line, so one ref drives the epic.
 has "implement on an epic ends with the epic-next line" 'bash "$S/epic-next.sh" -C <clone dir> <epic>' "$impl/end-of-run.md"
 has "the epic line is the one allowed /clear in implement's Next" "the epic line above" "$impl/end-of-run.md"
