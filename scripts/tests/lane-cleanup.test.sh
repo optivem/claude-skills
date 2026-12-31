@@ -48,7 +48,7 @@ git init -q --bare -b main "$tmp/o/shop.git"
 git init -q -b main "$tmp/main"; m="$tmp/main"
 git -C "$m" config user.name "Ana Test"; git -C "$m" config user.email ana@test; git -C "$m" config core.autocrlf false
 export GIT_AUTHOR_NAME="Ana Test" GIT_AUTHOR_EMAIL=ana@test GIT_COMMITTER_NAME="Ana Test" GIT_COMMITTER_EMAIL=ana@test
-seq 1 30 >"$m/a.txt"; echo 'build/' >"$m/.gitignore"; commit "$m" start
+seq 1 30 >"$m/a.txt"; printf 'build/\n.phpunit.cache/\n' >"$m/.gitignore"; commit "$m" start
 git -C "$m" remote add origin "$tmp/o/shop.git"; git -C "$m" push -q -u origin main
 
 # scratchpads: s/1 ended, s/2 running (fresh transcript), s/3 open, s/4 unknown, <project>/<uuid> ended
@@ -61,7 +61,7 @@ touch -d '3 days ago' "$tmp/cfg/projects/p/ended1.jsonl" "$tmp/cfg/projects/p/op
 echo '{"pid":1,"sessionId":"open3"}' >"$tmp/cfg/sessions/1.json"
 e="$tmp/claude/s/1/scratchpad"
 clone() { git clone -q "$m" "$1"; git -C "$1" remote set-url origin "$tmp/o/shop.git"; }
-clone "$e/clean"; clone "$e/unpushed"; clone "$e/reworked"; clone "$e/dirty"; clone "$e/stashed"; clone "$e/ignored"; clone "$e/linked"
+clone "$e/clean"; clone "$e/cached"; clone "$e/unpushed"; clone "$e/reworked"; clone "$e/dirty"; clone "$e/stashed"; clone "$e/ignored"; clone "$e/linked"
 clone "$tmp/claude/s/2/scratchpad/busy"; clone "$tmp/claude/s/3/scratchpad/open"; clone "$tmp/claude/s/4/scratchpad/nobody"
 clone "$tmp/claude/proj/$u/scratchpad/long"; clone "$tmp/elsewhere"
 git init -q "$e/other-repo"; git -C "$e/other-repo" remote add origin https://example.invalid/o/other.git
@@ -80,6 +80,7 @@ echo 'on main' >"$m/r.txt"; commit "$m" "Reworked, merged with changes"; git -C 
 echo x >"$e/dirty/scrap.txt"
 echo y >>"$e/stashed/a.txt"; git -C "$e/stashed" stash -q
 mkdir "$e/ignored/build"; echo z >"$e/ignored/build/out"
+mkdir "$e/cached/.phpunit.cache"; echo z >"$e/cached/.phpunit.cache/results"
 
 lc list -C "$m"
 ok "list: exit 0" "$rc"
@@ -92,6 +93,8 @@ says "reworked: the lines missing on main" /reworked 'missing on main: r.txt: on
 says "uncommitted files" /dirty 'uncommitted: scrap.txt'
 says "stash" /stashed 'stash: stash@'
 says "ignored files" /ignored 'ignored files: build/'
+says "a tool cache is no unsaved work" /cached 'would delete: nothing unsaved'
+says "a tool cache is named" /cached 'would discard cache: \.phpunit\.cache/'
 says "a link out of the clone" /linked 'a link points out of it: alink -> '
 says "a running session" /busy 'kept: its session is running'
 says "an open session" /open 'running \(open on this computer\)'
@@ -101,6 +104,8 @@ ok "a clone outside the scratchpads is not listed" "$(! grep -q 'elsewhere' <<<"
 
 lc run -C "$m"
 ok "run: exit 0" "$rc"
+says "run: names the discarded cache" /cached 'discarded cache: \.phpunit\.cache/'
+ok "run: deleted the clone with only a cache" "$([ ! -e "$e/cached" ]; echo $?)"
 for d in "$e/clean" "$e/shop-1" "$tmp/claude/proj/$u/scratchpad/long"; do ok "run: deleted ${d##*/}" "$([ ! -e "$d" ]; echo $?)"; done
 for d in "$e/unpushed" "$e/reworked" "$e/dirty" "$e/stashed" "$e/ignored" "$e/linked" "$tmp/claude/s/2/scratchpad/busy" \
   "$tmp/claude/s/3/scratchpad/open" "$tmp/claude/s/4/scratchpad/nobody" "$tmp/elsewhere" "$m"; do ok "run: kept $d" "$([ -d "$d/.git" ]; echo $?)"; done

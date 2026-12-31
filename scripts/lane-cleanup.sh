@@ -13,6 +13,7 @@
 #   Everything else counts as running, and a running session's clone is never deleted. A clone with a git operation in
 #   progress counts as possibly unsaved. The main clone's own unpushed commits are listed.
 #   An ended session's clone is deleted when it has nothing unsaved (the checks of lane-clone.sh delete), marker or not.
+#   A known tool cache (lane-clone.sh) is not unsaved work: it is named as discarded.
 #   Links are never unlinked or followed: a clone with a link pointing out of it (on Windows: with any junction or
 #   symlink) is kept, so no target outside can be deleted.
 # Branches (local, origin's, and origin/ entries gone from origin), the first rule that fits: a running session's or an
@@ -190,7 +191,8 @@ missing_lines() {
   if $merge; then echo "    a merge commit: its conflict resolution could not be compared (look: git show --cc)"
   elif [ "$n" -eq 0 ]; then echo "    its added lines are all on $default (removed lines are not compared)"; fi
 }
-# Reads lane, state. Prints the possibly unsaved work, `item<TAB>text` each. Run in a subshell.
+# Reads lane, state. Prints the possibly unsaved work, `item<TAB>text` each, and a `cache<TAB>path` line per ignored tool
+# cache. Run in a subshell.
 inspect() {
   local marker="$lane/.git/optivem-lane" sha s t hidden refs name obj ops compared
   $origin_ok || die "origin cannot be read, so what is pushed cannot be told"
@@ -220,6 +222,7 @@ inspect() {
   done <<<"$refs"
   find_ignored
   if [ -n "$ignored" ]; then printf 'item\tignored files: %s\n' "$(join_some <<<"$ignored")"; fi
+  if [ -n "$cached" ]; then sed 's/^/cache\t/' <<<"$cached"; fi
 }
 # $1 = the clone, $2 = its scratchpad: the last guard before rm.
 remove_clone() {
@@ -229,7 +232,7 @@ remove_clone() {
 }
 # $1 = index, $2 = list|run|delete
 do_clone() {
-  local lane="${clones[$1]}" pad="${pads[$1]}" ids state why out rc age blocks items
+  local lane="${clones[$1]}" pad="${pads[$1]}" ids state why out rc age blocks items cache
   session_of "$lane" "$pad"
   age=$((($(date +%s) - $(mtime "$lane/.git/config" || mtime "$lane/.git")) / 3600))
   if [ "$age" -ge 48 ]; then age="$((age / 24)) days"; else age="$age hours"; fi
@@ -244,14 +247,18 @@ do_clone() {
   out="$(inspect 2>&1)"; rc=$?
   items="$(sed -n 's/^item\t//p' <<<"$out")"
   [ -z "$items" ] || sed 's/^/  /' <<<"$items"
+  cache="$(sed -n 's/^cache\t//p' <<<"$out")"
   [ -z "$blocks" ] || sed 's/^/  /' <<<"$blocks"
-  if [ "$rc" -ne 0 ]; then echo "  check failed: $(grep -v '^item	' <<<"$out" | paste -sd ' ' -)"; fi
+  if [ "$rc" -ne 0 ]; then echo "  check failed: $(grep -vE '^(item|cache)	' <<<"$out" | paste -sd ' ' -)"; fi
   if [ "$state" != ended ]; then echo "  kept: its session is running"
   elif [ -n "$blocks" ]; then echo "  kept: deleting could reach outside it; remove what is named above first"
   elif [ "$rc" -ne 0 ]; then echo "  kept: a check failed"
   elif [ "$2" != delete ] && [ -n "$items" ]; then echo "  kept: possibly unsaved work"
-  elif [ "$2" = list ]; then echo "  would delete: nothing unsaved"; return 0
+  elif [ "$2" = list ]; then
+    [ -z "$cache" ] || sed 's/^/  would discard cache: /' <<<"$cache"
+    echo "  would delete: nothing unsaved"; return 0
   elif remove_clone "$lane" "$pad"; then
+    [ -z "$cache" ] || sed 's/^/  discarded cache: /' <<<"$cache"
     echo "  deleted$([ -z "$items" ] || echo ", with the work named above, on the user's yes")"; deleted=$((deleted + 1)); return 0
   else echo "  kept: it could not be deleted completely (is a program still using it?)"; fi
   [ "$2" != delete ] || return 3

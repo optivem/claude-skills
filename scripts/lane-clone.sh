@@ -36,6 +36,8 @@
 #          Refuses, exit 3, naming them, while it has ignored files other than what `make` copied there (the dependency
 #          folders, the unchanged .claude/optivem.json). Build output is ignored too: look at the list, and only when all
 #          of it may go, pass --discard-ignored, which prints `discarded <path>` each and deletes. Prints `deleted <path>`.
+#          A known tool cache (the list `caches` below, a whole path part) does not stop it: each one is discarded and
+#          printed, without the flag.
 # Exit codes: 0 ok, 1 a failure (disk space, dependencies, git), 2 bad arguments, 3 delete refused, 5 reverted, 6 a conflict.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -254,7 +256,11 @@ pushed() {
   [ "$(git -C "$main" rev-list --parents -n 1 "$1" | wc -w)" -eq 2 ] || return 1
   [ "$(git -C "$main" cherry "$up" "$1" "$1~1" | cut -c1)" = "-" ]
 }
-# Sets ignored: what git ignores in the lane, apart from what `make` copied there (its marker), one path per line.
+# Test and lint tools make these again, so deleting one loses no work (optivem/claude-skills#1063). Fixed in the script,
+# never a setting: a wrong entry would delete work.
+caches=".phpunit.cache .phpunit.result.cache .pytest_cache __pycache__ .mypy_cache .ruff_cache"
+# Sets ignored and cached: what git ignores in the lane, apart from what `make` copied there (its marker), one path per
+# line; cached holds the paths with a known tool cache as a part, ignored all others.
 find_ignored() {
   local kept="" d h entry inner
   while IFS= read -r d; do if [ -n "$d" ]; then kept="$kept$d/"$'\n'; fi; done <<<"$(field "$marker" dep)"
@@ -264,7 +270,7 @@ find_ignored() {
     [ "$d" != "$h" ] || kept="$kept.claude/optivem.json"$'\n'
   fi
   entry="$(git -C "$lane" -c core.quotePath=false ls-files -o -i --exclude-standard --directory --no-empty-directory)" || die "cannot list the ignored files of $lane"
-  ignored=""
+  ignored=""; cached=""
   while IFS= read -r d; do
     [ -n "$d" ] || continue
     # a folder holding a copied dependency folder, or the settings file, is listed file by file
@@ -273,8 +279,19 @@ find_ignored() {
     else inner="$d"; fi
     inner="$(K="$kept" awk 'BEGIN { n = split(ENVIRON["K"], k, "\n") }
       { for (i = 1; i <= n; i++) if (k[i] != "" && ($0 == k[i] || (k[i] ~ /\/$/ && index($0, k[i]) == 1))) next; print }' <<<"$inner")" || die "cannot filter the ignored files of $lane"
-    if [ -n "$inner" ]; then ignored="$ignored${ignored:+$'\n'}$inner"; fi
+    while IFS= read -r h; do
+      [ -n "$h" ] || continue
+      if is_cache "$h"; then cached="$cached${cached:+$'\n'}$h"; else ignored="$ignored${ignored:+$'\n'}$h"; fi
+    done <<<"$inner"
   done <<<"$entry"
+}
+# $1 = a repo-relative path: is one of its parts, as a whole, the name of a known cache?
+is_cache() {
+  local c
+  for c in $caches; do
+    case "/${1%/}/" in */"$c"/*) return 0 ;; esac
+  done
+  return 1
 }
 # The checks `delete` and lane-cleanup.sh share (optivem/claude-skills#991). Each reads lane, and dies when it cannot
 # tell: a check that fails never reads as clean, also where errexit is off.
@@ -328,7 +345,7 @@ find_unpushed() {
   done
 }
 delete_clone() {
-  local lane marker sha left="" discard=false ignored changed stashes ops unpushed up
+  local lane marker sha left="" discard=false ignored cached changed stashes ops unpushed up
   [ "${1:-}" = -C ] && [ $# -ge 3 ] || usage
   main="$2"; shift 2
   if [ "$1" = --discard-ignored ]; then discard=true; shift; fi
@@ -351,6 +368,7 @@ delete_clone() {
     $discard || die "$lane has ignored files that deleting would lose, so it is not deleted; look at them, and pass --discard-ignored only when all may go:"$'\n'"$(sed 's/^/  /' <<<"$ignored")" 3
     sed 's/^/discarded /' <<<"$ignored"
   fi
+  if [ -n "$cached" ]; then sed 's/^/discarded /' <<<"$cached"; fi
   rm -rf -- "$lane" && [ ! -e "$lane" ] || die "$lane could not be deleted completely (is a program still using it?)"
   echo "deleted $lane"
 }

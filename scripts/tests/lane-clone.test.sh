@@ -125,6 +125,18 @@ echo r > "$f/re.txt"; commit "$f" "rebased (o/r#9)"; git -C "$f" rebase -q FETCH
 lc pick -C "$m" "$f" "$(git -C "$f" rev-parse HEAD~1)" "$(git -C "$f" rev-parse HEAD)"; git -C "$m" push -q
 lc delete -C "$m" "$f"; ok "delete: amended and rebased away commits do not block" "$([ "$rc" -eq 0 ] && [ ! -e "$f" ]; echo $?)"
 
+# delete: a known tool cache does not stop it, and each one is named (#1063)
+printf '.phpunit.cache\n__pycache__/\n*.log\nmy.pytest_cache/\n.pytest_cache.bak\n' >> "$m/.gitignore"; git -C "$m" commit -qm ignores .gitignore; git -C "$m" push -q
+mk 12; f="$tmp/sp/shop-12"
+mkdir -p "$f/.phpunit.cache" "$f/web/__pycache__"; echo c > "$f/.phpunit.cache/results"; echo c > "$f/web/__pycache__/x.pyc"; echo mine > "$f/notes.log"
+lc delete -C "$m" "$f"; kept "cache: any other ignored file still stops it" "$f"; has "cache: and is named" '^  notes\.log$'
+rm "$f/notes.log"
+for near in my.pytest_cache/x .pytest_cache.bak; do
+  mkdir -p "$(dirname "$f/$near")"; echo mine > "$f/$near"; lc delete -C "$m" "$f"; kept "cache: a name only holding a cache name stops it: $near" "$f"; rm -rf "$f/${near%%/*}"
+done
+lc delete -C "$m" "$f"; ok "cache: only caches: deleted without the flag" "$([ "$rc" -eq 0 ] && [ ! -e "$f" ]; echo $?)"
+has "cache: names the cache folder" '^discarded \.phpunit\.cache/$'; has "cache: and a nested one" '^discarded web/__pycache__/$'
+
 # make: a failing git ls-files is not "no lock files"; an environment without a lock file is said
 mkdir -p "$tmp/bad"; printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = ls-files ] && exit 128; done\nexec "%s" "$@"\n' "$(command -v git)" > "$tmp/bad/git"; chmod +x "$tmp/bad/git"
 PATH="$tmp/bad:$PATH" mk 11; ok "deps: a failing git ls-files fails" "$([ "$rc" -eq 1 ] && [ ! -e "$tmp/sp/shop-11" ]; echo $?)"; has "deps: and says so" 'git ls-files failed'
