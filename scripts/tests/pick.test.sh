@@ -157,6 +157,14 @@ run_a
 ok "an unchanged skipped ticket is not picked again" "$([ "$rc" -eq 1 ] && grep -qx "skip o/r#1 not code" <<<"$out" && [ -z "$(locks)" ]; echo $?)"
 out="$(bash "$scripts/gate.sh" implement -C "$tmp/a" --round 2>"$tmp/err")"; rc=$?
 ok "gate.sh --round: nothing to take when only skipped ones are left" "$([ "$rc" -eq 1 ]; echo $?)"
+# The reason may lie outside the ticket (a missing tool, a spike closed since): after 4 hours it is tried again.
+skips="$(git -C "$tmp/a" rev-parse --absolute-git-dir)/optivem-round-skips"; cp "$skips" "$tmp/skips.keep"
+awk -F'\t' -v OFS='\t' '{ $4 -= 4 * 3600 + 60 } 1' "$tmp/skips.keep" > "$skips"
+pick a --check
+ok "a ticket skipped more than 4 hours ago is tried again" "$([ "$rc" -eq 0 ] && grep -qx "pick o/r#1" <<<"$out"; echo $?)"
+cut -f1-3 "$tmp/skips.keep" > "$skips"; pick a --check
+ok "a line with no time is tried again, never kept for ever" "$([ "$rc" -eq 0 ] && grep -qx "pick o/r#1" <<<"$out"; echo $?)"
+cp "$tmp/skips.keep" "$skips"
 sed -i 's/2027-01-01/2027-01-02/' "$STUB/open"
 run_a
 ok "a changed ticket is picked again" "$([ "$rc" -eq 0 ] && grep -qx "pick o/r#1" <<<"$out"; echo $?)"

@@ -13,10 +13,10 @@
 #                  refs of its last pick, kept in the first clone's git folder (`optivem-last-round`). Closed ones count
 #   --leave <ref>  a picked ticket that is not worked and stays in Ready: frees its lock and keeps it, with its
 #                  updated_at, in the first clone's git folder (`optivem-round-skips`), so no pick here takes it again
-#                  while it is unchanged; call it after the last change to the ticket
+#                  while it is unchanged, for 4 hours at most (the reason may lie outside the ticket); call it after the last change to the ticket
 #   --check        would a round take anything? Read-only: no lock, stops at the first ticket it would take (gate.sh)
 # Order: the ready queue's; among neighbours of one repo with the same priority, those like a --done ticket first
-# (similar.sh: the same parent, files or labels). Left out: one left by --leave and unchanged since, a ticket that
+# (similar.sh: the same parent, files or labels). Left out: one left by --leave in the last 4 hours and unchanged since, a ticket that
 # shares a code file with another run's (run-clash.sh --any-file), or whose files are not
 # known while another run works (no `Touches:` line), one another run locked, one with an open blocker (a live check never
 # blocks; a blocker taken in the same round is worked before it), one waiting on a release, a parent, an ATDD story.
@@ -102,14 +102,14 @@ fi
 common="$(git -C "${clones[0]}" rev-parse --git-common-dir)" || fail "could not find the git folder of ${clones[0]}"
 [[ "$common" == /* || "$common" == ?:* ]] || common="${clones[0]}/$common"
 last="$common/optivem-last-round"
-skips="$common/optivem-round-skips"   # `<ref><TAB><updated_at><TAB><why>` per ticket left by --leave
+skips="$common/optivem-round-skips"   # `<ref><TAB><updated_at><TAB><why><TAB><epoch>` per ticket left by --leave
 if [ -n "$leave" ]; then
   bash "$ticket_lock_sh" release "$leave" --run "$run" </dev/null >/dev/null || fail "could not release the lock of $leave"
   at="$(ghs api "repos/${leave%%#*}/issues/${leave#*#}" --jq '.updated_at // ""')" && [ -n "$at" ] \
     || fail "could not read when $leave was last changed: it is free and not remembered, so it can be picked again"
   : >"$tmp/skips"
   [ ! -f "$skips" ] || awk -F'\t' -v r="$leave" '$1 != r' "$skips" >"$tmp/skips" || fail "could not read $skips"
-  printf '%s\t%s\t%s\n' "$leave" "${at//$'\r'/}" "$why" >>"$tmp/skips"
+  printf '%s\t%s\t%s\t%s\n' "$leave" "${at//$'\r'/}" "$why" "$(date +%s)" >>"$tmp/skips"
   mv "$tmp/skips" "$skips" || fail "could not write $skips"
   finish 0
 fi
@@ -199,7 +199,7 @@ say() { local IFS=$'\t'; out+="$*"$'\n'; }
 for ref in $cands; do
   if [ -f "$skips" ]; then
     at="$(jqr --arg r "$ref" 'select(.ref == $r) | .updated_at // ""' "$tmp/open")" || fail "could not read when $ref was last changed"
-    why="$(awk -F'\t' -v r="$ref" -v u="$at" '$1 == r && u != "" && $2 == u { print $3; exit }' "$skips")" || fail "could not read $skips"
+    why="$(awk -F'\t' -v r="$ref" -v u="$at" -v since="$(( $(date +%s) - 4 * 3600 ))" '$1 == r && u != "" && $2 == u && $4 + 0 > since { print $3; exit }' "$skips")" || fail "could not read $skips"
     [ -z "$why" ] || { say skip "$ref" "$why"; continue; }
   fi
   if [ ${#picked[@]} -ge "$count" ]; then left=$((left + 1)); continue; fi
