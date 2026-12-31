@@ -22,6 +22,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { sed -n '3,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+. "$here/public-text.sh"
 gh_time_limit
 
 dir=.
@@ -96,6 +97,7 @@ case "$cmd" in
       shift 2
     done
     [ $# -eq 2 ] && [ -f "$2" ] || usage
+    check_public_text "$repo" "$dir" title "$1" body "$(cat "$2")" || exit 1
     args=(api -X POST "repos/$repo/issues" -f title="$1" -F body=@"$2" -f 'labels[]=from-users')
     # REST takes the issue type in the create call; an owner without issue types refuses it, and a repo without the
     # priority label refuses that (optivem/claude-skills#208): retry without the type, then without the label.
@@ -124,6 +126,7 @@ case "$cmd" in
   plus-one)
     [ $# -ge 1 ] && [ $# -le 2 ] && [[ "$1" =~ ^#?[0-9]+$ ]] || usage
     n="${1#\#}"
+    [ $# -eq 1 ] || check_public_text "$repo" "$dir" comment "$(cat "$2")" || exit 1
     ghs api -X POST "repos/$repo/issues/$n/reactions" -f content=+1 >/dev/null 2>&1 \
       || { echo "optivem: could not react on $repo#$n; add a thumbs-up at https://github.com/$repo/issues/$n" >&2; exit 4; }
     if [ $# -eq 2 ]; then
@@ -134,6 +137,7 @@ case "$cmd" in
     ;;
   link)
     [ $# -eq 2 ] && [ -f "$2" ] || usage
+    check_public_text "$repo" "$dir" title "$1" body "$(cat "$2")" || exit 1
     link "$1" "$2"
     ;;
   count)

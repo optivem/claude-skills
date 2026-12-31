@@ -82,6 +82,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { sed -n '3,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+. "$here/public-text.sh"
 gh_time_limit
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"  # a stub in scripts/tests/run-ticket.test.sh
 
@@ -193,6 +194,7 @@ case "$cmd" in
     body="Run kind: $kind"$'\n'"Session: $session"$'\n'"Computer: $computer"$'\n'"Started: $(date -u +%Y-%m-%dT%H:%M:%SZ)"$'\n'$'\n'"## Tickets"$'\n'
     for i in ${items[@]+"${items[@]}"}; do body+="- [ ] $i"$'\n'; done
     title="$(tr '[:lower:]' '[:upper:]' <<<"${kind:0:1}")${kind:1} run $(date -u +%Y-%m-%d)"
+    check_public_text "$repo" "$dir" title "$title" body "$body" || exit 1
     n="$(ghs api "repos/$repo/issues" -f "title=$title" -f "labels[]=run" -f "body=$body" --jq .number)" \
       || die "could not open the run ticket in $repo"
     echo "$repo#$n"
@@ -209,12 +211,16 @@ case "$cmd" in
       head && !closed { if (/^## /) closed = 1; else if (/[^[:space:]]/) last = NR }
       END { if (!head) exit 3; for (i = 1; i <= NR; i++) { print line[i]; if (i == last) print ENVIRON["ADD_ITEM"] } }' <<<"$(tr -d '\r' <<<"$body")")" \
       || die "the run ticket $1 has no \`## Tickets\` section to add to; put the heading back above its checklist"
+    check_public_text "$repo" "$dir" item "- [ ] $2" || exit 1
     ghs api -X PATCH "repos/$repo/issues/$num" -f "body=$new" >/dev/null || die "could not update the run ticket $1"
     echo "added ${2%% *} to $1"
     ;;
   comment)
     [ $# -eq 2 ] || usage
     check_ref "$1"; check_ref "$2"
+    # Both checked before the first is posted, so a refusal leaves neither.
+    check_public_text "${2%%#*}" "$dir" comment "In run $1" || exit 1
+    check_public_text "${1%%#*}" "$dir" comment "Started $2" || exit 1
     ghs api "repos/${2%%#*}/issues/${2#*#}/comments" -f "body=In run $1" >/dev/null || die "could not comment on $2"
     # The heartbeat (optivem/claude-skills#602): a live run writes on its run ticket at each ticket start, so a long single
     # ticket is never taken for a dead run.
@@ -253,6 +259,7 @@ case "$cmd" in
       *optivem-state:done*) die "$2 is already ticked in $1" ;;
       *optivem-state:none*) die "$2 is not on the checklist of $1 (run-ticket.sh add first)" ;;
     esac
+    check_public_text "$repo" "$dir" outcome "$2 - $3" || exit 1
     ghs api -X PATCH "repos/$repo/issues/$num" -f "body=$new" >/dev/null || die "could not update the run ticket $1"
     echo "ticked $2 in $1"
     ;;
@@ -263,12 +270,14 @@ case "$cmd" in
     repo="${1%%#*}" num="${1#*#}"
     case "$2" in
       --summary)
+        check_public_text "$repo" "$dir" comment "Run finished: $3" || exit 1
         ghs api "repos/$repo/issues/$num/comments" -f "body=Run finished: $3" >/dev/null || die "could not comment on the run ticket $1"
         ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f state_reason=completed >/dev/null \
           || die "could not close the run ticket $1"
         echo "closed $1"
         ;;
       --failed)
+        check_public_text "$repo" "$dir" comment "Run failed or cut off, left open: $3" || exit 1
         ghs api "repos/$repo/issues/$num/comments" -f "body=Run failed or cut off, left open: $3" >/dev/null \
           || die "could not comment on the run ticket $1"
         echo "left $1 open"
@@ -539,6 +548,8 @@ case "$cmd" in
         if [ "$abandon" -eq 1 ]; then cm="Run $run was abandoned; returned to $to"
           [ -z "$sha" ] || cm+=" (its commit $sha stays on the default branch: check it before working this again)"
         else cm="Run $run ended without finishing; returned to $to"; fi
+        check_public_text "$ir" "$dir" comment "$cm" \
+          || { echo "failed $ref its comment names a private repo"; err=1; bad=1; continue; }
         ghs api "repos/$ir/issues/$in/comments" -f "body=$cm" >/dev/null \
           || { echo "failed $ref could not comment"; err=1; bad=1; continue; }
         echo "returned $ref $to"; ret_refs+=("$ref"); done_list+="${done_list:+, }$ref ($to${sha:+, commit $sha})"
@@ -576,6 +587,7 @@ case "$cmd" in
       if [ "$abandon" -eq 1 ]; then note="Run abandoned (last write $last), closed as not completed. Returned: ${done_list:-none}. Left: ${left_list:-none}."
       else note="Run cut off: no write since $last (more than $hours hours), closed as not completed. Returned: ${done_list:-none}. Left: ${left_list:-none}."; fi
       [ -z "$link_list" ] || note+=" Follow-ups linked: $link_list."
+      check_public_text "$repo" "$dir" comment "$note" || { echo "failed $run its closing comment names a private repo"; err=1; continue; }
       ghs api "repos/$repo/issues/$num/comments" -f "body=$note" >/dev/null || { echo "failed $run could not comment"; err=1; continue; }
       ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f state_reason=not_planned >/dev/null \
         || { echo "failed $run could not close"; err=1; continue; }

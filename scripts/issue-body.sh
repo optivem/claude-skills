@@ -23,9 +23,14 @@
 # `already decided elsewhere: <the line>` and the write is skipped (exit 0, nothing of the other session is overwritten).
 # Prints `recorded: <ref>` after a verified write. Fails (exit 1) when --tick matches no item or several, or when the
 # change is not in the body after the retry.
+# A decision line or section for a public repo that names a private repo of the account is refused, nothing written
+# (public-text.sh, optivem/claude-skills#973).
 # Exit codes: 0 ok (written, or already decided elsewhere), 1 error, 2 bad arguments.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$here/lib.sh"
+. "$here/public-text.sh"
+gh_time_limit
 usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"] [--tick "<question text>"]... [--append-section <file>]' >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
@@ -46,7 +51,7 @@ case "$ref" in
   */*#[0-9]*) repo="${ref%#*}"; num="${ref##*#}" ;;
   *) die "'$ref' is not <owner/repo>#<N>" ;;
 esac
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp" "$errf"' EXIT
 heading=""
 if [ -n "$section" ]; then
   [ -s "$section" ] || die "the section file '$section' is missing or empty"
@@ -65,6 +70,11 @@ check_moved() {
   die "$ref was transferred: it now lives at ${rest%/issues/*}#${rest##*/} ($url); use that ref"
 }
 check_moved
+# Only the text this call adds is checked: the rest of the body is there already (optivem/claude-skills#973).
+added=()
+[ -z "$decision" ] || added+=("decision line" "$decision")
+[ -z "$section" ] || added+=("section" "$(cat "$tmp/section")")
+[ "${#added[@]}" -eq 0 ] || check_public_text "$repo" . "${added[@]}" || exit 1
 
 read_body() { gh api "repos/$repo/issues/$num" --jq '.body // ""' | tr -d '\r' > "$tmp/body" || die "could not read $ref; check gh auth and the ref"; }
 

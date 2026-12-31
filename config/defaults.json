@@ -17,6 +17,7 @@
   "watchWaitMinutes": 10,
   "dailyBudgetUsd": 100,
   "homeRepo": null,
+  "namedPrivateRepos": [],
   "branchingStrategy": "trunk-based",
   "allowedBranches": [],
   "keepBranches": ["rehearsal/*"],

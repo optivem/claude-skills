@@ -7,6 +7,8 @@
 #   <comment-file>   the closing comment's body (e.g. "Done in <sha>."); posted first
 #   --reason         the close reason (default completed; /optivem:triage uses not_planned for obsolete and duplicates)
 #   --ready-dependents  free the tickets it blocked (below); --scope: the run's repos, comma-separated
+# A comment for a public repo that names a private repo of the account is refused and the issue stays open
+# (public-text.sh, optivem/claude-skills#973), exit 1.
 # An issue already closed is left as it is (no comment); prints `closed <ref>` or `already closed <ref>`.
 # An open issue is not closed as completed while it has the `stuck` label or an unticked `- [ ]` under `Open questions`
 # (optivem/claude-skills#904): nothing is written, the message names which, exit 3. --reason not_planned and duplicate close it.
@@ -43,6 +45,7 @@ open_questions() {
 
 usage() { sed -n '5,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+. "$here/public-text.sh"
 gh_time_limit
 
 ref="" file="" reason=completed ready_deps="" scope=""
@@ -85,6 +88,7 @@ else
       exit 3
     fi
   fi
+  check_public_text "$repo" . comment "$(cat "$file")" || exit 1
   ghs api "repos/$repo/issues/$num/comments" -F "body=@$file" --jq .html_url >/dev/null \
     || die "could not comment on $repo#$num"
   ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f "state_reason=$reason" --jq .state >/dev/null \

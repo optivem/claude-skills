@@ -16,6 +16,7 @@ unset CLAUDE_SESSION_ID
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" | head -n1 >> "$STUB_DIR/calls"
+case "$*" in *" --jq .visibility") echo private; exit 0 ;; esac   # the public-text check: a private target (#973)
 filter="" path="" method=GET declare_f=() gn="" paginate=0
 
 while [ $# -gt 0 ]; do

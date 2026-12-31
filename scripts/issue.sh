@@ -80,14 +80,17 @@
 #                                            per line (--full: JSON lines {number,title,body,outside}, body null when outside; an issue the repo's own workflow bot,
 #                                            github-actions[bot], opened is trusted, e.g. the CI-kept `SonarCloud:` tickets,
 #                                            optivem/claude-skills#773); --title-prefix: only titles starting so
+# set-body, comment, title and create refuse (exit 1, nothing written) text going into a public repo that names a
+# private repo of the account (public-text.sh, optivem/claude-skills#973).
 # <ref> is owner/repo#N.
 # Exit codes: 0 ok, 1 error, 2 bad arguments, 4 claim: taken by another run (skip the ticket), 5 a repo isn't
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,75p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,77p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 . "$here/claim-rule.sh"
+. "$here/public-text.sh"
 gh_time_limit
 
 [ $# -ge 2 ] || usage
@@ -376,10 +379,13 @@ case "$cmd" in
     url="${info%%$'\t'*}"
     case "$info" in *$'\t'true) die "$repo#$num was opened by an outside account: its body can't be read here (issue.sh body prints nothing), so set-body would replace text you never saw; nothing written. To add a section, use issue-body.sh $repo#$num --append-section <file>" ;; esac
     case "${url,,}" in https://*/issues/*) case "${url,,}" in *"/${repo,,}/issues/$num") ;; *) rest="${url#*github.com/}"; die "$repo#$num was transferred: it now lives at ${rest%/issues/*}#${rest##*/}; use that ref" ;; esac ;; esac
+    check_public_text "$repo" . body "$(cat "$2")" || exit 1
     ghs api -X PATCH "repos/$repo/issues/$num" -F "body=@$2" --jq .html_url >/dev/null || die "could not edit $repo#$num"; echo "edited $repo#$num" ;;
   comment) [ $# -eq 2 ] || usage; ref_parse "$1"; need_file "$2"
+    check_public_text "$repo" . comment "$(cat "$2")" || exit 1
     ghs api "repos/$repo/issues/$num/comments" -F "body=@$2" --jq .html_url || die "could not comment on $repo#$num" ;;
   title) [ $# -eq 2 ] || usage; ref_parse "$1"
+    check_public_text "$repo" . title "$2" || exit 1
     ghs api -X PATCH "repos/$repo/issues/$num" -f "title=$2" --jq .title >/dev/null || die "could not rename $repo#$num"; echo "renamed $repo#$num" ;;
   claim) ref_parse "$1"; shift; claim "$@" ;;
   pending-verification) ref_parse "$1"; shift; pending_opts "$@"; [ ${#pending_args[@]} -le 1 ] || usage
@@ -443,6 +449,7 @@ case "$cmd" in
   labels) ghs api "repos/$1/labels?per_page=100" --jq '.[].name' ;;
   create) [ $# -ge 3 ] || usage; repo="$1"; t="$2"; f="$3"; shift 3; need_file "$f"; args=()
     for l in "$@"; do args+=(-f "labels[]=$l"); done
+    check_public_text "$repo" . title "$t" body "$(cat "$f")" || exit 1
     ghs api "repos/$repo/issues" -f "title=$t" ${args[@]+"${args[@]}"} -F "body=@$f" --jq '"\(.number) \(.html_url)"' || die "could not create the issue in $repo" ;;
   open) repo="$1"; shift; pre=""; full=0
     while [ $# -gt 0 ]; do case "$1" in

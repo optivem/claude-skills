@@ -73,6 +73,7 @@ RUN_LOG_ISSUE_BODY="$tmp/fail.sh" rl post o/home#9 >/dev/null 2>&1; ok "a failed
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+case "$*" in *" --jq .visibility") echo private; exit 0 ;; esac   # the public-text check: a private target (#973)
 printf '%s\n' "$2" > "$STUB/ghpath"; for a in "$@"; do case "$a" in body=*) printf '%s' "${a#body=}" > "$STUB/ghbody" ;; esac; done
 SH
 chmod +x "$tmp/bin/gh"

@@ -173,6 +173,11 @@
       "pattern": "^([^/]+/[^/]+|none)$",
       "description": "owner/repo of the run records: the /optivem:implement tracking issue and the run tickets of implement, refine and unblock (optivem/claude-skills#434). Private when the runs cover private repos (their ticket titles show there). null = the run's repo (with several, the first by repoPriority, else alphabetical; with --scope the first of the repos file). none = no tracking issue and no run tickets."
     },
+    "namedPrivateRepos": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "owner/repo of private repos whose name may appear in issue text written to a public repo. Every script that creates, edits, comments on or closes an issue refuses text naming any other private repo of the account (optivem/claude-skills#973). homeRepo is always allowed. [] = none."
+    },
     "branchingStrategy": {
       "enum": [
         "trunk-based",

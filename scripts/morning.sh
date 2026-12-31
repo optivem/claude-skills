@@ -196,6 +196,7 @@ notify() (
   why="$1" log="$2" extra="${3:-}" repo="" num="" body="" left="" msg=""
   [ -z "$extra" ] || extra="$extra"$'\n\n'
   . "$here/lib.sh"
+  . "$here/public-text.sh"
   if [ -n "$tracking" ]; then
     repo="${tracking%#*}" num="${tracking##*#}"
   else
@@ -210,9 +211,13 @@ notify() (
   if [ -n "$num" ]; then
     body="$(gh api "repos/$repo/issues/$num" --jq '.body // ""' 2>/dev/null | tr -d '\r')"
     left="$(grep -E '^[[:space:]]*- \[ \]' <<<"$body" | sed -E 's/^[[:space:]]*- \[ \] */- /' | head -n 30)"
-    if gh api -X POST "repos/$repo/issues/$num/comments" -f body="$(printf '%s\n\n%s%s\n\n%s\n' "Morning run stopped: $why." "$extra" \
-         "Left in this run ($(grep -c . <<<"$left") unticked):${left:+$'\n'$left}" \
-         "Run morning.sh again (or /optivem:implement) to go on. Log: $log")" >/dev/null 2>>"$log"; then
+    local note
+    note="$(printf '%s\n\n%s%s\n\n%s\n' "Morning run stopped: $why." "$extra" \
+      "Left in this run ($(grep -c . <<<"$left") unticked):${left:+$'\n'$left}" \
+      "Run morning.sh again (or /optivem:implement) to go on. Log: $log")"
+    # In a subshell: a refused or unreadable check must not stop the push notification below (optivem/claude-skills#973).
+    if (check_public_text "$repo" . comment "$note") 2>>"$log" \
+      && gh api -X POST "repos/$repo/issues/$num/comments" -f body="$note" >/dev/null 2>>"$log"; then
       echo "optivem: stop notice posted on $repo#$num"; msg+=" See $repo#$num."
     else
       echo "optivem: could not comment on $repo#$num (see $log)"
@@ -335,9 +340,10 @@ while $watch || [ "$n" -lt "$cycles" ]; do
   echo "# $(date -Iseconds) exit $rc, outcome ${outcome:-none}, $spend" >>"$log"
   echo "optivem: cycle $n $of finished (exit $rc, outcome ${outcome:-none}, $spend); log: $log"
   if [ -n "$tracking" ]; then
-    gh api -X POST "repos/${tracking%#*}/issues/${tracking##*#}/comments" \
-      -f body="Cycle $n: outcome ${outcome:-none}, exit $rc, $spend (run so far: \$$run_cost over $costed costed cycle(s)). Log: $log" \
-      >/dev/null 2>>"$log" || echo "optivem: could not post cycle $n's cost on $tracking (see $log)"
+    note="Cycle $n: outcome ${outcome:-none}, exit $rc, $spend (run so far: \$$run_cost over $costed costed cycle(s)). Log: $log"
+    { ( . "$here/lib.sh"; . "$here/public-text.sh"; check_public_text "${tracking%#*}" . comment "$note" ) 2>>"$log" \
+      && gh api -X POST "repos/${tracking%#*}/issues/${tracking##*#}/comments" -f body="$note" >/dev/null 2>>"$log"; } \
+      || echo "optivem: could not post cycle $n's cost on $tracking (see $log)"
   fi
   if $watch && [ "$rc" -eq 0 ] && [ "$outcome" = done ]; then
     # The ready queue is empty: re-check it with a script (no model tokens) until a ticket is ready.

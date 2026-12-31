@@ -30,6 +30,7 @@ SH
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 args="$*"
+case "$*" in *" --jq .visibility") echo private; exit 0 ;; esac   # the public-text check: a private target (#973)
 case "$args" in
   "issue view 12 -R o/r --json body -q .body") echo "Not before: x/y 1.11.0" ;;
   *"repos/o/r/issues?state=open"*) echo 40 ;;

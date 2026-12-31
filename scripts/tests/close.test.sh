@@ -16,6 +16,7 @@ export HOME="$tmp/home"; mkdir -p "$HOME"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
+case "$*" in *" --jq .visibility") echo private; exit 0 ;; esac   # the public-text check: a private target (#973)
 f="${@: -1}"
 # gh optivem tickets, as the REST calls below
 case "$*" in
