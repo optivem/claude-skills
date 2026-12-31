@@ -26,6 +26,10 @@ check "which-one-when section present" '[ -n "$when" ]'
 for c in $(grep -oE '/optivem:[a-z-]+' <<<"$when" | sort -u); do
   check "which-one-when names an existing command: $c" 'ls -d "$src"/skills/*/"${c#/optivem:}"/SKILL.md >/dev/null 2>&1'
 done
+check "which-one-when lists /optivem:create --ideas (optivem/claude-skills#1090)" 'grep -q "/optivem:create --ideas$" <<<"$when"'
+check "create points to ideas.md for --ideas" 'grep -qF "[ideas.md](ideas.md)" "$src/skills/issues/create/SKILL.md" && [ -f "$src/skills/issues/create/ideas.md" ]'
+c="$src/skills/issues/create"
+check "create SKILL.md and ideas.md under the heavy-read size" '[ "$(wc -c <"$c/SKILL.md")" -lt 40000 ] && [ "$(wc -c <"$c/ideas.md")" -lt 40000 ]'
 check "which-one-when lists /optivem:setup --loops (optivem/claude-skills#561)" 'grep -q "/optivem:setup --loops \[list | remove\]" <<<"$when"'
 check "which-one-when lists /optivem:sync [--all] (optivem/claude-skills#557)" 'grep -q "/optivem:sync \[--all\]" <<<"$when"'
 check "no gh or curl call in help.sh" '! grep -Eq "(^|[^a-z-])(gh|curl|wget) " "$src/scripts/help.sh"'

@@ -78,6 +78,7 @@ cat <<'WHEN'
 
 Which one when:
   An idea, bug, failure or hand-off       /optivem:create
+  Just talk, the ideas become tickets      /optivem:create --ideas
   A new product: idea to use case diagram /optivem:kickoff
   Cover a legacy app with tests           /optivem:characterize
   Sort the backlog, set priorities         /optivem:triage
