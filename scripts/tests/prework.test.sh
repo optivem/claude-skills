@@ -15,7 +15,7 @@ git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://git
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 filter=""; path=""; gn=""
-while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; graphql) path=graphql; shift ;; n=*) gn="${1#n=}"; shift ;; *) shift ;; esac; done
+while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*|user) path="$1"; shift ;; graphql) path=graphql; shift ;; n=*) gn="${1#n=}"; shift ;; *) shift ;; esac; done
 [ -z "${GH_LOG:-}" ] || echo "$path" >> "$GH_LOG"
 issue() { jq -nc --arg b "$2" --arg s "$3" --arg t "$4" --argjson a "$5" --argjson l "$6" \
   '{number: $ARGS.positional[0]|tonumber, title: ("T" + $ARGS.positional[0]), created_at: "2026-01-01T00:00:00Z", comments: (($ARGS.positional[0]|tonumber) as $n | if ($n >= 7 and $n <= 11) or $n == 20 or $n == 21 or ($n >= 30 and $n <= 33) then 1 else 0 end), state: $s, body: $b, type: (if $t == "" then null else {name: $t} end), author_association: "OWNER",
@@ -165,9 +165,11 @@ Not before: 2.1.0
   repos/o/r/issues/16|repos/o/r/issues/17) n="${path##*/}"; jq -nc --argjson n "$n" '{number: $n, title: "Pipeline failed", created_at: "2026-01-01T00:00:00Z", comments: 0, state: "open",
     body: "**Run:** x\n\n**Failing jobs:**\n- build\n\n<!-- pipeline-bug state=red run=1 sha=abc -->\n", type: {name: "Bug"}, author_association: "NONE",
     user: {login: (if $n == 16 then "github-actions[bot]" else "someone" end), type: "Bot"}, assignees: [], labels: []}' ;;
+  user) echo '{"login":"me"}' | jq -r "$filter" ;;
   repos/x/y/releases/latest) echo '{"tag_name":"v1.7.2"}' | jq -r "$filter" ;;
   repos/o/r/issues/*/dependencies/blocked_by) echo '[]' | jq -c "$filter" ;;
   repos/o/r/releases/latest) echo '{"tag_name":"v2.0.0"}' | jq -r "$filter" ;;
+  repos/o/r/issues/*/comments|repos/o/r/issues/*/events) echo '[]' | jq -c "$filter" ;;
   *) echo "gh stub: not found: $path (HTTP 404)" >&2; exit 1 ;;
 esac
 SH

@@ -278,8 +278,10 @@ cat > "$STUB_DIR/board.jsonl" <<'J'
 {"number":22,"title":"stuck and deferred","priority":"P0","created_at":"2026-01-01T00:00:00Z","ref":"o/r#22","workable":false,"labels":["stuck","deferred"],"assignees":[]}
 {"number":23,"title":"stuck and assigned","priority":"P0","created_at":"2026-01-01T00:00:00Z","ref":"o/r#23","workable":false,"labels":["stuck"],"assignees":["me"]}
 {"number":24,"title":"stuck outsider","priority":"P0","created_at":"2026-01-01T00:00:00Z","ref":"o/r#24","workable":false,"labels":["Stuck"],"assignees":[],"outside":true}
+{"number":25,"title":"stuck, assigned to me only","priority":"P2","created_at":"2026-01-01T00:00:00Z","ref":"o/r#25","workable":false,"labels":["stuck"],"assignees":["me"],"own_free":true}
 J
-run; rc_is 0 "stuck candidates"; want "a stuck ticket is a refine candidate, unless another label, an assignee or an outside author holds it" "o/r#21${tab}P1${tab}stuck"
+run; rc_is 0 "stuck candidates"; want "a stuck ticket is a refine candidate, unless another label, an assignee or an outside author holds it" "o/r#21${tab}P1${tab}stuck
+o/r#25${tab}P2${tab}stuck, assigned to me only"
 
 # A run log without the run label (optivem/claude-skills#577): never a candidate, also with --with-skipped; a title that
 # only mentions a run is still one.

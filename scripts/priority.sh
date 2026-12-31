@@ -6,7 +6,7 @@
 #        priority.sh [-C <dir>] open-list [--body] [--out <file>]  every open issue (no PRs, no `run` or `pending-verification` tickets) by priority, then oldest, as
 #                                                        one JSON object per line (JSON Lines): {number, title,
 #                                                        priority, labels, assignees, created_at, updated_at, comments (the count), status (the native status name, or null), workable,
-#                                                        not_before, author_association, outside, pipeline_bug} (workable: unassigned,
+#                                                        not_before, author_association, outside, pipeline_bug} (workable: unassigned, or `own_free` (claim-rule.sh),
 #                                                        not labelled deferred, stuck, human, epic or decision (a decision whose ## Decisions say No longer a decision is workable), and not opened by an
 #                                                        outside account: a ticket a worker may take; not_before:
 #                                                        the version of the body's `Not before:` line, or null; outside:
@@ -27,6 +27,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() { sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+. "$here/claim-rule.sh"
 gh_time_limit
 
 color() { case "$1" in P0) echo b60205 ;; P1) echo d93f0b ;; P2) echo fbca04 ;; P3) echo c5def5 ;; decision) echo d4c5f9 ;; spike) echo 1d76db ;; human) echo 0e8a16 ;; deferred) echo ededed ;; live-check) echo 5319e7 ;; setup) echo c2e0c6 ;; stuck) echo e99695 ;; run) echo bfd4f2 ;; epic) echo 3e4b9e ;; pending-verification) echo fef2c0 ;; *) echo bfdadc ;; esac; }
@@ -149,10 +150,11 @@ case "$cmd" in
       || die "could not list the open issues of $repo"
     tmp_list="$(mktemp)"
     if [ -n "$items" ]; then
+      items="$(mark_own_free "$repo" "$dir" <<<"$items")" || exit $?
       jq -c -s "$nb_jq$outside_jq$nld_jq$pipeline_bug_jq"'sort_by([.priority, .created_at]) | .[]
       | .pipeline_bug = pipeline_bug
       | .outside = ((.pipeline_bug | not) and (.author_association | outside))
-      | .workable = ((.outside | not) and (.assignees | length) == 0 and (held(.labels; .body) | not))
+      | .workable = ((.outside | not) and ((.assignees | length) == 0 or .own_free == true) and (held(.labels; .body) | not))
       | .not_before = (if .outside then null else .body | not_before end)
       | del(.user) | if $withbody and (.outside | not) then . else del(.body) end' --argjson withbody "$withbody" <<<"$items" | tr -d '\r' >"$tmp_list"
     fi

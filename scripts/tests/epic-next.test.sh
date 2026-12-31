@@ -129,5 +129,11 @@ printf '{"ref":"o/r#5","state":"open","labels":["live-check"],"refined":true,"bl
 echo '{"user":"me","body":"Hand-off: continue at step 3"}' > "$STUB/c-5"
 eq "own assigned hand check still continued" "Next: /clear, then continue o/r#5" "$(run)"
 
+
+# Assigned to this account alone with no live claim (claim-rule.sh, optivem/claude-skills#1055): holds nothing.
+setup; printf 'o/r#3\n' > "$STUB/expand"
+printf '{"ref":"o/r#3","state":"open","labels":[],"refined":true,"blocked_kind":"none","assignees":["me"],"own_free":true,"stale_claim":null}\n' > "$STUB/prework"
+eq "own_free assignment is ready work, never a wait line" "" "$(run | grep '^wait ' || true)"
+eq "own_free assignment: implement it" 1 "$(run | grep -c 'optivem:implement')"
 echo "epic-next: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

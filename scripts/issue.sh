@@ -14,8 +14,9 @@
 #        issue.sh title <ref> <new title>    rename the issue
 #        issue.sh claim <ref> [--run <id>]   assign the logged-in user (so other sessions skip it), check-and-set
 #                                            (optivem/claude-skills#555): exit 4 `taken` when the ticket is already
-#                                            assigned (to anyone, this login too) or in progress (its native status
-#                                            In progress or In review), except a pipeline Bug assigned only by its
+#                                            assigned or in progress (its native status In progress or In review),
+#                                            except one assigned to this login alone with no live claim (claim-rule.sh,
+#                                            optivem/claude-skills#1055), a pipeline Bug assigned only by its
 #                                            filer with no live claim comment (unclaimed, #636), and an In progress one
 #                                            with no assignee and no live claim whose latest `In run <ref>` comment names
 #                                            <id> (this run's own status move after a failed claim, #658); else it assigns, posts an
@@ -84,8 +85,9 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,74p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,75p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+. "$here/claim-rule.sh"
 gh_time_limit
 
 [ $# -ge 2 ] || usage
@@ -94,18 +96,6 @@ ref_parse() {
   set -- "${1%$'\r'}"
   case "$1" in */*#[0-9]*) repo="${1%%#*}"; num="${1#*#}" ;; *) echo "optivem: '$1' is not an issue ref (owner/repo#N)" >&2; exit 2 ;; esac
   [[ "$num" =~ ^[0-9]+$ ]] || { echo "optivem: '$1' is not an issue ref (owner/repo#N)" >&2; exit 2; }
-}
-# The live claim comments of $repo#$num, oldest first: `<comment id> <login> <run id>` lines. Live: posted after the
-# issue's last `unassigned` event (an earlier claim belongs to a run that handed back or was returned as stale).
-live_claims() {
-  local since t="${1:-}" ts=""
-  [ -z "$t" ] || ts=' \(.created_at)'
-  since="$(ghs api --paginate "repos/$repo/issues/$num/events" --jq '.[] | select(.event == "unassigned") | .created_at' | sort | tail -n1)" \
-    || die "could not read the events of $repo#$num"
-  ghs api --paginate "repos/$repo/issues/$num/comments" \
-    --jq ".[] | select((.body // \"\") | startswith(\"optivem-claim: run \")) | select(.created_at > \"$since\")
-          | \"\\(.id)$ts \\(.user.login) \\(.body | split(\"\\n\")[0] | ltrimstr(\"optivem-claim: run \"))\"" \
-    | sort -n || die "could not read the comments of $repo#$num"
 }
 taken() { echo "optivem: $repo#$num is taken: $1; skip it" >&2; exit 4; }
 # True when every current assignee of $repo#$num ($1: one login per line) was last assigned by $2 (the issue's author):
@@ -131,12 +121,12 @@ own_marker() {
 }
 # claim --verify: see the usage above. Read-only; exit 0 when this run's claim holds the ticket, else 4 (taken).
 verify() {
-  local run="$1" clone="$2" login j first cid ct cl cr others marker mt mr loc own
+  local run="$1" clone="$2" login j first ct cl cr others marker mt mr loc own
   [ -n "$run" ] || { echo "optivem: claim --verify needs --run <id> (or OPTIVEM_RUN_ID)" >&2; exit 2; }
   login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
-  first="$(live_claims t | head -n1)" || exit 1
+  first="$(open_claim "$repo" "$num" "${clone:-.}" "$run")" || exit $?
   [ -n "$first" ] || taken "never claimed by this run, or handed back: no live claim by run $run"
-  read -r cid ct cl cr <<<"$first"
+  read -r _ ct cl cr <<<"$first"
   [ "$cr" = "$run" ] || taken "claimed by $cl (run $cr) at $ct"
   j="$(ghs api "repos/$repo/issues/$num" --jq '[.assignees[].login]')" || die "could not read $repo#$num"
   others="$(jq -r --arg l "$login" '[.[] | select(. != $l)] | join(", ")' <<<"$j")"
@@ -163,7 +153,7 @@ verify() {
   echo "holds $repo#$num (run $run)"
 }
 claim() {
-  local run="${OPTIVEM_RUN_ID:-}" login j who inprog st mine first claims vf=0 clone=""
+  local run="${OPTIVEM_RUN_ID:-}" login j who inprog st mine first claims open vf=0 clone=""
   while [ $# -gt 0 ]; do case "$1" in --run) [ -n "${2:-}" ] || usage; run="$2"; shift 2 ;; --verify) vf=1; shift ;;
     -C) [ -n "${2:-}" ] || usage; clone="$2"; shift 2 ;; *) usage ;; esac; done
   run="${run//[$'\r\n']/ }"
@@ -176,8 +166,8 @@ claim() {
   st="$(jqr '.status | ascii_downcase' <<<"$j")"
   inprog=0; [ "$st" != "in progress" ] && [ "$st" != "in review" ] || inprog=1
   if [ -n "$who" ] || [ "$inprog" = 1 ]; then
-    claims="$(live_claims)" || exit 1
-    if awk -v r="$run" '{ $1 = ""; $2 = ""; sub(/^  /, "") } $0 == r { f = 1 } END { exit !f }' <<<"$claims"; then
+    claims="$(claim_comments "$repo" "$num")" || exit $?
+    if awk -v r="$run" '{ $1 = ""; $2 = ""; $3 = ""; sub(/^   /, "") } $0 == r { f = 1 } END { exit !f }' <<<"$claims"; then
       echo "claim $repo#$num ($login, run $run: already this run's)"; return 0
     fi
     # A pipeline Bug assigned only by its filer, with no live claim and not in progress, is unclaimed (#636).
@@ -188,6 +178,11 @@ claim() {
     # by this run after its claim failed (e.g. HTTP 503); the retry takes it (optivem/claude-skills#658).
     elif [ -z "$who" ] && [ -z "$claims" ] && own_marker "$run"; then
       echo "optivem: $repo#$num is in progress with only this run's own marker (no claim comment, no assignee): claiming it" >&2
+    # Assigned to this account alone: only a live claim holds it (claim-rule.sh, optivem/claude-skills#1055).
+    elif [ "$inprog" = 0 ] && only_me "$(jqr '.assignees[]' <<<"$j")" "$login"; then
+      open="$(open_claim "$repo" "$num" .)" || exit $?
+      [ -z "$open" ] || taken "assigned to $who, held by the claim of run ${open#* * * }"
+      echo "optivem: $repo#$num is assigned to $who only, with no live claim: claiming it" >&2
     else
       [ -z "$who" ] || taken "assigned to $who"
       taken "already in progress"
@@ -198,10 +193,11 @@ claim() {
 (the earliest claim comment wins when two runs claim this ticket at once; optivem/claude-skills#555)" --jq .id)" \
     || die "could not post the claim comment on $repo#$num"
   sleep "${OPTIVEM_CLAIM_DELAY:-3}"
-  first="$(live_claims | head -n1)"
+  # The earliest claim of an open run wins; this run's comment holds without being asked.
+  first="$(open_claim "$repo" "$num" . "$run" "$mine")" || exit $?
   if [ -z "$first" ] || [ "${first%% *}" = "$mine" ]; then echo "claim $repo#$num ($login, run $run)"; return 0; fi
   ghs api -X DELETE "repos/$repo/issues/comments/$mine" >/dev/null 2>&1 || true
-  read -r _ wl wr <<<"$first"
+  read -r _ _ wl wr <<<"$first"
   [ "$wl" = "$login" ] || ghs api -X DELETE "repos/$repo/issues/$num/assignees" -f "assignees[]=$login" --jq .number >/dev/null 2>&1 || true
   taken "claimed by another run ($wr, $wl) a moment earlier"
 }

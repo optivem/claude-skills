@@ -14,8 +14,9 @@ git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://git
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 filter=""; path=""
-while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
+while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*|user) path="$1"; shift ;; *) shift ;; esac; done
 case "$path" in
+  user) echo '{"login":"me"}' | jq -r "$filter"; exit 0 ;;
   "repos/o/r/issues?state=open&per_page=100") ;;
   "repos/o/r/labels?per_page=100") printf 'P0\nP1\nP2\nP3\n%s\nhuman\n%s\n' "$([ -n "${STUB_LEGACY_DEC:-}" ] && echo discussion || echo decision)" "$([ -n "${STUB_LEGACY:-}" ] && echo parked || echo deferred)"; exit 0 ;;
   repos/o/r/labels/parked) echo "PATCH parked" >>"$STUB_LOG"; exit 0 ;;

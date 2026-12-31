@@ -36,7 +36,7 @@
 #                (or the end line), print its lines; exit 0 its
 #                sync passed (its lane can start while the other clones are still syncing), 1 it failed or is missing
 # Prints one JSON line per ticket:
-#   {"ref","title","state","assignees":[...],"labels":[...],"type":"" when none (the native issue type),
+#   {"ref","title","state","status":"<native status>"|null,"assignees":[...],"labels":[...],"type":"" when none (the native issue type),
 #    "kind":"<type>"|"Feature"|"Bug"|"" and "kind_from":"type"|"label"|"none" (the native type; with none, an `enhancement`
 #    label counts as Feature and a `bug` label as Bug, optivem/claude-skills#635),"outside":bool (author not OWNER/MEMBER/COLLABORATOR),
 #    "pipeline_bug":bool (filed by the pipeline-bug caller: github-actions[bot] and the `<!-- pipeline-bug state=` marker;
@@ -85,7 +85,9 @@
 #    "stale_claim":null|"<run ref>" (optivem/claude-skills#703: an assigned ticket whose newest own-people `In run <ref>`
 #    claim comment names a run that `run-ticket.sh alive` reports closed or dead: nothing holds it, so unassign it and work
 #    it like any ready ticket; null when unassigned, no claim comment, or the run is live; an assignment with no run claim
-#    is the user's: a skip)
+#    is the user's: see own_free)
+#    "own_free":true, only when assigned to the current account alone with no live claim (claim-rule.sh,
+#    optivem/claude-skills#1055; never In progress or In review): the assignment holds nothing, work it
 #    "ignored":null|"<label>" (optivem/claude-skills#846: the first of its labels in the repo's `ignoreLabels` setting: not the team's work, reported and never worked),
 #    "open_sub_issues":N, "parent":bool (optivem/claude-skills#708: open sub-issues > 0: a parent follows its children and
 #    is never worked itself: skip it as `parent`, never mark it stuck)
@@ -116,11 +118,11 @@ bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (op
 
 usage() { sed -n '3,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+. "$here/claim-rule.sh"
 
 # --start / --wait (optivem/claude-skills#581): stubs in scripts/tests/prework.test.sh
 pbugs_sh="${OPTIVEM_PIPELINE_BUGS_SH:-$here/pipeline-bugs.sh}" gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"
 version_sh="${OPTIVEM_VERSION_SH:-$here/version.sh}"
-run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"
 scope_sh="${OPTIVEM_SCOPE_SH:-$here/scope.sh}"
 gh_time_limit
 append() {  # append one line to the result file under a mkdir lock, so parallel steps never interleave
@@ -309,7 +311,7 @@ one() {
   local repo="$1" num="$2" ref="$1#$2"  # errf and td stay global: the EXIT trap reads them after the return
   # $td: unbounded JSON reaches jq as a file, never as an argument (optivem/claude-skills#892).
   errf="$(mktemp)"; td="$(mktemp -d)"; trap 'rm -f "$errf"; rm -rf "$td"' EXIT
-  if ! issue="$(ghs api "repos/$repo/issues/$num" 2>"$errf")"; then
+  if ! issue="$(ghs api "${status_api[@]}" "repos/$repo/issues/$num" 2>"$errf")"; then
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the issue: " + $e)}'
     return 1
   fi
@@ -470,7 +472,7 @@ one() {
       (if $spiked or $ext or any(.labels[]; .name | ascii_downcase == "spike") then null
        else ([$dl[] | select(files_spike)] | .[0] | if . == null then null else .[0:300] end) end) as $us
     | pipeline_bug as $pb
-    | {ref: $ref, title: (.title // ""), state: .state, assignees: [.assignees[].login], labels: [.labels[].name],
+    | {ref: $ref, title: (.title // ""), state: .state, status: (.status.name // null), assignees: [.assignees[].login], labels: [.labels[].name],
        type: (.type.name // ""), pipeline_bug: $pb,
        kind: (if (.type.name // "") != "" then .type.name
               elif ([.labels[].name | ascii_downcase] | index("bug")) then "Bug"
@@ -565,6 +567,8 @@ for i in "${!refs[@]}"; do
   [ "$rc" -eq 0 ] || rc_all=1
 done
 if $blockers_only; then printf '%s' "$all" | jq -c .; exit "$rc_all"; fi
+# own_free (claim-rule.sh): here, not per ticket, so the login is read once.
+all="$(mark_own_free "" "$dir" <<<"$all")" || exit $?
 # duplicate_of (optivem/claude-skills#877): the first other ticket of this call with the same Touches line and a Done-when line in common.
 printf '%s' "$all" | jq -c -s '. as $t | [range(0; length) as $i | $t[$i]
   | if has("error") then . else . as $x | ($x.dwt // []) as $xd | (($x.touches // "") | ascii_downcase | gsub("[[:space:]]+"; " ")) as $tc

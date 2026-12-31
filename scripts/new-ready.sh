@@ -107,7 +107,7 @@ for d in "${dirs[@]}"; do
          else ((.labels // []) | map(ascii_downcase)) as $l
            | ([("deferred", "stuck", "human", "decision", "epic", "run", "pending-verification") as $x | select($l | index($x)) | $x] | .[0]) as $lab
            | if $lab then "labelled \($lab)"
-             elif ((.assignees // []) | length) > 0 then "assigned to \(.assignees | map(.login? // .) | join(", "))"
+             elif ((.assignees // []) | length) > 0 and .own_free != true then "assigned to \(.assignees | map(.login? // .) | join(", "))"
              elif .parent == true then "a parent with open sub-issues"
              elif .outside == true then "opened by an outside account"
              else "not workable" end end)] | @tsv' "$tmp/list.$i" 2>"$tmp/listerr.$i" | tr -d '\r' >"$tmp/now" || rc=jq

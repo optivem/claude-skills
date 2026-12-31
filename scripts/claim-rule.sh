@@ -1,0 +1,91 @@
+# Sourced after lib.sh ($here set), never run: the one rule of what an assignee holds (optivem/claude-skills#1055).
+# An assignment to the current account alone holds a ticket only while a live claim does: an `optivem-claim: run <id>`
+# comment (issue.sh claim) newer than the last `unassigned` event whose run is still open. Anybody else assigned, alone
+# or with the current account, holds it as ever, and so does the status In progress or In review.
+# A read that fails stops the caller: never read as free or as taken.
+run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests
+
+is_ref() { [[ "$1" =~ ^[^/#[:space:]]+/[^/#[:space:]]+#[0-9]+$ ]]; }
+
+# Whether the marker written at $1 is younger than the runStaleHours setting of clone $2: how a run that is no issue
+# ref is judged, `run-ticket.sh alive` takes refs only.
+young_marker() {
+  local hours t
+  hours="$(bash "$here/config.sh" --get runStaleHours "$2" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
+  [[ "$hours" =~ ^[1-9][0-9]*$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours, 1 or more"
+  [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] && t="$(date -d "$1" +%s 2>/dev/null)" || die "could not read the date of a run marker (got '$1')"
+  if [ $(( $(date +%s) - t )) -lt $(( hours * 3600 )) ]; then echo yes; else echo no; fi
+}
+
+# The claim comments of issue $1 #$2 posted after its last `unassigned` event (an earlier claim belongs to a run that
+# handed back or was returned as stale), oldest first: `<comment id> <time> <login> <run id>` lines.
+claim_comments() {
+  local since
+  since="$(ghs api --paginate "repos/$1/issues/$2/events" --jq '.[] | select(.event == "unassigned") | .created_at' | sort | tail -n1)" \
+    || die "could not read the events of $1#$2"
+  ghs api --paginate "repos/$1/issues/$2/comments" \
+    --jq ".[] | select((.body // \"\") | startswith(\"optivem-claim: run \")) | select(.created_at > \"$since\")
+          | \"\\(.id) \\(.created_at) \\(.user.login) \\(.body | split(\"\\n\")[0] | ltrimstr(\"optivem-claim: run \"))\"" \
+    | tr -d '\r' | sort -n || die "could not read the comments of $1#$2"
+}
+
+# The first line of claim_comments $1 $2 that holds the ticket, nothing when none does: its run is open (live or paused;
+# a run that is no issue ref: its comment younger than runStaleHours, else it is named on stderr). $3 the clone for the
+# settings; $4 a run and $5 a comment id that hold without being asked (the caller's own).
+open_claim() {
+  local out id at login run state
+  out="$(claim_comments "$1" "$2")" || exit $?
+  while read -r id at login run; do
+    [ -n "$id" ] || continue
+    if [ "$id" != "${5:-}" ] && [ "$run" != "${4:-}" ]; then
+      if is_ref "$run"; then
+        state="$(bash "$run_ticket_sh" -C "$3" alive "$run" </dev/null)" || die "could not read whether the run $run, which claims $1#$2, is alive"
+        case "$state" in
+          live\ *|paused\ *) ;;
+          dead\ *|closed\ *) continue ;;
+          *) die "could not read whether the run $run, which claims $1#$2, is alive (got '$state')" ;;
+        esac
+      else
+        state="$(young_marker "$at" "$3" </dev/null)" || exit $?
+        [ "$state" = yes ] || { echo "optivem: $1#$2: the claim of run $run ($at) is older than runStaleHours and that run can't be asked whether it is alive; it no longer holds the ticket" >&2; continue; }
+      fi
+    fi
+    echo "$id $at $login $run"; return 0
+  done <<<"$out"
+}
+
+# True when the assignees $1 (one login per line) are the account $2 and nobody else.
+only_me() {
+  local a n=0
+  while IFS= read -r a; do
+    [ -n "$a" ] || continue
+    [ "${a,,}" = "${2,,}" ] || return 1
+    n=1
+  done <<<"$1"
+  [ "$n" = 1 ]
+}
+
+# Ticket JSON lines on stdin (.ref or .number, .assignees as logins or {login}, .status a name or null) of repo $1,
+# printed back with `"own_free": true` on every one assigned to the current account alone that no live claim holds.
+# $2: the clone for the settings. The login is read once, the claims only for the current account's tickets.
+mark_own_free() {
+  local rows cands me free="" ref who claim
+  rows="$(cat)"
+  [ -n "$rows" ] || return 0
+  cands="$(jq -r --arg r "$1" 'select((.status // "" | ascii_downcase | IN("in progress", "in review", "done")) | not)
+      | [.assignees[]? | .login? // .] as $a | select($a | length > 0)
+      | [(.ref // "\($r)#\(.number)"), ($a | join(" "))] | @tsv' <<<"$rows" | tr -d '\r')" \
+    || die "could not read the ticket lines of $1 for the claim rule (not JSON)"
+  if [ -n "$cands" ]; then
+    me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the current account (gh api user)"
+    [ -n "$me" ] || die "could not read the current account (gh api user printed no login)"
+    while IFS=$'\t' read -r ref who; do
+      only_me "${who// /$'\n'}" "$me" || continue
+      claim="$(open_claim "${ref%%#*}" "${ref#*#}" "$2" </dev/null)" || exit $?
+      [ -n "$claim" ] || free+="$ref"$'\n'
+    done <<<"$cands"
+  fi
+  if [ -z "$free" ]; then printf '%s\n' "$rows"; return 0; fi
+  jq -c --arg r "$1" --arg f "$free" '($f | split("\n")) as $f
+    | if (.ref // "\($r)#\(.number)") | IN($f[]) then .own_free = true else . end' <<<"$rows" | tr -d '\r'
+}

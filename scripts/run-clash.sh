@@ -33,12 +33,11 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"  # a stub in scripts/tests/run-clash.test.sh
-run_ticket_sh="${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}"  # a stub in scripts/tests/run-clash.test.sh
 usage() { sed -n '6,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
+. "$here/claim-rule.sh"
 gh_time_limit
 
-is_ref() { [[ "$1" =~ ^[^/#[:space:]]+/[^/#[:space:]]+#[0-9]+$ ]]; }
 lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
 clones=() cands=() named=" " run="" given=""
 while [ $# -gt 0 ]; do
@@ -74,16 +73,6 @@ run_of() {
   tr -d '\r' <<<"$out" | tail -n 1 | sed -E 's/\t(In run |optivem-claim: run )/\t/; s/[[:space:]]+$//'
 }
 
-# Whether the marker written at $1 is younger than the runStaleHours setting of clone $2: how a run that is no issue
-# ref is judged, `run-ticket.sh alive` takes refs only.
-young() {
-  local hours t
-  hours="$(bash "$here/config.sh" --get runStaleHours "$2" | tr -d '\r')" || die "could not read the runStaleHours setting (config.sh failed)"
-  [[ "$hours" =~ ^[1-9][0-9]*$ ]] || die "the runStaleHours setting '$hours' is not a whole number of hours, 1 or more"
-  [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] && t="$(date -d "$1" +%s 2>/dev/null)" || die "could not read the date of a run marker (got '$1')"
-  if [ $(( $(date +%s) - t )) -lt $(( hours * 3600 )) ]; then echo yes; else echo no; fi
-}
-
 # `<clone index><TAB><ref><TAB><run>` per ticket another live run holds, in the repos of the candidates. Each run's
 # liveness is read once.
 held="" stale="" live=" " gone=" "
@@ -103,7 +92,7 @@ for i in "${!clones[@]}"; do
     theirs="${mark#*$'\t'}"
     [ -n "$theirs" ] && [ "$theirs" != "$run" ] && [[ "$gone" != *" $theirs "* ]] || continue
     if ! is_ref "$theirs"; then
-      fresh="$(young "${mark%%$'\t'*}" "${clones[$i]}")" || die "could not read how old the run marker of $ref is"
+      fresh="$(young_marker "${mark%%$'\t'*}" "${clones[$i]}")" || die "could not read how old the run marker of $ref is"
       [ "$fresh" = yes ] || { stale+="stale"$'\t'"$ref"$'\t'"$theirs"$'\t'"${mark%%$'\t'*}"$'\n'; continue; }
     elif [[ "$live" != *" $theirs "* ]]; then
       state="$(bash "$run_ticket_sh" -C "${clones[$i]}" alive "$theirs")" || die "could not read whether the run $theirs, which holds $ref, is alive"

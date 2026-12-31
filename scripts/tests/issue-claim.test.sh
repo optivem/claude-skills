@@ -10,7 +10,7 @@ set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 pass=0; fail=0
-export STUB_DIR="$tmp/stub" PATH="$tmp/bin:$PATH" HOME="$tmp/home" OPTIVEM_CLAIM_DELAY=1
+export STUB_DIR="$tmp/stub" PATH="$tmp/bin:$PATH" HOME="$tmp/home" OPTIVEM_CLAIM_DELAY=0
 mkdir -p "$STUB_DIR" "$tmp/bin" "$HOME"
 ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: [%s] %s\n' "$case" "$1"; fi; }
 
@@ -52,6 +52,7 @@ chmod +x "$tmp/bin/gh"
 reset() { rm -f "$STUB_DIR"/*; echo '[]' > "$STUB_DIR/assignees"; echo '[]' > "$STUB_DIR/labels"; echo '[]' > "$STUB_DIR/comments"
   echo '[]' > "$STUB_DIR/events"; echo 100 > "$STUB_DIR/next"; : > "$STUB_DIR/status"; }
 run() { out="$(bash "$scripts/issue.sh" claim o/r#1 "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
+verify() { out="$(bash "$scripts/issue.sh" claim o/r#1 --verify "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
 claims() { jq '[.[] | select(.body | startswith("optivem-claim: run "))] | length' "$STUB_DIR/comments"; }
 
 case="free ticket"; reset; run --run r1
@@ -64,6 +65,48 @@ ok "no second comment" "$([ "$(claims)" = 1 ]; echo $?)"
 
 case="assigned to the same login, another run"; run --run r2; ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
 ok "message says taken" "$([[ "$err" == *"is taken: assigned to me"* ]]; echo $?)"
+
+# Assigned to this account alone: only a live claim holds it (claim-rule.sh, optivem/claude-skills#1055).
+# run-ticket.sh alive, stubbed: o/home#1 is live, o/home#2 closed, o/home#3 dead, o/home#4 can't be read.
+cat > "$tmp/run-ticket.sh" <<'SH'
+cat >/dev/null  # a reader of stdin must not eat the claim lines still to be judged
+case "${!#}" in o/home#1) echo "live o/home#1 x" ;; o/home#2) echo "closed o/home#2" ;; o/home#3) echo "dead o/home#3 x" ;; *) exit 1 ;; esac
+SH
+export OPTIVEM_RUN_TICKET_SH="$tmp/run-ticket.sh"
+mine() { reset; echo '["me"]' > "$STUB_DIR/assignees"; }
+claim_of() { echo '[{"id":5,"user":{"login":"me"},"body":"optivem-claim: run '"$1"'","created_at":"'"${2:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"'"}]' > "$STUB_DIR/comments"; }
+case="own assignment, no claim"; mine; run --run r1
+ok "exit 0, claimed (got $rc: $err)" "$rc"; ok "says it is this account's only" "$([[ "$err" == *"assigned to me only, with no live claim"* ]]; echo $?)"
+ok "one claim comment naming the run" "$([ "$(claims)" = 1 ] && jq -e '.[0].body | startswith("optivem-claim: run r1")' "$STUB_DIR/comments" >/dev/null; echo $?)"
+verify --run r1; ok "verify holds it (got $rc: $err)" "$rc"
+case="own assignment, live claim"; mine; claim_of o/home#1; run --run r1
+ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"assigned to me, held by the claim of run o/home#1"* ]]; echo $?)"
+ok "nothing posted" "$([ "$(claims)" = 1 ] && ! grep -q -- "-X\|-f " "$STUB_DIR/calls"; echo $?)"
+for closed in o/home#2 o/home#3; do
+  case="own assignment, claim of the run $closed (closed or dead)"; mine; claim_of "$closed"; run --run r1
+  ok "exit 0, the old claim does not win (got $rc: $err)" "$rc"
+  verify --run r1; ok "verify holds it past the old claim (got $rc: $err)" "$rc"
+done
+case="own assignment, old claim of a run that is no issue ref"; mine; claim_of rOld 2020-01-01T00:00:00Z; run --run r1
+ok "exit 0 (got $rc: $err)" "$rc"; ok "named, never silent" "$([[ "$err" == *"run rOld"*"older than runStaleHours"* ]]; echo $?)"
+case="own assignment, run state unreadable"; mine; claim_of o/home#4; run --run r1
+ok "exit 1, an error: neither taken nor free (got $rc: $err)" "$([ "$rc" = 1 ] && [[ "$err" == *"could not read whether the run o/home#4"* ]]; echo $?)"
+ok "nothing posted" "$([ "$(claims)" = 1 ]; echo $?)"
+case="own assignment, a closed run's claim then a live one"; mine
+jq -nc --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '[["o/home#2", 5], ["o/home#1", 6]] | map({id: .[1], user: {login: "me"}, body: "optivem-claim: run \(.[0])", created_at: $t})' > "$STUB_DIR/comments"
+run --run r1; ok "exit 4, the live claim holds it (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"run o/home#1"* ]]; echo $?)"
+case="assigned to this account and another"; reset; echo '["me","other"]' > "$STUB_DIR/assignees"; run --run r1
+ok "exit 4 (got $rc)" "$([ "$rc" = 4 ] && [[ "$err" == *"assigned to me, other"* ]]; echo $?)"
+case="two runs of one account race for an already assigned ticket"; mine
+( bash "$scripts/issue.sh" claim o/r#1 --run a >/dev/null 2>&1; echo $? > "$tmp/rc-a" ) &
+( bash "$scripts/issue.sh" claim o/r#1 --run b >/dev/null 2>&1; echo $? > "$tmp/rc-b" ) &
+wait
+rcs="$(cat "$tmp/rc-a" "$tmp/rc-b" | sort | tr '\n' ' ')"
+ok "exactly one wins (exit codes: $rcs)" "$([ "$rcs" = "0 4 " ]; echo $?)"
+ok "one claim comment left, still assigned" "$([ "$(claims)" = 1 ] && jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
+case="rival claim first, already assigned"; mine; STUB_RIVAL=rX run --run r1
+ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another run (rX, other)"* ]]; echo $?)"
+unset OPTIVEM_RUN_TICKET_SH
 
 case="assigned to someone else"; reset; echo '["other"]' > "$STUB_DIR/assignees"; run --run r1
 ok "exit 4 (got $rc)" "$([ "$rc" = 4 ]; echo $?)"; ok "no assignment, no comment" "$([ "$(claims)" = 0 ] && ! grep -q "POST repos/o/r/issues/1/assignees" "$STUB_DIR/calls"; echo $?)"
@@ -133,7 +176,6 @@ case="bot issue without the marker, assigned by the bot"; pbug 'github-actions[b
 ok "exit 4: not a pipeline Bug (got $rc)" "$([ "$rc" = 4 ]; echo $?)"
 
 # claim --verify (optivem/claude-skills#832): the re-check right before a ticket's work starts, read-only.
-verify() { out="$(bash "$scripts/issue.sh" claim o/r#1 --verify "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
 case="verify: two runs race for one ticket"; reset
 ( bash "$scripts/issue.sh" claim o/r#1 --run a >/dev/null 2>&1 ) &
 ( bash "$scripts/issue.sh" claim o/r#1 --run b >/dev/null 2>&1 ) &
@@ -146,9 +188,10 @@ ok "exit 0, holds (got $rc: $out $err)" "$([ "$rc" = 0 ] && [ "$out" = "holds o/
 calls_before="$(grep -c . "$STUB_DIR/calls")"; verify --run r1
 ok "read-only: no POST or DELETE" "$(! tail -n +"$((calls_before + 1))" "$STUB_DIR/calls" | grep -q -- "-X\|-f "; echo $?)"
 case="verify: another session claimed it first"; reset
-echo '[{"id":5,"user":{"login":"other"},"body":"optivem-claim: run rX","created_at":"2026-01-01T00:00:00Z"}]' > "$STUB_DIR/comments"
+at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+echo '[{"id":5,"user":{"login":"other"},"body":"optivem-claim: run rX","created_at":"'"$at"'"}]' > "$STUB_DIR/comments"
 echo '["other"]' > "$STUB_DIR/assignees"; verify --run r1
-ok "exit 4, claimed by who at when (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by other (run rX) at 2026-01-01T00:00:00Z"* ]]; echo $?)"
+ok "exit 4, claimed by who at when (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by other (run rX) at $at"* ]]; echo $?)"
 case="verify: another person assigned after the claim"; reset; run --run r1; echo '["me","other"]' > "$STUB_DIR/assignees"; verify --run r1
 ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by other"* ]]; echo $?)"
 case="verify: a later In run marker of another run"; reset; run --run o/home#9
@@ -180,7 +223,7 @@ bash "$scripts/claimed.sh" --own "implement run r2" -C "$tmp/clone" >/dev/null
 verify --run r1 -C "$tmp/clone"; ok "owner marker of another run: exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another session at "* ]]; echo $?)"
 bash "$scripts/claimed.sh" --release "implement run r2" -C "$tmp/clone" >/dev/null
 case="verify: own diff, but another run's claim holds it"; reset
-printf '[{"id":5,"body":"optivem-claim: run rX","created_at":"2026-01-01T00:00:00Z","user":{"login":"other"}}]\n' > "$STUB_DIR/comments"
+printf '[{"id":5,"body":"optivem-claim: run rX","created_at":"%s","user":{"login":"other"}}]\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$STUB_DIR/comments"
 bash "$scripts/claimed.sh" --own "implement run r1" -C "$tmp/clone" >/dev/null
 verify --run r1 -C "$tmp/clone"; ok "exit 4, names the other run (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"run rX"* ]]; echo $?)"
 case="verify: own diff, but another run's later In run marker"; reset; run --run r1

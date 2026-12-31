@@ -100,10 +100,10 @@ esac
 out="$(tr -d '\r' <<<"$out")"
 [ -n "$out" ] || exit 0
 repo="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its origin remote"
-# A stuck ticket is not workable for implement, but it is refine's: unassigned, not outside, and no other holding label.
+# A stuck ticket is not workable for implement, but it is refine's: unassigned or own_free (claim-rule.sh), not outside, and no other holding label.
 cands="$(jq -c -s --arg r "$repo" 'def stuck_only: ((.labels // []) | map(ascii_downcase)) as $l
     | ($l | index(["stuck"])) != null and ($l | any(IN("deferred", "parked", "human", "run", "decision", "discussion")) | not)
-      and .outside != true and ((.assignees // []) | length) == 0;
+      and .outside != true and (((.assignees // []) | length) == 0 or .own_free == true);
   def run_log: (.title // "") | test("^(implement|refine|unblock) run [0-9]{4}-[0-9]{2}-[0-9]{2}"; "i");
   map(select((.workable == true or stuck_only) and ((.labels // []) | map(ascii_downcase) | index(["run"]) | not) and (run_log | not))) | sort_by([(.order // 0), .priority, .created_at]) | .[]
   | {ref: (.ref // "\($r)#\(.number)"), priority, title}' <<<"$out" | tr -d '\r')" \

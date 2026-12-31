@@ -93,7 +93,7 @@ classes="$(jq -r '
     elif .ignored != null then "wait \(.ref) ignored label \(.ignored)"
     elif .outside == true then "wait \(.ref) outside author"
     elif .autonomous != null then "wait \(.ref) handled by gh optivem orchestrate"
-    elif ((.assignees // []) | length) > 0 and .stale_claim == null then "wait \(.ref) assigned to \(.assignees | join("+"))"
+    elif ((.assignees // []) | length) > 0 and .own_free != true and .stale_claim == null then "wait \(.ref) assigned to \(.assignees | join("+"))"
     elif (.not_before.verdict // "none") | IN("waiting", "unknown") then "release \(.ref)"
     elif $b | IN("none", "queue-wait", "live-check") then "ready \(.ref)"
     else "held \(.ref)" end' <<<"$pw" | tr -d '\r')" || die "can't parse prework.sh output for $epic"

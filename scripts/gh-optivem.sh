@@ -27,7 +27,8 @@
 #          worktree, which `--repo` does not take.
 #        gh-optivem.sh tickets [-C <clone>] [-R <owner/repo>] <command> <arguments>
 #          `gh optivem tickets` (its `--help` documents each command, the output and the --json fields) for the clone's repo
-#          (default: the current directory's; -R overrides it). In short: `list <status|intake> [--json]` (in work order),
+#          (default: the current directory's; -R overrides it). In short: `list <status|intake> [--json]` (in work order; a `--json` line this account's
+#          assignment alone kept from `workable`, with no live claim, is `workable` and `own_free`, claim-rule.sh),
 #          `status <issue>` (empty line: none set), `move <issue> <status>`, `epics [<owner/repo>...] [--json]`; a status is
 #          backlog, ready (= Todo), inProgress, inReview or done. `list` and `epics` leave out the tickets with a label of
 #          the clone's `ignoreLabels` setting (optivem/claude-skills#846), and `list --json` those labelled
@@ -45,8 +46,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The oldest gh-optivem that has every command and flag the plugin calls: raise it with the first call that needs more.
 MIN_VERSION=1.19.0
 . "$here/lib.sh"
+. "$here/claim-rule.sh"
 
-usage() { sed -n '5,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,43p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 check() {
   local out ver
@@ -136,8 +138,19 @@ ignored_refs() {
   jq -Rnc --arg r "$1" '[inputs | rtrimstr("\r") | select(. != "") | "\($r)#\(.)"]' <<<"$refs"
 }
 
+# The claim rule over `list --json` lines on stdin (repo $1, clone $2): a ticket only this account's assignment kept from
+# `workable` is workable. $3 true: the intake list, where a parent with open sub-issues is workable too.
+own_workable() {
+  local rows
+  rows="$(mark_own_free "$1" "$2")" || return
+  [ -n "$rows" ] || return 0
+  jq -c --argjson intake "$3" "$nld_jq"'if .own_free == true and .outside != true and (held((.labels // []); "") | not)
+      and ($intake or .parent != true) then .workable = true else . end' <<<"$rows" | tr -d '\r' \
+    || { echo "optivem: gh optivem tickets list did not print JSON" >&2; return 1; }
+}
+
 tickets() {
-  local dir=. slug="" limit verb a json=false need=false words=0 il='[]' o e rc=0 rows r refs all='[]'
+  local dir=. slug="" limit verb a json=false need=false words=0 il='[]' o e rc=0 rows r refs all='[]' intake=false
   while [ $# -gt 0 ]; do
     case "$1" in
       -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
@@ -149,7 +162,7 @@ tickets() {
   case "$verb" in list|status|move|epics|link|unlink|links) ;; *) usage ;; esac
   shift
   for a in "$@"; do
-    case "$a" in --json) json=true ;; -*) ;; *) words=$((words + 1)) ;; esac
+    case "$a" in --json) json=true ;; -*) ;; *) words=$((words + 1)); [ "${a,,}" != intake ] || intake=true ;; esac
     if [[ "$a" =~ ^#?[0-9]+$ ]]; then need=true; fi   # a bare number is an issue of the clone's repo
   done
   case "$verb:$words" in list:*|epics:0) need=true ;; esac
@@ -184,6 +197,8 @@ tickets() {
       || { echo "optivem: gh optivem tickets $verb did not print JSON" >&2; return 1; }
     printf '%s' "${rows:+$rows$'\n'}" > "$o"
   fi
+  # gh optivem calls any assigned ticket not workable; one the claim rule frees is (optivem/claude-skills#1055).
+  if [ "$verb" = list ] && $json; then own_workable "$slug" "$dir" "$intake" <"$o" >"$o.own" || return; mv -f "$o.own" "$o"; fi
   if [ "$il" = '[]' ]; then tr -d '\r' <"$o"; return; fi
   rows="$(jq -cs . <"$o")" || { echo "optivem: gh optivem tickets $verb did not print JSON" >&2; return 1; }
   if [ "$verb" = list ]; then
