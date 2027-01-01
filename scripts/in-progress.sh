@@ -272,6 +272,9 @@ while IFS= read -r j; do
   if [[ ",$labels," == *,stuck,* ]]; then to=backlog; reason="$reason; it is stuck"; fi
   # A ticket that waits for a person is never Ready (optivem/claude-skills#1103).
   if [[ ",$labels," == *,human,* || ",$labels," == *,decision,* ]]; then to=backlog; reason="$reason; it waits for a person"; fi
+  # Nor is a ticket that stays assigned to another person once $me is unassigned.
+  others="$(tr ',' '\n' <<<"$who" | awk -v me="$me" 'NF && tolower($0) != tolower(me)' | paste -sd, -)"
+  if [ -n "$others" ]; then to=backlog; reason="$reason; it is also assigned to $others"; fi
   echo "stale $ref $to - $reason - $title"
   [ -n "$apply" ] || continue
   if [ -n "$who" ]; then

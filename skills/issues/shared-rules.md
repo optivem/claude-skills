@@ -32,7 +32,7 @@ So the user always knows which stage asked or reported, `/optivem:triage`, `/opt
 
 ## Finish before starting
 
-Work is run by Kanban/TPS flow: keep work in progress low (optivem/claude-skills#801). Every skill follows one ordering for what it handles first and what it recommends in **Next**: work that **finishes or unblocks started work** (In review, waiting on the user, stuck, In progress, blocked) comes before **new work** (triage, refine, new tickets); within each group, priority label (P0 first), then oldest. A skill never recommends starting something new while started work waits. The same holds for epics: one epic is finished before the next one is started (optivem/claude-skills#800).
+Work is run by Kanban/TPS flow: keep work in progress low (optivem/claude-skills#801). Every skill follows one ordering for what it handles first and what it recommends in **Next**: work that **finishes or unblocks started work** (In review, waiting on the user, stuck, In progress, blocked) comes before **new work** (triage, refine, new tickets); within each group, priority label (P0 first), then oldest. A skill never recommends starting something new while started work waits. In review work is the user's to finish (a deploy, a test, a PR review): it is still named first, but no run can finish it, so none waits for it. The same holds for epics: one epic is finished before the next one is started (optivem/claude-skills#800).
 
 ## Pending verification
 

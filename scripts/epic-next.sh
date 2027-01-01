@@ -18,7 +18,8 @@
 #     /optivem:unblock <refs>        only work a person acts on next is left (`human` sub-issues and root blockers)
 #     /optivem:triage <refs>         only deferred (parked) sub-issues or root blockers are left: the user's choice
 #   wait <epic>: <ref> <why>, ...    the only open work is in other hands (assigned to someone else, handled by
-#                                    gh optivem orchestrate, an ignored label, an outside author): no command to run
+#                                    gh optivem orchestrate, an ignored label, an outside author) or waits outside the run
+#                                    (In review, or blocked by a ticket In review): no command to run
 #   done <epic>: no open sub-issue   nothing is left (close.sh closes the epic with its last sub-issue)
 # Reads the epic through expand-parent.sh --roots (its open sub-issues, recursively, and their root blockers), the
 # sub-issues through one prework.sh call, and only the comments of a hand check whose blockers are all closed
@@ -73,12 +74,12 @@ pw="$(bash "$here/prework.sh" -C "$clone" "${subs[@]}")"; rc=$?
 bad="$(jq -r 'select(.error != null) | .ref' <<<"$pw" | tr -d '\r' | paste -sd' ' -)"
 [ -z "$bad" ] || die "can't read $bad (prework.sh error line); run again"
 
-# Each sub-issue's class, first match wins: closed (skipped), wait (pending-verification), parked (deferred), refine (stuck or not refined), hand (a
+# Each sub-issue's class, first match wins: closed (skipped), wait (pending-verification), parked (deferred), refine (stuck), hand (a
 # live-check or human sub-issue whose blockers are all closed: a hand-off candidate), you (human or decision, still
-# blocked, or no hand-off), wait (refined work implement skips: ignored label, outside author, orchestrate's, assigned
+# blocked, or no hand-off), wait (In review: coded, it waits outside the run), refine (a decision, or not refined), wait (refined work implement skips: ignored label, outside author, orchestrate's, assigned
 # with no stale claim; checked only after the hand and refine classes, so the user's own hand check is never held),
-# release (a Not before wait), ready (refined, not blocked), held (blocked: its blockers are classified themselves,
-# inside the list or as roots).
+# release (a Not before wait), ready (refined, not blocked), wait (blocked by a ticket In review), held (blocked: its
+# blockers are classified themselves, inside the list or as roots).
 classes="$(jq -r '
   ((.labels // []) | map(ascii_downcase)) as $l
   | (.blocked_kind // "none") as $b
@@ -89,6 +90,7 @@ classes="$(jq -r '
     elif any($l[]; IN("live-check", "human")) and $b == "none" then "hand \(.ref)"
     elif any($l[]; IN("live-check", "human")) then "you \(.ref)"
     elif $l | index("decision") then "refine \(.ref)"
+    elif ((.status // "") | ascii_downcase) == "in review" then "wait \(.ref) In review (waits outside the run)"
     elif .refined != true then "refine \(.ref)"
     elif .ignored != null then "wait \(.ref) ignored label \(.ignored)"
     elif .outside == true then "wait \(.ref) outside author"
@@ -96,6 +98,7 @@ classes="$(jq -r '
     elif ((.assignees // []) | length) > 0 and .own_free != true and .stale_claim == null then "wait \(.ref) assigned to \(.assignees | join("+"))"
     elif (.not_before.verdict // "none") | IN("waiting", "unknown") then "release \(.ref)"
     elif $b | IN("none", "queue-wait", "live-check") then "ready \(.ref)"
+    elif $b == "outside-wait" then "wait \(.ref) blocked by \([.blocker_kinds[]? | select(.kind == "outside-wait") | .ref] | join("+")) (In review)"
     else "held \(.ref)" end' <<<"$pw" | tr -d '\r')" || die "can't parse prework.sh output for $epic"
 
 pick() { awk -v k="$1" '$1 == k { print $2 }' <<<"$classes"; }
@@ -143,7 +146,8 @@ release="$(pick release | join)"
 [ -z "$release" ] || next "/optivem:implement --after-release $release"
 parked="$( { pick parked; [ ${#roots[@]} -eq 0 ] || rootpick parked; } | join)"
 [ -z "$parked" ] || next "/optivem:triage $parked"
-waits="$(awk '$1 == "wait" { $1 = ""; sub(/^ /, ""); print }' <<<"$classes" | paste -sd',' - | sed 's/,/, /g')"
+waits="$( { awk '$1 == "wait" { $1 = ""; sub(/^ /, ""); print }' <<<"$classes"
+            [ ${#roots[@]} -eq 0 ] || rootpick outside-wait | sed '/^$/d; s/$/ blocker In review (waits outside the run)/'; } | paste -sd',' - | sed 's/,/, /g')"
 if [ -n "$waits" ]; then echo "wait $epic: $waits"; exit 0; fi
 held="$(pick held | join)"
 die "no next command for $epic: open sub-issues ${held:-none} are blocked by work none of the rules names; read their blockers"

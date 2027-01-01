@@ -350,7 +350,7 @@ pl=pending-verification
 pending_dir=. pending_args=()
 # ready: see the usage above. prework.sh is the one reader of open questions and of a stuck comment newer than the body.
 move_ready() {
-  local dir="$1" line retry label enc why="" rc=0
+  local dir="$1" line retry label enc why="" rc=0 who me others
   retry="bash \"$here/issue.sh\" ready $repo#$num${dir:+ -C \"$dir\"}"
   line="$(bash "$here/prework.sh" ${dir:+-C "$dir"} "$repo#$num")" || rc=$?
   [ "$rc" -ne 5 ] || exit 5
@@ -362,6 +362,13 @@ move_ready() {
     elif any(.labels[]; ascii_downcase | IN("human", "decision")) then "it waits for a person (labelled human or decision), so it stays in Backlog"
     elif .restuck and any(.labels[]; ascii_downcase == "stuck") then "it was marked stuck again after the last body edit: read that comment and write the answer into the body first"
     else "" end' <<<"$line" | tr -d '\r')" || die "could not read the prework line of $repo#$num, nothing changed"
+  # Another person's ticket stays where it is (optivem/claude-skills#1103), the rule of close.sh --ready-dependents.
+  who="$(jq -r '.assignees // [] | .[]' <<<"$line" | tr -d '\r')"
+  if [ -z "$why" ] && [ -n "$who" ]; then
+    me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the logged-in user, nothing changed; retry: $retry"
+    others="$(awk -v me="$me" 'tolower($0) != tolower(me)' <<<"$who" | paste -sd, -)"
+    [ -z "$others" ] || why="it is assigned to $others"
+  fi
   [ -z "$why" ] || die "$repo#$num not moved to Ready and its labels left as they are: $why"
   label="$(jq -r 'first(.labels[] | select(ascii_downcase == "stuck")) // ""' <<<"$line" | tr -d '\r')"
   if [ -n "$label" ]; then

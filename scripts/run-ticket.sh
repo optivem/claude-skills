@@ -817,6 +817,11 @@ case "$cmd" in
         # implement skips a stuck ticket, so in ready it would be skipped on every run (optivem/claude-skills#1095).
         # A human or decision ticket waits for a person, so it is never Ready either (optivem/claude-skills#1103).
         if jq -e 'any(.labels[]; ascii_downcase | IN("stuck", "human", "decision"))' <<<"$issue" >/dev/null; then to=backlog; fi
+        # Nor is a ticket that stays assigned to another person.
+        if jq -e '.assignees | length > 0' <<<"$issue" >/dev/null; then
+          [ -n "$me" ] || me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the current account (gh api user)"
+          if jq -e --arg me "$me" 'any(.assignees[]; ascii_downcase != ($me | ascii_downcase))' <<<"$issue" >/dev/null; then to=backlog; fi
+        fi
         echo "return $run $ref $to${sha:+ $sha}"
         [ "$apply" -eq 1 ] || continue
         if [ "$abandon" -eq 1 ]; then cm="Run $run was abandoned; returned to $to"

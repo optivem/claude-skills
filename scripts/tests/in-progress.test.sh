@@ -138,7 +138,7 @@ case="shipped, not verified (#436)"
 ok "a pushed commit names it: shipped" "$(has "shipped o/r#7 $s7 - no running implement run holds it, but commit $s7 on origin/main names it - T7")"
 ok "unassigned, full ref: shipped" "$(has "shipped o/r#9 $s9 - no running implement run holds it, but commit $s9 on origin/main names it - T9")"
 mkdir -p "$tmp/clone/.claude"; echo '{"closeAt":"deploy"}' > "$tmp/clone/.claude/optivem.json"; run --apply
-ok "closeAt deploy: a shipped one says In review, and is not moved (optivem/claude-skills#1103)" "$(has "shipped o/r#7 $s7 - no running implement run holds it, but commit $s7 on origin/main names it; verify it, then move it to In review (closeAt: deploy) - T7" && ! grep -q "o/r#7 " "$STUB_DIR/moves" 2>/dev/null; echo $?)"
+ok "closeAt deploy: a shipped one says In review, and is not moved (optivem/claude-skills#1103)" "$([ "$(has "shipped o/r#7 $s7 - no running implement run holds it, but commit $s7 on origin/main names it; verify it, then move it to In review (closeAt: deploy) - T7")" = 0 ] && ! grep -q "o/r#7 " "$STUB_DIR/moves" 2>/dev/null; echo $?)"
 rm -rf "$tmp/clone/.claude"; run
 ok "only a WIP commit names it: stale" "$(has 'stale o/r#8 backlog - no running implement run holds it - T8')"
 
@@ -290,6 +290,9 @@ case="a ticket that waits for a person goes back to backlog, never ready (optive
 printf '{"ref":"o/r#10","title":"T10","assignees":["me"],"updated_at":"%s","labels":["human"]}\n' "$old" > "$STUB_DIR/list"
 run
 ok "human: backlog" "$(has 'stale o/r#10 backlog - no running implement run holds it; it waits for a person - T10')"
+printf '{"ref":"o/r#10","title":"T10","assignees":["me","sam"],"updated_at":"%s","labels":[]}\n' "$old" > "$STUB_DIR/list"
+run
+ok "also assigned to another person: backlog" "$(has 'stale o/r#10 backlog - no running implement run holds it; it is also assigned to sam - T10')"
 
 case="a stalled gh call fails within the limit, never a silent hang (optivem/claude-skills#861)"
 mkdir -p "$tmp/stall"; printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$tmp/stall/gh"; chmod +x "$tmp/stall/gh"

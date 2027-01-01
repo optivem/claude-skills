@@ -39,6 +39,22 @@ setup; printf 'o/r#8\n' > "$STUB/expand"
 pw 8 '["pending-verification"]' true none > "$STUB/prework"
 eq "only a ticket waiting for its reporter: no work is named (optivem/claude-skills#960)" "wait o/r#1: o/r#8 waits for its reporter" "$(run)"
 
+# In review is coded and waiting, never ready work (optivem/claude-skills#1103).
+rv() { pw "$@" | sed 's/}$/,"status":"In review"}/'; }
+held() { pw "$1" '[]' true outside-wait | sed "s|}$|,\"blocker_kinds\":[{\"ref\":\"o/r#$2\",\"kind\":\"outside-wait\"}]}|"; }
+W='In review (waits outside the run)'
+setup; printf 'o/r#2\no/r#3\n' > "$STUB/expand"
+{ rv 2 '[]' true none; held 3 2; } > "$STUB/prework"
+eq "In review and a sub-issue blocked by it: both waits" "wait o/r#1: o/r#2 $W, o/r#3 blocked by o/r#2 (In review)" "$(run)"
+
+setup; printf 'root o/r#9 outside-wait frees=1 P2 2026-12-01 blocks=o/r#4 via=- t\no/r#4\n' > "$STUB/expand"
+held 4 9 > "$STUB/prework"
+eq "outside-wait root: named as a wait" "wait o/r#1: o/r#4 blocked by o/r#9 (In review), o/r#9 blocker $W" "$(run)"
+
+setup; printf 'o/r#2\no/r#3\n' > "$STUB/expand"
+{ rv 2 '[]' true none; pw 3 '[]' true none; } > "$STUB/prework"
+eq "work that can be done comes before a wait" "Next: /clear, then /optivem:implement o/r#1" "$(run)"
+
 setup; printf 'o/r#2\no/r#3\n' > "$STUB/expand"
 { pw 2 '[]' true none; pw 3 '[]' false none; } > "$STUB/prework"
 eq "ready sub-issue: implement the epic" "Next: /clear, then /optivem:implement o/r#1" "$(run)"

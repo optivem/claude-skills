@@ -307,6 +307,15 @@ ok "moved there" "$([ "$(has 'returned o/r#11 backlog')" = 0 ] && grep -qx 'o/r#
 ok "the label is not removed" "$([ "$(called 'issues/11/labels')" -ne 0 ]; echo $?)"
 cp "$tmp/issue-11.bak" "$STUB_DIR/issue-11.json"; rm -f "$STUB_DIR/moves"
 
+case="dead: a human or decision ticket, or another person's, never goes back to ready (optivem/claude-skills#1103)"
+for who in '"assignees":[{"login":"me"}],"labels":[{"name":"human"}]' '"assignees":[{"login":"me"}],"labels":[{"name":"Decision"}]' \
+           '"assignees":[{"login":"me"},{"login":"sam"}]' '"assignees":[{"login":"sam"}]'; do
+  printf '{"state":"open","body":"## Done when\\n- ok",%s}' "$who" > "$STUB_DIR/issue-11.json"
+  run dead --repo o/hq
+  ok "backlog despite its Done when: $who (got $out)" "$(has 'return o/hq#80 o/r#11 backlog')"
+done
+cp "$tmp/issue-11.bak" "$STUB_DIR/issue-11.json"
+
 case="alive (optivem/claude-skills#681)"
 printf '{"state":"open"}' > "$STUB_DIR/issue-80.json"; printf '{"state":"open"}' > "$STUB_DIR/issue-81.json"
 printf '{"state":"closed"}' > "$STUB_DIR/issue-82.json"
