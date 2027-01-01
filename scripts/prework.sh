@@ -331,24 +331,42 @@ shipped_shas() {
   awk 'NF && !seen[$0]++' <<<"$out" | head -n 10 | jq -R -s -c 'split("\n") | map(select(length > 0))'
 }
 
+# read_bg <name> <gh args>: one GitHub read in the background, its output, stderr and exit code in $td/<name>.{out,err,rc};
+# with more than one ticket it ends before the next one starts. read_ok <name>: it ended with exit 0.
+read_bg() {
+  local n="$1"; shift
+  { rc=0; ( errf="$td/$n.gh"; ghs "$@" ) >"$td/$n.out" 2>"$td/$n.err" || rc=$?; echo "$rc" >"$td/$n.rc"; } &
+  [ ${#refs[@]} -le 1 ] || wait "$!"
+}
+read_ok() { local r=""; [ ! -f "$td/$1.rc" ] || read -r r <"$td/$1.rc"; [ "$r" = 0 ]; }
+
 # One ticket: prints its JSON line, returns 1 when it could not be read. Runs in its own subshell (own errf).
 one() {
   local repo="$1" num="$2" ref="$1#$2"  # errf and td stay global: the EXIT trap reads them after the return
   # $td: unbounded JSON reaches jq as a file, never as an argument (optivem/claude-skills#892).
   errf="$(mktemp)"; td="$(mktemp -d)"; trap 'rm -f "$errf"; rm -rf "$td"' EXIT
-  if ! issue="$(ghs api "${status_api[@]}" "repos/$repo/issues/$num" 2>"$errf")"; then
-    jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the issue: " + $e)}'
+  # The ticket's reads (optivem/claude-skills#1136): side by side for one ticket, one after another in a batch, whose
+  # tickets already run side by side. Every exit code is collected below, before anything uses a read.
+  read_bg issue api "${status_api[@]}" "repos/$repo/issues/$num"
+  read_bg blockers api "repos/$repo/issues/$num/dependencies/blocked_by" --paginate \
+    --jq '[.[] | {ref: ((.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)), state, status: (.status.name // null), labels: [.labels[]?.name]}]'
+  if ! $blockers_only; then
+    read_bg events api --paginate "repos/$repo/issues/$num/events" \
+      --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: (.label.name // ""), at: .created_at, actor: (.actor.login // "")}'
+    # Read with the others even for a ticket with no comment, whose result is then not used.
+    read_bg comments api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, who: (.user.login // ""), body: (.body // "")}'
+  fi
+  wait
+  if ! read_ok issue; then
+    jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$td/issue.err" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the issue: " + $e)}'
     return 1
   fi
+  issue="$(<"$td/issue.out")"
   # A blocker read that fails is an error, never "no blockers" (an unread blocker must not look workable).
-  local errb; errb="$(mktemp)"  # ghs writes $errf itself
-  if ! bobjs="$(ghs api "repos/$repo/issues/$num/dependencies/blocked_by" --paginate \
-    --jq '[.[] | {ref: ((.repository_url | sub(".*/repos/"; "")) + "#" + (.number | tostring)), state, status: (.status.name // null), labels: [.labels[]?.name]}]' 2>"$errb")" \
-    || ! bobjs="$(jq -sc 'add // []' <<<"$bobjs" 2>>"$errb")"; then
-    jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errb" | tr '\n' ' ')" '{ref: $ref, error: ("could not read its blockers: " + $e)}'
-    rm -f "$errb"; return 1
+  if ! read_ok blockers || ! bobjs="$(jq -sc 'add // []' <"$td/blockers.out" 2>>"$td/blockers.err")"; then
+    jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$td/blockers.err" | tr '\n' ' ')" '{ref: $ref, error: ("could not read its blockers: " + $e)}'
+    return 1
   fi
-  rm -f "$errb"
   [ -n "$bobjs" ] || bobjs='[]'
   # A closed spike still counts as linked (optivem/claude-skills#919); everything else reads the open blockers only.
   local spiked
@@ -376,15 +394,12 @@ one() {
   # event newer than the latest own-people stuck comment: refine or the user cleared it (the user and Claude may share one
   # account, so the actor tells nothing), and it is not restuck. removed_labels: the labels whose latest label event is `unlabeled` and that are not on it now,
   # never added back. One events call per ticket.
-  if ! events="$(ghs api --paginate "repos/$repo/issues/$num/events" \
-      --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: (.label.name // ""), at: .created_at, actor: (.actor.login // "")}' \
-      2>"$errf" | jq -sc '.')"; then
+  if ! read_ok events || ! events="$(jq -sc '.' <"$td/events.out")"; then
     jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the events"}'; return 1
   fi
   [ -n "$events" ] || events='[]'
   if [ "$(jq '.comments // 0' <<<"$issue")" -gt 0 ]; then
-    if ! own="$(ghs api --paginate "repos/$repo/issues/$num/comments" --jq '.[] | select((.author_association // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) | {at: .created_at, who: (.user.login // ""), body: (.body // "")}' \
-        2>"$errf" | jq -sc '.')"; then
+    if ! read_ok comments || ! own="$(jq -sc '.' <"$td/comments.out")"; then
       jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the comments"}'; return 1
     fi
     defer_re='^[[:space:]]*(Stuck|Not refined|Deferred|Parked)'
@@ -403,6 +418,14 @@ one() {
       jq -e --arg base "$base" '.at > $base' <<<"$last" >/dev/null && restuck=true
     fi
   fi
+  # The claim's run, asked about early and in the background (optivem/claude-skills#1136): the reads and passes below
+  # don't need its answer. The same one alive call as before, for an assigned ticket with an `In run <ref>` comment only.
+  claim_run=""
+  [ "$own" = '[]' ] || claim_run="$(jq -r '[.[] | select(.body | test("^[[:space:]]*In run [^[:space:]/#]+/[^[:space:]/#]+#[0-9]+")) | {at, run: (.body | capture("^[[:space:]]*In run (?<r>[^[:space:]/#]+/[^[:space:]/#]+#[0-9]+)").r)}] | sort_by(.at) | last.run // ""' <<<"$own" | tr -d '\r')"
+  if [ -n "$claim_run" ] && jq -e '(.assignees // []) | length > 0' <<<"$issue" >/dev/null; then
+    { bash "$run_ticket_sh" -C "$dir" alive "$claim_run" >"$td/alive" 2>/dev/null || : >"$td/alive"; } &
+  fi
+
   # removed_labels, without the migration's deferred removals (optivem/claude-skills#634): the plugin relabelled `deferred`
   # to `stuck` with a `Relabelled deferred ...` comment; that removal is not the user's decision.
   printf '%s' "$own" >"$td/own"
@@ -541,14 +564,6 @@ one() {
 
   # stale_claim (optivem/claude-skills#703): one alive call, and only for an assigned ticket with an `In run <ref>` comment.
   stale_claim=""
-  if [ "$(jq '.assignees | length' <<<"$line")" -gt 0 ]; then
-    claim_run="$(jq -r '[.[] | select(.body | test("^[[:space:]]*In run [^[:space:]/#]+/[^[:space:]/#]+#[0-9]+")) | {at, run: (.body | capture("^[[:space:]]*In run (?<r>[^[:space:]/#]+/[^[:space:]/#]+#[0-9]+)").r)}] | sort_by(.at) | last.run // ""' <<<"$own" | tr -d '\r')"
-    if [ -n "$claim_run" ]; then
-      alive_out="$(bash "$run_ticket_sh" -C "$dir" alive "$claim_run" 2>/dev/null | tr -d '\r')" || alive_out=""
-      case "$alive_out" in closed\ *|dead\ *) stale_claim="$claim_run" ;; esac
-    fi
-  fi
-
   nb="$(jq -r '.nb // ""' <<<"$line")"; nbr="$(jq -r '.nbr // ""' <<<"$line")"
   verdict=none
   # A `Not before` line with no version (prose such as "Not before that release"): the wait can't be read, never `none` (optivem/claude-skills#878).
@@ -584,6 +599,11 @@ one() {
   for orp in $other_repos; do
     [ "$(ghs api "repos/$orp" --jq '.archived' 2>/dev/null | tr -d '\r')" != true ] || archived_repos+="$orp"$'\n'
   done
+  wait
+  if [ -f "$td/alive" ]; then
+    alive_out="$(tr -d '\r' <"$td/alive")"
+    case "$alive_out" in closed\ *|dead\ *) stale_claim="$claim_run" ;; esac
+  fi
   orj="$(printf '%s' "$other_repos" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
   arj="$(printf '%s' "$archived_repos" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
   jq -c --argjson orj "$orj" --argjson arj "$arj" --arg v "$verdict" --argjson sh "$shipped" --argjson shu "$shipped_uncertain" --arg sc "$stale_claim" --argjson atdd "$atdd" --arg fix "bash \"$here/issue.sh\" ready $ref${sc:+ -C \"$sc\"}" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr, .nbm) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .other_repos = $orj | .archived_repos = $arj | .shipped = $sh | .shipped_uncertain = $shu | .stale_claim = (if $sc == "" then null else $sc end)
