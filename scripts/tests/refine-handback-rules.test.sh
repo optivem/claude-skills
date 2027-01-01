@@ -51,6 +51,14 @@ has "$refine" 'The next sitting starts with these approvals' "next sitting: appr
 has "$refine" 'the next preparation run (`--unattended`) writes it from the recorded answers' "session ended: prepare writes it"
 has "$refine" 'A ticket that has a `## Done when` or an `## Acceptance Criteria` section' "with criteria: as before"
 has "$refine" 'never a drafted Done when or scenarios' "unattended: questions only"
+has "$refine" 'a ticket with no kind counts as not a Task' "Pre-flight 4: no kind"
+has "$refine" '**Approval recorded**' "Pre-flight 4: a recorded approval is applied"
+has "$refine" 'Apply the recorded answer' "Pre-flight 4: a recorded approval is applied"
+has "$refine" '**Pending drafts and approvals**' "Prepare: pending drafts"
+has "$refine" 'before the room is counted, since they do not depend on it' "Prepare: not bound to the ready queue"
+has "$refine" '`done_when` false, `decisions` true, `open_questions` 0' "Prepare: how a pending draft is found"
+has "$decisions" '**Criteria approvals first**' "decisions.md: approvals first"
+has "$decisions" 'drop *Draft* from `## Draft Done when`' "decisions.md: approval drops Draft"
 
 echo "refine-handback-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

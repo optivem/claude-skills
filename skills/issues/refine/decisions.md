@@ -14,6 +14,8 @@ Skip `human` tickets (`/optivem:unblock` does those) and issues assigned to some
 
 ## 2. Order them (yours, explained)
 
+**Criteria approvals first** (optivem/claude-skills#1118): a topic with the line `Approve the drafted criteria?` comes before every other topic and candidate (after the environment findings and pages); its brief shows the draft.
+
 The topics and the candidates' decisions form **one queue** (optivem/claude-skills#505): apply these keys to all of them, in order and give each topic a one-line reason:
 
 1. **Unblocks the most work**: open issues blocked by it (`topics.sh`'s 7th column), plus deferred tickets that name it, plus this run's candidates it blocks.
@@ -51,6 +53,7 @@ Per answered topic, also one a run cleared before its apply step answered (defau
 - **A decision ticket that becomes a work ticket** (the answer is *No longer a decision: worked as a normal ticket*, the ticket stays open): in the same step remove the `decision` label (`bash "$S/issue.sh" unlabel <repo>#<N> decision`) and strip a `Decide:` title prefix (`bash "$S/issue.sh" title <repo>#<N> "<new title>"`), so it is not a topic again; when it is in scope it is checked again (**Checked again**).
 - **Deferred decision**: comment the answer and remove the `deferred` label; **Checked again** decides whether it moves to ready, unless the ticket is **big** (next bullet).
 - **Answered open questions** (a ticket that is a topic for its open questions): when the last one is answered, move it on. A **confirmed close**: write `Closed: <the answer>` to a scratch file, then `bash "$S/close.sh" <repo>#<N> <file> --reason <completed|not_planned|duplicate>` (the reason the question proposed); before a `completed` close remove `stuck` if it has it (`close.sh` refuses a stuck ticket or one with an unticked question, optivem/claude-skills#904). Otherwise (`deferred` removed only when the answer says to do it now) **Checked again** decides whether it moves to ready, as [SKILL.md](SKILL.md) step 6 does it (`issue.sh ready`, which removes `stuck`; implement resumes it at its first unticked step); one that stays in the backlog with nothing left to ask: `bash "$S/issue.sh" unlabel <repo>#<N> stuck`. A ticket with a question left unanswered (no answer, Later) stays where it is.
+- **Approved criteria** (`Approve the drafted criteria?`, optivem/claude-skills#1118): on *change them* make the user's changes first, then drop *Draft* from `## Draft Done when` (and `## Draft Acceptance Criteria`) before **Checked again**.
 - **A big ticket stays in the backlog** until the size gate: a decided ticket that needs several sessions or changes several repos is never moved to ready by its decision alone; the pre-flight's **Size gate** splits it into sub-issues.
 - **Blocked work**: name the tickets this decision unblocks; those in scope are **Checked again**.
 - **Later**: change nothing; it stays on the agenda for next time.
