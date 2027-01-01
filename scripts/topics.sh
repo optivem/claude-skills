@@ -43,12 +43,26 @@ done
 [[ -z "$repo" || "$repo" =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]] || { echo "optivem: '$repo' is not <owner/repo>" >&2; exit 2; }
 [ -n "$repo" ] || repo="$(repo_of "$dir")" || die "no repo given and none found from the origin remote of $dir"
 
-me="$(ghs api user --jq .login)" || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not read the gh login (gh api user failed; run gh auth status)"; }
 il="$(ignore_labels "$dir")" || exit 1
+tdir="$(mktemp -d)" || die "could not create a temporary folder"
+trap 'wait; rm -rf "$tdir"; rm -f "$errf"' EXIT
+# The independent reads run side by side (optivem/claude-skills#1136): the login, the issue list and, for a clone of
+# <repo>, the open-list that the unchanged check below needs. Each exit code is collected before its answer is used.
+{ errf="$tdir/me.gh"; ghs api user --jq .login >"$tdir/me"; } 2>"$tdir/me.err" & mepid=$!
+lst="$tdir/list" olpid=""
+if [ "$(repo_of "$dir" 2>/dev/null)" = "$repo" ]; then
+  bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null 2>"$tdir/list.err" & olpid=$!
+fi
 issues="$(ghs api --paginate "repos/$repo/issues?state=open&per_page=100" \
   --jq "$outside_jq"'.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | {number, title, body: (if (.author_association | outside) then "" else (.body // "") end), labels: [.labels[].name],
         assignees: [.assignees[].login], created_at, updated_at}')" \
-  || { rc=$?; [ "$rc" -eq 5 ] && exit 5; die "could not list the open issues of $repo (gh api failed)"; }
+  || lrc=$?
+rc=0; wait "$mepid" || rc=$?
+cat "$tdir/me.err" >&2
+[ "$rc" -ne 5 ] || exit 5
+[ "$rc" -eq 0 ] || die "could not read the gh login (gh api user failed; run gh auth status)"
+me="$(<"$tdir/me")"
+if [ -n "${lrc:-}" ]; then [ "$lrc" -eq 5 ] && exit 5; die "could not list the open issues of $repo (gh api failed)"; fi
 [ -n "$issues" ] || exit 0
 
 # Unticked items under `## Open questions` (the heading ends the section at the next heading of level 1-2).
@@ -90,27 +104,49 @@ freed_count() {
 # Which topics with questions are unchanged since refine stored them.
 unch=" "
 if awk -F'\t' '$4 > 0 { f = 1 } END { exit !f }' <<<"$topics"; then
-  lst="$(mktemp)" || die "could not create a temporary file"
-  if [ "$(repo_of "$dir" 2>/dev/null)" = "$repo" ] && bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null \
+  olrc=1
+  if [ -n "$olpid" ]; then olrc=0; wait "$olpid" || olrc=$?; cat "$tdir/list.err" >&2; fi
+  if [ "$olrc" -eq 0 ] \
       && fp="$(bash "$fingerprints_sh" unchanged --skill refine -C "$dir" --list "$lst")"; then
     unch=" $(jq -r '.number' <<<"$fp" | tr -d '\r' | tr '\n' ' ') "
   else
     echo "optivem: could not check the stored fingerprints of $repo (-C must be a clone of it): its topics count as changed" >&2
   fi
-  rm -f "$lst"
 fi
 
 # A deferred ticket is a topic only when its latest comment asks a question; one comment read per deferred ticket.
-while IFS=$'\t' read -r n kinds title q created updated pri; do
+# read_topic <n> <kinds>: writes what it blocks to $tdir/t<n>.blk, nothing for a deferred ticket that is no topic.
+read_topic() {
+  local n="$1" kinds="$2" c last
+  errf="$tdir/t$n.gh"  # ghs keeps gh's stderr here: one file per topic, since they run side by side
   case ",$kinds," in
     *,deferred,*)
       c="$(bash "$here/comments.sh" "$repo#$n" 2>/dev/null)" || { echo "optivem: could not read the comments of $repo#$n (comments.sh failed)" >&2; exit 1; }
       last="$(grep '^{' <<<"$c" | tail -n1 | jq -r '.body // ""' | tr -d '\r')"
       if ! [[ "$last" == *'?'* ]]; then
-        [ "$kinds" = deferred ] && continue   # nothing else to decide: not a topic; with other kinds it keeps its marker
+        [ "$kinds" = deferred ] && return 0   # nothing else to decide: not a topic; with other kinds it keeps its marker
       fi ;;
   esac
-  blk="$(freed_count "$n")" || exit $?
+  freed_count "$n" >"$tdir/t$n.blk"
+}
+# The topics are read side by side, 4 at once; the first failed one (in list order) stops the script with its message.
+nums=() kindsof=()
+while IFS=$'\t' read -r n kinds _; do nums+=("$n"); kindsof+=("$kinds"); done <<<"$topics"
+for ((i = 0; i < ${#nums[@]}; i += 4)); do
+  pids=()
+  for ((k = i; k < i + 4 && k < ${#nums[@]}; k++)); do
+    (read_topic "${nums[k]}" "${kindsof[k]}") 2>"$tdir/t${nums[k]}.err" & pids+=("$!")
+  done
+  frc=0
+  for p in "${!pids[@]}"; do
+    rc=0; wait "${pids[p]}" || rc=$?
+    [ "$frc" -ne 0 ] || { cat "$tdir/t${nums[i + p]}.err" >&2; frc=$rc; }
+  done
+  [ "$frc" -eq 0 ] || exit "$frc"
+done
+while IFS=$'\t' read -r n kinds title q created updated pri; do
+  [ -f "$tdir/t$n.blk" ] || continue
+  blk="$(<"$tdir/t$n.blk")"
   state=-
   if [ "$q" -gt 0 ]; then case "$unch" in *" $n "*) state=unchanged ;; *) state=changed ;; esac; fi
   printf '%s\t%s\t%s\t%s#%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$((100000 - blk))" "$pri" "$created" "$repo" "$n" "$kinds" "$title" "$q" "$created" "$updated" "$blk" "$state"
