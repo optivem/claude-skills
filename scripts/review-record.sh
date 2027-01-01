@@ -29,6 +29,7 @@
 #            met #<N> <line> | evidence: <evidence>      shown met by the review: no code read
 #            open #<N> <line> | <why>                    not in the record, not met, or no evidence: check it in the code
 #            unreviewed #<N> <why>                       no usable record: check every line in the code
+#            finding #<N> <file>:<line> <what> - <why>   per important finding of that record, behind its `unreviewed` line
 #          A ticket no commit names, or opened by an outside account, gets no line.
 # A record is used only when it stands in a comment of the repo's own people (comments.sh: OWNER, MEMBER, COLLABORATOR), names
 # this ticket, has no important finding left, and covers every commit naming the ticket: a later commit (a fix, a revert) or
@@ -42,7 +43,7 @@
 # comments could not be read, the lines say so, the others hold), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '6,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
@@ -422,7 +423,12 @@ while IFS=$'\t' read -r n ncom body64; do
     echo "unreviewed #$n its review record is malformed"; continue
   fi
   imp="${BASH_REMATCH[1]}" ids=",${BASH_REMATCH[2]},"
-  [ "$imp" -eq 0 ] || { echo "unreviewed #$n its last review has $imp important findings"; continue; }
+  if [ "$imp" -ne 0 ]; then
+    echo "unreviewed #$n its last review has $imp important findings"
+    # What is left, as `write` listed it above "Done when:". Comment text: printed on one line, never evaluated (#1018).
+    awk -v n="$n" '/^Done when:/ { exit } /^important / { sub(/^important /, ""); gsub(/[[:cntrl:]]/, " "); print "finding #" n " " $0 }' "$tmp/record"
+    continue
+  fi
   missing="" shorts=""
   for s in "${shas[@]}"; do
     shorts+="${shorts:+,}${s:0:7}"

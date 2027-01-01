@@ -106,7 +106,13 @@ post 10 OWNER; issues 10; check
 ok "the newest record counts; met without evidence is open" "$(is 0 "reviewed #10 ${sb:0:7} 0/1"$'\n'"open #10 it works | the review gives no evidence")"
 printf 'Done when:\n- met: it works | evidence: b.sh:1\nFindings:\nimportant b.sh:1 it swallows an error - silent failure\n' > "$tmp/review.md"; write o/r#10 --commits "$sb"
 post 10 OWNER; issues 10; check
-ok "an important finding left: unreviewed" "$(is 0 "unreviewed #10 its last review has 1 important findings")"
+ok "an important finding left: unreviewed, with the finding" "$(is 0 "unreviewed #10 its last review has 1 important findings
+finding #10 b.sh:1 it swallows an error - silent failure")"
+printf 'Done when:\n- met: it works | evidence: b.sh:1\nFindings:\nimportant b.sh:1 runs `$(touch %s/ran10)`\tlate - why\nminor b.sh:2 a detail - small\n- **important** b.sh:3 second - why\n' "$tmp" > "$tmp/review.md"; write o/r#10 --commits "$sb"
+post 10 OWNER; issues 10; check
+ok "one line per important finding, no minor one, printed as text" "$([ "$(is 0 "unreviewed #10 its last review has 2 important findings
+finding #10 b.sh:1 runs \`\$(touch $tmp/ran10)\` late - why
+finding #10 b.sh:3 second - why")" = 0 ] && [ ! -e "$tmp/ran10" ]; echo $?)"
 
 # A later commit that names the ticket, and one that does not.
 cp "$tmp/good.md" "$tmp/comment.md"; commit z.sh z "Unrelated" >/dev/null; fetched; issues 9; check
