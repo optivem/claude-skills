@@ -108,6 +108,10 @@ unowned() {
   local f id found
   if ! $transcripts_ok; then not_shown="the transcripts could not be searched"; return 1; fi
   if ! ls "$cfg_dir/sessions" >/dev/null 2>&1; then not_shown="the open sessions cannot be read"; return 1; fi
+  # This session too: it may be missing from the list (optivem/claude-skills#1070).
+  id="${CLAUDE_CODE_SESSION_ID:-}"
+  [ -z "$id" ] || S="$id" awk '$2 == ENVIRON["S"] { f = 1 } END { exit !f }' <<<"$owners" ||
+    { not_shown="this session has no known scratchpad"; return 1; }
   for f in "$cfg_dir"/sessions/*.json; do
     [ -e "$f" ] || continue
     found="$(grep -oE '"sessionId":"[A-Za-z0-9-]+"' "$f" 2>/dev/null)" || { not_shown="the open sessions cannot be read"; return 1; }

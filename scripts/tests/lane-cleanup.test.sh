@@ -186,6 +186,7 @@ lc run -C "$m"; ok "unknown: run keeps it" "$([ -d "$g/.git" ]; echo $?)"
 says "unknown: run names the tool caches" /scratchpad/g 'would discard cache: .*phpunit'
 echo '{"pid":3,"sessionId":"nopad"}' >"$tmp/cfg/sessions/3.json"; refused "unknown, an open session with no known scratchpad" 'an open session has no known scratchpad'
 rm "$tmp/cfg/sessions/3.json"
+export CLAUDE_CODE_SESSION_ID=unlisted; refused "unknown, this session neither listed nor with a known scratchpad" 'this session has no known scratchpad'; unset CLAUDE_CODE_SESSION_ID
 mkdir "$tmp/cfg/sessions/2.json"; refused "unknown, the open sessions unreadable" 'open sessions cannot be read'
 rmdir "$tmp/cfg/sessions/2.json"
 GREP_FAIL=1 lc delete -C "$m" --unsaved-ok "$g"
