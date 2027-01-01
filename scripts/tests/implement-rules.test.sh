@@ -461,9 +461,11 @@ has "reviewer reads the diff first, then what it touches (optivem/claude-skills#
 has "reviewer reads big files in parts (optivem/claude-skills#976)" "search for the line first, then read only the lines you need" "$reviewer"
 
 # optivem/claude-skills#982: an agent is continued only while that is cheap, reviewer and worker alike.
-has "review.md: when the reviewer is continued" "**only within 5 minutes of its last request or below 60k tokens of context**" "$impl/review.md"
+has "review.md: when the reviewer is continued: points to the rule" '**only while [work.md](work.md) → **Continue an agent or start a fresh one** allows it**' "$impl/review.md"
+ok "review.md: does not state the rule again" "$(! grep -qE '60k|200k|5 minutes of its last request' "$impl/review.md"; echo $?)"
 has "work.md: when an agent is continued" 'continue it (`SendMessage`) only **within 5 minutes of its last request** (its cache lasts that long) **or below 60k tokens of context**' "$impl/work.md"
-has "work.md: else a fresh one" "else start a fresh one with only the fix and its findings" "$impl/work.md"
+has "work.md: else a fresh one" "Else start a fresh one with only the fix and its findings" "$impl/work.md"
+has "work.md: never above 200k, also not within 5 minutes (optivem/claude-skills#1124)" '**Above 200k tokens of context never continue it**, also not within those 5 minutes' "$impl/work.md"
 has "work.md: what a fresh worker gets" "the findings and the ticket's result file, plus the first brief's" "$impl/work.md"
 has "implementer: a fix brief is enough" "**Fix brief**" "$src/agents/implementer.md"
 ok "implement: the 150k limit is gone" "$(! grep -rq '150k' "$impl"; echo $?)"
