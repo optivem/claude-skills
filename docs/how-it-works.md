@@ -136,15 +136,17 @@ Implement and fix runs happen only locally in Claude Code, on your Claude subscr
 
 ## The status workflow
 
-A ticket's status is GitHub's native issue status (optivem/claude-skills#259), read and set over REST (`gh optivem tickets`, through `scripts/gh-optivem.sh`), so it needs no project and no token scope and works from phone and web sessions too. The flow is fixed; each role maps to one status:
+The status alone says what can be worked (optivem/claude-skills#1103): **Ready = Claude can code it now**, **In review = coded**. A ticket's status is GitHub's native issue status (optivem/claude-skills#259), read and set over REST (`gh optivem tickets`, through `scripts/gh-optivem.sh`), so it needs no project and no token scope and works from phone and web sessions too. The flow is fixed; each role maps to one status:
 
-| Role | Status | What happens there |
-|---|---|---|
-| `backlog` | Backlog | New issues land here (`/optivem:create`); not refined yet (an open issue with no status counts as backlog). `/optivem:triage` sorts it by priority |
-| `ready` | Todo | Refined and selected for development: `/optivem:refine` moves each ticket here once its Done when, open questions and split are settled; `/optivem:implement` takes only these, by priority label, then oldest |
-| `inProgress` | In progress | `/optivem:implement` moves each issue here while working |
-| `inReview` | In review | Code review under a PR strategy: the work is done and waits for a person |
-| `done` | Done | Closed work (`close.sh` sets it) |
+| Role | Status | Meaning | What happens there |
+|---|---|---|---|
+| `backlog` | Backlog | Not refined yet | New issues land here (`/optivem:create`; an open issue with no status counts as backlog). `/optivem:triage` sorts it by priority. A refined ticket that waits for a person (labelled `human` or `decision`) stays here too |
+| `ready` | Todo | Refined, and Claude can code it now | `/optivem:refine` moves a ticket here once its Done when, open questions and split are settled; never a `human` or `decision` one, or one assigned to another person. `/optivem:implement` takes only these, by priority label, then oldest |
+| `inProgress` | In progress | Being coded right now | `/optivem:implement` moves each issue here while working |
+| `inReview` | In review | Coded and pushed, waiting for something outside the run | A deploy, a step after it, a test or a PR review. No later implement run reads or verifies it again |
+| `done` | Done | Finished | Closed work (`close.sh` sets it) |
+
+**A repo with a deploy.** The repo setting `closeAt` ([settings.md](settings.md)) says when a coded ticket is closed: `push` (the default, a repo with no deploy) closes it at the push; `deploy` moves it to In review, with a comment saying what it waits for, and whoever ships it (the repo's after-deploy step) closes it.
 
 ```mermaid
 stateDiagram-v2
@@ -155,9 +157,9 @@ stateDiagram-v2
     Backlog --> Todo: /optivem:refine (questions answered, Done when, split)
     Todo --> InProgress: /optivem:implement claims it
     InProgress --> Backlog: stuck (a decision, a refused commit, not refined)
-    InProgress --> Done: gate passed, auto-close
-    InProgress --> InReview: a PR strategy
-    InReview --> Done: reviewed and merged
+    InProgress --> Done: gate passed and pushed, no deploy to wait for
+    InProgress --> InReview: coded, waiting for a deploy, a test or a PR review
+    InReview --> Done: deployed, or reviewed and merged
     Done --> [*]
     state "In progress" as InProgress
     state "In review" as InReview
