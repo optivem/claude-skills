@@ -527,5 +527,12 @@ for f in "$refine/SKILL.md" "$impl/work.md" "$src/skills/issues/kickoff/mockups.
 has "glossary: the implementer reads it" "--get glossaryFile <clone>" "$src/agents/implementer.md"
 has "glossary: setup offers a starter" "With no file there, offer to start one" "$src/skills/maintenance/setup/SKILL.md"
 
+# optivem/claude-skills#1023: a ticket that says "every" gets every place listed first.
+has "implementer lists every place first" "first list the places with the command that finds them, and give each one a verdict" "$src/agents/implementer.md"
+has "implementer result carries the places" "Places: <a Done when covering every place of a kind: the command" "$src/agents/implementer.md"
+has "reviewer checks the command and the list first" "check the command and the list first" "$src/agents/reviewer.md"
+has "reviewer reports every missed place at once" "Report all missed places in this one round" "$src/agents/reviewer.md"
+has "refine splits by component past the figure" "More than 30 places, more than one worker can check, makes the ticket **big**: split it by component" "$refine/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
