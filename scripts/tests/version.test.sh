@@ -84,9 +84,9 @@ STUB_DRIFT="" upd
 check "rules, only line breaks differ: no line" '[ "$(rule_lines)" -eq 0 ]'
 printf '# Schedule\n\n- **Lanes**: tickets on the same file wait.\n' > "$sched"
 STUB_DRIFT="" upd
-check "rules, one changed: one line naming it and setup" '[ "$(rule_lines)" -eq 1 ] && grep -qx "working rules changed: Schedule: Lanes; run /optivem:setup to check your CLAUDE.md files against it" <<<"$out"'
+check "rules, one changed: one line naming it and setup" '[ "$(rule_lines)" -eq 1 ] && grep -qx "working rules changed: Schedule: Lanes; run /optivem:setup claude-rules to check your CLAUDE.md files against it" <<<"$out"'
 STUB_DRIFT="" hook
-check "hook, one changed: named in the message" 'grep -q "working rules changed: Schedule: Lanes; run /optivem:setup" <<<"$out"'
+check "hook, one changed: named in the message" 'grep -q "working rules changed: Schedule: Lanes; run /optivem:setup claude-rules" <<<"$out"'
 printf 'intro:\n- Fail fast: stop at the first error.\n- Ask once: never twice.\n' > "$new/hooks/session-rules.md"
 STUB_DRIFT="" upd
 check "rules, one added and one dropped: both named" 'grep -q "^working rules changed: Ask once | Cheaper tool first | Schedule: Lanes; " <<<"$out"'
@@ -97,7 +97,7 @@ check "rules, new copy without rule files: unknown" '[ "$(rule_lines)" -eq 1 ] &
 mv "$new/hooks.off" "$new/hooks"; mv "$new/skills.off" "$new/skills"
 sed -i.bak 's/2\.0\.0/1.9.0/' "$cache/.claude-plugin/plugin.json"   # this copy is no longer the old version
 STUB_DRIFT="" upd
-check "rules, old version not found: unknown, not silent" '[ "$(rule_lines)" -eq 1 ] && grep -q "^working rules: unknown .*old version 2.0.0 was not found.*/optivem:setup" <<<"$out"'
+check "rules, old version not found: unknown, not silent" '[ "$(rule_lines)" -eq 1 ] && grep -q "^working rules: unknown .*old version 2.0.0 was not found.*/optivem:setup claude-rules" <<<"$out"'
 mv "$cache/.claude-plugin/plugin.json.bak" "$cache/.claude-plugin/plugin.json"
 
 # version.sh rules: the hash follows the rule's text, not its line breaks, and an unreadable file is an error.

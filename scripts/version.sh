@@ -393,7 +393,7 @@ rules() { # [<file>...]
 # `unknown`, never "no rule changed". Local files only.
 rules_changed() { # <old version> <new version> <new copy's dir>
   local old="$1" new="$2" to="$3" from="" d f why="" a="" b="" names n
-  local todo="run /optivem:setup to check your CLAUDE.md files against"
+  local todo="run /optivem:setup claude-rules to check your CLAUDE.md files against"
   [ "$old" != "$new" ] || return 0
   if [ -n "$old" ]; then
     for d in "$(dirname "$to")/$old" "$here/../../$old" "$here/.."; do
