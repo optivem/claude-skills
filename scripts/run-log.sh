@@ -205,7 +205,8 @@ case "$cmd" in
     case "$ref" in */*#*) ;; *) echo "run-log: ticket must be owner/repo#N: $ref" >&2; exit 2 ;; esac
     body="$(render "$ref")" || exit 1
     ( . "$here/lib.sh"; . "$here/public-text.sh"; gh_time_limit; check_public_text "$repo" . comment "$body" ) || exit 1
-    gh api "repos/$repo/issues/$num/comments" -f "body=$body" >/dev/null || { echo "run-log: could not comment on $ref" >&2; exit 1; }
+    OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
+    gh_t api "repos/$repo/issues/$num/comments" -f "body=$body" >/dev/null || { echo "run-log: could not comment on $ref" >&2; exit 1; }
     echo "posted: $ref" ;;
   summary)
     [ ${#args[@]} -eq 1 ] || usage

@@ -20,6 +20,7 @@
 set -uo pipefail
 usage() { sed -n '4,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "optivem: dashboard-setup: $*" >&2; exit 1; }
+OPTIVEM_GH_LIB_ONLY=1 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 into="" dir=. owner="" want=()
 while [ $# -gt 0 ]; do
@@ -98,7 +99,7 @@ while IFS= read -r n; do
   [ "$name" = "$self" ] && continue
   case "$n" in */*) ref="$n" ;; *) ref="$owner/$n" ;; esac
   [ -e "$into/root/$name/.git" ] && continue
-  gh repo clone "$ref" "$into/root/$name" -- --depth 1 --filter=blob:none --quiet \
+  OPTIVEM_GH_TIMEOUT=0 gh_t repo clone "$ref" "$into/root/$name" -- --depth 1 --filter=blob:none --quiet \
     || die "could not clone $ref (does GH_TOKEN read it?)"
 done <<<"$names"
 

@@ -112,7 +112,7 @@ epoch() { date -u -d "$1" +%s 2>/dev/null; }
 repo="$(repo_of "$dir")"
 if [ "$cmd" = missed ]; then
   mark=""; rc=0
-  mark="$(gh api "repos/$repo/actions/variables/OPTIVEM_MISSED_CHECKS" --jq .value 2>"$errf")" || rc=$?
+  mark="$(gh_t api "repos/$repo/actions/variables/OPTIVEM_MISSED_CHECKS" --jq .value 2>"$errf")" || rc=$?
   mark="${mark%$'\r'}"; had=1
   if [ "$rc" -ne 0 ]; then
     ! grep -q "$unattached" "$errf" || { echo "optivem: $repo isn't attached to this session; attach it and retry" >&2; exit 5; }
@@ -122,7 +122,7 @@ if [ "$cmd" = missed ]; then
   if [ -n "$month" ]; then
     [[ "$month" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || { echo "optivem: --record needs a month, YYYY-MM" >&2; exit 2; }
     if [ "$had" -eq 1 ]; then a=(-X PATCH "repos/$repo/actions/variables/OPTIVEM_MISSED_CHECKS"); else a=(-X POST "repos/$repo/actions/variables"); fi
-    gh api "${a[@]}" -f name=OPTIVEM_MISSED_CHECKS -f value="$month" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write OPTIVEM_MISSED_CHECKS on $repo (needs repo admin)"; }
+    gh_t api "${a[@]}" -f name=OPTIVEM_MISSED_CHECKS -f value="$month" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write OPTIVEM_MISSED_CHECKS on $repo (needs repo admin)"; }
     echo "recorded=$month"; exit 0
   fi
   today="$(date -u -d "$now" +%Y-%m-%d 2>/dev/null)" || die "--now '$now' is not a date"
@@ -140,6 +140,7 @@ if [ "$cmd" = missed ]; then
         then .v = ($l | sub("^[^:]*:[*` \t]*"; "") | ascii_downcase) else . end) | .v // "") as $v
     | ($v | [capture("^(?<c>unit test|integration test|contract test|acceptance test|e2e test|lint|build|pipeline|code review|refine|monitoring|none)($|[^a-z0-9])").c] | .[0] // "unknown") as $c
     | [$repo + "#" + (.number | tostring), if .state_reason == "not_planned" then "not_planned" else $c end] | @tsv'
+  [ ${#repos[@]} -le 1 ] || gh_pace
   for r in "${repos[@]}"; do
     json="$(ghs api --paginate "repos/$r/issues?state=closed&since=$prev-01T00:00:00Z&per_page=100")" || die "could not list the closed issues of $r"
     jq -r --arg month "$prev" --arg repo "$r" "$prog" <<<"$json" | tr -d '\r' >>"$rows" || die "could not read the issue list of $r"
@@ -161,7 +162,7 @@ full_days="$(bash "$here/config.sh" --get triage.fullPassDays "$dir" | tr -d '\r
 var=""; varerr=0
 read_var() {
   local out rc=0
-  out="$(gh api "repos/$repo/actions/variables/OPTIVEM_LAST_TRIAGE" --jq .value 2>"$errf")" || rc=$?
+  out="$(gh_t api "repos/$repo/actions/variables/OPTIVEM_LAST_TRIAGE" --jq .value 2>"$errf")" || rc=$?
   if [ "$rc" -ne 0 ]; then
     if grep -q "$unattached" "$errf"; then echo "optivem: $repo isn't attached to this session; attach it and retry" >&2; exit 5; fi
     grep -q 'HTTP 404' "$errf" || varerr=1   # 404: never recorded; anything else: unreadable
@@ -181,8 +182,8 @@ record)
   [ "$varerr" -eq 0 ] || echo "optivem: OPTIVEM_LAST_TRIAGE could not be read; recording this pass over it" >&2
   val="$last_pass,$last_full"
   if [ -n "$var" ]; then m=PATCH; p="repos/$repo/actions/variables/OPTIVEM_LAST_TRIAGE"; else m=POST; p="repos/$repo/actions/variables"; fi
-  if [ "$m" = PATCH ]; then gh api -X PATCH "$p" -f name=OPTIVEM_LAST_TRIAGE -f value="$val" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write OPTIVEM_LAST_TRIAGE on $repo (needs repo admin)"; }
-  else gh api -X POST "$p" -f name=OPTIVEM_LAST_TRIAGE -f value="$val" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write OPTIVEM_LAST_TRIAGE on $repo (needs repo admin)"; }
+  if [ "$m" = PATCH ]; then gh_t api -X PATCH "$p" -f name=OPTIVEM_LAST_TRIAGE -f value="$val" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write OPTIVEM_LAST_TRIAGE on $repo (needs repo admin)"; }
+  else gh_t api -X POST "$p" -f name=OPTIVEM_LAST_TRIAGE -f value="$val" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write OPTIVEM_LAST_TRIAGE on $repo (needs repo admin)"; }
   fi
   echo "recorded=$val"
   ;;

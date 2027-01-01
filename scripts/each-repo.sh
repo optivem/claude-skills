@@ -21,6 +21,7 @@
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
+OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 usage() { sed -n '6,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 clone="." jobs=7 prefix=true indir=false dirs=() scope_args=() secs=""
@@ -57,7 +58,11 @@ else
   [ ${#names[@]} -gt 0 ] || { echo "each-repo: the scope has no repos" >&2; exit 3; }
 fi
 
+# Several repos are a larger batch: with little of the GitHub allowance left they run one at a time, paced (#1106).
+if [ ${#names[@]} -gt 1 ]; then gh_pace; [ -z "${OPTIVEM_GH_PACE:-}" ] || jobs=1; fi
 all_repos="$(IFS=,; echo "${names[*]}")"
+# Several repos are a larger batch: with little of the GitHub allowance left they run one at a time, paced (#1106).
+if [ ${#names[@]} -gt 1 ]; then gh_pace; [ -z "${OPTIVEM_GH_PACE:-}" ] || jobs=1; fi
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 run_one() { # <index>
   local i="$1" a cmd=()

@@ -381,7 +381,7 @@ if runs="$(bash "$run_ticket_sh" -C "$dir" runs --repo "$track" 2>&1)"; then
 else
   printf '%s\trun\terror\t%s\n' "$track" "$(tr -d '\r' <<<"$runs" | head -n1)"
 fi
-gh api -X GET search/issues -f q="repo:$track is:issue in:title \"Implement run\"" -f sort=created -f per_page=1 \
+gh_t api -X GET search/issues -f q="repo:$track is:issue in:title \"Implement run\"" -f sort=created -f per_page=1 \
   --jq '.items[] | [.number, .state, ((.body // "") | [scan("(?m)^\\s*- \\[[ xX]\\]")] | length),
          ((.body // "") | [scan("(?m)^\\s*- \\[[xX]\\]")] | length), .title]
        | "#\(.[0])\t\(.[1])\t\(.[3])/\(.[2])\t\(.[4])"' 2>/dev/null \

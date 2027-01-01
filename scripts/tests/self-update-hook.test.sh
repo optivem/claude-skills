@@ -60,7 +60,7 @@ bash "$scripts/self-update-hook.sh" --nope >/dev/null 2>&1; check "bad argument:
 # version.sh lock: a cached (old) copy whose install another hook already updated stays silent and doesn't update.
 cache="$tmp/home/.claude/plugins/cache/claude-skills/optivem/1.0.0"
 mkdir -p "$cache/scripts" "$cache/.claude-plugin" "$tmp/bin"
-cp "$scripts/version.sh" "$cache/scripts/"
+cp "$scripts/version.sh" "$scripts/lib.sh" "$cache/scripts/"
 # preflight.sh is stubbed (optivem/claude-skills#256): it prints $RULES_OUT, or fails when RULES_FAIL is set.
 stub_preflight() { printf '#!/usr/bin/env bash\n[ -n "${RULES_FAIL:-}" ] && { echo boom >&2; exit 3; }\nprintf "%%s" "${RULES_OUT:-}"\n' > "$1/preflight.sh"; }
 stub_preflight "$cache/scripts"
@@ -84,7 +84,7 @@ check "stale, plain --check: names the latest version" 'printf "%s" "$out" | gre
 # Always say the version: the user-level hook (marketplace clone) prints it when current; the cached copy stays silent.
 mkt="$tmp/home/.claude/plugins/marketplaces/claude-skills"
 mkdir -p "$mkt/scripts" "$mkt/.claude-plugin"
-cp "$scripts/version.sh" "$mkt/scripts/"
+cp "$scripts/version.sh" "$scripts/lib.sh" "$mkt/scripts/"
 stub_preflight "$mkt/scripts"
 printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$mkt/.claude-plugin/plugin.json"
 printf '{"plugins":{"optivem@claude-skills":[{"version":"2.0.0"}]}}\n' > "$HOME/.claude/plugins/installed_plugins.json"

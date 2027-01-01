@@ -16,7 +16,7 @@ check 'no "/optivem:setup, then" hand-back in scripts/ or skills/' '[ -z "$out" 
 export HOME="$tmp/home"; unset CLAUDE_CONFIG_DIR OPTIVEM_RUN
 cache="$HOME/.claude/plugins/cache/claude-skills/optivem/2.0.0"
 mkdir -p "$cache/scripts" "$cache/.claude-plugin" "$tmp/bin"
-cp "$src/scripts/version.sh" "$cache/scripts/"
+cp "$src/scripts/version.sh" "$src/scripts/lib.sh" "$cache/scripts/"
 printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$cache/.claude-plugin/plugin.json"
 printf '#!/usr/bin/env bash\necho "{\\"version\\":\\"$STUB_LATEST\\"}"\n' > "$tmp/bin/curl"; chmod +x "$tmp/bin/curl"
 vc() { rm -f "$tmp"/optivem-version-*; out="$(PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash "$cache/scripts/version.sh" --check)"; }

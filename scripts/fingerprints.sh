@@ -165,7 +165,7 @@ name=OPTIVEM_FINGERPRINTS
 
 store="{}"; have=0
 out=""; rc=0
-out="$(gh api "repos/$repo/actions/variables/$name" --jq .value 2>"$errf")" || rc=$?
+out="$(gh_t api "repos/$repo/actions/variables/$name" --jq .value 2>"$errf")" || rc=$?
 if [ "$rc" -ne 0 ]; then
   if grep -q "$unattached" "$errf"; then echo "optivem: $repo isn't attached to this session; attach it and retry" >&2; exit 5; fi
   grep -q 'HTTP 404' "$errf" || echo "optivem: $name could not be read: nothing counts as unchanged" >&2
@@ -217,9 +217,9 @@ record)
     echo "recorded=none"; exit 0
   fi
   if [ "$have" -eq 1 ]; then
-    gh api -X PATCH "repos/$repo/actions/variables/$name" -f name="$name" -f value="$new" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write $name on $repo (needs repo admin)"; }
+    gh_t api -X PATCH "repos/$repo/actions/variables/$name" -f name="$name" -f value="$new" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write $name on $repo (needs repo admin)"; }
   else
-    gh api -X POST "repos/$repo/actions/variables" -f name="$name" -f value="$new" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write $name on $repo (needs repo admin)"; }
+    gh_t api -X POST "repos/$repo/actions/variables" -f name="$name" -f value="$new" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write $name on $repo (needs repo admin)"; }
   fi
   echo "recorded=$(jq -r --arg s "$skill" '.[$s].f | length' <<<"$new")"
   ;;

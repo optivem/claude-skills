@@ -88,7 +88,7 @@ sync() {
   resolve "$1" held || return 1
   cd "$top" || return 1
   if [ -n "$cmd" ]; then bash -c "$cmd"; return; fi
-  out="$(gh optivem sync </dev/null)" || rc=$?
+  out="$(OPTIVEM_GH_TIMEOUT=0 gh_t optivem sync </dev/null)" || rc=$?
   out="$(tr -d '\r' <<<"$out")"
   line="$(sed -nE 's/^  (✓|⏭|⚠) //p' <<<"$out" | head -n1)"
   # No outcome line: show all it printed, never a made-up result.

@@ -19,7 +19,7 @@ mkdir -p "$HOME/.claude" "$tmp/bin"
 cache="$HOME/.claude/plugins/cache/claude-skills/optivem/2.0.0"
 new="$tmp/new"   # the installed new copy: a preflight stub whose --drift output the test sets
 mkdir -p "$cache/scripts" "$cache/.claude-plugin" "$cache/config" "$new/scripts"
-cp "$src/scripts/version.sh" "$src/scripts/config.sh" "$cache/scripts/"; cp -r "$src/config/." "$cache/config/"
+cp "$src/scripts/version.sh" "$src/scripts/lib.sh" "$src/scripts/config.sh" "$cache/scripts/"; cp -r "$src/config/." "$cache/config/"
 printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$cache/.claude-plugin/plugin.json"
 cat > "$new/scripts/preflight.sh" <<'SH'
 #!/usr/bin/env bash

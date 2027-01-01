@@ -22,6 +22,7 @@
 #              "<marker> <word><TAB><run url>"; "-" for the url when there is no run or it could not be read.
 # Exit codes: 0 a status was printed (unknown included), 2 bad arguments.
 set -uo pipefail
+OPTIVEM_GH_LIB_ONLY=1 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 usage() { sed -n '18,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
@@ -47,7 +48,7 @@ case "${1:-}" in
     if [ $# -gt 0 ]; then [ "$1" = --branch ] && [ $# -eq 2 ] && [ -n "$2" ] || usage; br="$2"; fi
     ef="$(mktemp)"; trap 'rm -f "$ef"' EXIT
     unknown() { printf '❓ unknown (%s)\t-\n' "$1"; exit 0; }
-    body="$(gh run list -R "$repo" --workflow "$wf" ${br:+--branch "$br"} -L 30 \
+    body="$(gh_t run list -R "$repo" --workflow "$wf" ${br:+--branch "$br"} -L 30 \
       --json status,conclusion,url,event,createdAt,startedAt 2>"$ef")" \
       || unknown "could not read the runs: $(tr -d '\r' <"$ef" | grep -m1 .)"
     out="$(jq -r "$mapping"'

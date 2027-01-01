@@ -20,7 +20,7 @@ check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "
 # A plugin cache copy running 2.11.2; main's manifest (the curl stub) says $LATEST.
 copy="$tmp/plugins/cache/claude-skills/optivem/2.11.2"
 mkdir -p "$copy/scripts" "$copy/.claude-plugin"
-cp "$scripts/version.sh" "$scripts/config.sh" "$copy/scripts/"
+cp "$scripts/version.sh" "$scripts/lib.sh" "$scripts/config.sh" "$copy/scripts/"
 printf '{"version":"2.11.2","repository":"https://github.com/optivem/claude-skills"}\n' > "$copy/.claude-plugin/plugin.json"
 printf '#!/usr/bin/env bash\nprintf '"'"'{"version":"%%s"}\n'"'"' "$LATEST"\n' > "$tmp/bin/curl"
 chmod +x "$tmp/bin/curl"

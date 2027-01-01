@@ -44,6 +44,7 @@
 #                             status=up-to-date|update-available|unknown, for preflight.sh (optivem/claude-skills#133)
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 manifest="$here/../.claude-plugin/plugin.json"
 
 usage() { echo "Usage: version.sh [update | rules [<file>...] | gh-optivem [--check] | --check [--hook | --status]]" >&2; exit 2; }
@@ -83,7 +84,7 @@ gh_optivem_versions() {
     [ -n "$inst" ] || { gh extension list >/dev/null 2>&1 && inst=none; }
     # A local dev link (`gh extension install .` from a clone) lists no optivem/gh-optivem repo: dev, not missing.
     if [ "$inst" = none ] && dev_path="$(gh_optivem_dev)"; then inst=dev; fi
-    latest="$(gh api repos/optivem/gh-optivem/releases/latest --jq .tag_name 2>/dev/null | tr -d '\r')" || latest=""
+    latest="$(OPTIVEM_GH_WAIT=0 gh_t api repos/optivem/gh-optivem/releases/latest --jq .tag_name 2>/dev/null | tr -d '\r')" || latest=""
   fi
   echo "gh_optivem=$inst"
   echo "gh_optivem_latest=$latest"
@@ -437,13 +438,13 @@ gh_optivem() {
       echo "gh-optivem: dev install linked to $dev, not installed or upgraded from releases (to switch: gh extension remove optivem && gh extension install optivem/gh-optivem)"
       return 0
     fi
-    out="$(gh extension install optivem/gh-optivem 2>&1 | tr -d '\r')" \
+    out="$(OPTIVEM_GH_WAIT=0 OPTIVEM_GH_TIMEOUT=0 gh_t extension install optivem/gh-optivem 2>&1 | tr -d '\r')" \
       || { echo "gh-optivem: warning: 'gh extension install optivem/gh-optivem' failed: $(printf '%s' "$out" | tail -n1)"; return 0; }
     ver="$(gh extension list 2>/dev/null | tr -d '\r' | awk -F'\t' '$2 == "optivem/gh-optivem" {print $3}')" || ver=""
     echo "gh-optivem: installed ${ver:-(version unknown)}"
     return 0
   fi
-  out="$(gh extension upgrade optivem 2>&1 | tr -d '\r')" \
+  out="$(OPTIVEM_GH_WAIT=0 OPTIVEM_GH_TIMEOUT=0 gh_t extension upgrade optivem 2>&1 | tr -d '\r')" \
     || { echo "gh-optivem: warning: 'gh extension upgrade optivem' failed: $(printf '%s' "$out" | tail -n1)"; return 0; }
   if [[ "$out" =~ upgraded\ from\ ([^ ]+)\ to\ ([^ ]+) ]]; then
     echo "gh-optivem: ${BASH_REMATCH[1]} → ${BASH_REMATCH[2]}"

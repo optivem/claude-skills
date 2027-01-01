@@ -157,6 +157,7 @@ matches=""
 if [ ${#selectors[@]} -gt 0 ]; then
   il="$(ignore_labels "$dir")" || exit 1
   want="$(printf '%s\n' ${labels[@]+"${labels[@]}"} | jq -Rsc 'split("\n") | map(select(. != "") | gsub("\r"; "") | ascii_downcase)' | tr -d '\r')"
+  [ ${#repos[@]} -le 1 ] || gh_pace
   i=0
   for r in "${repos[@]}"; do
     i=$((i + 1))

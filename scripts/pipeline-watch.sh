@@ -20,6 +20,7 @@
 # missing, a repo unreadable, or the scope unresolved); the Bug lines are still printed then.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 usage() { sed -n '10,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 dir=. scope_args=() max_days=7
@@ -55,7 +56,7 @@ cutoff="$(date -u -d "$max_days days ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || dat
 # watcher <repo> <workflow file> <fix when missing>
 watcher() {
   local r="$1" wf="$2" fix="$3" state runs con at url
-  if ! state="$(gh api "repos/$r/actions/workflows/$wf" --jq '.state' 2>&1)"; then
+  if ! state="$(gh_t api "repos/$r/actions/workflows/$wf" --jq '.state' 2>&1)"; then
     if grep -q 'HTTP 404' <<<"$state"; then fail "$r" "$wf" "missing: no .github/workflows/$wf on the default branch; fix: $fix"
     else fail "$r" "$wf" "unreadable: $(tr -d '\r' <<<"$state" | tail -n1); fix: check gh auth status and the repo's Actions access"; fi
     return
@@ -66,7 +67,7 @@ watcher() {
   fi
   # GitHub has no filter for "not a pull request run" (exclude_pull_requests only empties each run's pull_requests
   # list), and a green pull request run must not hide a red trunk run (optivem/claude-skills#918).
-  if ! runs="$(gh api "repos/$r/actions/workflows/$wf/runs?status=completed&exclude_pull_requests=true&per_page=100" \
+  if ! runs="$(gh_t api "repos/$r/actions/workflows/$wf/runs?status=completed&exclude_pull_requests=true&per_page=100" \
       --jq '.workflow_runs as $all | ([$all[] | select((.event // "") | startswith("pull_request") | not)][0]) as $run
              | if $run then $run | "\(.conclusion)\t\(.created_at)\t\(.html_url)"
                elif ($all | length) > 0 then "only-pr\t\($all | length)" else empty end' 2>&1)"; then
@@ -80,13 +81,14 @@ watcher() {
   else printf 'ok\t%s\t%s\n' "$r" "$wf"; fi
 }
 
+[ "$(grep -c . <<<"$sc")" -le 2 ] || gh_pace
 while read -r r path; do
   [ -n "${r:-}" ] && [ "$r" != scope ] || continue
   watcher "$r" pipeline-bug.yml "/optivem:setup pipeline-bug adds it"
   if [ "$(bash "$here/config.sh" --get sonar.enabled "$path" 2>/dev/null | tr -d '\r')" = true ]; then
     watcher "$r" sonar-findings.yml "/optivem:setup sonar-caller adds it"
   fi
-  if ! out="$(gh api -H "X-GitHub-Api-Version: 2026-03-10" --paginate "repos/$r/issues?state=open&labels=P0&sort=created&direction=asc&per_page=100" \
+  if ! out="$(gh_t api -H "X-GitHub-Api-Version: 2026-03-10" --paginate "repos/$r/issues?state=open&labels=P0&sort=created&direction=asc&per_page=100" \
       --jq '.[] | select(.pull_request | not) | select(.title | startswith("Pipeline red: "))
              | select(((.status.name // "") | ascii_downcase) != "in progress") | "\(.number)\t\(.title)"' 2>&1)"; then
     fail "$r" issues "could not list the open pipeline Bugs: $(tr -d '\r' <<<"$out" | tail -n1); fix: check gh auth status"

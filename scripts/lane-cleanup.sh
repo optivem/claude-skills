@@ -24,6 +24,7 @@
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lane-clone.sh
 . "$here/lane-clone.sh"
+OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 set +e   # every failure here is handled where it happens: it keeps
 usage() { sed -n 's/^#  *\(Usage: \)*\(lane-cleanup\.sh \)/\2/p' "${BASH_SOURCE[0]}" >&2; exit 2; }
 die() { echo "optivem: lane-cleanup.sh: $1" >&2; exit "${2:-1}"; }
@@ -314,7 +315,7 @@ do_branch() {
   if [ -z "$named" ]; then grep -qvE '[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+' <<<"$subjects" && all=false; fi
   [ -n "$refs" ] || closed=false
   for t in $refs; do
-    if st="$(gh api "repos/${t%#*}/issues/${t#*#}" --jq '.state + " " + (.state_reason // "")' 2>/dev/null | tr -d '\r')"; then
+    if st="$(gh_t api "repos/${t%#*}/issues/${t#*#}" --jq '.state + " " + (.state_reason // "")' 2>/dev/null | tr -d '\r')"; then
       [ "$st" = "closed completed" ] || closed=false
       st="${st% }"
     else st="could not be read"; closed=false; fi
@@ -349,7 +350,7 @@ do_branches() {
     if [ -n "$globs" ]; then mapfile -t keep_globs <<<"$globs"; fi
   else branch_fail="the keepBranches setting cannot be read"; fi
   slug="$(norm_url "$main_url")"; slug="$(awk -F/ '{ print $(NF - 1) "/" $NF }' <<<"$slug")"
-  pr_branches="$(gh api --paginate "repos/$slug/pulls?state=open&per_page=100" --jq '.[] | .head.ref, .base.ref' 2>/dev/null | tr -d '\r')" || branch_fail="the open pull requests cannot be read"
+  pr_branches="$(gh_t api --paginate "repos/$slug/pulls?state=open&per_page=100" --jq '.[] | .head.ref, .base.ref' 2>/dev/null | tr -d '\r')" || branch_fail="the open pull requests cannot be read"
   wt="$(git -C "$main" worktree list --porcelain)" || branch_fail="the main clone's checked-out branches cannot be read"
   running_branches="$(sed -n 's|^branch refs/heads/||p' <<<"$wt")"
   for i in ${clones[@]+"${!clones[@]}"}; do

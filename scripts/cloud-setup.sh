@@ -32,6 +32,7 @@ repo_url="${OPTIVEM_GH_OPTIVEM_URL:-https://github.com/optivem/gh-optivem}"
 ext_dir="${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions/gh-optivem"
 failed=0
 fail() { echo "cloud-setup: $*" >&2; failed=1; }
+OPTIVEM_GH_LIB_ONLY=1 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 gh_optivem() {
   local list tag work ver why
@@ -44,7 +45,7 @@ gh_optivem() {
     fi
     why="${why#optivem: }"; echo "cloud-setup: replacing gh-optivem $ver: ${why%%; fix:*}"   # kept until the new one is built
   elif grep -q '^gh optivem' <<<"$list"; then
-    gh extension remove optivem >/dev/null 2>&1 || { fail "gh-optivem not installed: could not remove the locally linked copy ('gh extension remove optivem')"; return; }
+    OPTIVEM_GH_TIMEOUT=0 gh_t extension remove optivem >/dev/null 2>&1 || { fail "gh-optivem not installed: could not remove the locally linked copy ('gh extension remove optivem')"; return; }
   fi
   tag="$(git ls-remote --tags --refs "$repo_url" 'v*' 2>/dev/null | awk -F/ '{print $3}' | grep -v -- - | sort -V | tail -n1)"
   [ -n "$tag" ] || { fail "gh-optivem not installed: no release tag found with 'git ls-remote --tags $repo_url' (offline or host blocked?)"; return; }

@@ -62,7 +62,7 @@ fi
 
 # A transferred issue: the old ref redirects, so reads return the new issue and a write to the old ref does not stick (optivem/claude-skills#576).
 check_moved() {
-  local url want; url="$(gh api "repos/$repo/issues/$num" --jq .html_url 2>/dev/null | tr -d "\r")" || return 0
+  local url want; url="$(gh_t api "repos/$repo/issues/$num" --jq .html_url 2>/dev/null | tr -d "\r")" || return 0
   want="/$repo/issues/$num"
   case "${url,,}" in *"${want,,}") return 0 ;; esac
   case "$url" in https://*/issues/*) ;; *) return 0 ;; esac
@@ -98,7 +98,7 @@ if [ -n "$decision" ]; then
   decision_names="$(jqr '.decisions // [] | .[] | select(test("[^[:space:]]"))' <<<"$th")"
 fi
 
-read_body() { gh api "repos/$repo/issues/$num" --jq '.body // ""' | tr -d '\r' > "$tmp/body" || die "could not read $ref; check gh auth and the ref"; }
+read_body() { gh_t api "repos/$repo/issues/$num" --jq '.body // ""' | tr -d '\r' > "$tmp/body" || die "could not read $ref; check gh auth and the ref"; }
 
 drafts_out() { awk -v t="$draft" '!($0 ~ /^[[:space:]]*- \(draft\) / && index($0, t))'; }
 drafts_in() { awk -v t="$draft" 't != "" && $0 ~ /^[[:space:]]*- \(draft\) / && index($0, t) { n++ } END { print n + 0 }' "$tmp/body"; }
@@ -200,7 +200,7 @@ for attempt in 1 2 3 4 5; do
     [ -z "$skipped" ] || { echo "already decided elsewhere: $skipped"; [ -z "$theirs" ] || echo "their answer: $theirs"; }
     exit 0
   fi
-  gh api -X PATCH "repos/$repo/issues/$num" -F "body=@$tmp/new" >/dev/null || die "could not write the body of $ref; check gh auth"
+  gh_t api -X PATCH "repos/$repo/issues/$num" -F "body=@$tmp/new" >/dev/null || die "could not write the body of $ref; check gh auth"
   sleep "${OPTIVEM_BODY_SETTLE:-2}"   # let a racing write that landed after ours show up in the re-read
   if verify; then
     [ -z "$skipped" ] || { echo "already decided elsewhere: $skipped"; [ -z "$theirs" ] || echo "their answer: $theirs"; }

@@ -13,6 +13,7 @@
 # plan, rulesets work on public repos only).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 name="optivem: trunk only (no branches besides the default)"
 check=false dirs=()
 # Every argument is read before anything runs, so a flag after the clone can't turn a read into a write (#936).
@@ -46,11 +47,11 @@ for d in "$@"; do
   allowed="$(bash "$here/config.sh" --get allowedBranches "$top" 2>/dev/null | tr -d '\r' || true)"
   jq -e 'type == "array" and all(.[]; type == "string")' <<<"${allowed:-[]}" >/dev/null 2>&1 || { echo "optivem: allowedBranches in $top is not a list of strings" >&2; rc=1; continue; }
   body="$(make_body "${allowed:-[]}")"
-  private="$(gh api "repos/$slug" --jq .private | tr -d '\r')" || { echo "optivem: gh api repos/$slug failed; check gh auth and access" >&2; rc=1; continue; }
+  private="$(gh_t api "repos/$slug" --jq .private | tr -d '\r')" || { echo "optivem: gh api repos/$slug failed; check gh auth and access" >&2; rc=1; continue; }
   if [ "$private" = true ]; then
     echo "info ruleset $slug: private repo, skipped (on the GitHub free plan, rulesets work on public repos only; the guard-branch.sh hook still applies)"; continue
   fi
-  ids="$(gh api "repos/$slug/rulesets" --jq ".[] | select(.name == \"$name\") | .id" | tr -d '\r')" || { echo "optivem: gh api repos/$slug/rulesets failed; the token needs admin rights on the repo" >&2; rc=1; continue; }
+  ids="$(gh_t api "repos/$slug/rulesets" --jq ".[] | select(.name == \"$name\") | .id" | tr -d '\r')" || { echo "optivem: gh api repos/$slug/rulesets failed; the token needs admin rights on the repo" >&2; rc=1; continue; }
   id="$(head -n1 <<<"$ids")"
   if $check; then
     if [ -n "$id" ]; then echo "ok ruleset $slug: present (id $id)"
@@ -58,10 +59,10 @@ for d in "$@"; do
     continue
   fi
   if [ -n "$id" ]; then
-    printf '%s' "$body" | gh api -X PUT "repos/$slug/rulesets/$id" --input - >/dev/null || { echo "optivem: updating the ruleset on $slug failed (needs admin rights)" >&2; rc=1; continue; }
+    printf '%s' "$body" | gh_t api -X PUT "repos/$slug/rulesets/$id" --input - >/dev/null || { echo "optivem: updating the ruleset on $slug failed (needs admin rights)" >&2; rc=1; continue; }
     echo "ok ruleset $slug: updated (id $id)"
   else
-    printf '%s' "$body" | gh api -X POST "repos/$slug/rulesets" --input - >/dev/null || { echo "optivem: creating the ruleset on $slug failed (needs admin rights)" >&2; rc=1; continue; }
+    printf '%s' "$body" | gh_t api -X POST "repos/$slug/rulesets" --input - >/dev/null || { echo "optivem: creating the ruleset on $slug failed (needs admin rights)" >&2; rc=1; continue; }
     echo "ok ruleset $slug: created"
   fi
 done

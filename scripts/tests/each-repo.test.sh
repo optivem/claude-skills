@@ -5,6 +5,13 @@
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+# gh is a stub (the batch check reads the allowance): a full one unless LEFT says otherwise, and no wait is real.
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+echo "${LEFT:-5000} 2000"
+SH
+chmod +x "$tmp/bin/gh"; export PATH="$tmp/bin:$PATH" OPTIVEM_GH_SLEEP=true OPTIVEM_GH_NOW=1000 OPTIVEM_GH_WAIT_LOG="$tmp/waits.log"
 pass=0; fail=0
 ok() { if [ "$2" = 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
 eq() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; printf '  want: %s\n  got:  %s\n' "$2" "$3"; fi; }
@@ -81,6 +88,19 @@ git init -q "$tmp/ws/one" && git -C "$tmp/ws/one" remote add origin https://gith
 out="$(bash "$scripts/each-repo.sh" -C "$tmp/ws/one" -- echo {repo} | tr -d '\r')"
 eq "the scope's repos, named owner/repo" "$(printf 'o/one\to/one')" "$out"
 eq "{repos}: every repo of the run, comma-separated" "$(printf 'x a,b,c\nx a,b,c\nx a,b,c')" "$(er --no-prefix -- echo x {repos} | tr -d '\r')"
+
+
+# optivem/claude-skills#1106: a low allowance slows the batch down: one repo at a time, paced, and it says so.
+mkdir "$tmp/meet2"
+cat > "$tmp/pace.sh" <<'SH'
+#!/usr/bin/env bash
+echo "pace ${OPTIVEM_GH_PACE:-none}"
+SH
+: > "$tmp/waits.log"
+out="$(LEFT=100 er --no-prefix -- bash "$tmp/pace.sh" 2>/dev/null | tr -d '\r')"
+eq "low allowance: every repo's command is paced" "$(printf 'pace 10\npace 10\npace 10')" "$out"
+ok "low allowance: recorded for the hand-back" "$(grep -q 'allowance low (100 calls left)' "$tmp/waits.log"; echo $?)"
+eq "enough allowance: no pacing" "$(printf 'pace none\npace none\npace none')" "$(er --no-prefix -- bash "$tmp/pace.sh" | tr -d '\r')"
 
 echo "each-repo: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

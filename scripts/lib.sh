@@ -2,6 +2,120 @@
 #   . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # Set blocked_msg before calling ghs to say what is skipped when the session blocks GraphQL.
 
+# The gh wrapper. A script that calls gh directly and needs nothing else of this file sources only this part, which
+# sets no trap and no variable: OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
+#
+# A time limit for every gh call (optivem/claude-skills#861): OPTIVEM_GH_TIMEOUT seconds per call (0 or unset: none).
+# A script opts in with gh_time_limit, which defaults it to 60 and exports it, so the scripts it runs inherit it.
+gh_time_limit() { export OPTIVEM_GH_TIMEOUT="${OPTIVEM_GH_TIMEOUT:-60}"; }
+# The gh call for a message: its words without --jq/-q filters and field values, cut to 200 characters.
+gh_call() {
+  local a s="gh" skip=""
+  for a in "$@"; do
+    if [ -n "$skip" ]; then skip=""; continue; fi
+    case "$a" in --jq|-q|-f|-F|--raw-field|--field|-H|--header) skip=1; continue ;; esac
+    s+=" $a"
+  done
+  printf '%s' "${s:0:200}"
+}
+# One gh call under <seconds> (0: no limit): a stalled call is killed and exits 124 (137 if it had to be killed hard).
+gh_once() {
+  local t="$1"; shift
+  if [ "$t" -gt 0 ] && command -v timeout >/dev/null 2>&1; then timeout -k 5 "$t" gh "$@"; else gh "$@"; fi
+}
+# GitHub's rate limits (optivem/claude-skills#1106). Settings, all optional:
+#   OPTIVEM_GH_WAIT=0     never wait (a hook a person waits on): a limited call fails at once
+#   OPTIVEM_GH_TRIES      waits per call and limit before it counts as failed (default 3)
+#   OPTIVEM_GH_LOW        gh_pace slows down below this remaining allowance (default 500)
+#   OPTIVEM_GH_WAIT_LOG   where each wait is recorded for the hand-back (default ~/.claude/optivem-gh-waits.log)
+#   OPTIVEM_GH_SLEEP, OPTIVEM_GH_NOW   replace `sleep` and the current epoch second (tests)
+gh_now() { if [ -n "${OPTIVEM_GH_NOW:-}" ]; then echo "$OPTIVEM_GH_NOW"; else date +%s; fi; }
+# short, hourly or nothing (not a rate limit: any other failure), from a failed call's stderr.
+gh_limit_kind() { # bash's own matching, no process spawned: this runs on every failed call
+  local m; m="$(<"$1")"
+  shopt -s nocasematch   # callers read this through $( ), so it does not leak
+  case "$m" in
+    *"secondary rate limit"*|*"abuse detection"*|*"submitted too quickly"*) echo short ;;
+    *"API rate limit exceeded"*|*"API rate limit already exceeded"*|*RATE_LIMITED*|*"primary rate limit"*) echo hourly ;;
+    *"HTTP 429"*) echo short ;;
+  esac
+}
+gh_wait_note() {
+  local log="${OPTIVEM_GH_WAIT_LOG:-${HOME:-/tmp}/.claude/optivem-gh-waits.log}"
+  echo "optivem: $1" >&2
+  { mkdir -p "$(dirname "$log")" && printf '%s %s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$1" >>"$log"; } 2>/dev/null \
+    || echo "optivem: could not record that wait in $log; name it in the hand-back yourself" >&2
+}
+# Seconds to wait at a limit: the hourly one until the reset GitHub gives (rate_limit costs no allowance), the
+# short-term one as long as Retry-After says, else a minute; never over an hour.
+gh_limit_seconds() { # <kind> <time limit> <out file> <err file>
+  local s="" reset
+  if [ "$1" = hourly ]; then
+    reset="$(gh_once "$2" api rate_limit --jq '[.resources[] | select(.remaining == 0) | .reset] | max // empty' 2>/dev/null </dev/null | tr -d '\r')" || reset=""
+    if [[ "$reset" =~ ^[0-9]+$ ]]; then s=$((reset - $(gh_now) + 1)); [ "$s" -ge 1 ] || s=1; fi
+  else
+    s="$(grep -ihE -m1 '^retry-after:' "$3" "$4" | tr -cd '0-9\n' | head -n1)" || s=""
+    # gh prints no headers: ask once more with -i, which a still limited account answers with Retry-After.
+    [ -n "$s" ] || s="$( { gh_once "$2" api -i user 2>&1 </dev/null || true; } | grep -i -m1 '^retry-after:' | tr -cd '0-9')" || s=""
+  fi
+  [ -n "$s" ] || s=60
+  [ "$s" -le 3600 ] || s=3600
+  echo "$s"
+}
+# gh under the time limit, which waits at a rate limit and repeats the same call. Any other failure is returned as it
+# is. The output of the last try alone is passed on, so a repeated --paginate call never prints a page twice.
+gh_t() {
+  local t="${OPTIVEM_GH_TIMEOUT:-0}" tries="${OPTIVEM_GH_TRIES:-3}" pace="${OPTIVEM_GH_PACE:-0}"
+  local d a prev="" stdin="" rc kind secs hourly=0 short=0 n
+  [[ "$t" =~ ^[0-9]+$ ]] || { echo "optivem: OPTIVEM_GH_TIMEOUT '$t' is not a whole number of seconds" >&2; return 2; }
+  [[ "$tries" =~ ^[0-9]+$ ]] || { echo "optivem: OPTIVEM_GH_TRIES '$tries' is not a whole number" >&2; return 2; }
+  for a in "$@"; do
+    case "$a" in *=@-|--input=-|--body-file=-) stdin=1 ;; -) case "$prev" in --input|--body-file|-F) stdin=1 ;; esac ;; esac
+    prev="$a"
+  done
+  # No mktemp: a process spawn per gh call is slow on Windows.
+  d="${TMPDIR:-/tmp}/optivem-gh.${BASHPID:-$$}.$RANDOM$RANDOM"
+  [ -z "$stdin" ] || cat >"$d.in"
+  [ "$pace" = 0 ] || ${OPTIVEM_GH_SLEEP:-sleep} "$pace"
+  while :; do
+    rc=0
+    if [ -n "$stdin" ]; then gh_once "$t" "$@" >"$d.out" 2>"$d.err" <"$d.in" || rc=$?
+    else gh_once "$t" "$@" >"$d.out" 2>"$d.err" || rc=$?; fi
+    [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || break
+    kind="$(gh_limit_kind "$d.err")"
+    [ -n "$kind" ] || break
+    if [ "$kind" = hourly ]; then hourly=$((hourly + 1)); n=$hourly; else short=$((short + 1)); n=$short; fi
+    if [ "${OPTIVEM_GH_WAIT:-1}" = 0 ] || [ "$n" -gt "$tries" ]; then
+      echo "optivem: GitHub rate limit ($kind): giving up after $((n - 1)) waits: $(gh_call "$@")" >>"$d.err"
+      break
+    fi
+    secs="$(gh_limit_seconds "$kind" "$t" "$d.out" "$d.err")"
+    gh_wait_note "GitHub rate limit ($kind): waiting $secs s, then repeating: $(gh_call "$@")"
+    ${OPTIVEM_GH_SLEEP:-sleep} "$secs"
+  done
+  [ ! -s "$d.out" ] || cat "$d.out"
+  [ ! -s "$d.err" ] || cat "$d.err" >&2
+  rm -f "$d.out" "$d.err" "$d.in"
+  return "$rc"
+}
+# Before a larger batch of calls: when little of the hourly allowance is left (another computer on the account uses the
+# same one), every later gh_t call, in child scripts too, first waits OPTIVEM_GH_PACE seconds, at most 10.
+gh_pace() {
+  local row pace
+  row="$(gh_once "${OPTIVEM_GH_TIMEOUT:-60}" api rate_limit --jq '[.resources.core, .resources.graphql] | min_by(.remaining) | "\(.remaining) \(.reset)"' 2>/dev/null </dev/null | tr -d '\r')" || row=""
+  if ! [[ "$row" =~ ^([0-9]+)\ ([0-9]+)$ ]]; then
+    echo "optivem: could not read the remaining GitHub allowance, so this batch is not slowed down" >&2
+    return 0
+  fi
+  if [ "${BASH_REMATCH[1]}" -ge "${OPTIVEM_GH_LOW:-500}" ]; then unset OPTIVEM_GH_PACE; return 0; fi
+  pace=$(( (BASH_REMATCH[2] - $(gh_now)) / (BASH_REMATCH[1] + 1) + 1 ))
+  [ "$pace" -ge 1 ] || pace=1
+  [ "$pace" -le 10 ] || pace=10
+  export OPTIVEM_GH_PACE="$pace"
+  gh_wait_note "GitHub allowance low (${BASH_REMATCH[1]} calls left): slowing down, $pace s before each call"
+}
+[ -z "${OPTIVEM_GH_LIB_ONLY:-}" ] || return 0
+
 # A failure that already exited 5 (session block) keeps its code and message; a timed-out gh call (124) keeps its code.
 die() { local rc=$?; [ "$rc" -ne 5 ] || exit 5; echo "optivem: $*" >&2; [ "$rc" -ne 124 ] || exit 124; exit 1; }
 # jq on Windows ends lines with CRLF; strip the CR so values compare cleanly.
@@ -18,15 +132,6 @@ repo_in_args() {
   for a in "$@"; do
     if [[ "$a" =~ ^/?repos/([^/]+/[^/?]+) ]]; then echo "${BASH_REMATCH[1]}"; return; fi
   done
-}
-# A time limit for every gh call (optivem/claude-skills#861): OPTIVEM_GH_TIMEOUT seconds per call (0 or unset: none).
-# A script opts in with gh_time_limit, which defaults it to 60 and exports it, so the scripts it runs inherit it.
-gh_time_limit() { export OPTIVEM_GH_TIMEOUT="${OPTIVEM_GH_TIMEOUT:-60}"; }
-# gh under that limit: a stalled call is killed and exits 124 (137 if it had to be killed hard).
-gh_t() {
-  local t="${OPTIVEM_GH_TIMEOUT:-0}"
-  [[ "$t" =~ ^[0-9]+$ ]] || { echo "optivem: OPTIVEM_GH_TIMEOUT '$t' is not a whole number of seconds" >&2; return 2; }
-  if [ "$t" -gt 0 ] && command -v timeout >/dev/null 2>&1; then timeout -k 5 "$t" gh "$@"; else gh "$@"; fi
 }
 # The text of the first `Touches:` line of an issue body read from stdin (a bold `**Touches**:` too); empty when none.
 touches_line() {
@@ -49,16 +154,6 @@ touches_words() {
     }
   }' <<<"$1" | paste -sd ' ' -
 }
-# The gh call for a message: its words without --jq/-q filters and field values, cut to 200 characters.
-gh_call() {
-  local a s="gh" skip=""
-  for a in "$@"; do
-    if [ -n "$skip" ]; then skip=""; continue; fi
-    case "$a" in --jq|-q|-f|-F|--raw-field|--field|-H|--header) skip=1; continue ;; esac
-    s+=" $a"
-  done
-  printf '%s' "${s:0:200}"
-}
 # gh, but a session that blocks GraphQL, REST paths outside its repos, or a repo not attached to it exits 5
 # with one line; a call over OPTIVEM_GH_TIMEOUT exits 124 with one line naming the repo and the call, never an empty result.
 ghs() {
@@ -70,6 +165,8 @@ ghs() {
     exit 124
   fi
   if [ "$rc" -ne 0 ]; then
+    # A call still limited after its waits is not a blocked session.
+    [ -z "$(gh_limit_kind "$errf")" ] || { cat "$errf" >&2; return "$rc"; }
     if grep -q "$unattached" "$errf" || grep -q "$unattached" <<<"$out"; then
       repo="$(repo_in_args "$@")"
       echo "optivem: ${repo:-the repository} isn't attached to this session; attach it to the session (add_repo) and retry" >&2

@@ -11,6 +11,7 @@
 # Prints Markdown. Exit codes: 0 ok, 1 the run could not be read, 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 usage() { sed -n '10,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 repo="${1:-}" id="${2:-}"; shift 2 2>/dev/null || usage
@@ -24,9 +25,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-run="$(gh api "repos/$repo/actions/runs/$id" 2>/dev/null | tr -d '\r')" \
+run="$(gh_t api "repos/$repo/actions/runs/$id" 2>/dev/null | tr -d '\r')" \
   || { echo "optivem: run-report.sh: could not read run $id of $repo" >&2; exit 1; }
-jobs="$(gh api --paginate "repos/$repo/actions/runs/$id/jobs?per_page=100" --jq '.jobs[]' 2>/dev/null | tr -d '\r')" \
+jobs="$(gh_t api --paginate "repos/$repo/actions/runs/$id/jobs?per_page=100" --jq '.jobs[]' 2>/dev/null | tr -d '\r')" \
   || { echo "optivem: run-report.sh: could not read the jobs of run $id of $repo" >&2; exit 1; }
 sha7="$(jq -r '.head_sha[0:7]' <<<"$run")"
 
@@ -35,7 +36,7 @@ tok="" tref=""
 if $tokens; then
   [ -n "$track" ] || track="$(bash "$here/config.sh" --get homeRepo 2>/dev/null | tr -d '\r')"
   [ -n "$track" ] && [ "$track" != none ] || track="$repo"
-  hit="$(gh api -X GET search/issues -f q="repo:$track is:issue in:title \"Implement run\" $sha7" -f per_page=1 \
+  hit="$(gh_t api -X GET search/issues -f q="repo:$track is:issue in:title \"Implement run\" $sha7" -f per_page=1 \
     --jq '.items[0] // empty | "\(.number)\t\(.body // "" | gsub("\r"; ""))"' 2>/dev/null)" || hit=""
   if [ -n "$hit" ]; then
     tok="$(cut -f2- <<<"$hit" | awk -F'|' -v s="$sha7" 'NF >= 4 {

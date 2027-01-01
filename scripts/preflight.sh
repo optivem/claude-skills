@@ -66,6 +66,7 @@
 # The repos are checked side by side (up to 7 at once), each capped at OPTIVEM_PREFLIGHT_TIMEOUT seconds (default 300).
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 # Effective settings, read once per clone (optivem/claude-skills#349): one config.sh and one jq per clone instead of one
 # config.sh spawn per key, which cost ~0.3 s each on Windows Git Bash. `cfg <var> <key> <dir>` sets <var> to the value
 # (empty for null or missing; objects and arrays as compact JSON), as `config.sh --get` prints it.
@@ -472,7 +473,7 @@ if $drift_mode; then
     name="$(basename "$top")"; slug="$(slug_of "$top")"
     r="$(lacks_rules "$top" | paste -sd, - | sed 's/,/, /g')"
     [ -z "$r" ] || echo "drift allow-rules $name: missing allow rules: $r"
-    if [ -n "$slug" ] && ! gh api "repos/$slug/labels/deferred" >/dev/null 2>&1 && gh api "repos/$slug/labels/parked" >/dev/null 2>&1; then
+    if [ -n "$slug" ] && ! gh_t api "repos/$slug/labels/deferred" >/dev/null 2>&1 && gh_t api "repos/$slug/labels/parked" >/dev/null 2>&1; then
       echo "drift label-rename $name: the 'parked' label should be 'deferred' (gh label edit parked --name deferred -R $slug; its tickets keep it)"
     fi
     pb="$(bash "$here/pipeline-bug-workflow.sh" --check "$top" 2>/dev/null)"
@@ -509,6 +510,7 @@ if $drift_mode; then
   exit 0
 fi
 
+[ ${#dirs[@]} -le 1 ] || gh_pace
 plugin_slug="$(jq -r '.repository // empty' "$here/../.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r' \
   | sed -nE 's#^https://github\.com/([^/]+/[^/.]+)(\.git)?/?$#\1#p')"
 own=false
@@ -566,7 +568,7 @@ check_settings "$HOME/.claude/optivem.json"
 
 # gh login and scopes.
 gh_ok=false
-if hdr="$(gh api -i user 2>/dev/null)"; then
+if hdr="$(gh_t api -i user 2>/dev/null)"; then
   gh_ok=true
   login="$(sed -n 's/^{.*"login":"\([^"]*\)".*/\1/p' <<<"$hdr" | head -1)"
   scopes="$(grep -i '^x-oauth-scopes:' <<<"$hdr" | cut -d: -f2- | tr -d '\r' | sed 's/^ *//')"
@@ -607,7 +609,7 @@ check_repo() { # <dir> <state file>
   fi
 
   if $gh_ok && [ -n "$slug" ]; then
-    if push="$(gh api "repos/$slug" --jq '.permissions.push // false' 2>/dev/null)"; then
+    if push="$(gh_t api "repos/$slug" --jq '.permissions.push // false' 2>/dev/null)"; then
       [ "$push" = true ] && ok "repo $name: push access" || warn "repo $name: no push access; commits will be refused"
     else
       fail "repo $name: gh api repos/$slug failed (no access, or not attached to this session)"
@@ -615,11 +617,11 @@ check_repo() { # <dir> <state file>
   fi
 
   if $gh_ok && [ -n "$slug" ]; then
-    if gh api "repos/$slug/labels/deferred" >/dev/null 2>&1; then ok "label $name: deferred"
+    if gh_t api "repos/$slug/labels/deferred" >/dev/null 2>&1; then ok "label $name: deferred"
     elif gh api "repos/$slug/labels/parked" >/dev/null 2>&1; then
       warn "label $name: still the old 'parked' label; rename it (its tickets keep it): gh label edit parked --name deferred -R $slug (priority.sh create does it)"
     else info "label $name: no 'deferred' label yet; only you set it on a ticket, priority.sh create adds the label"; fi
-    if gh api "repos/$slug/labels/stuck" >/dev/null 2>&1; then ok "label $name: stuck"
+    if gh_t api "repos/$slug/labels/stuck" >/dev/null 2>&1; then ok "label $name: stuck"
     else info "label $name: no 'stuck' label yet; the run creates it when it first can't work a ticket (priority.sh create)"; fi
     # Tickets that wait for their reporter (optivem/claude-skills#960): an answer or a long silence is named to the user.
     local pv line
@@ -631,7 +633,7 @@ check_repo() { # <dir> <state file>
         esac
       done <<<"${pv//$'\r'/}"
     else warn "pending-verification $name: could not read the tickets waiting for their reporter; fix: bash scripts/issue.sh pending-list $slug shows why"; fi
-    if gh api "repos/$slug/labels/decision" >/dev/null 2>&1; then ok "label $name: decision"
+    if gh_t api "repos/$slug/labels/decision" >/dev/null 2>&1; then ok "label $name: decision"
     elif gh api "repos/$slug/labels/discussion" >/dev/null 2>&1; then
       warn "label $name: still the old 'discussion' label; rename it (its tickets keep it): gh label edit discussion --name decision -R $slug (priority.sh create does it)"
     fi
@@ -676,10 +678,10 @@ check_repo() { # <dir> <state file>
     fi
     # Stray remote branches (optivem/claude-skills#278): trunk-based work lives on the default branch only. A branch with
     # no commits of its own is safe to delete (the fix names the command); one with unique commits is never deleted automatically.
-    if [ -n "$slug" ] && stray="$(gh api --paginate "repos/$slug/branches?per_page=100" --jq '.[].name' 2>/dev/null | tr -d '\r')"; then
+    if [ -n "$slug" ] && stray="$(gh_t api --paginate "repos/$slug/branches?per_page=100" --jq '.[].name' 2>/dev/null | tr -d '\r')"; then
       # Branches of open PRs (Dependabot or not) are work in review, not stray: folded into one info line (optivem/claude-skills#395).
       # An unreadable PR list leaves the list empty: every branch is then checked as before.
-      prb="$(gh api --paginate "repos/$slug/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$slug"'") | .head.ref' 2>/dev/null | tr -d '\r' || true)"
+      prb="$(gh_t api --paginate "repos/$slug/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$slug"'") | .head.ref' 2>/dev/null | tr -d '\r' || true)"
       pr_n=0 reh_n=0
       # Branches a repo keeps on purpose (optivem/claude-skills#406): the keepBranches globs (* also crosses /), default rehearsal/*.
       cfg keep keepBranches "$top"
@@ -690,7 +692,7 @@ check_repo() { # <dir> <state file>
         kept=false; for kg in "${keepv[@]}"; do [[ "$sb" == $kg ]] && { kept=true; break; }; done
         if $kept; then reh_n=$((reh_n + 1)); continue; fi
         if [ -n "$prb" ] && grep -qxF -- "$sb" <<<"$prb"; then pr_n=$((pr_n + 1)); continue; fi
-        if ahead="$(gh api "repos/$slug/compare/$main...$sb" --jq .ahead_by 2>/dev/null | tr -d '\r')" && [[ "$ahead" =~ ^[0-9]+$ ]]; then
+        if ahead="$(gh_t api "repos/$slug/compare/$main...$sb" --jq .ahead_by 2>/dev/null | tr -d '\r')" && [[ "$ahead" =~ ^[0-9]+$ ]]; then
           if [ "$ahead" -eq 0 ]; then
             warn "stray-branch $name: origin has branch $sb, 0 commits ahead of $main (nothing unique); fix: gh api -X DELETE repos/$slug/git/refs/heads/$sb"
           else
@@ -947,7 +949,7 @@ else
   if [ -z "$strat" ]; then
     info "tracking: no GitHub repo to put the tracking issue in; the run has none"
   elif $gh_ok; then
-    if has="$(gh api "repos/$strat" --jq '.has_issues' 2>/dev/null)"; then
+    if has="$(gh_t api "repos/$strat" --jq '.has_issues' 2>/dev/null)"; then
       [ "$has" = true ] && ok "tracking: the tracking issue goes to $strat ($why)" \
         || info "tracking: $strat ($why) has issues turned off, so the run has no tracking issue (turn issues on, or set homeRepo)"
     else

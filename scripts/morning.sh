@@ -75,6 +75,7 @@
 # `claude plugin list --json` and runs that copy's morning.sh, so the launcher always runs the current version.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 
 usage() { sed -n '5,48p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
@@ -313,7 +314,7 @@ if $after_release; then
   done
   [ ${#refs[@]} -gt 0 ] || { echo "optivem: --after-release needs ticket refs (the tickets carry the Not before: line)" >&2; exit 2; }
   for r in "${refs[@]}"; do
-    body="$(gh issue view "${r##*#}" -R "${r%#*}" --json body -q .body 2>/dev/null)" \
+    body="$(gh_t issue view "${r##*#}" -R "${r%#*}" --json body -q .body 2>/dev/null)" \
       || { echo "optivem: --after-release: could not read $r" >&2; exit 1; }
     wrc=0; wout="$(printf '%s\n' "$body" | bash "$not_before_sh" -C . --wait)" || wrc=$?
     [ "$wrc" -eq 0 ] || { echo "optivem: --after-release: $r: ${wout:-stopped (not-before.sh exit $wrc)}" >&2; exit "$wrc"; }
@@ -341,13 +342,13 @@ notify() (
     repo="$(bash "$here/config.sh" --get homeRepo . 2>/dev/null | tr -d '\r')"
     [ -n "$repo" ] || repo="$(repo_of . 2>/dev/null)"
     if [ "$repo" != none ] && [ -n "$repo" ]; then
-      num="$(gh api "repos/$repo/issues?state=open&per_page=30" \
+      num="$(gh_t api "repos/$repo/issues?state=open&per_page=30" \
         --jq '[.[] | select(.pull_request | not) | select(.title | test("^Implement run"))][0].number // empty' 2>/dev/null | tr -d '\r')"
     fi
   fi
   msg="optivem morning run stopped: $why."
   if [ -n "$num" ]; then
-    body="$(gh api "repos/$repo/issues/$num" --jq '.body // ""' 2>/dev/null | tr -d '\r')"
+    body="$(gh_t api "repos/$repo/issues/$num" --jq '.body // ""' 2>/dev/null | tr -d '\r')"
     left="$(grep -E '^[[:space:]]*- \[ \]' <<<"$body" | sed -E 's/^[[:space:]]*- \[ \] */- /' | head -n 30)"
     local note
     note="$(printf '%s\n\n%s%s\n\n%s\n' "Morning run stopped: $why." "$extra" \
@@ -355,7 +356,7 @@ notify() (
       "Run morning.sh again (or /optivem:implement) to go on. Log: $log")"
     # In a subshell: a refused or unreadable check must not stop the push notification below (optivem/claude-skills#973).
     if (check_public_text "$repo" . comment "$note") 2>>"$log" \
-      && gh api -X POST "repos/$repo/issues/$num/comments" -f body="$note" >/dev/null 2>>"$log"; then
+      && gh_t api -X POST "repos/$repo/issues/$num/comments" -f body="$note" >/dev/null 2>>"$log"; then
       echo "optivem: stop notice posted on $repo#$num"; msg+=" See $repo#$num."
     else
       echo "optivem: could not comment on $repo#$num (see $log)"
@@ -566,7 +567,7 @@ while $watch || [ "$n" -lt "$cycles" ]; do
   if [ -n "$tracking" ]; then
     note="Cycle $n: outcome ${outcome:-none}, exit $rc, $spend (run so far: \$$run_cost over $costed costed cycle(s)). Log: $log"
     { ( . "$here/lib.sh"; . "$here/public-text.sh"; check_public_text "${tracking%#*}" . comment "$note" ) 2>>"$log" \
-      && gh api -X POST "repos/${tracking%#*}/issues/${tracking##*#}/comments" -f body="$note" >/dev/null 2>>"$log"; } \
+      && gh_t api -X POST "repos/${tracking%#*}/issues/${tracking##*#}/comments" -f body="$note" >/dev/null 2>>"$log"; } \
       || echo "optivem: could not post cycle $n's cost on $tracking (see $log)"
   fi
   # a watch goes on after a run that stopped at its token budget: the next round is a new run (optivem/claude-skills#1101)
@@ -605,7 +606,7 @@ fi
 if [ "$n" -gt 0 ]; then
   per="" done_n=""
   if [ -n "$tracking" ] && [ "$costed" -gt 0 ]; then
-    done_n="$(gh api "repos/${tracking%#*}/issues/${tracking##*#}" --jq '.body // ""' 2>/dev/null | tr -d '\r' \
+    done_n="$(gh_t api "repos/${tracking%#*}/issues/${tracking##*#}" --jq '.body // ""' 2>/dev/null | tr -d '\r' \
       | grep -cE '^[[:space:]]*- \[[xX]\]' || true)"
     [[ "$done_n" =~ ^[1-9][0-9]*$ ]] && per=", ~\$$(awk -v a="$run_cost" -v b="$done_n" 'BEGIN { printf "%.2f", a / b }') per ticket ($done_n done on $tracking)"
   fi

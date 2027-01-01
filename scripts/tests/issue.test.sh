@@ -101,6 +101,7 @@ case="set-body pipeline bug"; STUB_JSON="$tmp/pb.json" run set-body o/r#1 "$tmp/
 # optivem/claude-skills#837: search --list, the /optivem:search output over several repos. The stub answers the repo
 # reads from $LIST_REPOS (others: HTTP 404) and each state's search from $LIST_DIR/<state>.json (missing: HTTP 403).
 mkdir -p "$tmp/lbin" "$tmp/l"
+export OPTIVEM_GH_SLEEP=true OPTIVEM_GH_WAIT_LOG="$tmp/waits.log"   # its rate-limit answers wait for nothing (#1106)
 cat > "$tmp/lbin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)

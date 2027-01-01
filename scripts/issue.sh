@@ -365,7 +365,7 @@ move_ready() {
   label="$(jq -r 'first(.labels[] | select(ascii_downcase == "stuck")) // ""' <<<"$line" | tr -d '\r')"
   if [ -n "$label" ]; then
     enc="$(printf '%s' "$label" | sed 's/ /%20/g')"
-    if ! gh api -X DELETE "repos/$repo/issues/$num/labels/$enc" >/dev/null 2>"$errf" && ! grep -q 'HTTP 404' "$errf"; then
+    if ! gh_t api -X DELETE "repos/$repo/issues/$num/labels/$enc" >/dev/null 2>"$errf" && ! grep -q 'HTTP 404' "$errf"; then
       cat "$errf" >&2; die "could not remove the stuck label from $repo#$num, so it was not moved to Ready; retry: $retry"
     fi
     echo "unlabelled stuck $repo#$num"
@@ -386,7 +386,7 @@ pending_opts() { # <arg>...: -C <clone> and --now <iso> apart from the positiona
   done
 }
 drop_label() {
-  gh api -X DELETE "repos/$repo/issues/$num/labels/$pl" >/dev/null 2>"$errf" || grep -q 'HTTP 404' "$errf" \
+  gh_t api -X DELETE "repos/$repo/issues/$num/labels/$pl" >/dev/null 2>"$errf" || grep -q 'HTTP 404' "$errf" \
     || { cat "$errf" >&2; die "could not remove the $pl label from $repo#$num"; }
 }
 pending_mark() { # [<login>]
@@ -504,7 +504,7 @@ case "$cmd" in
     ghs api -X POST "repos/$repo/issues/$num/labels" "${args[@]}" --jq .[].name >/dev/null || die "could not label $repo#$num"; echo "labelled $repo#$num" ;;
   unlabel) [ $# -eq 2 ] || usage; ref_parse "$1"
     enc="$(printf '%s' "$2" | sed 's/ /%20/g; s/:/%3A/g')"
-    if gh api -X DELETE "repos/$repo/issues/$num/labels/$enc" >/dev/null 2>"$errf"; then echo "unlabelled $repo#$num"
+    if gh_t api -X DELETE "repos/$repo/issues/$num/labels/$enc" >/dev/null 2>"$errf"; then echo "unlabelled $repo#$num"
     elif grep -q 'HTTP 404' "$errf"; then echo "not labelled $repo#$num"
     else cat "$errf" >&2; die "could not unlabel $repo#$num"; fi ;;
   open-blockers) ref_parse "$1"
