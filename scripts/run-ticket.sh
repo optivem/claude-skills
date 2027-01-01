@@ -204,7 +204,9 @@ clone_of() {
 }
 
 # The refs of the `## Tickets` checklist of the run body on stdin.
-checklist() { sed -nE "s/^[[:space:]]*- \[[ xX]\] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/\1/p" | tr -d '\r'; }
+# A ref is cut out of a checklist line with LC_ALL=C: Git Bash's `.` does not match a 4-byte character in a title, so
+# the rest of it stayed on the ref (optivem/claude-skills#1078).
+checklist() { LC_ALL=C sed -nE "s/^[[:space:]]*- \[[ xX]\] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/\1/p" | tr -d '\r'; }
 
 run_kind() { sed -n 's/^Run kind: //p' | head -n1 | tr -d '\r'; }
 
@@ -456,7 +458,7 @@ case "$cmd" in
     ghs api -X PATCH "repos/$repo/issues/$num" -f "body=$new" >/dev/null || die "could not update the run ticket $run"
     ghs api "repos/$repo/issues/$num/comments" -f "body=$text" >/dev/null || die "could not comment on the run ticket $run"
     echo "taken over $run"
-    sed -nE 's/^[[:space:]]*- \[ \] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/ticket \1/p' <<<"$body"
+    LC_ALL=C sed -nE 's/^[[:space:]]*- \[ \] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/ticket \1/p' <<<"$body"
     ;;
   waiting|resumed)
     [ $# -eq 1 ] || usage
@@ -786,7 +788,7 @@ case "$cmd" in
         fi
         unpushed_shas="$(awk -F '\t' '$2 !~ /^check failed/ { split($2, a, " "); printf "%s%s", (n++ ? ", " : ""), a[1] }' <<<"$held")"
       fi
-      mapfile -t open_refs < <(jqr .body <<<"$j" | sed -nE 's/^[[:space:]]*- \[ \] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/\1/p')
+      mapfile -t open_refs < <(jqr .body <<<"$j" | LC_ALL=C sed -nE 's/^[[:space:]]*- \[ \] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/\1/p')
       for ref in ${open_refs[@]+"${open_refs[@]}"}; do
         [ -n "$ref" ] || continue
         ir="${ref%%#*}" in="${ref#*#}"

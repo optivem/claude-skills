@@ -136,6 +136,19 @@ run takeover o/hq#102; ok "an implement run is not (got $rc)" "$([ "$rc" = 1 ] &
 plant 3 o/hq#102; run lock o/hq#101 o/r#3
 ok "no command for an implement run's lock (got $out)" "$([[ "$out" == 'held o/r#3 by o/hq#102 '* && "$out" != *--run* ]]; echo $?)"
 
+case="a 4-byte character in a title (optivem/claude-skills#1078)"
+export LC_ALL=C.UTF-8
+titled() { issue o/hq 100 $'Run kind: refine\nSession: s1\nComputer: pc-a\n\n## Tickets\n- [ ] o/r#1 \xf0\x9f\x93\x85 Date\n- [ ] o/r#2 Due \xf0\x9f\x93\x85\n'; }
+runs; titled; plant 1 o/hq#100; plant 2 o/hq#100
+run takeover o/hq#100 --session s2 --computer pc-b
+ok "takeover lists the refs alone (got $rc: $out $(cat "$tmp/err"))" "$([ "$rc" = 0 ] && [ "$(grep '^ticket ' <<<"$out")" = $'ticket o/r#1\nticket o/r#2' ]; echo $?)"
+run release o/hq#100
+ok "release frees every lock (got $rc: $out $(cat "$tmp/err"))" "$([ "$rc" = 0 ] && [ -z "$(holder 1)" ] && [ -z "$(holder 2)" ]; echo $?)"
+runs; titled; plant 1 o/hq#100; plant 2 o/hq#100
+run close o/hq#100 --summary done
+ok "close frees every lock (got $rc: $out $(cat "$tmp/err"))" "$([ "$rc" = 0 ] && [ -z "$(holder 1)" ] && [ -z "$(holder 2)" ]; echo $?)"
+unset LC_ALL
+
 case="a note that fails frees the lock"; runs
 STUB_NOTE_FAIL=1 run lock o/hq#100 o/r#1
 ok "failed, not held (got $rc: $out)" "$([ "$rc" = 1 ] && [[ "$out" == 'failed o/r#1 '* ]] && [ -z "$(holder 1)" ]; echo $?)"

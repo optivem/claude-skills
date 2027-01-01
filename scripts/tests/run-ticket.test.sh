@@ -250,7 +250,7 @@ case="dead runs (optivem/claude-skills#602)"
 # #11 in progress with a Done when (back to ready), #12 in progress without (back to backlog), #13 in progress with a
 # pushed commit (shipped, left), #15 in Todo (left), #17 closed (left); #14 is ticked. o/r#81 wrote 30 minutes ago: live.
 export RUN_TICKET_NOW="$(date -u -d 2026-12-09T12:00:00Z +%s)"
-b80='Run kind: implement\n\n## Tickets\n- [ ] o/r#11 A\n- [ ] o/r#12 B\n- [ ] o/r#13 C\n- [x] o/r#14 D - done abc\n- [ ] o/r#15 E\n- [ ] o/r#17 G'
+b80='Run kind: implement\n\n## Tickets\n- [ ] o/r#11 A\n- [ ] o/r#12 \xf0\x9f\x93\x85 B\n- [ ] o/r#13 C\n- [x] o/r#14 D - done abc\n- [ ] o/r#15 E\n- [ ] o/r#17 G'
 jq -n --arg b80 "$(printf '%b' "$b80")" '[{number:80,title:"Implement run 2026-12-08",updated_at:"2026-12-09T11:59:00Z",body:$b80},{number:81,title:"Refine run 2026-12-09",updated_at:"2026-12-09T01:00:00Z",body:"- [ ] o/r#16 F"}]' > "$STUB_DIR/runs.json"
 writes 80 2026-12-08T00:00:00Z 2026-12-09T07:00:00Z 2026-12-09T08:00:00Z
 writes 81 2026-12-09T01:00:00Z 2026-12-09T11:30:00Z
