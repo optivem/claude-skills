@@ -401,6 +401,10 @@ sum="$(bash "$scripts/run-log.sh" --file "$rl" summary --top 7)"
 ok "--run-log: the timing line shows pull, pipelines and board (got $sum)" "$(grep -q 'pull (slow) [0-9]' <<<"$sum" && grep -q 'pipelines [0-9]' <<<"$sum" && grep -q 'board (fast) [0-9]' <<<"$sum"; echo $?)"
 rm -f "$rl"; bash "$scripts/prework.sh" --start "$res" --run-log "$rl" "$tmp/st/fast" >/dev/null 2>&1
 ok "--run-log, one clone: plain pull, board and pipelines rows" "$([ "$(awk -F'\t' '$2 == "end" { print $4 }' "$rl" | sort | paste -sd, -)" = 'board,pipelines,pull' ]; echo $?)"
+# An earlier run's log in the same session does not count for the next run's token budget (optivem/claude-skills#1101).
+printf '1\tend\to/r#1\tworker\tdone\t5\tagent-old\n' > "$rl"; rm -f "$rl".*
+bash "$scripts/prework.sh" --start "$res" --run-log "$rl" "$tmp/st/fast" >/dev/null 2>&1
+ok "--run-log: an earlier run's log is moved aside, kept, and not in the new one" "$(! grep -q agent-old "$rl" && [ -s "$rl" ] && [ "$(cat "$rl".[0-9]* | grep -c agent-old)" -eq 1 ]; echo $?)"
 
 # A clone whose scope.json lists repos that were not passed (optivem/claude-skills#883): one warn line, nothing widened.
 echo '{}' > "$tmp/st/fast/scope.json"

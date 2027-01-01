@@ -33,7 +33,7 @@ Drop a run instead of finishing it (optivem/claude-skills#825): nothing is verif
 
 ## Run token budget (Work)
 
-`implement.tokenBudget` (default 20000000 processed tokens weighted by price; `null`: no limit; optivem/claude-skills#1101) is what stops a run, the same way by hand, with `--loop` and in a script-started run. `token-budget.sh --run-budget` counts the whole run: this session and every agent it started, running ones included. Refine and triage are not limited by it.
+`implement.tokenBudget` (default 20000000 processed tokens weighted by price; `null`: no limit; optivem/claude-skills#1101) is what stops a run, the same way by hand, with `--loop` and in a script-started run. `token-budget.sh --run-budget` counts the whole run: this session and every agent it started, running ones included, from the run log's first line (the start-up moves an earlier run's log aside, so a second run in one session starts at zero). Refine and triage are not limited by it.
 
 - **Exit 3** (the tokens can't all be read): say its line once in your message and in the hand-back, never read it as zero or as within budget, and go on.
 - **Exit 2** (bad setting or log): an error, said with its line; start no new ticket until it is fixed.

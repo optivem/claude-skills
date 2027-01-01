@@ -25,6 +25,8 @@
 #                --run-log <log> (optivem/claude-skills#883): each finished step also writes its own `start` and `end` rows to
 #                the run log, through run-log.sh, with the step's real times: `pull` (a clone's sync), `board` and
 #                `pipelines`; with 2+ clones `pull (<folder>)` and `board (<folder>)`. The caller logs none of them.
+#                A log already there belongs to an earlier run of the session: it is renamed to <log>.<epoch>, so the new
+#                run's token budget starts at zero (optivem/claude-skills#1101).
 #                Clone dirs given, one of them with a repos file (scope.json) listing repos that were not passed: one
 #                `warn scope: <clone>'s scope.json lists N repos, M given` line (printed, and in the result file as that
 #                clone's {"step":"scope"} line); the list is never widened.
@@ -167,7 +169,13 @@ if [ "${1:-}" = --start ]; then
       --no-lists) lists=false; shift ;;
       --run-log) [ -n "${2:-}" ] || usage; run_log="$2"; shift 2
         mkdir -p "$(dirname "$run_log")" || die "can't create the folder of the run log $run_log"
-        rmdir "$run_log.lock" 2>/dev/null || true ;;
+        rmdir "$run_log.lock" 2>/dev/null || true
+        # A log already there is an earlier run's in this session: keep it under another name, so this run's tokens and
+        # times start at zero (optivem/claude-skills#1101).
+        if [ -s "$run_log" ]; then
+          old="$run_log.$(date +%s)"; while [ -e "$old" ]; do old="$old-1"; done
+          mv "$run_log" "$old" || die "can't move the earlier run log $run_log aside"
+        fi ;;
       *) break ;;
     esac
   done
