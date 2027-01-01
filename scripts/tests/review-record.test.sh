@@ -198,7 +198,7 @@ unsaved "a review for a ticket not named" "o/r#62" "$a${h}Findings: none\\n${h//
 unsaved "a Done when with no review line above it" "line 1" "Done when:\\n- met: B | evidence: f:2\\nFindings: none\\n$a"
 
 # save --agent: the hand-back read from the reviewer's own transcript (optivem/claude-skills#1011).
-export OPTIVEM_TRANSCRIPTS="$tmp/logs"; t="$tmp/logs/p/s/subagents"; mkdir -p "$t"
+export OPTIVEM_TRANSCRIPTS="$tmp/logs"; t="$tmp/logs/p/s/subagents"; mkdir -p "$t"; unset CLAUDE_CODE_SESSION_ID
 hb() { jq -nc --arg m "$1" '{type:"assistant",message:{content:[{type:"tool_use",name:"SubagentHandback",input:{message:$m}}]}}'; }
 txt() { jq -nc --arg m "$1" '{type:"assistant",message:{content:[{type:"text",text:$m}]}}'; }
 asked='{"type":"user","origin":{"kind":"coordinator"},"message":{"content":"Re-check the fix"}}'
@@ -249,6 +249,20 @@ rm -f "$r"/o-r-70.*
 { brief "Review the uncommitted change: git diff -- a.sh"; back; } >"$t/agent-b4.jsonl"
 agent b4 o/r#70; written "$k1"
 ok "a review that names no commit (uncommitted change): listed, and said" "$([ "$rc" -eq 0 ] && [ "$(line "Reviewed: ${k1:0:7}")" = 0 ] && grep -q 'an uncommitted change was reviewed' "$tmp/err"; echo $?)"
+
+# This session's transcript without the other sessions' folders, and a search that ends (optivem/claude-skills#1107).
+mkdir -p "$tmp/logs/p/mine/subagents" "$tmp/logs/q/old/subagents"
+{ hb "$(rev mine)"; } >"$tmp/logs/p/mine/subagents/agent-c1.jsonl"; { hb "$(rev old)"; } >"$tmp/logs/q/old/subagents/agent-c1.jsonl"
+export CLAUDE_CODE_SESSION_ID=mine
+agent c1 o/r#60; ok "agent: this session's transcript is taken, other sessions are not searched" "$(saidv mine)"
+export CLAUDE_CODE_SESSION_ID=gone
+agent a2 o/r#60; ok "agent: not in this session's folder: found in another's" "$(saidv later)"
+# A search that takes too long, as `timeout` reports it.
+printf '#!/usr/bin/env bash\nexit 124\n' >"$tmp/bin/timeout"; chmod +x "$tmp/bin/timeout"
+OPTIVEM_TRANSCRIPT_TIMEOUT=7 failed "the search takes too long" "not found within 7s" a2
+export CLAUDE_CODE_SESSION_ID=mine
+failed "reading takes too long" "within 60s" c1
+rm "$tmp/bin/timeout"; unset CLAUDE_CODE_SESSION_ID
 
 # Errors and edges.
 printf '## Done when\n- x\n' > "$tmp/body-11"; echo '[]' > "$tmp/comments-11"; issues 11; check

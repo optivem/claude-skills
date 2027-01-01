@@ -10,7 +10,9 @@
 #          the named tickets, when a review does not parse, counts other findings than it lists, or a named ticket has none.
 #          --agent (optivem/claude-skills#1011): the hand-back is read from the reviewer's own transcript, agent-<id>.jsonl under
 #          $OPTIVEM_TRANSCRIPTS, else ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects: its newest SubagentHandback message, or a
-#          later review it returned as text. It exits 1 when there is no single transcript, it holds no review, or the reviewer
+#          later review it returned as text. This session's ($CLAUDE_CODE_SESSION_ID) is looked up first, then every
+#          session's; finding it and reading it each stop after $OPTIVEM_TRANSCRIPT_TIMEOUT seconds (default 60), exit 1
+#          naming --handback (optivem/claude-skills#1107). It exits 1 when there is no single transcript, it holds no review, or the reviewer
 #          was asked again since its last one. --handback: the returned text, written as it came to a file, for those cases.
 #          <review file without .md>.seen keeps the commits the reviewers were given (optivem/claude-skills#1039): read with
 #          --agent from their briefs and commands; `unknown` with --handback
@@ -40,7 +42,7 @@
 # comments could not be read, the lines say so, the others hold), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '6,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
@@ -176,19 +178,32 @@ if [ "$cmd" = save ]; then
     other="write the text the reviewer returned, as it came, to a file and pass --handback <file>"
     command -v jq >/dev/null 2>&1 || die "jq is needed to read the reviewer's transcript: $other"
     logs="${OPTIVEM_TRANSCRIPTS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}"
-    shopt -s nullglob; transcripts=("$logs"/*/*/subagents/agent-"$agent".jsonl); shopt -u nullglob
+    secs="${OPTIVEM_TRANSCRIPT_TIMEOUT:-60}"
+    [[ "$secs" =~ ^[1-9][0-9]*$ ]] || die "OPTIVEM_TRANSCRIPT_TIMEOUT is not a number of seconds: $secs"
+    bounded() { if command -v timeout >/dev/null 2>&1; then timeout -k 5 "$secs" "$@"; else "$@"; fi; }
+    # This session's folder first: the reviewer is its agent, and a computer keeps hundreds of other sessions.
+    transcripts=() session="${CLAUDE_CODE_SESSION_ID:-}"
+    if [[ "$session" =~ ^[A-Za-z0-9-]+$ ]]; then
+      shopt -s nullglob; transcripts=("$logs"/*/"$session"/subagents/agent-"$agent".jsonl); shopt -u nullglob
+    fi
+    if [ ${#transcripts[@]} -eq 0 ]; then
+      bounded bash -c 'shopt -s nullglob; for f in "$1"/*/*/subagents/agent-"$2".jsonl; do printf "%s\n" "$f"; done' _ "$logs" "$agent" >"$tmp/found"; frc=$?
+      [ "$frc" -ne 124 ] || die "the transcript of agent $agent was not found within ${secs}s under $logs: $other"
+      [ "$frc" -eq 0 ] || die "could not search $logs for the transcript of agent $agent: $other"
+      while IFS= read -r f; do transcripts+=("$f"); done <"$tmp/found"
+    fi
     [ ${#transcripts[@]} -gt 0 ] || die "no transcript of agent $agent under $logs: $other"
     [ ${#transcripts[@]} -eq 1 ] || die "${#transcripts[@]} transcripts of agent $agent under $logs, so the newest review is not known: $other"
     handback="$tmp/handback"
     # The text is data: jq copies it out, nothing evaluates it. A review line is what the save below looks for.
-    jq -nRr 'reduce (inputs | fromjson? | objects) as $o ({text: null, asked: false};
+    bounded jq -nRr 'reduce (inputs | fromjson? | objects) as $o ({text: null, asked: false};
         if $o.type == "assistant" then reduce ($o.message.content | arrays | .[] | objects) as $b (.;
           if $b.type == "tool_use" and $b.name == "SubagentHandback" then {text: ($b.input.message // ""), asked: false}
           elif $b.type == "text" and ($b.text | test("(^|\\n)[ \\t#>*`_-]*[^ /\\n]+/[^ #\\n]+#[0-9]+[*`]* review: [0-9]+ important"))
           then {text: $b.text, asked: false} else . end)
         elif $o.type == "user" and $o.origin.kind? == "coordinator" then .asked = true else . end)
       | if .text == null then "none" elif .asked then "asked" else "ok\n" + .text end' "${transcripts[0]}" >"$tmp/said" \
-      || die "could not read ${transcripts[0]}: $other"
+      || { rc=$?; die "could not read ${transcripts[0]} (within ${secs}s): $other"; }
     case "$(head -n1 "$tmp/said" | tr -d '\r')" in
       ok) sed '1d' "$tmp/said" >"$handback" || die "could not write $handback" ;;
       asked) die "agent $agent was asked again and has not returned a review since: wait for it, or $other" ;;
@@ -196,7 +211,7 @@ if [ "$cmd" = save ]; then
     esac
     # The commits the reviewer was given: named in its briefs and in the commands it ran, never in what they printed
     # (a `git log` shows commits nobody reviewed). `uncommitted`: its first brief had it read a change not committed yet.
-    jq -nRr '
+    bounded jq -nRr '
       def sha: "[0-9a-f]{7,40}(?:[~^][0-9]*)*";
       def pair: "\\b(?:(" + sha + ")\\.\\.\\.?(" + sha + ")|([0-9a-f]{7,40}(?:[~^][0-9]*)+) +(" + sha + ")|diff(?: +-[^ ]+)* +([0-9a-f]{7,40}) +([0-9a-f]{7,40})\\b)";
       [inputs | fromjson? | objects
@@ -207,7 +222,7 @@ if [ "$cmd" = save ]; then
         (.[] | (.brief // .cmd)
           | (match(pair; "g") | [.captures[] | .string | select(. != null)] | "range " + join(" ")),
             (gsub(pair; " ") | match("\\b[0-9a-f]{7,40}\\b(?![~^])"; "g") | "sha " + .string))' "${transcripts[0]}" >"$tmp/seen" \
-      || die "could not read the commits of ${transcripts[0]}: $other"
+      || { rc=$?; die "could not read the commits of ${transcripts[0]} (within ${secs}s): $other"; }
   else
     echo unknown >"$tmp/seen"
   fi
