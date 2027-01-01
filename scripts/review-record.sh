@@ -11,10 +11,14 @@
 #          --agent (optivem/claude-skills#1011): the hand-back is read from the reviewer's own transcript, agent-<id>.jsonl under
 #          $OPTIVEM_TRANSCRIPTS, else ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects: its newest SubagentHandback message, or a
 #          later review it returned as text. It exits 1 when there is no single transcript, it holds no review, or the reviewer
-#          was asked again since its last one. --handback: the returned text, written as it came to a file, for those cases
+#          was asked again since its last one. --handback: the returned text, written as it came to a file, for those cases.
+#          <review file without .md>.seen keeps the commits the reviewers were given (optivem/claude-skills#1039): read with
+#          --agent from their briefs and commands; `unknown` with --handback
 #        review-record.sh write -C <clone> <owner/repo#N> --review <review file> --commits "<sha>..." --out <comment file>
 #          make the comment to post on the ticket from the saved review (agents/reviewer.md → Return). --commits: every commit
-#          of the ticket that was reviewed, fixes included. Prints `recorded <ref>: <K> of <T> Done-when lines met` and one
+#          of the ticket, fixes included. One no reviewer was given (.seen) is named as not reviewed, in the comment and as
+#          `not reviewed <sha7>`. With the reviewed commits not known (no .seen, --handback, an uncommitted change reviewed)
+#          every one counts as reviewed, said on stderr. Prints `recorded <ref>: <K> of <T> Done-when lines met` and one
 #          `open <line> | <why>` per line triage will still have to check, e.g. a line the review did not copy word for word
 #        review-record.sh check -C <clone> --list <open-list --body file> [--only "<N>..."]
 #          for each ticket of the list that a commit on origin's default branch names (commit-map.sh, which fetches):
@@ -36,7 +40,7 @@
 # comments could not be read, the lines say so, the others hold), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '6,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
@@ -72,7 +76,9 @@ patch_of() { git -C "$dir" diff-tree -p --root --no-color "$1" | git patch-id --
 # section is a `##` heading, up to the next heading of its level or higher, or a bold `**Done when**` line (text on it counts), up
 # to the next heading or a bold label of a known section; there may be several. Nothing in one is dropped: an unusual line comes
 # out as a line, so the worst case is one more line to check. The one exception (optivem/claude-skills#951): after bullets, a
-# separate paragraph that only names related tickets (an optional "Related:", "See also:" or "Povezano:" and refs). Exit 3: a line outside every section also starts with "Done when" or
+# separate paragraph that only names related tickets (an optional "Related:", "See also:" or "Povezano:" and refs), and
+# (optivem/claude-skills#1039) an unindented paragraph behind the criteria that starts with a ticket label (`Touches:`,
+# `Skill:`, `Layer:`, `Source:`, ...), up to the next blank line or bullet. Exit 3: a line outside every section also starts with "Done when" or
 # "Acceptance criteria", so criteria may be missing here.
 done_when() {
   tr -d '\r' | awk '
@@ -110,9 +116,12 @@ done_when() {
       if (l ~ /^(done[ -]when|acceptance criteria)/) doubt = 1
       next
     }
-    s ~ /^[ \t]*$/ { flush(); blank = 1; next }
+    s ~ /^[ \t]*$/ { flush(); blank = 1; meta = 0; next }
+    (bullets || (blank && (had || cur != ""))) && $0 ~ /^(\*\*)?(Touches|Skill|Plugin version|Fallback( taken)?|Layer|Source|Not before|Blocked by|Missed check)(\*\*)?[ \t]*:/ { flush(); meta = 1; next }
     {
       t = $0
+      if (meta && t !~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) next
+      meta = 0
       if (t ~ /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/) { flush(); bullets = 1; sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", t); sub(/^\[[ xX]\][ \t]*/, "", t) }
       else {
         if (t ~ /^[ \t]*\*\*/) flush()
@@ -185,6 +194,22 @@ if [ "$cmd" = save ]; then
       asked) die "agent $agent was asked again and has not returned a review since: wait for it, or $other" ;;
       *) die "no review in the transcript of agent $agent (no SubagentHandback, no review text): $other" ;;
     esac
+    # The commits the reviewer was given: named in its briefs and in the commands it ran, never in what they printed
+    # (a `git log` shows commits nobody reviewed). `uncommitted`: its first brief had it read a change not committed yet.
+    jq -nRr '
+      def sha: "[0-9a-f]{7,40}(?:[~^][0-9]*)*";
+      def pair: "\\b(?:(" + sha + ")\\.\\.\\.?(" + sha + ")|([0-9a-f]{7,40}(?:[~^][0-9]*)+) +(" + sha + ")|diff(?: +-[^ ]+)* +([0-9a-f]{7,40}) +([0-9a-f]{7,40})\\b)";
+      [inputs | fromjson? | objects
+        | if .type == "user" then {brief: (.message.content | if type == "string" then . else (arrays | .[] | objects | select(.type == "text") | .text) end)}
+          elif .type == "assistant" then {cmd: (.message.content | arrays | .[] | objects | select(.type == "tool_use" and .name == "Bash") | .input.command // empty)}
+          else empty end]
+      | (([.[] | .brief // empty][0] // "") | if test("diff(?: +(?:--cached|--staged))* +-- |diff +(?:--cached|--staged)") then "uncommitted" else empty end),
+        (.[] | (.brief // .cmd)
+          | (match(pair; "g") | [.captures[] | .string | select(. != null)] | "range " + join(" ")),
+            (gsub(pair; " ") | match("\\b[0-9a-f]{7,40}\\b(?![~^])"; "g") | "sha " + .string))' "${transcripts[0]}" >"$tmp/seen" \
+      || die "could not read the commits of ${transcripts[0]}: $other"
+  else
+    echo unknown >"$tmp/seen"
   fi
   tr -d '\r' <"$handback" | awk -v refs="${refs[*]}" -v outdir="$tmp/save" '
     function fail(line, who, why) { printf "line %d: %s%s\n", line, (who == "" ? "" : who ": "), why; bad = 1; exit 1 }
@@ -264,6 +289,9 @@ if [ "$cmd" = save ]; then
   i=0
   while IFS= read -r line; do
     mv "$tmp/save/${files[$i]}" "$results/${files[$i]}" || die "could not write $results/${files[$i]}"
+    # Added to what earlier reviews saw: a fresh re-reviewer of a fix gets only the fix.
+    seen="$results/${files[$i]%.md}.seen"
+    { cat "$seen" 2>/dev/null; tr -d '\r' <"$tmp/seen"; } | sort -u >"$tmp/seen.all" && cp "$tmp/seen.all" "$seen" || die "could not write $seen"
     echo "$line, $results/${files[$i]}"; i=$((i + 1))
   done <"$tmp/saved"
   exit 0
@@ -295,11 +323,29 @@ if [ "$cmd" = write ]; then
   imp="$(grep -c '^important ' "$tmp/findings")"; min="$(grep -c '^minor ' "$tmp/findings")"
   said="$(sed -nE 's/^.* review: ([0-9]+) important.*$/\1/p' "$tmp/review" | head -n1)"
   [ -z "$said" ] || [ "$said" -eq "$imp" ] || die "$review counts $said important findings in its first line but lists $imp: correct the one that is wrong"
-  ids="" shorts=""
+  # The commits the reviewers were given; empty: not known, every --commits one counts.
+  seen="${review%.md}.seen" known="$tmp/known"; : >"$known"
+  if [ ! -f "$seen" ]; then why="no $seen"
+  elif why="$(grep -xE 'unknown|uncommitted' "$seen" | head -n1)"; [ -n "$why" ]; then
+    case "$why" in unknown) why="a review was saved with --handback" ;; *) why="an uncommitted change was reviewed" ;; esac
+  else
+    while read -r kind a b; do
+      if [ "$kind" = range ]; then git -C "$dir" rev-list "${a%$'\r'}..${b%$'\r'}" 2>/dev/null   # words that are no commit are skipped
+      else git -C "$dir" rev-parse -q --verify "${a%$'\r'}^{commit}" 2>/dev/null; fi
+    done <"$seen" | tr -d '\r' | sort -u >"$known"
+    [ -s "$known" ] || why="$seen names no commit of $dir"
+  fi
+  [ -z "$why" ] || echo "optivem: which commits were reviewed is not known ($why): every one of --commits is listed as reviewed" >&2
+  ids="" shorts="" unseen="" pids=""
   for c in ${commits//,/ }; do
     sha="$(git -C "$dir" rev-parse -q --verify "$c^{commit}" | tr -d '\r')" || die "no commit $c in $dir"
     pid="$(patch_of "$sha")" || die "could not read the change of $c"
     [ -n "$pid" ] || die "$c has no change of its own (a merge or an empty commit): name the ticket's own commits"
+    if [ -z "$why" ] && ! grep -qx "$sha" "$known"; then
+      # Rebased or picked since the review: the same change under another SHA.
+      [ -n "$pids" ] || pids="$(while read -r k; do patch_of "$k"; done <"$known")"
+      grep -qx "$pid" <<<"$pids" || { unseen+="${unseen:+, }${sha:0:7}"; continue; }
+    fi
     ids+="${ids:+,}$sha:$pid" shorts+="${shorts:+, }${sha:0:7}"
   done
   body="$(ghs api "repos/${ref%%#*}/issues/${ref##*#}" --jq '.body // ""')" || die "could not read $ref"
@@ -309,13 +355,14 @@ if [ "$cmd" = write ]; then
   compare "$tmp/lines" "$tmp/verdicts" >"$tmp/cmp" || die "could not compare the review with the Done when"
   {
     echo "<!-- optivem-review ref=$ref important=$imp commits=$ids -->"
-    echo "Review: $imp important, $min minor. Reviewed: $shorts"
+    echo "Review: $imp important, $min minor. Reviewed: ${shorts:-none}${unseen:+. Not reviewed: $unseen}"
     grep '^important ' "$tmp/findings" || true
     echo; echo "Done when:"
     sed 's/^[[:space:]]*//' "$tmp/verdicts"
   } >"$out" || die "could not write $out"
   echo "recorded $ref: $(grep -c '^met ' "$tmp/cmp") of $(wc -l <"$tmp/lines" | tr -d ' ') Done-when lines met"
   grep '^open ' "$tmp/cmp" || true
+  [ -z "$unseen" ] || for c in ${unseen//,/ }; do echo "not reviewed $c"; done
   sed -n 's/^stray //p' "$tmp/cmp" | sed 's/^/open the whole ticket | the review has a line that is not in the Done when: /'
   [ "$drc" -eq 0 ] || echo "open the whole ticket | it states a Done when outside its Done when section"
   exit 0
@@ -356,7 +403,7 @@ while IFS=$'\t' read -r n ncom body64; do
     | select(startswith("<!-- optivem-review ref=" + $r + " "))] | last // ""' | tr -d '\r' >"$tmp/record"
   grep -q . "$tmp/record" || { echo "unreviewed #$n no review record"; continue; }
   mark="$(head -n1 "$tmp/record")"
-  if ! [[ "$mark" =~ ^\<!--\ optivem-review\ ref=[^\ ]+\ important=([0-9]+)\ commits=([0-9a-f:,]+)\ --\>$ ]]; then
+  if ! [[ "$mark" =~ ^\<!--\ optivem-review\ ref=[^\ ]+\ important=([0-9]+)\ commits=([0-9a-f:,]*)\ --\>$ ]]; then
     echo "unreviewed #$n its review record is malformed"; continue
   fi
   imp="${BASH_REMATCH[1]}" ids=",${BASH_REMATCH[2]},"

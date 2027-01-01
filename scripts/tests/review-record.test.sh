@@ -163,6 +163,12 @@ for r in 'It logs each retry.' 'Related: #757 is closed.' 'Also fix: #757.' 'Rel
 done
 try 50 '## Done when\nA\n\nRelated: #757.\n' "$one"; ok "no bullets: every paragraph is checked" "$(has "open #50 Related: #757. | not in the review")"
 
+# Lines behind the Done-when list are no items (optivem/claude-skills#1039).
+meta='Skill: implement. Plugin version: 1.0.0. Fallback taken: none.\n\nLayer: script - parsing\nof the ticket\n\nTouches: scripts/a.sh\n'
+try 51 "## Done when\n\n- [ ] A\n\n$meta" "$one"; ok "metadata paragraphs after the list are no items" "$(is 0 "reviewed #51 $(git -C "$c" rev-parse --short=7 HEAD) 1/1"$'\n'"met #51 A | evidence: f:1")"
+try 52 '## Done when\n- A\nTouches: scripts/a.sh\n**Source:** a run\n' "$one"; ok "a metadata line right under the list is not joined to it" "$(is 0 "reviewed #52 $(git -C "$c" rev-parse --short=7 HEAD) 1/1"$'\n'"met #52 A | evidence: f:1")"
+try 53 '## Done when\n- A\n\nTouches: x\n\n- B\n' "$one"; ok "a bullet behind a metadata line is still an item" "$(has "open #53 B | not in the review")"
+
 # save: the reviewer's hand-back as one review file per ticket (optivem/claude-skills#956).
 r="$tmp/results"
 save() { printf '%b' "$1" > "$tmp/back.md"; shift; out="$(bash "$scripts/review-record.sh" save --handback "$tmp/back.md" --results "$r" "$@" 2>"$tmp/err")"; rc=$?; }
@@ -217,6 +223,32 @@ out="$(bash "$scripts/review-record.sh" save --agent a2 --handback "$tmp/back.md
 ok "save: --agent and --handback together are bad arguments" "$([ "$rc" -eq 2 ]; echo $?)"
 out="$(bash "$scripts/review-record.sh" save --handback "$tmp/none.md" --results "$r" o/r#60 2>"$tmp/err")"; rc=$?
 ok "a missing hand-back: the error says how to create it" "$([ "$rc" -eq 1 ] && grep -qF -- '--agent <agent id>' "$tmp/err"; echo $?)"
+
+# Only the commits the reviewer was given count as reviewed (optivem/claude-skills#1039).
+printf '## Done when\n- A\n' > "$tmp/body-70"
+k1="$(commit k1 x "One (o/r#70)")"; k2="$(commit k2 x "Two (o/r#70)")"; k3="$(commit k3 x "Three (o/r#70)")"
+brief() { jq -nc --arg m "$1" '{type:"user",message:{content:$m}}'; }
+back() { hb "$(printf 'o/r#70 review: 0 important, 0 minor, x\nDone when:\n- met: A | evidence: f:1\nFindings: none')"; }
+written() { rm -f "$tmp/comment.md"; out="$(bash "$scripts/review-record.sh" write -C "$c" o/r#70 --review "$r/o-r-70.review.md" --commits "$*" --out "$tmp/comment.md" 2>"$tmp/err")"; rc=$?; }
+line() { grep -qxF -- "Review: 0 important, 0 minor. $1" "$tmp/comment.md"; echo $?; }
+{ brief "Read git -C x diff ${k1:0:9}~1 ${k1:0:9}"; back; } >"$t/agent-b1.jsonl"
+agent b1 o/r#70; written "$k1" "$k2"
+ok "a commit the reviewer never saw is named as not reviewed" "$([ "$rc" -eq 0 ] && [ "$(line "Reviewed: ${k1:0:7}. Not reviewed: ${k2:0:7}")" = 0 ] && grep -qx "not reviewed ${k2:0:7}" <<<"$out" && ! head -n1 "$tmp/comment.md" | grep -q "$k2"; echo $?)"
+# A fresh re-reviewer of a fix sees only the fix: what the first one saw still counts.
+{ brief "Fix: git -C x show ${k3:0:8}"; back; } >"$t/agent-b2.jsonl"
+agent b2 o/r#70; written "$k1" "$k2" "$k3"
+ok "a later review adds its commits to the earlier ones" "$([ "$(line "Reviewed: ${k1:0:7}, ${k3:0:7}. Not reviewed: ${k2:0:7}")" = 0 ]; echo $?)"
+rm -f "$r"/o-r-70.*
+{ brief "Review"; jq -nc --arg c "git -C x diff ${k1:0:9}~1..${k2:0:9}" '{type:"assistant",message:{content:[{type:"tool_use",name:"Bash",input:{command:$c}}]}}'; back; } >"$t/agent-b3.jsonl"
+agent b3 o/r#70
+# The reviewed commit was picked onto another base: the same change under a new SHA.
+git -C "$c" checkout -q -b picked "$k1~1"; commit p p "Other base" >/dev/null; git -C "$c" cherry-pick "$k1" >/dev/null; p1="$(git -C "$c" rev-parse HEAD)"; git -C "$c" checkout -q main
+written "$p1" "$k2" "$k3"
+ok "a range covers its commits, and a picked commit is recognised" "$([ "$(line "Reviewed: ${p1:0:7}, ${k2:0:7}. Not reviewed: ${k3:0:7}")" = 0 ]; echo $?)"
+rm -f "$r"/o-r-70.*
+{ brief "Review the uncommitted change: git diff -- a.sh"; back; } >"$t/agent-b4.jsonl"
+agent b4 o/r#70; written "$k1"
+ok "a review that names no commit (uncommitted change): listed, and said" "$([ "$rc" -eq 0 ] && [ "$(line "Reviewed: ${k1:0:7}")" = 0 ] && grep -q 'an uncommitted change was reviewed' "$tmp/err"; echo $?)"
 
 # Errors and edges.
 printf '## Done when\n- x\n' > "$tmp/body-11"; echo '[]' > "$tmp/comments-11"; issues 11; check
