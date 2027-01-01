@@ -45,10 +45,10 @@ Drop a run instead of finishing it (optivem/claude-skills#825): nothing is verif
 `implement.waitingLimit` (optivem/claude-skills#1112; default `null`: no check): while **more** of a repo's tickets than this wait for the user (In review, or an unanswered question under `## Open questions`, each ticket once), start no new ticket of that repo. Only `waiting-limit.sh` counts; never count by hand. It applies next to the token budget.
 
 - **One ticket per worker brief** while the number is set (a printed `ok`, `over` or `unread` line): a lane's later ticket is a new start, so it gets its own worker after this check.
-- **All-day rounds**: run the check before `pick.sh`, per clone.
+- **All-day rounds**: `gate.sh implement --round` asks it before a round, so no session starts while the repo is over the limit; the round itself asks it per clone before `pick.sh` and leaves out a clone that is over.
 - **Exit 1** (`over`): start no new ticket, lane, worker or wave of that repo; other repos go on. Tickets already started are finished, reviewed, fixed and pushed; a claimed one not started goes back to ready as under **Run token budget**. Say the script's line **once** in the run, and once in the hand-back under **Needs your attention**; later `over` answers say nothing.
 - **A run without `--loop`** then ends as with an empty queue, its **Next** line naming the count and what frees it. A script-started run ends `optivem-cycle: done`, never `continue` or `no-progress`: the script waits and checks again.
-- **With `--loop`**: over the limit, don't call `await-ready.sh` (a Ready ticket would count as work). Run `bash "$S/waiting-limit.sh" -C <clone dir> --wait 1800` with `run_in_background: true`: exit 0 or 3: back to step 2; exit 1: still over after 30 minutes, hand back (`stop idle`).
+- **With `--loop`**: over the limit, don't call `await-ready.sh` (a Ready ticket would count as work). Run `bash "$S/waiting-limit.sh" -C <clone dir> --wait 1800` with `run_in_background: true`: exit 0 or 3: back to step 2; exit 1: still over after 30 minutes, hand back (`stop idle`). Several repos: that call only for the repos over the limit, `await-ready.sh` for the others, side by side; the first one with work goes on, and the run hands back only when all have stopped.
 - **Exit 3** (`unread`: the count can't be read): say its line once in your message and in the hand-back, never read it as zero, and go on.
 - **Exit 2** (bad setting): an error, said with its line; start no new ticket until it is fixed.
 

@@ -61,6 +61,17 @@ export OPTIVEM_PICK_SH="$tmp/bin/pick.sh"
 STUB_PICK_OUT='pick\to/r#4\n' STUB_PICK_RC=0 run implement -C "$repo" --round; rc_is 0 "implement --round: a ticket to take"
 STUB_PICK_OUT='none\tevery ready ticket waits\n' STUB_PICK_RC=1 run implement -C "$repo" --round; rc_is 1 "implement --round: every ticket waits"
 STUB_PICK_OUT='' STUB_PICK_RC=3 run implement -C "$repo" --round; rc_is 3 "implement --round: an error is never no work"
+# --round and implement.waitingLimit (optivem/claude-skills#1112): over it no session starts
+export OPTIVEM_WAITING_LIMIT_SH="$tmp/bin/waiting-limit.sh"
+printf '#!/usr/bin/env bash\nprintf "%%b" "$STUB_LIMIT_OUT"; exit "$STUB_LIMIT_RC"\n' > "$OPTIVEM_WAITING_LIMIT_SH"
+export STUB_PICK_OUT='pick\to/r#4\n' STUB_PICK_RC=0
+STUB_LIMIT_OUT='over\to/r: no new ticket, 3 tickets wait\n' STUB_LIMIT_RC=1 run implement -C "$repo" --round; rc_is 1 "implement --round: over the waiting limit"
+case "$out" in "no work: o/r: no new ticket, 3 tickets wait") pass=$((pass + 1)) ;; *) fail=$((fail + 1)); echo "FAIL: over the waiting limit, said why: $out" ;; esac
+STUB_LIMIT_OUT='ok\to/r: 1 waiting\n' STUB_LIMIT_RC=0 run implement -C "$repo" --round; rc_is 0 "implement --round: below the waiting limit"
+STUB_LIMIT_OUT='unread\to/r: could not be counted\n' STUB_LIMIT_RC=3 run implement -C "$repo" --round; rc_is 0 "implement --round: a count that can't be read goes on"
+if grep -q 'could not be counted' "$tmp/err"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: an unread count is said"; fi
+STUB_LIMIT_OUT='' STUB_LIMIT_RC=2 run implement -C "$repo" --round; rc_is 3 "implement --round: a bad waitingLimit is an error"
+unset OPTIVEM_WAITING_LIMIT_SH STUB_PICK_OUT STUB_PICK_RC
 
 # refine
 STUB_REFINE_OUT='o/r#4\tP0\tfour\n' run refine -C "$repo"; rc_is 0 "refine: a ticket to refine"

@@ -11,7 +11,8 @@
 #   -C <clone> the clone (default: the current directory)
 #   --skip <refs>  implement only: refs (owner/repo#N, or a bare number) pre-work skipped; they don't count as workable
 #   --round    implement only: an all-day round (optivem/claude-skills#1085): work only when pick.sh --check says this
-#              computer could take a ticket now (not when every ready one waits for another computer's work)
+#              computer could take a ticket now (not when every ready one waits for another computer's work), and no more
+#              tickets than implement.waitingLimit wait for the user (waiting-limit.sh, optivem/claude-skills#1112)
 #   --refs     triage and refine only: on work, a second line `refs: <ref>...` names the tickets that wait, so a loop
 #              can tell new work from work it already saw; no extra gh call, except that a due full triage pass lists
 #              the open issues (a new ticket must show there too)
@@ -23,13 +24,14 @@
 # or gh call failed, or the repo isn't attached: gh-optivem.sh tickets exit 5): never read as "no work".
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '4,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 fail() { echo "optivem gate: $*" >&2; exit 3; }
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"          # stubs in scripts/tests/gate.test.sh
 priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 next_refine_sh="${OPTIVEM_NEXT_REFINE_SH:-$here/next-refine.sh}"
 triage_set_sh="${OPTIVEM_TRIAGE_SET_SH:-$here/triage-set.sh}"
 pick_sh="${OPTIVEM_PICK_SH:-$here/pick.sh}"
+waiting_limit_sh="${OPTIVEM_WAITING_LIMIT_SH:-$here/waiting-limit.sh}"
 
 loop="${1:-}"; [ $# -gt 0 ] && shift
 case "$loop" in triage|refine|implement|units) ;; -h|--help|*) usage ;; esac
@@ -112,6 +114,14 @@ case "$loop" in
     none "no workable backlog ticket" ;;
   implement)
     if [ "$round" = 1 ]; then
+      # Asked here too, so no session starts just to find the limit reached (optivem/claude-skills#1112).
+      out="$(bash "$waiting_limit_sh" -C "$dir")"; rc=$?
+      case "$rc" in
+        0) ;;
+        1) none "$(cut -f2 <<<"$out" | tr -d '\r')" ;;
+        3) echo "optivem gate: $(cut -f2 <<<"$out" | tr -d '\r')" >&2 ;;   # said, never read as a reached limit
+        *) fail "could not check implement.waitingLimit (waiting-limit.sh exit $rc)" ;;
+      esac
       out="$(bash "$pick_sh" -C "$dir" --check)"; rc=$?
       case "$rc" in
         0) work "a round can take $(awk -F'\t' '$1 == "pick" { print $2; exit }' <<<"$out")" ;;
