@@ -116,5 +116,17 @@ run deploy -C "$repo"; rc_is 2 "unknown loop"
 run implement -C; rc_is 2 "-C without a dir"
 run implement -C "$tmp/nope"; rc_is 3 "missing clone"
 
+# --refs: which tickets wait (optivem/claude-skills#1083)
+refs_are() { if [ "$(sed -n 's/^refs: //p' <<<"$out")" = "$1" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s (out: %s)\n' "$2" "$out"; fi; }
+cat > "$STUB_DIR/open-list.jsonl" <<'J'
+{"number":5,"labels":["P1"],"created_at":"2026-01-01T00:00:00Z","outside":false}
+{"number":8,"labels":[],"created_at":"2026-01-01T00:00:00Z","outside":false}
+{"number":9,"labels":[],"created_at":"2026-01-01T00:00:00Z","outside":true}
+J
+STUB_ANCHOR='mode=incremental\nsince=2026-06-01T00:00:00Z\n' run triage -C "$repo" --refs; refs_are "#8" "triage --refs names the waiting issues"
+STUB_ANCHOR='mode=full\n' run triage -C "$repo" --refs; refs_are "#5 #8" "triage --refs names the issues of a full pass"
+STUB_REFINE_OUT='o/r#4\tP0\tfour\no/r#6\tP1\tsix\n' run refine -C "$repo" --refs; refs_are "o/r#4 o/r#6" "refine --refs names the tickets"
+run implement -C "$repo" --refs; rc_is 2 "implement --refs is refused"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

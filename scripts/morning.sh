@@ -20,11 +20,13 @@
 #   --until HH:MM        with --watch: stop at this local time (default none; earlier than now means tomorrow)
 #   --jobs <list>        with --watch (optivem/claude-skills#1083): run the named jobs (triage, prepare, implement)
 #                        side by side, each its own loop (--job) whose lines start with [<job>]. One such window per
-#                        computer (~/.claude/optivem-day/window.pid). They share the daily cap
+#                        computer (~/.claude/optivem-day/window.pid). They share the daily cap. The window says the plugin
+#                        version once, gives --after-release and --tracking to the implement job (refused without one)
+#                        and exits 1 when a job ended with an error
 #   --job <job>          with --watch: one job's loop. It asks gate.sh before every round, the first too, so an empty
 #                        queue costs no tokens, and re-checks every watchWaitMinutes. triage and prepare run
-#                        `/optivem:triage --unattended` and `/optivem:refine --unattended`; a round that leaves the same
-#                        work is not repeated for six waits. A failed round stops that job with a push. After a prepare
+#                        `/optivem:triage --unattended` and `/optivem:refine --unattended`; a ticket the last round did
+#                        not see starts the next one (gate.sh --refs), tickets it left are not repeated for six waits. A failed round stops that job with a push. After a prepare
 #                        round, newly waiting questions are announced once, with their number and how to answer
 #   Every --watch holds the loop's lock of the clone (loop-lock.sh, shared with loop.sh), so a second one for the same
 #   job and repo is refused, and `day.sh stop` ends it after the round it is in.
@@ -74,7 +76,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,48p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 if [ "${1:-}" = --install ]; then
   bin="${2:-$HOME/.local/bin}"
@@ -122,16 +124,41 @@ cd "$dir" || { echo "optivem: cannot cd to $dir" >&2; exit 1; }
 
 daydir="$HOME/.claude/optivem-day"
 started="${OPTIVEM_STARTED:-$(date +%s)}"   # a `day.sh stop` after this moment ends the watch loop
+# The window hands these to its job loops only: taken here and unset, so no claude (or test it runs) sees them.
+spend_file="${OPTIVEM_SPEND_FILE:-}"
+unset OPTIVEM_SPEND_FILE OPTIVEM_STARTED
 . "$here/loop-lock.sh"
+
+# Which plugin version the cycles run (optivem/claude-skills#168); never stops the run.
+show_version() {
+  local v inst latest
+  v="$(bash "$here/version.sh" --check --status 2>/dev/null || true)"
+  inst="$(sed -n 's/^installed=//p' <<<"$v")" latest="$(sed -n 's/^latest=//p' <<<"$v")"
+  echo "optivem plugin: installed ${inst:-unknown}, latest ${latest:-unknown (offline)} on main"
+  if grep -qx 'status=update-available' <<<"$v"; then
+    echo "optivem: warning: installed $inst is older than $latest on main, so the run may follow outdated skills; its session-start check updates it unless pluginAutoUpdate is false (by hand: claude plugin update optivem@claude-skills)"
+  fi
+}
+
+# --after-release and --tracking belong to the implement cycles.
+if { $after_release || $tracking_given; } && { { [ -n "$job" ] && [ "$job" != implement ]; } || { [ -n "$jobs" ] && [[ ",$jobs," != *,implement,* ]]; }; }; then
+  echo "optivem: --after-release and --tracking apply to the implement job only, which is not among the jobs: add implement to --jobs or drop the option" >&2
+  exit 2
+fi
 
 # The autonomous window (optivem/claude-skills#1083): one child loop per job, side by side, each line with its job.
 if [ -n "$jobs" ]; then
   IFS=, read -r -a list <<<"$jobs"
   pass=(${given[@]+"${given[@]}"})
   [ -z "$until" ] || pass+=(--until "$until")
+  # What only the implement job gets.
+  impl=()
+  ! $after_release || impl+=(--after-release)
+  ! $tracking_given || impl+=(--tracking "$tracking")
+  impl+=(${args[@]+"${args[@]}"})
   if $dry; then
     for j in "${list[@]}"; do
-      extra=(); [ "$j" != implement ] || extra=(${args[@]+"${args[@]}"})
+      extra=(); [ "$j" != implement ] || extra=(${impl[@]+"${impl[@]}"})
       bash "$here/morning.sh" -C . --watch --job "$j" --dry-run ${pass[@]+"${pass[@]}"} ${extra[@]+"${extra[@]}"}
     done
     exit 0
@@ -145,19 +172,27 @@ if [ -n "$jobs" ]; then
   spend="$(mktemp "${TMPDIR:-/tmp}/optivem-spend-XXXXXX")" || exit 1
   trap 'rm -f "$spend" "$daydir/window.pid"' EXIT
   trap 'trap - INT TERM HUP; kill 0' INT TERM HUP
-  export OPTIVEM_SPEND_FILE="$spend" OPTIVEM_STARTED="$started"
+  show_version
   echo "optivem: autonomous window for $(pwd): ${list[*]} side by side; stop with: optivem-day stop"
+  pids=()
   for j in "${list[@]}"; do
-    extra=(); [ "$j" != implement ] || extra=(${args[@]+"${args[@]}"})
+    extra=(); [ "$j" != implement ] || extra=(${impl[@]+"${impl[@]}"})
     (
       set +e
-      bash "$here/morning.sh" -C . --watch --job "$j" ${pass[@]+"${pass[@]}"} ${extra[@]+"${extra[@]}"} 2>&1 </dev/null \
+      OPTIVEM_SPEND_FILE="$spend" OPTIVEM_STARTED="$started" bash "$here/morning.sh" -C . --watch --job "$j" ${pass[@]+"${pass[@]}"} ${extra[@]+"${extra[@]}"} 2>&1 </dev/null \
         | while IFS= read -r line; do printf '[%s] %s\n' "$j" "$line"; done
       jrc=${PIPESTATUS[0]}
       echo "[$j] the $j job ended (exit $jrc)"
+      exit "$jrc"
     ) &
+    pids+=($!)
   done
-  wait
+  failed=0
+  for p in "${pids[@]}"; do wait "$p" || failed=$((failed + 1)); done
+  if [ "$failed" -gt 0 ]; then
+    echo "optivem: every job of the autonomous window has ended; $failed with an error (see above)"
+    exit 1
+  fi
   echo "optivem: every job of the autonomous window has ended"
   exit 0
 fi
@@ -181,13 +216,7 @@ if [ "$rc_on" != false ] && claude --help 2>/dev/null | grep -q -- '--remote-con
   cmd+=(--remote-control "optivem-$rc_name-$(basename "$(pwd)")")
 fi
 
-# Which plugin version the cycles run (optivem/claude-skills#168); never stops the run.
-v=""; [ -n "${OPTIVEM_SPEND_FILE:-}" ] || v="$(bash "$here/version.sh" --check --status 2>/dev/null || true)"
-inst="$(sed -n 's/^installed=//p' <<<"$v")" latest="$(sed -n 's/^latest=//p' <<<"$v")"
-[ -n "${OPTIVEM_SPEND_FILE:-}" ] || echo "optivem plugin: installed ${inst:-unknown}, latest ${latest:-unknown (offline)} on main"
-if grep -qx 'status=update-available' <<<"$v"; then
-  echo "optivem: warning: installed $inst is older than $latest on main, so the run may follow outdated skills; its session-start check updates it unless pluginAutoUpdate is false (by hand: claude plugin update optivem@claude-skills)"
-fi
+[ -n "$spend_file" ] || show_version   # a window said it once for all its jobs
 
 cycles="$(bash "$here/config.sh" --get maxCycles . 2>/dev/null || true)"
 [[ "$cycles" =~ ^[1-9][0-9]*$ ]] || cycles=5
@@ -208,7 +237,7 @@ spent=0
 # Adds a cycle's cost to the day's spend; $1: dollars.
 add_spent() {
   spent="$(awk -v a="$spent" -v b="$1" 'BEGIN { printf "%.2f", a + b }')"
-  [ -z "${OPTIVEM_SPEND_FILE:-}" ] || echo "$1" >>"$OPTIVEM_SPEND_FILE"   # the jobs of one window share the cap
+  [ -z "$spend_file" ] || echo "$1" >>"$spend_file"   # the jobs of one window share the cap
 }
 stopped_by_user="optivem-day stop was run"
 # Prints why watch mode must stop now, or nothing.
@@ -216,7 +245,7 @@ watch_stop() {
   local asked spent="$spent"
   asked="$(cat "$daydir/stop" 2>/dev/null || true)"
   if [[ "$asked" =~ ^[0-9]+$ ]] && [ "$asked" -ge "$started" ]; then echo "$stopped_by_user"; return; fi
-  [ -z "${OPTIVEM_SPEND_FILE:-}" ] || spent="$(awk '{ s += $1 } END { printf "%.2f", s }' "$OPTIVEM_SPEND_FILE")"
+  [ -z "$spend_file" ] || spent="$(awk '{ s += $1 } END { printf "%.2f", s }' "$spend_file")"
   if [ -n "$deadline" ] && [ "$(date +%s)" -ge "$deadline" ]; then echo "it reached the end time ($until)"; return; fi
   if awk -v a="$spent" -v b="$cap" 'BEGIN { exit !(a >= b) }'; then
     echo "it reached the daily cap (spent $spent of $cap USD, dailyBudgetUsd)"
@@ -430,12 +459,13 @@ pause() {
   done
 }
 # Waits, checking with gate.sh (no model tokens), until the queue has work. $1: `now` checks before the first wait.
-# Returns 1 when the watch must stop ($stop says why). A job's triage or prepare round that left the same work is not
-# repeated for six waits (a ticket the round cannot settle would otherwise start a round at every check).
-last_work="" last_at=0 gate_errs=0
+# Returns 1 when the watch must stop ($stop says why). A job's triage or prepare round starts at once when a ticket
+# waits that the last round did not see (gate.sh --refs); tickets that round left are not repeated for six waits (one it
+# cannot settle would otherwise start a round at every check).
+last_refs="" last_at=0 gate_errs=0
 wait_for_work() {
-  local first="$1" g gout same round=()
-  [ "$gate_loop" != implement ] || round=(--round)
+  local first="$1" g gout refs r new extra=(--refs)
+  [ "$gate_loop" != implement ] || extra=(--round)
   while :; do
     stop="$(watch_stop)"; [ -z "$stop" ] || return 1
     if [ "$first" = now ]; then first=later
@@ -444,16 +474,17 @@ wait_for_work() {
       pause $((wait_min * 60))
       stop="$(watch_stop)"; [ -z "$stop" ] || return 1
     fi
-    g=0; gout="$(bash "$gate_sh" "$gate_loop" -C . ${round[@]+"${round[@]}"} 2>&1)" || g=$?
+    g=0; gout="$(bash "$gate_sh" "$gate_loop" -C . "${extra[@]}" 2>&1)" || g=$?
     case "$g" in
       0) gate_errs=0
          [ "$gate_loop" != implement ] || return 0
-         same="$(sed 's/ *([^)]*)$//' <<<"$gout")"
-         if [ "$same" = "$last_work" ] && [ $(($(date +%s) - last_at)) -lt $((wait_min * 360)) ]; then
+         refs="$(sed -n 's/^refs: //p' <<<"$gout" | tr -d '\r')" gout="$(grep -v '^refs:' <<<"$gout")" new=false
+         for r in $refs; do [[ " $last_refs " == *" $r "* ]] || new=true; done
+         if ! $new && [ $(($(date +%s) - last_at)) -lt $((wait_min * 360)) ]; then
            echo "optivem: waiting: the last round left the same work ($gout); checking again in $wait_min min"; continue
          fi
-         last_work="$same"; return 0 ;;
-      1) gate_errs=0; [ "$gate_loop" = implement ] || echo "optivem: waiting: $gout; checking again in $wait_min min" ;;
+         last_refs="$refs"; return 0 ;;
+      1) gate_errs=0 last_refs="" last_at=0; [ "$gate_loop" = implement ] || echo "optivem: waiting: $gout; checking again in $wait_min min" ;;
       *) echo "optivem: could not read the ready queue (exit $g: $(tail -n1 <<<"$gout")); checking again later"
          gate_errs=$((gate_errs + 1))
          [ "$gate_errs" -ne 3 ] || push "optivem $rc_name loop: the queue check failed 3 times (exit $g)." ;;

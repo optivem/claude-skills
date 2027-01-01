@@ -19,6 +19,7 @@ case "${1:-} ${2:-}" in
   "--help "*) echo "  --permission-prompts <target>" ;;
   "-p Send exactly"*) printf '%s\n' "$2" >> "$STUB_DIR/push" ;;
   "-p "*) printf '%s\n' "$2" >> "$STUB_DIR/rounds"
+    printf '%s' "${OPTIVEM_SPEND_FILE:-}${OPTIVEM_STARTED:-}" >> "$STUB_DIR/leak"
     [ -z "${STUB_STOP_IN_ROUND:-}" ] || bash "$STUB_STOP_IN_ROUND" stop >/dev/null
     rc=0; [ "$2" != "${STUB_FAIL:-none}" ] || rc=1
     echo '{"result":"optivem-cycle: done","total_cost_usd":1}'; exit "$rc" ;;
@@ -29,11 +30,12 @@ SH
 cat > "$tmp/bin/sleep" <<'SH'
 #!/usr/bin/env bash
 echo "$1" >> "$STUB_DIR/sleep"
+[ "$(wc -l < "$STUB_DIR/sleep")" != "${STUB_REFS_AT:-0}" ] || echo "$STUB_REFS_NEXT" > "$STUB_DIR/refs"
 [ "$(wc -l < "$STUB_DIR/sleep")" -lt "${STUB_SLEEPS:-3}" ] || bash "$DAY" stop >/dev/null
 SH
 cat > "$tmp/bin/gate" <<'SH'
 #!/usr/bin/env bash
-if [ "${STUB_GATE_RC:-0}" = 0 ]; then echo "work: 2 tickets"; else echo "no work: nothing"; fi
+if [ "${STUB_GATE_RC:-0}" = 0 ]; then echo "work: 2 tickets"; [[ "$*" != *--refs* ]] || echo "refs: $(cat "$STUB_DIR/refs" 2>/dev/null || echo '#1 #2')"; else echo "no work: nothing"; fi
 exit "${STUB_GATE_RC:-0}"
 SH
 cat > "$tmp/bin/topics" <<'SH'
@@ -44,7 +46,21 @@ cat > "$tmp/bin/wt" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/wt"
 SH
+cat > "$tmp/bin/curl" <<'SH'
+#!/usr/bin/env bash
+echo '{"version":"99.0.0"}'
+SH
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_DIR/gh"
+case "$*" in *" --jq .visibility") echo private ;; "issue view "*) echo "Not before: x/y 1.0.0" ;; esac
+SH
+cat > "$tmp/bin/not-before" <<'SH'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_DIR/not-before"
+SH
 chmod +x "$tmp/bin/"*
+export OPTIVEM_NOT_BEFORE_SH="$tmp/bin/not-before"
 export DAY="$scripts/day.sh" OPTIVEM_GATE_SH="$tmp/bin/gate" OPTIVEM_TOPICS_SH="$tmp/bin/topics" OPTIVEM_WT="$tmp/bin/wt"
 repo="$tmp/repo"; mkdir -p "$repo/.claude"; git -C "$repo" init -q
 echo '{"watchWaitMinutes": 1, "remoteControl": false}' > "$repo/.claude/optivem.json"
@@ -63,6 +79,15 @@ day start --jobs implement; day start
 ok "the choice is remembered" '[ "$rc" = 0 ] && grep -q "runs: implement, in " <<<"$out"'
 reset; OPTIVEM_WT="$tmp/bin/no-wt" day start
 ok "no Windows Terminal: says so and prints both commands" '[ "$rc" = 0 ] && grep -q "wt.exe) is not here" <<<"$out" && grep -q "day.sh\" run" <<<"$out" && grep -q "day.sh\" human" <<<"$out"'
+
+# A broken remembered choice stops start: no default, no overwrite.
+cfg="$HOME/.claude/optivem-day/config.json"
+cp "$cfg" "$tmp/config.good"
+for broken in '{"clone": "x", "jobs": "impl' '' '{"jobs": "implement"}'; do
+  reset; printf '%s' "$broken" > "$cfg"; day start -C "$repo"
+  ok "broken config '$broken': named, kept, nothing opened" '[ "$rc" = 1 ] && grep -q "optivem-day/config.json.*delete it" <<<"$out" && [ "$(cat "$cfg")" = "$broken" ] && [ ! -f "$STUB_DIR/wt" ]'
+done
+cp "$tmp/config.good" "$cfg"
 
 # A second autonomous window is refused (a live pid: this test's shell).
 reset; echo "$$" > "$HOME/.claude/optivem-day/window.pid"
@@ -91,15 +116,33 @@ ok "questions announced with number and command" 'grep -q "2 question(s) wait fo
 rm -f "${HOME:?}/.claude/optivem-day/stop" "${STUB_DIR:?}/rounds" "${STUB_DIR:?}/push" "${STUB_DIR:?}/sleep"
 watch --job prepare; ok "questions announced once" 'grep -q "round 1 finished" <<<"$out" && ! grep -q "wait for you" <<<"$out"'
 
+# A ticket the last round did not see starts a round at the next check, even with the same count; fewer do not.
+reset; echo "#1" > "$STUB_DIR/refs"; STUB_REFS_AT=2 STUB_REFS_NEXT="#2" STUB_SLEEPS=10 watch --job triage
+ok "a new ticket starts a round" '[ "$(grep -c . "$STUB_DIR/rounds")" = 2 ]'
+reset; STUB_REFS_AT=2 STUB_REFS_NEXT="#2" STUB_SLEEPS=10 watch --job triage
+ok "only settled tickets gone: no new round" '[ "$(grep -c . "$STUB_DIR/rounds")" = 1 ]'
+
 # A failing job says so, pushes and ends.
 reset; STUB_FAIL="/optivem:triage --unattended" watch --job triage
 ok "failing job: exit 1, message and push" '[ "$rc" = 1 ] && grep -q "round 1 failed" <<<"$out" && grep -q "triage loop stopped" "$STUB_DIR/push"'
 
 # The autonomous window runs the jobs side by side; one failing does not stop the others.
 reset; STUB_FAIL="/optivem:triage --unattended" STUB_SLEEPS=12 watch --jobs triage,implement
-ok "both jobs ran, prefixed" '[ "$rc" = 0 ] && grep -q "^\[triage\] .*round 1 failed" <<<"$out" && grep -q "^\[implement\] .*cycle 1" <<<"$out"'
+ok "a failed job makes the window exit non-zero" '[ "$rc" = 1 ] && grep -q "1 with an error" <<<"$out"'
+ok "the window says the version and the stale warning once" '[ "$(grep -c "optivem plugin: installed" <<<"$out")" = 1 ] && [ "$(grep -c "warning: installed .* is older" <<<"$out")" = 1 ]'
+ok "a round sees no window variable" '[ -f "$STUB_DIR/leak" ] && [ ! -s "$STUB_DIR/leak" ]'
+ok "both jobs ran, prefixed" '[ "$rc" = 1 ] && grep -q "^\[triage\] .*round 1 failed" <<<"$out" && grep -q "^\[implement\] .*cycle 1" <<<"$out"'
 ok "each ends and says so" 'grep -q "^\[triage\] the triage job ended (exit 1)" <<<"$out" && grep -q "the implement job ended (exit 0)" <<<"$out"'
 ok "the locks are released" '[ ! -f "$HOME/.claude/optivem-day/window.pid" ] && [ -z "$(ls "$repo/.git"/optivem-loop-*.pid 2>/dev/null)" ]'
+
+# --after-release and --tracking reach the implement job, and are refused without one.
+reset; STUB_SLEEPS=1 watch --jobs implement --after-release --tracking o/r#5 o/r#7
+ok "--after-release waits in the implement job" '[ "$rc" = 0 ] && grep -q -- "--wait" "$STUB_DIR/not-before"'
+ok "--tracking reaches the implement job" 'grep -q "repos/o/r/issues/5/comments" "$STUB_DIR/gh"'
+for opt in "--after-release" "--tracking o/r#5"; do
+  reset; watch --jobs triage,prepare $opt
+  ok "$opt refused without implement" '[ "$rc" = 2 ] && grep -q "implement job only" <<<"$out" && [ ! -f "$STUB_DIR/rounds" ]'
+done
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

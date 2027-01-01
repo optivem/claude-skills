@@ -40,7 +40,15 @@ fi
 daydir="$HOME/.claude/optivem-day"
 config="$daydir/config.json"
 mixed() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
-saved() { [ -f "$config" ] && jq -r --arg k "$1" '.[$k] // empty' "$config" 2>/dev/null | tr -d '\r'; }
+saved() { [ ! -e "$config" ] || jq -r --arg k "$1" '.[$k]' "$config" | tr -d '\r'; }
+# A remembered choice that is there but broken stops the command: never a silent default, never overwritten.
+check_config() {
+  [ -e "$config" ] || return 0
+  local got
+  got="$(jq -r 'type == "object" and (.clone | type == "string" and length > 0)
+    and (.jobs | type == "string" and test("^(triage|prepare|implement)(,(triage|prepare|implement))*$"))' "$config" 2>/dev/null | tr -d '\r')"
+  [ "$got" = true ] || fail "cannot read the remembered choice in $config (not readable JSON with a clone and jobs): fix that file, or delete it and run day.sh start -C <clone> [--jobs <list>]"
+}
 # The autonomous window's pid when one is running (morning.sh holds window.pid).
 window_pid() {
   local pid
@@ -48,6 +56,7 @@ window_pid() {
   [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && echo "$pid"
 }
 remembered() {
+  check_config
   clone="$(saved clone)" jobs="$(saved jobs)"
   [ -n "$clone" ] && [ -n "$jobs" ] || fail "nothing is remembered on this computer yet: run day.sh start -C <clone> [--jobs <list>] first"
   cd "$clone" 2>/dev/null || fail "cannot cd to the remembered clone $clone: run day.sh start -C <clone> again"
@@ -99,6 +108,7 @@ case "$cmd" in
     done
     ;;
   start)
+    check_config
     [ -n "$dir" ] || dir="$(saved clone)"
     [ -n "$jobs" ] || jobs="$(saved jobs)"
     [ -n "$jobs" ] || jobs=triage,prepare,implement
