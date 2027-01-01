@@ -27,6 +27,12 @@ compare() { # <before rows as one text> <after rows as one text>
 errors "$(row TimeoutError 3)" "$(row NullRef 1)"; run before
 check "before: saves the list" '[ "$rc" = 0 ] && [[ "$out" == "saved: 2 kinds"* ]] && [ -f "$saved" ]'
 
+# A copy that fails part-way (a full disk) leaves no list: an empty one would make every kind look new.
+printf '#!/usr/bin/env bash\n: > "${@: -1}"; exit 1\n' > "$tmp/bin/cp"; chmod +x "$tmp/bin/cp"; hash -r
+run before
+check "before: a list that could not be saved is unknown and leaves no list" '[ "$rc" = 3 ] && [[ "$out" == "unknown: could not save"* ]] && [ ! -e "$saved" ]'
+rm -f "$tmp/bin/cp"; hash -r
+
 compare "$(row TimeoutError 3)" "$(row TimeoutError 3)"$'\n'"$(row PaymentFailed 1 11:15)"
 check "after: a new kind is a warning that lists it" '[ "$rc" = 1 ] && [[ "$out" == "warning: 1 kinds"* ]] && grep -qx "  new: PaymentFailed (1, last 11:15)" <<<"$out" && ! grep -q TimeoutError <<<"$out"'
 check "after: waits 15 minutes by default" '[ "$(cat "$tmp/slept")" = 900 ]'

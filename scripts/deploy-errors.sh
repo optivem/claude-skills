@@ -99,7 +99,7 @@ list_errors() { # <out>
 
 if [ "$mode" = before ]; then
   list_errors "$tmp/before"
-  mkdir -p -- "$(dirname -- "$file")" && cp -- "$tmp/before" "$file" || unknown "could not save the list to $file"
+  mkdir -p -- "$(dirname -- "$file")" && cp -- "$tmp/before" "$file" || { rm -f -- "$file"; unknown "could not save the list to $file"; }   # never half a list
   echo "saved: $(wc -l <"$file" | tr -d ' ') kinds of error before the deploy, in $file"
   exit 0
 fi
