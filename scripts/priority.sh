@@ -141,23 +141,33 @@ case "$cmd" in
       esac
     done
     repo="$(repo_here)"
+    # OPTIVEM_COUNTS_OUT=<file> (next-refine.sh, optivem/claude-skills#1136): also writes `<number> <open sub-issues>
+    # <open blockers>` per issue there, from the same list read, so the caller needs no read per ticket. An issue whose
+    # summaries the response lacks gets no line. The printed lines are the same either way.
+    cf="${OPTIVEM_COUNTS_OUT:-}" more=""
+    [ -z "$cf" ] || more=', sub_issues_summary, issue_dependencies_summary'
     # One list call per 100 issues (no search API, so no search rate limit), PRs dropped.
     il="$(ignore_labels "$dir")" || exit 1
     th="$(ticket_headings "$dir")" || exit 1
     items="$(ghs api "${status_api[@]}" --paginate "repos/$repo/issues?state=open&per_page=100" \
       --jq '.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | select([.labels[].name | ascii_downcase] | any(IN("run", "pending-verification")) | not) | {number, title,
               priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
-              labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, comments: (.comments // 0), status: (.status.name // null), parent_issue_url: (.parent_issue_url // null), body, author_association, user: (.user.login // "")}')" \
+              labels: [.labels[].name], assignees: [.assignees[].login], created_at, updated_at, comments: (.comments // 0), status: (.status.name // null), parent_issue_url: (.parent_issue_url // null), body, author_association, user: (.user.login // "")'"$more"'}')" \
       || die "could not list the open issues of $repo"
     tmp_list="$(mktemp)"
     if [ -n "$items" ]; then
       items="$(mark_own_free "$repo" "$dir" <<<"$items")" || exit $?
+      if [ -n "$cf" ]; then
+        jq -r 'select(.sub_issues_summary != null and .issue_dependencies_summary != null)
+          | "\(.number) \((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)) \(.issue_dependencies_summary.blocked_by // 0)"' \
+          <<<"$items" | tr -d '\r' >"$cf" || die "could not read the sub-issue and blocker counts of $repo"
+      fi
       jq -c -s --argjson th "$th" "$nb_jq$outside_jq$nld_jq$pipeline_bug_jq$headings_jq"'sort_by([.priority, .created_at]) | .[]
       | .pipeline_bug = pipeline_bug
       | .outside = ((.pipeline_bug | not) and (.author_association | outside))
       | .workable = ((.outside | not) and ((.assignees | length) == 0 or .own_free == true) and (held(.labels; .body | english_body($th)) | not))
       | .not_before = (if .outside then null else .body | not_before end)
-      | del(.user) | if $withbody and (.outside | not) then . else del(.body) end' --argjson withbody "$withbody" <<<"$items" | tr -d '\r' >"$tmp_list"
+      | del(.user, .sub_issues_summary, .issue_dependencies_summary) | if $withbody and (.outside | not) then . else del(.body) end' --argjson withbody "$withbody" <<<"$items" | tr -d '\r' >"$tmp_list"
     fi
     if [ -n "$out" ]; then mv "$tmp_list" "$out"; echo "$(wc -l <"$out" | tr -d ' ') open issues -> $out"; else cat "$tmp_list"; rm -f "$tmp_list"; fi
     ;;

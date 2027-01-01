@@ -93,6 +93,10 @@ if $totarget; then
   [ -n "$top" ] && [ "$top" -le "$room" ] || top="$room"
 fi
 
+# One `priority.sh open-list --body` read (no call per ticket) serves the checks below. It runs beside the intake list
+# (optivem/claude-skills#1136); the counts file saves the per-candidate reads of the first pass.
+lst="$(mktemp)"; trap 'wait; rm -f "$lst" "$lst.counts"' EXIT
+OPTIVEM_COUNTS_OUT="$lst.counts" bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null 2>&1 & lpid=$!
 out="$(bash "$gho_sh" tickets -C "$dir" list intake --json)"; rc=$?
 case "$rc" in
   0) ;;
@@ -126,10 +130,8 @@ if $skipped; then
 fi
 [ -n "$cands" ] || { [ -z "$deferred" ] || printf '%s\n' "$deferred"; exit 0; }
 
-# One `priority.sh open-list --body` read (no call per ticket) serves both checks below.
-lst="$(mktemp)"; trap 'rm -f "$lst"' EXIT
 haslist=false
-bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null 2>&1 && haslist=true
+wait "$lpid" && haslist=true
 
 # How a ticket body is read: its lines, a section under a heading, and the bullet forms.
 # The repo's own heading names (the `headings` setting, optivem/claude-skills#1071) are read as the English ones.
@@ -247,24 +249,38 @@ read_candidate() {
 }
 reads=4  # candidates read at once
 fdir="$(mktemp -d)" || die "could not create a temporary folder"
-trap 'rm -rf "$lst" "$fdir"' EXIT
+trap 'rm -rf "$lst" "$lst.counts" "$fdir"' EXIT
 mapfile -t cand <<<"$cands"
-[ ${#cand[@]} -le 1 ] || gh_pace   # a per-ticket batch: slowed down when the allowance is low (#1106)
-for ((i = 0; i < ${#cand[@]}; i += reads)); do
+# A candidate of this repo whose counts the list gave, with no open blocker, needs no read (and no program start).
+declare -A count=()
+if $haslist && [ -f "$lst.counts" ]; then
+  while read -r n subs nb; do count["$repo#$n"]="$subs $nb"; done <"$lst.counts"
+fi
+mapfile -t refs < <(jq -r .ref <<<"$cands" | tr -d '\r')
+[ ${#refs[@]} -eq ${#cand[@]} ] || die "could not read the ticket list (jq failed)"
+todo=()
+for k in "${!cand[@]}"; do
+  read -r subs nb <<<"${count[${refs[k]}]:-}"
+  if [ "${nb:-}" = 0 ]; then printf '%s,"subs":%s,"blockers":[],"open_blockers":0}\n' "${cand[k]%\}}" "$subs" >"$fdir/$k"
+  else todo+=("$k"); fi
+done
+[ ${#todo[@]} -le 1 ] || gh_pace   # a per-ticket batch: slowed down when the allowance is low (#1106)
+for ((i = 0; i < ${#todo[@]}; i += reads)); do
   pids=()
-  for ((k = i; k < i + reads && k < ${#cand[@]}; k++)); do
+  batch=("${todo[@]:i:reads}")
+  for k in "${batch[@]}"; do
     (read_candidate "${cand[k]}" "$fdir/$k") 2>"$fdir/$k.err" & pids+=("$!")
   done
   # Every read of the batch ends before the first failed one (in candidate order) stops the script with its message.
   frc=0
   for p in "${!pids[@]}"; do
     rc=0; wait "${pids[p]}" || rc=$?
-    [ "$frc" -ne 0 ] || { cat "$fdir/$((i + p)).err" >&2; frc=$rc; }
+    [ "$frc" -ne 0 ] || { cat "$fdir/${batch[p]}.err" >&2; frc=$rc; }
   done
   [ "$frc" -eq 0 ] || exit "$frc"
 done
 facts=""
-for k in "${!cand[@]}"; do facts+="$(cat "$fdir/$k")"$'\n' || die "could not read the first pass's result of candidate $((k + 1))"; done
+for k in "${!cand[@]}"; do facts+="$(<"$fdir/$k")"$'\n' || die "could not read the first pass's result of candidate $((k + 1))"; done
 
 # A checked ticket taken again that has an open blocker (also a queue wait) or open sub-issues does wait: it stays
 # `unchanged`, with no question.
