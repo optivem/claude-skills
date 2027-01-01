@@ -11,26 +11,14 @@ You work with two windows per computer, and one command opens both:
 - **Autonomous window**: works alone all day. It sorts new tickets, prepares questions and mockups, and implements the ready tickets. It asks you nothing.
 - **Human window**: waits for you. Type **1** to talk a new idea into tickets, or **2** to answer the questions that wait for you.
 
-**1. Once per computer**, after [Install](#install): paste this into Git Bash, then run `/optivem:setup` in Claude Code, in the folder of your project.
+After [Install](#install), type this in Claude Code, in the folder of your project:
 
-```bash
-plugin="$(claude plugin list --json | tr -d '\r' | jq -r '.[] | select(.id == "optivem@claude-skills") | .installPath' | tr '\\' '/' | head -1)"
-bash "$plugin/scripts/day.sh" --install
-```
+| Type | What it does |
+|---|---|
+| `/optivem:start` | Sets up what is missing on this computer and opens both windows. It tells you when it is the first start, which project and jobs it runs, and what you need to do. Already running, it only tells you that |
+| `/optivem:stop` | Stops; a round already going finishes first |
 
-**2. Start**, in Git Bash. The first time, do it in the folder of your project:
-
-```bash
-~/.local/bin/optivem-day start
-```
-
-It remembers the project, so later the same command works from any folder. It tells you which project and jobs it runs, and says so when something is missing. An existing project needs nothing special: its open GitHub issues are the work.
-
-**3. Stop** (a round already going finishes first):
-
-```bash
-~/.local/bin/optivem-day stop
-```
+It remembers the project, so later it works from any folder. An existing project needs nothing special: its open GitHub issues are the work. In Git Bash the same commands are `~/.local/bin/optivem-day start`, `status` and `stop`, once `/optivem:start` has run on that computer.
 
 ### What you see
 
@@ -46,24 +34,20 @@ It remembers the project, so later the same command works from any folder. It te
 
 ### Several computers or projects
 
-Do step 1 on each computer. One computer does everything, each other one only implements. Say so at its first start, and it remembers that too:
+Install the plugin on each computer. One computer does everything, each other one only implements. Say so at its first start, and it remembers that too:
 
 | Computer | First start |
 |---|---|
-| The main one | `~/.local/bin/optivem-day start` |
-| Each other one | `~/.local/bin/optivem-day start --jobs implement` |
+| The main one | `/optivem:start` |
+| Each other one | `/optivem:start --jobs implement` |
 
 They share the work through GitHub: each takes a few tickets at a time and locks them, so two computers never work on the same ticket. Answer the questions on any of them. All of them use the same Claude subscription and the same GitHub limits.
 
-For several projects in one window, add `--repo <owner/repo>` for each to `start` (every time, it is not remembered), or list them in a `scope.json`.
+For several projects in one window, add `--repo <owner/repo>` for each to `/optivem:start` (every time, it is not remembered), or list them in a `scope.json`.
 
 ### When it is slow or costs too much
 
-Run only one autonomous window per computer, and no `/optivem:implement` next to it. Every run measures its steps and compares its tokens with a budget; what went wrong or took too much becomes an improvement ticket for the plugin. To see for yourself where the time and tokens of the last 14 days went, per skill and per command, paste this into Git Bash. It uses no tokens and can take several minutes:
-
-```bash
-bash "$plugin/scripts/skill-timings.sh"     # set $plugin as in step 1
-```
+Run only one autonomous window per computer, and no `/optivem:implement` next to it. Every run measures its steps and compares its tokens with a budget; what went wrong or took too much becomes an improvement ticket for the plugin. To see for yourself where the time and tokens of the last 14 days went, per skill and per command, run `bash scripts/skill-timings.sh` in a clone of this repo. It uses no tokens and can take several minutes.
 
 More: [the all-day windows](docs/how-it-works.md#the-all-day-windows).
 
@@ -146,6 +130,8 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:cleanup` | Delete leftover lane clones and branches of this repo |
 | `/optivem:help` | List the optivem commands and which to use when |
 | `/optivem:setup` | Check prerequisites and set up the plugin settings; `--repo`, `--workspace`, `--user-only`, `--repo-only`, `--unattended`, `--loops` |
+| `/optivem:start` | Set up and open this computer's two all-day windows; `--jobs`, `--repo`, `--until` |
+| `/optivem:stop` | Stop this computer's all-day windows |
 | `/optivem:update` | Update the optivem plugin to the latest version |
 | `/optivem:version` | Show the optivem plugin version and whether an update waits |
 

@@ -71,6 +71,10 @@ reset() { rm -rf "${STUB_DIR:?}"/* "${HOME:?}/.claude/optivem-day/stop" "${repo:
 day() { out="$(cd "$tmp" && bash "$DAY" "$@" 2>&1)"; rc=$?; }
 watch() { out="$(bash "$scripts/morning.sh" -C "$repo" --watch --log-dir "$tmp/logs" "$@" 2>&1)"; rc=$?; }
 
+# status (optivem/claude-skills#1161) before the first start.
+reset; day status
+ok "status: first start, nothing runs, nothing written" '[ "$rc" = 0 ] && grep -q "first start on this computer" <<<"$out" && grep -q "not running" <<<"$out" && [ ! -e "$HOME/.claude/optivem-day/config.json" ] && [ ! -f "$STUB_DIR/wt" ]'
+
 # Start and the remembered choice.
 reset; day start -C "$repo"
 ok "start opens two windows" '[ "$rc" = 0 ] && [ "$(grep -c "new-tab" "$STUB_DIR/wt")" = 2 ]'
@@ -86,9 +90,19 @@ cfg="$HOME/.claude/optivem-day/config.json"
 cp "$cfg" "$tmp/config.good"
 for broken in '{"clone": "x", "jobs": "impl' '' '{"jobs": "implement"}'; do
   reset; printf '%s' "$broken" > "$cfg"; day start -C "$repo"
+  sout="$(bash "$DAY" status 2>&1)"; src=$?
+  ok "broken config '$broken': status fails and names it" '[ "$src" = 1 ] && grep -q "optivem-day/config.json.*delete it" <<<"$sout" && ! grep -q "first start" <<<"$sout"'
   ok "broken config '$broken': named, kept, nothing opened" '[ "$rc" = 1 ] && grep -q "optivem-day/config.json.*delete it" <<<"$out" && [ "$(cat "$cfg")" = "$broken" ] && [ ! -f "$STUB_DIR/wt" ]'
 done
 cp "$tmp/config.good" "$cfg"
+
+reset; day status
+ok "status: stopped, with the remembered choice" '[ "$rc" = 0 ] && grep -q "remembered: implement, in " <<<"$out" && grep -q "not running" <<<"$out"'
+reset; echo "$$" > "$HOME/.claude/optivem-day/window.pid"; echo "o/r" > "$HOME/.claude/optivem-day/window.repos"; day status
+ok "status: running, with its repos" '[ "$rc" = 0 ] && grep -q "running: the autonomous window (pid $$), covering o/r" <<<"$out" && ! grep -q "told to stop" <<<"$out"'
+day stop; day status
+ok "status: running but told to stop" '[ "$rc" = 0 ] && grep -q "told to stop" <<<"$out"'
+rm -f "${HOME:?}/.claude/optivem-day/window.pid" "${HOME:?}/.claude/optivem-day/window.repos"
 
 # A second autonomous window is refused (a live pid: this test's shell).
 reset; echo "$$" > "$HOME/.claude/optivem-day/window.pid"
@@ -98,6 +112,12 @@ rm -f "${HOME:?}/.claude/optivem-day/window.pid"
 reset; echo "$$" > "$repo/.git/optivem-loop-implement.pid"
 watch --job implement; ok "a second implement loop of the repo is refused" '[ "$rc" = 1 ] && grep -q "already runs" <<<"$out" && [ ! -f "$STUB_DIR/rounds" ]'
 rm -f "${repo:?}/.git/optivem-loop-implement.pid"
+
+# The windows are their own sessions: a window opened from /optivem:start does not pass on that session's marks.
+cp "$tmp/bin/claude" "$tmp/claude.good"; printf '#!/usr/bin/env bash\necho "${CLAUDECODE:-}${CLAUDE_CODE_SESSION_ID:-}" > "$STUB_DIR/marks"\n' > "$tmp/bin/claude"
+reset; printf '1\nq\n' | CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=abc bash "$DAY" human >/dev/null 2>&1; rc=$?
+ok "no marks of the calling session" '[ "$rc" = 0 ] && [ -f "$STUB_DIR/marks" ] && [ -z "$(tr -d "\n" < "$STUB_DIR/marks")" ]'
+cp "$tmp/claude.good" "$tmp/bin/claude"
 
 # The human window: two modes.
 reset; out="$(printf '1\n2\nq\n' | bash "$DAY" human 2>&1)"; rc=$?

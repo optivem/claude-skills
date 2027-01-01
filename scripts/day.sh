@@ -3,6 +3,8 @@
 #
 # Usage: day.sh start [-C <clone>] [--repo <x>]... [--jobs <triage,prepare,implement>] [--until HH:MM] [--dry-run]
 #        day.sh stop             stop the loops; a round already going finishes first
+#        day.sh status           read-only: does a window run here, for which clone, jobs and repos, or is this the first
+#                                start (/optivem:start, optivem/claude-skills#1161)
 #        day.sh run [--repo <x>]... [--until HH:MM] [--hold]   the autonomous window's program (start opens it)
 #        day.sh human            the human window's program (start opens it)
 #        day.sh --install [bin-dir]   copy this script to <bin-dir>/optivem-day (default ~/.local/bin)
@@ -20,7 +22,7 @@
 # Exit codes: 0 ok, 1 error (a second autonomous window is refused), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '4,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 fail() { echo "optivem day: $*" >&2; exit 1; }
 
 if [ "${1:-}" = --install ]; then
@@ -65,7 +67,7 @@ remembered() {
 }
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
-case "$cmd" in start|stop|run|human) ;; *) usage ;; esac
+case "$cmd" in start|stop|status|run|human) ;; *) usage ;; esac
 dir="" jobs="" until="" dry=false hold=false repoflags=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -81,7 +83,20 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# Started from inside a Claude session (/optivem:start): the windows are their own sessions, not part of that one.
+case "$cmd" in run|human) unset CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID CLAUDE_CODE_ENTRYPOINT ;; esac
+
 case "$cmd" in
+  status)
+    check_config
+    if [ ! -e "$config" ]; then echo "optivem: first start on this computer: nothing is remembered yet"
+    else echo "optivem: remembered: $(saved jobs), in $(saved clone)"; fi
+    if pid="$(window_pid)"; then
+      covered="$(cat "$daydir/window.repos" 2>/dev/null || true)"
+      echo "optivem: running: the autonomous window (pid $pid)${covered:+, covering $covered}"
+      [ ! -e "$daydir/stop" ] || echo "optivem: it was told to stop and ends after the round it is in"
+    else echo "optivem: not running: no autonomous window on this computer"; fi
+    ;;
   stop)
     mkdir -p "$daydir" && date +%s >"$daydir/stop" || fail "cannot write $daydir/stop"
     if pid="$(window_pid)"; then

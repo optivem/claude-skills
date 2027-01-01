@@ -99,5 +99,6 @@ Which one when:
   Add or remove a repo in the workspace    /optivem:workspace
   A problem with the plugin                /optivem:plugin-feedback
   Settings, version, update                /optivem:setup, /optivem:version, /optivem:update
+  Open or stop the all-day windows         /optivem:start, /optivem:stop
   Start, list or stop the scheduled loops  /optivem:setup --loops [list | remove]
 WHEN
