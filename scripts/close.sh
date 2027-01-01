@@ -20,7 +20,9 @@
 # A parent follows its children (optivem/claude-skills#708): when the closed issue is a sub-issue and its open parent then
 # has no open sub-issue left, the parent is closed as completed too (this script, so up the chain), with a comment listing
 # the closed sub-issues; prints `closed parent <ref>`. Also checked for an issue already closed (a retry). A parent that is
-# stuck or has an open question stays open: `left parent <ref> - <why>`, exit 0.
+# stuck or has an open question stays open: `left parent <ref> - <why>`, exit 0. On a parent that isn't private, the
+# sub-issues of a repo that isn't public (or can't be read) and isn't in namedPrivateRepos or homeRepo are left out of
+# that comment, ref and title, and only counted: "and 1 in a private repo" (optivem/claude-skills#1068).
 #
 # --ready-dependents (optivem/claude-skills#737; /optivem:implement passes it): each open ticket the closed one blocked
 # (native blocked-by links) that is in Backlog (or has no status), refined (a `Done when` section, no unticked `- [ ]`
@@ -134,9 +136,31 @@ if [ -n "${pref:-}" ] && [ "$pstate" = open ]; then
     || die "closed $repo#$num, but could not read the sub-issues of its parent $pref (run close.sh again to retry)"
   if [ -n "$subs" ] && ! awk -F'\t' '$2 == "open" { found = 1 } END { exit !found }' <<<"$subs"; then
     pfile="$(mktemp)"; perr="$(mktemp)"; trap 'rm -f "$errf" "$pfile" "$perr"' EXIT
-    { echo "Closed: every sub-issue is closed (optivem/claude-skills#708), the last one $repo#$num."
+    # Leave out what the parent's readers may not see (optivem/claude-skills#1068); an unread visibility is private.
+    hidden=" " allow=""
+    pvis="$(ghs api "repos/${pref%%#*}" --jq .visibility | tr -d '\r')" || pvis=""
+    if [ "$pvis" != private ]; then
+      for r in $(awk -F'\t' '{ sub(/#.*/, "", $1); if (!seen[$1]++) print $1 }' <<<"$subs"); do
+        v="$(ghs api "repos/$r" --jq .visibility | tr -d '\r')" \
+          || { v=""; echo "optivem: could not read whether $r is public, so its sub-issues are left out of the comment on $pref" >&2; }
+        [ "$v" != public ] || continue
+        if [ -z "$allow" ]; then
+          { named="$(bash "$here/config.sh" --get namedPrivateRepos .)" && named="$(jq -r 'join(" ")' <<<"${named:-[]}")" \
+            && home="$(bash "$here/config.sh" --get homeRepo .)"; } \
+            || die "closed $repo#$num, but not its parent $pref: could not read the namedPrivateRepos or homeRepo setting (fix the settings file, then run close.sh again)"
+          allow="$(tr '[:upper:]\r\n' '[:lower:]  ' <<<" $named $home ")"
+        fi
+        case "$allow" in *" $(tr '[:upper:]' '[:lower:]' <<<"$r") "*) ;; *) hidden+="$r " ;; esac
+      done
+    fi
+    listed="$(awk -F'\t' -v h="$hidden" '{ r = $1; sub(/#.*/, "", r) } !index(h, " " r " ")' <<<"$subs")"
+    left="$(awk -F'\t' -v h="$hidden" '{ r = $1; sub(/#.*/, "", r) } index(h, " " r " ") { n++ } END { print n + 0 }' <<<"$subs")"
+    last=", the last one $repo#$num"
+    case "$hidden" in *" $repo "*) last="" ;; esac
+    { echo "Closed: every sub-issue is closed (optivem/claude-skills#708)$last."
       echo
-      awk -F'\t' '{ printf "- %s %s (%s)\n", $1, $4, ($3 == "-" ? "closed" : $3) }' <<<"$subs"; } > "$pfile"
+      [ -z "$listed" ] || awk -F'\t' '{ printf "- %s %s (%s)\n", $1, $4, ($3 == "-" ? "closed" : $3) }' <<<"$listed"
+      case "$left" in 0) ;; 1) echo "- and 1 in a private repo" ;; *) echo "- and $left in private repos" ;; esac; } > "$pfile"
     prc=0; pout="$(bash "$here/close.sh" "$pref" "$pfile" 2>"$perr")" || prc=$?
     case "$prc" in
       0) sed '1s/^closed /closed parent /' <<<"$pout" ;;

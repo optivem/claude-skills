@@ -18,7 +18,11 @@ cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 case "$*" in *"/git/"*) exec bash "$LOCK_STUB" "$@" ;; esac   # ticket locks (#1084)
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
-case "$*" in *" --jq .visibility") echo private; exit 0 ;; esac   # the public-text check: a private target (#973)
+case "$*" in *" --jq .visibility")   # a repo is private (#973) unless a vis-<owner>_<repo> file says otherwise
+  r="${2#repos/}"; v="$(cat "$STUB_DIR/vis-${r/\//_}" 2>/dev/null || echo private)"
+  [ "$v" != fail ] || { echo 'gh: Server Error (HTTP 502)' >&2; exit 1; }
+  echo "$v"; exit 0 ;;
+esac
 f="${@: -1}"
 # gh optivem tickets, as the REST calls below
 case "$*" in
@@ -36,6 +40,7 @@ case "$*" in
       {blocked_by: [], parent: ($p | if . then l else null end), sub_issues: [$s[] | l]}'; exit ;;
 esac
 case "$*" in
+  "api --paginate user/repos?visibility=private&per_page=100 "*) cat "$STUB_DIR/private-repos" ;;   # the public-text check's list
   *"repos/o/r/issues/20/dependencies/blocking --jq "*) jq -r "$f" "$STUB_DIR/blocking.json" ;;
   "api repos/o/other/releases/latest "*) echo v1.4.0 ;;
   *"repos/o/r/issues/"@(2[1-9]|34|37|38|7[0-5])"/dependencies/blocked_by --jq "*) n="$(sed -E 's#.*issues/([0-9]+)/dependencies.*#\1#' <<<"$*")"; jq -r "$f" "$STUB_DIR/blocked-$n.json" ;;
@@ -47,6 +52,14 @@ case "$*" in
   "api repos/o/r/issues/8/parent --jq "*) echo '{"number":9,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/11/parent --jq "*) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
   "api repos/o/r/issues/43/parent --jq "*) echo '{"number":42,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
+  # optivem/claude-skills#1068: #81 and #82 are parents in o/r with sub-issues in other repos.
+  "api repos/o/r/issues/80/parent --jq "*) echo '{"number":81,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
+  "api repos/o/secret/issues/5/parent --jq "*) echo '{"number":82,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
+  "api --paginate repos/o/r/issues/"@(81|82)"/sub_issues?per_page=100 --jq "*) jq -r "$f" "$STUB_DIR/subs-$(cut -d/ -f5 <<<"$3").json" ;;
+  "api repos/o/r/issues/"@(80|81|82)|"api repos/o/secret/issues/5") echo '{"state":"open"}' ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 "*@(/o/r/issues/8[0-2]|/o/secret/issues/5)" --jq .status.name // \"\"") echo Done ;;
+  "api repos/o/"@(r/issues/8[0-2]|secret/issues/5)"/comments -F body=@"*) cp "${4#body=@}" "$STUB_DIR/comment-$(cut -d/ -f5 <<<"$2")"; echo https://x ;;
+  "api -X PATCH repos/o/"@(r/issues/8[0-2]|secret/issues/5)" "*) echo closed ;;
   "api repos/o/r/issues/"*"/parent --jq "*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
   "api --paginate repos/o/r/issues/6/sub_issues?per_page=100 --jq "*) echo '[{"number":7,"title":"first","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"},{"number":5,"title":"last","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"}]' | jq -r "$f" ;;
   "api --paginate repos/o/r/issues/9/sub_issues?per_page=100 --jq "*) echo '[{"number":8,"title":"done","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/o/r"},{"number":10,"title":"open","state":"open","state_reason":null,"repository_url":"https://api.github.com/repos/o/r"}]' | jq -r "$f" ;;
@@ -275,6 +288,26 @@ ok "the parent is not written" "$(! grep -qE 'issues/42/comments|issues/42 -f st
 
 run $'o/r#1\r' "$tmp/c.md"
 ok "a ref with a trailing CR is accepted (optivem/claude-skills#882) (got $rc: $(cat "$tmp/err"))" "$rc"
+
+case="a public parent's comment names no private sub-issue (optivem/claude-skills#1068)"
+mkdir -p "$HOME/.claude"; cd "$tmp"   # no repo settings but this one
+printf '%s\n' '{"namedPrivateRepos":["o/shown"]}' > "$HOME/.claude/optivem.json"
+echo public > "$STUB_DIR/vis-o_r"; echo public > "$STUB_DIR/vis-o_pub"; echo fail > "$STUB_DIR/vis-o_broken"
+printf 'o/secret\n' > "$STUB_DIR/private-repos"
+si() { printf '{"number":%s,"title":"%s","state":"closed","state_reason":"completed","repository_url":"https://api.github.com/repos/%s"}' "$1" "$2" "$3"; }
+printf '[%s,%s,%s,%s,%s]' "$(si 1 hidden-title o/secret)" "$(si 2 named o/shown)" "$(si 3 open-source o/pub)" "$(si 4 unread-title o/broken)" "$(si 80 last o/r)" > "$STUB_DIR/subs-81.json"
+run o/r#80 "$tmp/c.md"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "the parent closed" "$(grep -qx 'closed parent o/r#81' <<<"$out" && grep -q 'PATCH repos/o/r/issues/81 -f state=closed' "$STUB_DIR/calls"; echo $?)"
+ok "no private or unread repo, ref or title" "$(! grep -qE 'secret|broken|hidden-title|unread-title' "$STUB_DIR/comment-81"; echo $?)"
+ok "public, named and own sub-issues listed" "$([ "$(grep -cE -- '^- (o/shown#2 named|o/pub#3 open-source|o/r#80 last) ' "$STUB_DIR/comment-81")" = 3 ]; echo $?)"
+ok "says how many were left out" "$(grep -qx -- '- and 2 in private repos' "$STUB_DIR/comment-81"; echo $?)"
+printf '[%s,%s]' "$(si 3 open-source o/pub)" "$(si 5 hidden-title o/secret)" > "$STUB_DIR/subs-82.json"
+run o/secret#5 "$tmp/c.md"
+ok "the last one private: exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "the last one private: the parent closed" "$(grep -qx 'closed parent o/r#82' <<<"$out"; echo $?)"
+ok "the last one private: not named" "$(! grep -qE 'secret|hidden-title' "$STUB_DIR/comment-82"; echo $?)"
+ok "the last one private: counted" "$(grep -qx -- '- and 1 in a private repo' "$STUB_DIR/comment-82"; echo $?)"
 
 echo "close: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
