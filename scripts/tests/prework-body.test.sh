@@ -76,6 +76,9 @@ echo '{"headings":{"doneWhen":["završeno kada","Fertig, wenn (DoD)"],"openQuest
 run 300 301
 ok "headings: Done when, the unanswered question and Decisions are read (got $(facts 1), $(cat "$tmp/err"))" "$([ "$(facts 1)" = 'true|1|true' ]; echo $?)"
 ok "headings: a bold line with its text on it, regex characters in the name (got $(field 2 .done_when))" "$([ "$(field 2 .done_when)" = true ]; echo $?)"
+# From a folder that is no clone, a full ref is still read (the setting is then the user's).
+mkdir -p "$tmp/plain"; out="$(bash "$scripts/prework.sh" -C "$tmp/plain" o/r#14 2>"$tmp/err")"; rc=$?
+ok "-C outside a clone: the ticket is read, and it is said (rc $rc, $(field 1 '[.ref,.error]|tostring'), $(cat "$tmp/err"))" "$([ "$rc" -eq 0 ] && [ "$(field 1 '.error // "none"')" = none ] && [ "$(field 1 .ref)" = o/r#14 ] && grep -q '^note: ' "$tmp/err"; echo $?)"
 # A ticket of another repo: its own clone's setting, also under a path with a space, never the setting of -C's repo.
 sp="$tmp/spaced clone"; mkdir -p "$sp/.claude"; git -C "$sp" init -q; git -C "$sp" remote add origin https://github.com/o/spaced.git
 mv "$tmp/clone/.claude/optivem.json" "$sp/.claude/"
