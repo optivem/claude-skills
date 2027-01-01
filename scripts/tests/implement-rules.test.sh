@@ -171,6 +171,9 @@ has "large context: the bare command" 'then `/optivem:implement` continues"*' "$
 has "large context: only at a clean boundary" "print one line at the next **clean boundary**" "$impl/rare-paths.md"
 has "claim as the lane starts, not up front" "for each ticket as its lane starts" "$impl/work.md"
 has "a later wave is claimed as its lane starts" "a lane held for a later wave claims its tickets right before its worker starts" "$impl/work.md"
+# optivem/claude-skills#1029: a lane's later ticket never waits for the leading session: all of a lane is claimed at its start.
+has "a lane's tickets are all claimed before its first worker" "all of a lane's at once, before its first worker starts" "$impl/work.md"
+has "implementer never waits for a claim" "never wait for a claim" "$src/agents/implementer.md"
 has "implementer returns one line per ticket" "return **one line per ticket**" "$src/agents/implementer.md"
 has "implementer reads only the part it needs (optivem/claude-skills#749)" "**Read only the part you need**" "$src/agents/implementer.md"
 has "implementer never cats several files at once" "Never \`cat\` several files in one Bash call" "$src/agents/implementer.md"
