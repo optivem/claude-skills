@@ -13,10 +13,10 @@ ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); prin
 run() { out="$(bash "$scripts/token-budget.sh" "$@" 2>/dev/null)"; rc=$?; }
 
 run triage 4k 5;           ok "5 tickets, 4k, direct: within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"within budget" ]]; echo $?)"
-run triage 8k 5;           ok "8k for 5: over budget, exit 0 ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
+run triage 20k 5;          ok "20k for 5: over budget, exit 0 ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
 run triage 68k 5;          ok "the 68k baseline for 5, direct: over 2x, exit 1 ($out)" "$([ $rc -eq 1 ] && [[ "$out" == *"OVER 2x"* ]]; echo $?)"
-run triage 68k 5 --subagent; ok "68k for 5 in a subagent (budget 35k): 1.9x, no gap ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
-run triage 71k 5 --subagent; ok "71k for 5 in a subagent: over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
+run triage 68k 5 --subagent; ok "68k for 5 in a subagent (budget 45k): 1.5x, no gap ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
+run triage 91k 5 --subagent; ok "91k for 5 in a subagent: over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
 run refine 75k 19 --subagent; ok "the refine baseline 75k for 19 (budget 68k): over budget only ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
 run implement 1600000 2;   ok "implement 1600000 for 2 (no size: medium, budget 1300k): over budget ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"1.2x"* ]]; echo $?)"
 run implement 2800000 2;   ok "implement 2800000 for 2: over 2x" "$([ $rc -eq 1 ]; echo $?)"
@@ -69,16 +69,16 @@ run triage 10k 5 --bare 1; ok "--bare is refine only: exit 2" "$([ $rc -eq 2 ]; 
 run refine 10k 5 --bare; ok "--bare without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 
 # --in-session-repos <N> (optivem/claude-skills#948): an in-session triage over several repos adds the fixed 18k.
-run triage 34k 13 --in-session-repos 8; ok "34k for 13 in session over 8 repos (budget 31k): within 2x ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~31k"*"over budget" ]]; echo $?)"
-run triage 29k 9 --in-session-repos 8; ok "29k for 9 in session over 8 repos (budget 27k): within 2x ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~27k"*"over budget" ]]; echo $?)"
-run triage 63k 13 --in-session-repos 8; ok "a real overrun is still over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
-run triage 34k 13 --in-session-repos 1; ok "one repo: no fixed part ($out)" "$([ $rc -eq 1 ] && [[ "$out" == *"budget of ~13k"* ]]; echo $?)"
-run triage 68k 5 --subagent; ok "a subagent pass is judged as before: budget 35k ($out)" "$([[ "$out" == *"budget of ~35k"* ]]; echo $?)"
+run triage 70k 13 --in-session-repos 8; ok "70k for 13 in session over 8 repos (budget 57k): within 2x ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~57k"*"over budget" ]]; echo $?)"
+run triage 55k 9 --in-session-repos 8; ok "55k for 9 in session over 8 repos (budget 45k): within 2x ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~45k"*"over budget" ]]; echo $?)"
+run triage 115k 13 --in-session-repos 8; ok "a real overrun is still over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
+run triage 80k 13 --in-session-repos 1; ok "one repo: no fixed part ($out)" "$([ $rc -eq 1 ] && [[ "$out" == *"budget of ~39k"* ]]; echo $?)"
+run triage 68k 5 --subagent; ok "a subagent pass gets no fixed part: budget 45k ($out)" "$([[ "$out" == *"budget of ~45k"* ]]; echo $?)"
 run triage 9k 9 --in-session-repos 8 --subagent; ok "--in-session-repos with --subagent: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run refine 9k 9 --in-session-repos 8; ok "--in-session-repos is triage only: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run triage 9k 9 --in-session-repos; ok "--in-session-repos without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 echo '{"tokenBudgets":{"triagePass":0}}' > "$tmp/repo/.claude/optivem.json"
-run triage 34k 13 --in-session-repos 8; ok "triagePass 0: 34k for 13 is over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
+run triage 80k 13 --in-session-repos 8; ok "triagePass 0: 80k for 13 is over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
 rm "$tmp/repo/.claude/optivem.json"
 
 # --mockups <N> (optivem/claude-skills#980): each page adds 75k to the refine budget; the run that drew the ticket stands out.
@@ -91,15 +91,18 @@ run refine 167k 1 --subagent --mockups 1; ok "the mockup setting changes the bud
 rm "$tmp/repo/.claude/optivem.json"
 
 # --human <N> (optivem/claude-skills#987): N of the units are human tickets, at their own 2k allowance, named in the line.
-run triage 95k 45 --subagent --human 26; ok "45 tickets, 26 human: 19x1k + 26x2k + 30k = 101k, 95k within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"for 45 ticket(s), 26 of them human ("*"budget of ~101k"*"within budget" ]]; echo $?)"
-run triage 308k 45 --subagents 2 --human 26; ok "a wasteful pass is still over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
+run triage 95k 45 --subagent --human 26; ok "45 tickets, 26 human: 19x3k + 26x2k + 30k = 139k, 95k within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"for 45 ticket(s), 26 of them human ("*"budget of ~139k"*"within budget" ]]; echo $?)"
+run triage 350k 45 --subagents 2 --human 26; ok "a wasteful pass is still over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
 run triage 10k 5 --human 6; ok "more human than tickets: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run refine 10k 5 --human 1; ok "--human is triage only: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run triage 10k 5 --human; ok "--human without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 
+# the measured pass of optivem/claude-skills#1040: 55 tickets, 17 human, 223k, is under 2x at 3k per ticket
+run triage 223k 55 --subagent --human 17; ok "the 55-ticket pass: budget 178k, 1.3x ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~178k"*"over budget" ]]; echo $?)"
+
 # tokenBudgets setting (optivem/claude-skills#548): a changed budget changes the verdict
 echo '{"tokenBudgets":{"triage":4000,"subagent":10000}}' > "$tmp/repo/.claude/optivem.json"
-run triage 8k 5;           ok "triage budget 4000: 8k for 5 is within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"within budget" ]]; echo $?)"
+run triage 19k 5;          ok "triage budget 4000: 19k for 5 is within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"within budget" ]]; echo $?)"
 run triage 68k 5 --subagent; ok "subagent start-up 10000: budget 30k, 68k is over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
 run refine 10k 5;          ok "refine keeps its default 2000 ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"within budget" ]]; echo $?)"
 echo '{"tokenBudgets":{"triage":"lots"}}' > "$tmp/repo/.claude/optivem.json"

@@ -24,7 +24,7 @@
 #   (default 350k), `implement` (medium, 650k) and `implementBig` (2600k). The size is the state file's; a ticket with
 #   none (and every ticket without --state) uses the medium figure, and the line says how many did.
 # Budget = units x per-ticket tokens (+ N x the start-up tokens), from the `tokenBudgets` setting
-#   (optivem/claude-skills#548; defaults: triage 1k per ticket in the triage set, refine 2k per ticket, implement
+#   (optivem/claude-skills#548; defaults: triage 3k per ticket in the triage set (optivem/claude-skills#1040), refine 2k per ticket, implement
 #   650k per medium ticket in processed tokens (below), measured on three runs, optivem/claude-skills#964; small and
 #   big are the rounded means of 51 small and 51 big tickets of 21 runs, 2026-12-23 to 2026-12-31 (109 medium ones
 #   averaged 703k), a lane worker's tokens split evenly over its tickets, optivem/claude-skills#1021),
@@ -435,7 +435,7 @@ if [ -n "$state" ]; then
   read -r units small medium big <<<"$sizes"
   [ "$units" -ge 1 ] || { echo "implement: no ticket worked yet in the state file, no budget to compare"; exit 0; }
 fi
-budget_of() { setting "tokenBudgets.$1"; }  # the tokenBudgets setting (defaults 1000, 2000, 650000, 30000)
+budget_of() { setting "tokenBudgets.$1"; }  # the tokenBudgets setting (defaults 3000, 2000, 650000, 30000)
 per="$(budget_of "$stage")"; startup="$(budget_of subagent)"
 [ "$per" -ge 1 ] || { echo "optivem: the tokenBudgets.$stage setting must be 1 or more" >&2; exit 2; }
 case "$tok" in *[kK]) tok="${tok%[kK]}"; [[ "$tok" =~ ^[0-9]+$ ]] || usage; tok=$((tok * 1000)) ;; esac

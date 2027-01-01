@@ -70,6 +70,24 @@ run --no-run-notes o/r#4
 ok "--no-run-notes keeps only the comment with evidence (got: $out)" "$([ "$rc" = 0 ] && [ "$(grep -c '^{' <<<"$out")" = 1 ] && grep -q 'the export failed' <<<"$out"; echo $?)"
 ok "both counts are said" "$(grep -qxF '3 claim and run comments left out' <<<"$out" && grep -qxF '1 comments from outside accounts left out' <<<"$out"; echo $?)"
 
+case="several refs (optivem/claude-skills#1040)"
+run --no-run-notes o/r#2 o/r#4 o/r#3
+want='== o/r#2 ==
+{"user":"me","body":"only mine"}
+== o/r#4 ==
+{"user":"me","body":"In run o/h#1 the export failed, see the log"}
+3 claim and run comments left out
+1 comments from outside accounts left out
+== o/r#3 =='
+ok "each ticket apart, in the order given (got $rc: $out)" "$([ "$rc" = 0 ] && [ "$(tr -d '\r' <<<"$out")" = "$want" ]; echo $?)"
+run o/r#2
+ok "one ref: no heading line" "$([ "$(grep -c '^==' <<<"$out")" = 0 ]; echo $?)"
+run o/r#2 o/r#9 o/r#3
+ok "one unreadable: exit 1, named, none after it (got $rc: $out)" "$([ "$rc" = 1 ] && grep -q 'could not read the comments of o/r#9' "$tmp/err" && ! grep -q 'o/r#3' <<<"$out"; echo $?)"
+: > "$STUB_DIR/calls"
+run o/r#2 notaref
+ok "a bad ref among good ones: exit 2, nothing read" "$([ "$rc" = 2 ] && [ -z "$out" ] && [ ! -s "$STUB_DIR/calls" ]; echo $?)"
+
 case="bad ref"
 run notaref
 ok "exit 2" "$([ "$rc" = 2 ]; echo $?)"
