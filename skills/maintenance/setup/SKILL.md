@@ -167,6 +167,8 @@ Only when the user typed `--loops` (optivem/claude-skills#561). It starts, lists
 - **`--loops list`**: `bash "$S/loop-jobs.sh" list`, once (every repo's jobs on this computer); show its lines and the last lines of `~/.claude/optivem-runs/loops.log`. Nothing to confirm.
 - **`--loops remove`**: for each repo, `bash "$S/loop-jobs.sh" remove -C "<repo-dir>"` after one confirm naming the repos (recommended: yes). A run already going finishes on its own.
 
+**All-day windows** (optivem/claude-skills#1083): after `--loops` registered jobs, also run `bash "$S/day.sh" --install` and name in the report `optivem-day start -C <clone>` (two windows: the autonomous window and the human window) and `optivem-day stop`, as the alternative to the scheduled jobs while you are at the computer.
+
 The report names the jobs started or removed, the logs (`~/.claude/optivem-runs/loops.log`, and `<loop>-<time>.log` per started run) and that questions the loops leave on tickets are answered in `/optivem:refine`.
 
 ## Cloud pipeline watch

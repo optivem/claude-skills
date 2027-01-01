@@ -157,13 +157,13 @@
       "type": "integer",
       "minimum": 1,
       "default": 10,
-      "description": "scripts/morning.sh --watch: minutes between two checks of an empty ready queue (a script, no model tokens) (optivem/claude-skills#417)."
+      "description": "scripts/morning.sh --watch: minutes between two checks of an empty queue (a script, no model tokens): implement, and the triage and prepare jobs of the autonomous window (day.sh) (optivem/claude-skills#417, #1083)."
     },
     "dailyBudgetUsd": {
       "type": "number",
       "minimum": 0,
       "default": 100,
-      "description": "scripts/morning.sh --watch: stop once the day's cycles spent this many US dollars (4 cycles of 25); each cycle counts its actual cost, else its --max-budget-usd (optivem/claude-skills#417)."
+      "description": "scripts/morning.sh --watch: stop once the day's cycles spent this many US dollars (4 cycles of 25; the jobs of one autonomous window share it); each cycle counts its actual cost, else its --max-budget-usd (optivem/claude-skills#417)."
     },
     "homeRepo": {
       "type": [

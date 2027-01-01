@@ -14,8 +14,9 @@
 # Runs: claude -p "/optivem:triage --unattended" | "/optivem:refine --unattended" (prepare) | "/optivem:implement" (implement
 #       never asks anything) --permission-mode auto [--permission-prompts none] --max-turns N --max-budget-usd X,
 #       with OPTIVEM_RUN=script.
-# Lock: the file optivem-loop-<loop>.pid in the clone's git dir, created exclusively (noclobber); a lock whose process
-# is gone is taken over. A held lock prints "still running" and exits 0, so the scheduler's next wake-up tries again.
+# Lock: the file optivem-loop-<loop>.pid in the clone's git dir (loop-lock.sh); a lock whose process is gone is taken
+# over. A held lock prints "still running" and exits 0, so the scheduler's next wake-up tries again. The all-day window
+# (morning.sh --watch) holds the same lock, so the two never run one loop of a clone side by side.
 # Suggested intervals: triage hourly, refine every 30 minutes, implement every few minutes. Examples:
 #   cron:              */5 * * * * optivem-loop implement -C ~/code/api >>~/.claude/optivem-runs/cron.log 2>&1
 #   Task Scheduler:    schtasks /Create /SC MINUTE /MO 30 /TN optivem-refine-api
@@ -72,14 +73,12 @@ cycle() {
 
 # The lock: one run per loop and clone at a time.
 lockf="$gd/optivem-loop-$loop.pid"
-until (set -C; echo "$$" >"$lockf") 2>/dev/null; do
-  pid="$(cat "$lockf" 2>/dev/null)" || pid=""
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    echo "optivem: $loop is still running (pid $pid, $lockf): not started"; cycle still-running 0 "pid $pid"; exit 0
-  fi
-  echo "optivem: taking over the stale $loop lock (pid ${pid:-none} is gone)" >&2
-  rm -f "$lockf"
-done
+. "$here/loop-lock.sh"
+pid="$(take_lock "$lockf")"; lrc=$?
+if [ "$lrc" -eq 1 ]; then
+  echo "optivem: $loop is still running (pid $pid, $lockf): not started"; cycle still-running 0 "pid $pid"; exit 0
+fi
+[ "$lrc" -eq 0 ] || { cycle error 1 "cannot create $lockf"; exit 1; }
 trap 'rm -f "$lockf"' EXIT
 
 # An implement loop's run is an all-day round: a few tickets, the rest for other computers (optivem/claude-skills#1085).

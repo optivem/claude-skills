@@ -104,6 +104,15 @@ To start it every morning, use a local scheduled task, since the session needs y
 - **cron** (Linux, macOS): `crontab -e`, then `0 7 * * 1-5 cd ~/code/api && PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin optivem-morning`. Cron has a short `PATH`; include the folders of `claude`, `gh`, `git` and `jq`.
 - **Task Scheduler** (Windows): a daily task whose action is `"C:\Program Files\Git\bin\bash.exe"` with arguments `-lc "cd ~/code/api && ~/.local/bin/optivem-morning"`, set to run only when you are logged on (it needs your Claude and `gh` logins).
 
+## The all-day windows
+
+`scripts/day.sh` (launcher `optivem-day`, installed once with `day.sh --install`) is one start and one stop command per computer. `optivem-day start [-C <clone>] [--jobs triage,prepare,implement] [--until HH:MM]` opens two Windows Terminal windows and remembers the clone and the jobs in `~/.claude/optivem-day/config.json`; without Windows Terminal it prints the two commands to start by hand.
+
+- **Autonomous window** (`morning.sh --watch --jobs`): a program, not a chat, that runs the jobs side by side, each line starting with its job. Every round is a fresh `claude -p` session, started only when `gate.sh` (no AI) finds work; otherwise the job says it waits and checks again in `watchWaitMinutes` (10), so a new ticket is triaged within minutes. A triage or prepare round that leaves the same work is not repeated for six waits. The jobs share the `dailyBudgetUsd` cap. A job that fails or reaches a budget says so, sends a push and ends; the others go on. After a prepare round, newly waiting questions are announced once, with their number. There is one such window per computer, and its jobs hold the same per-clone locks as the scheduled loops, so the two never run one job twice.
+- **Human window**: a menu with two modes, ideas (`/optivem:create --ideas`) and answers (`/optivem:refine`, which asks the prepared questions and mockups one after another).
+
+`optivem-day stop` ends the loops: a round already going finishes first. It does not remove scheduled loop jobs (below).
+
 ## Scheduled loops
 
 `scripts/loop.sh` is one wake-up of a loop (`triage`, `refine` or `implement`), run by the OS scheduler. It first asks `scripts/gate.sh`, a free check with `gh` only and no AI, whether the loop has work (exit 0 work, 1 none, 3 an error, never read as "no work"), and starts `claude -p` (`/optivem:triage --unattended`, `/optivem:refine --unattended`, which is prepare, or `/optivem:implement`, with `--permission-mode auto`, `--max-turns` and `--max-budget-usd`) only when it does, so an empty wake-up costs no AI turn. A lock per loop and clone (in the clone's git dir) keeps a loop from starting while its previous run is still going: the wake-up prints `still running` and exits 0. Install the launcher once, then schedule it:
