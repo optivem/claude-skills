@@ -175,7 +175,8 @@ case "$args" in
     [ -n "${STUB_MARK:-}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     echo "$STUB_MARK" ;;
   *"-X PATCH"*|*"-X POST"*) echo "$args" >> "$TMP_WRITES" ;;
-  *"issues?state=closed"*) echo "$args" >> "$TMP_WRITES.lists"; cat "$STUB_CLOSED" ;;
+  *"issues?state=closed"*"&page=1 "*) echo "$args" >> "$TMP_WRITES.lists"; cat "$STUB_CLOSED" ;;
+  *"issues?state=closed"*) echo "$args" >> "$TMP_WRITES.lists"; echo '[]' ;;
   *) echo "gh stub: unexpected: $args" >&2; exit 1 ;;
 esac
 SH
@@ -190,7 +191,7 @@ missed 2 unit test: o/r#1 o/r#2
 missed 1 code review: o/r#3
 weakest=unit test"
 ok "missed: counts last month's Bugs, unknown named ($rc: $out $(cat "$tmp/err"))" "$([ "$rc" -eq 0 ] && [ "$out" = "$want" ]; echo $?)"
-ok "missed: one list call a repo" "$([ "$(wc -l < "$TMP_WRITES.lists")" -eq 1 ]; echo $?)"
+ok "missed: one wave of 12 pages a repo" "$([ "$(wc -l < "$TMP_WRITES.lists")" -eq 12 ]; echo $?)"
 export STUB_MARK=2026-11; : > "$TMP_WRITES.lists"
 missed; ok "missed: month already counted: no list call ($out)" "$([ "$out" = done=2026-11 ] && [ ! -s "$TMP_WRITES.lists" ]; echo $?)"
 export STUB_MARK=2026-10; missed; ok "missed: a month has passed: counted again" "$(has month=2026-11; echo $?)"

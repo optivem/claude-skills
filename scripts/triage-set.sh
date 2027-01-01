@@ -224,9 +224,43 @@ if [ "$cmd" = missed ]; then
     | ($v | [capture("^(?<c>unit test|integration test|contract test|acceptance test|e2e test|lint|build|pipeline|code review|refine|monitoring|none)($|[^a-z0-9])").c] | .[0] // "unknown") as $c
     | [$repo + "#" + (.number | tostring), if .state_reason == "not_planned" then "not_planned" else $c end] | @tsv'
   [ ${#repos[@]} -le 1 ] || gh_pace
+  pages="$(mktemp -d)"; trap 'rm -rf "$errf" "$rows" "$pages"' EXIT
+  # One page of the closed issues of $r. The pages are read 12 at a time until one is empty (optivem/claude-skills#1136):
+  # one after another, as --paginate does, took about 2 s a page. They stay files, which jq reads; none passes the shell.
+  # gh keeps only the fields prog reads, about a third of the answer.
+  page() { ghs api "repos/$r/issues?state=closed&since=$prev-01T00:00:00Z&per_page=100&page=$1" \
+    --jq '[.[] | {number, pull_request, closed_at, type, labels, state_reason, body}]'; }
+  # Sets files, the pages of $r in order.
+  closed_issues() {
+    local from=1 k f end pids rc w
+    files=()
+    while :; do
+      pids=()
+      for ((k = 0; k < 12; k++)); do
+        ( errf="$pages/$k.gh"; page $((from + k)) ) >"$pages/$i.$((from + k))" 2>"$pages/$k.err" & pids[k]=$!
+      done
+      rc=0
+      for ((k = 0; k < 12; k++)); do
+        w=0; wait "${pids[k]}" || w=$?
+        if [ "$w" -ne 0 ] && [ "$rc" -eq 0 ]; then rc="$w"; cat "$pages/$k.err" >&2; fi
+      done
+      [ "$rc" -eq 0 ] || return "$rc"
+      for ((k = 0; k < 12; k++)); do
+        f="$pages/$i.$((from + k))"
+        [ -s "$f" ] || return 1   # a page with no answer at all is a failed read, never the end
+        files+=("$f")
+      done
+      # The pages follow each other, so the list has ended when the last one is empty.
+      end="$(jq length "$f" | tr -d '\r')" || return 1
+      [ "$end" != 0 ] || return 0
+      from=$((from + 12))
+    done
+  }
+  i=0
   for r in "${repos[@]}"; do
-    json="$(ghs api --paginate "repos/$r/issues?state=closed&since=$prev-01T00:00:00Z&per_page=100")" || die "could not list the closed issues of $r"
-    jq -r --arg month "$prev" --arg repo "$r" "$prog" <<<"$json" | tr -d '\r' >>"$rows" || die "could not read the issue list of $r"
+    closed_issues || die "could not list the closed issues of $r"
+    jq -r --arg month "$prev" --arg repo "$r" "$prog" "${files[@]}" | tr -d '\r' >>"$rows" || die "could not read the issue list of $r"
+    i=$((i + 1))
   done
   n() { awk -F'\t' -v c="$1" '$2 == c' "$rows" | wc -l | tr -d ' '; }
   echo "month=$prev"
