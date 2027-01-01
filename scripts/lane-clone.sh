@@ -56,7 +56,11 @@ usage() { sed -n 's/^#  *\(Usage: \)*\(lane-clone\.sh \)/\2/p' "${BASH_SOURCE[0]
 die() { echo "optivem: lane-clone.sh: $1" >&2; exit "${2:-1}"; }
 reserve_kb=$((2 * 1024 * 1024))
 
-top_of() { git -C "$1" rev-parse --show-toplevel 2>/dev/null || die "$1 is not a git clone"; }
+top_of() {
+  # A make that is stopped or fails removes its folder, so say that a missing path may be one (#1065).
+  [ -e "$1" ] || die "$1 does not exist; if a lane-clone.sh make was to create it, that make did not finish (a timeout stopped it, or it failed) and removed its folder: run make again, in the background or with a longer timeout"
+  git -C "$1" rev-parse --show-toplevel 2>/dev/null || die "$1 is not a git clone"
+}
 marker_of() { echo "$(git -C "$1" rev-parse --absolute-git-dir)/optivem-lane"; }
 field() { [ -f "$1" ] || return 0; sed -n "s/^$2	//p" "$1"; }
 # The heartbeat (optivem/claude-skills#991): a running implement rewrites it in the marker of each of its lanes' clones,

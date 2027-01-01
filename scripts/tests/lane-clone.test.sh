@@ -93,6 +93,9 @@ e="$tmp/sp/shop-3"; mv "$e" "$tmp/sp/moved"; lc delete -C "$m" "$tmp/sp/moved"; 
 git clone -q "$tmp/shop.git" "$tmp/main2"; mv "$tmp/sp/moved" "$e"; lc delete -C "$tmp/main2" "$e"; kept "delete: never another main clone's" "$e"
 mkdir -p "$m/sub"; lc delete -C "$m" "$m/sub"; kept "delete: never a folder inside the main clone" "$m/sub"
 lc delete -C "$m" "$tmp/nowhere"; ok "delete: a missing folder fails" "$([ "$rc" -eq 1 ]; echo $?)"
+# a make stopped by a timeout removes its folder: the next command says so (#1065)
+has "delete: a missing folder is said to be missing" 'nowhere does not exist.*lane-clone\.sh make.*did not finish'
+lc pick -C "$m" "$tmp/nowhere" HEAD; ok "pick: a missing clone fails" "$([ "$rc" -eq 1 ]; echo $?)"; has "pick: and says make did not finish" 'nowhere does not exist.*lane-clone\.sh make.*did not finish'
 # pick: a change that was picked and then reverted never passes as "already" (#959)
 git -C "$m" revert --no-edit HEAD >/dev/null; five="$(git -C "$m" log -1 --skip=1 --format=%h)"
 lc pick -C "$m" "$d" "$s5"
