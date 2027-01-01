@@ -395,5 +395,50 @@ rm -f "$tmp/bin/jq"
 ok "[$case] a jq failure: exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"
 ok "[$case] a jq failure: the step is named on stderr and in the report" "$(grep -q "the stability step failed for o/r (jq): jq: error: boom" "$tmp/err" && grep -q "stability${tab}error${tab}jq failed in the stability step" <<<"$out"; echo $?)"
 
+# --stages (optivem/claude-skills#1035): every open ticket in one stage, and the tickets created and closed.
+case="stages"
+cp "$STUB_DIR/issues.json" "$STUB_DIR/issues.keep"
+cat > "$STUB_DIR/issues.json" <<'JSON'
+[
+ {"number": 1, "title": "Refine me", "status": {"name": "Backlog"}, "labels": []},
+ {"number": 2, "title": "No status", "labels": []},
+ {"number": 3, "title": "Stuck one", "status": {"name": "In progress"}, "labels": [{"name": "stuck"}]},
+ {"number": 4, "title": "Code me", "status": {"name": "Todo"}, "labels": []},
+ {"number": 5, "title": "Being coded", "status": {"name": "In progress"}, "labels": []},
+ {"number": 6, "title": "Pushed", "status": {"name": "In review"}, "labels": [{"name": "human"}]},
+ {"number": 7, "title": "Blocked one", "status": {"name": "Todo"}, "labels": [], "issue_dependencies_summary": {"blocked_by": 1}},
+ {"number": 8, "title": "Not yet", "status": {"name": "Todo"}, "labels": [], "body": "Not before: 2999-01-01"},
+ {"number": 9, "title": "Person", "status": {"name": "Backlog"}, "labels": [{"name": "human"}]},
+ {"number": 10, "title": "Decide: storage", "status": {"name": "Backlog"}, "labels": []},
+ {"number": 11, "title": "Waits for the reporter", "status": {"name": "In progress"}, "labels": [{"name": "stuck"}, {"name": "pending-verification"}]},
+ {"number": 12, "title": "Later", "status": {"name": "Todo"}, "labels": [{"name": "deferred"}, {"name": "human"}]},
+ {"number": 13, "title": "Parent", "status": {"name": "Backlog"}, "labels": [], "sub_issues_summary": {"total": 2, "completed": 1}},
+ {"number": 14, "title": "Subs all closed", "status": {"name": "Todo"}, "labels": [], "sub_issues_summary": {"total": 2, "completed": 2}},
+ {"number": 15, "title": "Run", "labels": [{"name": "run"}]}
+]
+JSON
+cat > "$STUB_DIR/all.json" <<'JSON'
+[
+ {"number": 1, "created_at": "2026-03-02T00:00:00Z", "closed_at": null, "labels": []},
+ {"number": 30, "created_at": "2026-01-01T00:00:00Z", "closed_at": "2026-03-01T00:00:00Z", "labels": []},
+ {"number": 31, "created_at": "2026-03-03T00:00:00Z", "closed_at": "2026-03-04T00:00:00Z", "labels": []},
+ {"number": 32, "created_at": "2026-03-03T00:00:00Z", "closed_at": null, "labels": [], "pull_request": {}},
+ {"number": 15, "created_at": "2026-03-03T00:00:00Z", "closed_at": null, "labels": [{"name": "run"}]}
+]
+JSON
+out="$(bash "$scripts/status.sh" -C "$repo" --stages --since 2026-03-01 2>"$tmp/err")"; rc=$?
+ok "[$case] exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+for want in 'can be refined 3' 'ready to code 2' 'in progress 1' 'in review 1' 'blocked 2' 'human 1' \
+  'waiting on a decision or information 2' 'deferred 1' 'parent 1' 'total 14'; do
+  grep -q "^| ${want% *} | ${want##* } |" <<<"$out"; ok "[$case] ${want% *}: ${want##* }" $?
+done
+grep -qxF 'Since 2026-03-01: 2 created, 2 closed (no change)' <<<"$out"; ok "[$case] created and closed" $?
+ok "[$case] only the table" "$(! grep -q "^o/r$tab" <<<"$out"; echo $?)"
+mv "$STUB_DIR/all.json" "$STUB_DIR/all.off"
+out="$(bash "$scripts/status.sh" -C "$repo" --stages 2>"$tmp/err")"
+ok "[$case] an unreadable list is named" "$(grep -qxF 'Incomplete, not fully counted: o/r' <<<"$out"; echo $?)"
+bash "$scripts/status.sh" -C "$repo" --since 2026-03-01 >/dev/null 2>&1; ok "[$case] --since needs --stages" "$([ $? -eq 2 ]; echo $?)"
+mv "$STUB_DIR/issues.keep" "$STUB_DIR/issues.json"
+
 echo "status: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -195,7 +195,12 @@ A single markdown report with these sections:
 
 ## Unchanged
 - Unchanged since <date> (not re-triaged): N (of them M only had labels or status changed) — anchor: last triage pass | full pass (<why>)
+
+## Open tickets per stage (always the last section, every pass)
+<the output of status.sh --stages, as it is>
 ```
+
+**Open tickets per stage** (optivem/claude-skills#1035): this session, never the subagent, runs `bash "$S/status.sh" -C <clone dir> --stages --since <date>` once (`--repo <name>` for each repo in scope when more than one) and ends the report with its output, never counted or reworded by hand. `<date>`: the first day of the date selector; else the oldest `since=` of an incremental pass; else leave `--since` out (7 days).
 
 Keep each bullet to one line. Do not pad. Every bullet names its ticket with its title (`#NN — <title>`), never a grouped bare-number line such as *"#30, #275: labelled deferred"*: one bullet per ticket (the exception: a **Belongs together** bullet, one per group).
 

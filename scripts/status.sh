@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # The counting behind the dashboard (read-only, REST): per repo the open tickets
 # per status, the pipelines and what waits on the user. The skill only formats and explains the output.
-# Usage: status.sh [-C <dir>] [--workspace | --scope | --repo <x>...] [--blocked]
+# Usage: status.sh [-C <dir>] [--workspace | --scope | --repo <x>...] [--blocked | --stages [--since <date>]]
 #   (default)    the repo of the clone (-C, default: the current directory)
 #   --repo <x>   (repeatable) only the named repos (<owner/repo>, a folder name or a path, as workspace.sh --repo), same order as --workspace
 #   --workspace  every repo `workspace.sh --code-workspace` lists, in `repoPriority` order (then alphabetically)
 #   --scope      every repo `workspace.sh --scope` lists (the default scope: the repos file), in the file order; fails when there is none
 #   --blocked    only the `blocked` lines (and `error` lines) of those repos (optivem/claude-skills#893): the open-issue list and
 #                the blocker reads; no pipeline, pull request, stability, comments or run-ticket call
+#   --stages     only a markdown table of the open tickets of those repos per stage (each counted once, with who moves it)
+#                and the tickets created and closed since --since (YYYY-MM-DD or ISO UTC; default 7 days ago), ready to paste
+#                (optivem/claude-skills#1035); a repo that couldn't be read is an `error` line and named under the table
 # Output, tab-separated, one fact per line, each starting with <owner/repo>:
 #   source  native                                   statuses are native issue statuses (optivem/claude-skills#259)
 #   status  <status name>  <role>  <count>           per native status (Backlog, Todo, In progress, In review), in flow order
@@ -60,22 +63,26 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
 
-usage() { sed -n '4,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
 dir=. ws=false sc=false blocked_only=false repos=()
+stages_only=false since=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --workspace) ws=true; shift ;;
     --scope) sc=true; shift ;;
     --blocked) blocked_only=true; shift ;;
+    --stages) stages_only=true; shift ;;
+    --since) [[ "${2:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:]{8}Z)?$ ]] || usage; since="$2"; shift 2 ;;
     --repo) [ -n "${2:-}" ] || usage; repos+=(--repo "$2"); shift 2 ;;
     *) usage ;;
   esac
 done
 cfg_get() { bash "$here/config.sh" --get "$1" "$2" 2>/dev/null | tr -d '\r'; }
+[ -z "$since" ] || $stages_only || usage
 
 # "<owner/repo> <path>" per repo, in repoPriority order (--scope: in the repos file order).
 targets() {
@@ -99,6 +106,7 @@ one() {
   issues="$(ghs api "${status_api[@]}" --paginate "repos/$repo/issues?state=open&per_page=100" \
     --jq '.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {number, title, body: (.body // ""), labels: [.labels[].name],
            assigned: (.assignees | length > 0), status: (.status.name // null), created_at, updated_at, blocked_by: (.issue_dependencies_summary.blocked_by // 0),
+           open_subs: ((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)),
            p: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2")}' 2>/dev/null)" \
     || { printf '%s\terror\tcould not list the open issues\n' "$repo"; return; }
   say() { printf '%s\t%s\n' "$repo" "$(IFS=$'\t'; echo "$*")"; }
@@ -111,6 +119,36 @@ one() {
     echo "optivem: status: the $1 step failed for $repo (jq): ${why:-no message}" >&2
     exit 1
   }
+
+  # --stages (optivem/claude-skills#1035): one `stage <name>` line per open ticket, the first that fits, and one
+  # `flow <created> <closed>` line; totalled over the repos below.
+  if $stages_only; then
+    jqr -s -r --arg r "$repo" --arg ready "$(native_status ready)" --arg ip "$(native_status inProgress)" \
+      --arg rv "$(native_status inReview)" --arg bl "$(native_status backlog)" --arg today "$(date +%Y-%m-%d)" "$nld_jq$nb_jq"'.[]
+      | ([.labels[] | ascii_downcase]) as $l | ((.status // "") | ascii_downcase) as $s
+      | ((.body // "") | not_before // "") as $nb
+      | (if any($l[]; IN("deferred", "parked")) then "deferred"
+         elif .open_subs > 0 then "parent"
+         elif $s == ($rv | ascii_downcase) then "in review"
+         elif $s == ($ip | ascii_downcase) and (any($l[]; . == "stuck") | not) then "in progress"
+         elif any($l[]; . == "human") then "human"
+         elif any($l[]; . == "pending-verification") or (.title | test("^Decide:"; "i"))
+              or (any($l[]; IN("decision", "discussion")) and (.body | no_longer_decision | not)) then "waiting on a decision or information"
+         elif .blocked_by > 0 or (($nb | test("^[0-9]{4}-")) and $nb[0:10] > $today) then "blocked"
+         elif any($l[]; . == "stuck") then "can be refined"
+         elif $s == ($ready | ascii_downcase) then "ready to code"
+         elif $s == "" or $s == ($bl | ascii_downcase) then "can be refined"
+         else "other status" end) as $st
+      | "\($r)\tstage\t\($st)"' <<<"$issues" 2>"$td/stages.err" || step_failed stages "$td/stages.err"
+    local from="$since" flow
+    [ -n "$from" ] || from="$(date -u -d '7 days ago' +%Y-%m-%d 2>/dev/null || date -u -v-7d +%Y-%m-%d)"
+    [[ "$from" == *T* ]] || from+=T00:00:00Z
+    if flow="$(ghs api --paginate "repos/$repo/issues?state=all&since=$from&per_page=100" --jq '.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | select([.labels[].name | ascii_downcase] | index(["run"]) | not) | {c: .created_at, x: .closed_at}' 2>/dev/null)"; then
+      jqr -s -r --arg r "$repo" --arg f "$from" '"\($r)\tflow\t\([.[] | select((.c // "") >= $f)] | length)\t\([.[] | select((.x // "") >= $f)] | length)"' <<<"$flow" \
+        2>"$td/flow.err" || step_failed flow "$td/flow.err"
+    else say flow error "could not list the tickets created and closed"; fi
+    return 0
+  fi
 
   if ! $blocked_only; then  # the dashboard sections, up to the blocked-by links below
 
@@ -366,6 +404,34 @@ while read -r repo path; do
   n=$((n + 1))
 done <<<"$list"
 bad=0; for p in "${pids[@]}"; do wait "$p" || bad=1; done
+# --stages: the table over all the repos read (optivem/claude-skills#1035), instead of the fact lines.
+if $stages_only; then
+  from="$since"; [ -n "$from" ] || from="$(date -u -d '7 days ago' +%Y-%m-%d 2>/dev/null || date -u -v-7d +%Y-%m-%d)"
+  for ((i = 0; i < n; i++)); do cat "$out_dir/$i"; done | awk -F'\t' -v from="$from" '
+    function row(s, who) { printf "| %s | %d | %s |\n", s, c[s], who; total += c[s] }
+    function miss(r) { if (!(r in seen)) { seen[r] = 1; missed = missed (missed == "" ? "" : ", ") r } }
+    $2 == "stage" && $3 != "error" { c[$3]++; next }
+    $2 == "flow" && $3 != "error" { created += $3; closed += $4; next }
+    $2 == "error" || $3 == "error" { print; miss($1) }
+    END {
+      print "| Stage | Open | Who moves it |"; print "|---|---|---|"
+      row("can be refined", "you, with /optivem:refine")
+      row("ready to code", "Claude, with /optivem:implement")
+      row("in progress", "Claude, the run coding it")
+      row("in review", "a deploy, a later step, a test or a PR review")
+      row("blocked", "whoever moves its blocker, or its Not before date")
+      row("human", "you, with /optivem:unblock")
+      row("waiting on a decision or information", "you (/optivem:refine), or the reporter")
+      row("deferred", "you, when you want it back")
+      row("parent", "closes with its last sub-issue")
+      if (c["other status"]) row("other status", "you: a status the plugin does not use")
+      printf "| total | %d | |\n\n", total
+      d = created - closed
+      printf "Since %s: %d created, %d closed (%s)\n", from, created, closed, (d > 0 ? "grew by " d : (d < 0 ? "shrank by " (-d) : "no change"))
+      if (missed != "") printf "Incomplete, not fully counted: %s\n", missed
+    }' || { echo "optivem: status: the stages table failed" >&2; exit 1; }
+  exit "$bad"
+fi
 for ((i = 0; i < n; i++)); do cat "$out_dir/$i"; done
 # A repo whose report stopped on a failed step (its error line and stderr name the step): the script stops too (#830).
 [ "$bad" -eq 0 ] || exit 1
