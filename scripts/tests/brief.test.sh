@@ -147,4 +147,12 @@ ga "$six" --used 8; check "groups auto: no worker left: one group, and it waits"
 rm "$tmp/proc/meminfo"; ga "$six"; check "groups auto: an unreadable load is said, 4 is used" 'grep -q "^workers 4: .*cannot be read" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -le 4 ]'
 g "$six" 4x; check "groups: a bad --workers: exit 2" '[ $rc -eq 2 ]'
 
+# optivem/claude-skills#1027: the usage is the header's Usage lines, and every mode of the dispatch has one
+want="$(sed -n '/^# Usage: /s/^# //p' "$scripts/brief.sh")"
+out="$(bash "$scripts/brief.sh" 2>&1)"; rc=$?
+check "usage: exit 2, the header's Usage lines and nothing else" '[ $rc -eq 2 ] && [ -n "$want" ] && [ "$out" = "$want" ]'
+modes="$(sed -n '/^case "${1:-}" in$/,/^esac$/s/^  \([a-z][a-z-]*\)).*/\1/p' "$scripts/brief.sh")"
+check "usage: the modes are read from the dispatch" '[ -n "$modes" ]'
+for m in $modes; do check "usage: shows mode $m" 'grep -q "^Usage: brief.sh $m " <<<"$out"'; done
+
 echo "brief.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
