@@ -70,6 +70,10 @@
 # without finishing; returned to <status>` (`returned <ticket> <status>`); then the run ticket gets a comment (cut off,
 # last write, the tickets returned and left) and is closed as not completed (`closed <run>`). A ticket that fails prints
 # `failed <ticket> <why>` (exit 1) and its run stays open for the next run to retry.
+# A run whose lane clones on this computer changed within those hours is still working (optivem/claude-skills#1091): not
+# dead here, in alive, orphans or runs. A quiet run whose lane clones hold unpushed commits prints `unpushed <run>
+# <clone> <sha> <subject>` lines and `held <run> - ...` (alive: `paused`); --apply leaves it and its tickets, --abandon
+# ends it.
 # A run whose newest comment (not a heartbeat or `Started` line) starts with `Paused` or says it is under a push hold is not dead by
 # the timeout alone (optivem/claude-skills#850): its work may exist only in its clone. dead prints `paused <run> <last
 # write> - <why>` and leaves its tickets held; --finish and --abandon still end it. With --apply, tickets the run named
@@ -143,6 +147,16 @@ last_write() {
   c="$(ghs api --paginate "repos/$1/issues/$2/comments?per_page=100" --jq '.[] | .created_at, .updated_at')" || return 1
   printf '%s\n%s\n' "$i" "$c" | tr -d '\r' | grep -E '^[0-9]{4}-' | sort | tail -n1
 }
+
+# A run whose workers commit only in their lane clones writes nothing to its run ticket until its one push
+# (optivem/claude-skills#1091). 0 when a lane clone of run $1 on this computer changed in the last $2 hours (now: $3).
+lanes_active() {
+  local o
+  o="$(bash "$here/lane-clone.sh" active --run "$1" --since "$(($3 - $2 * 3600))")" || die "could not read the lane clones of the run $1"
+  [ -n "$o" ]
+}
+# `<clone><TAB><commit>` per unpushed commit (or failed check) of run $1's lane clones.
+lanes_unpushed() { bash "$here/lane-clone.sh" unpushed --run "$1" | tr -d '\r' || die "could not read the lane clones of the run $1"; }
 
 # The newest comment of the run ticket that is not a heartbeat or a `Started` line, one line (optivem/claude-skills#850).
 last_note() {
@@ -520,7 +534,10 @@ case "$cmd" in
       [ -n "$j" ] || continue
       lw="$(last_write "$repo" "$(jqr .number <<<"$j")")" || die "could not read the last write of the run $repo#$(jqr .number <<<"$j")"
       [[ "$lw" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2} ]] || lw="$(jqr .updated_at <<<"$j")"
-      withw+="$(jq -c --arg w "$lw" '. + {last_write: $w}' <<<"$j")"$'\n'
+      busy=false t="$(date -d "$lw" +%s 2>/dev/null || echo 0)" n_="${RUN_TICKET_NOW:-0}"
+      [ "$n_" != 0 ] || n_="$(date +%s)"
+      if [ "$t" -gt 0 ] && [ $(( (n_ - t) / 3600 )) -gt "$hours" ] && [ "$hours" -gt 0 ] && lanes_active "$repo#$(jqr .number <<<"$j")" "$hours" "$n_"; then busy=true; fi
+      withw+="$(jq -c --arg w "$lw" --argjson busy "$busy" '. + {last_write: $w, busy: $busy}' <<<"$j")"$'\n'
     done <<<"$(tr -d '\r' <<<"$raw")"
     raw="$withw"
     out="$(jq -c -s --arg r "$repo" --argjson h "$hours" --argjson now "${RUN_TICKET_NOW:-0}" '
@@ -548,7 +565,7 @@ case "$cmd" in
           | {ref, done: (.m != " "), rest: (.rest // "")}] as $i
       | (($t - (.last_write | epoch)) / 3600 | floor) as $age
       | {ref: "\($r)#\(.number)", title, kind: field($b; "Run kind"), session: field($b; "Session"), computer: field($b; "Computer"),
-         started: field($b; "Started"), updated_at, last_write, age_hours: $age, stale: ($age > $h),
+         started: field($b; "Started"), updated_at, last_write, age_hours: $age, stale: ($age > $h and (.busy | not)),
          ticked: ($i | map(select(.done)) | length), total: ($i | length), report: report($b),
          items: ($i | map({ref, done, title: (.rest | sub(" - [^-]*$"; "")),
                            outcome: (if .done and (.rest | test(" - ")) then (.rest | sub("^.* - "; "")) else null end)}))}' <<<"$raw" | tr -d '\r')" \
@@ -578,10 +595,12 @@ case "$cmd" in
     t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
     [ "$t" -gt 0 ] || die "could not read the last write of the run $run (got '$last')"
     now="${RUN_TICKET_NOW:-0}"; [ "$now" != 0 ] || now="$(date +%s)"
-    if [ $(( now - t )) -ge $(( hours * 3600 )) ]; then
+    if [ $(( now - t )) -ge $(( hours * 3600 )) ] && ! { [ "$hours" -gt 0 ] && lanes_active "$run" "$hours" "$now"; }; then
       # A run that ended with a pause comment or a push hold is held, never dead (optivem/claude-skills#850).
       prc=0; is_paused "$repo" "$num" >/dev/null || prc=$?
       [ "$prc" -ne 2 ] || die "could not read the comments of the run $run"
+      # Unpushed commits in its lane clones hold it as a pause does (optivem/claude-skills#1091).
+      [ "$prc" -eq 0 ] || { held="$(lanes_unpushed "$run")" || exit 1; [ -z "$held" ] || prc=0; }
       if [ "$prc" -eq 0 ]; then echo "paused $run $last"; else echo "dead $run $last"; fi
     else echo "live $run $last"; fi
     ;;
@@ -680,7 +699,7 @@ case "$cmd" in
       last="$(last_write "$repo" "$num")" || die "could not read the last write of the run $repo#$num"
       t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
       [ "$t" -gt 0 ] || die "could not read the last write of the run $repo#$num (got '$last')"
-      if [ $(( now - t )) -ge $(( hours * 3600 )) ]; then st=stale; else st=live; fi
+      if [ $(( now - t )) -ge $(( hours * 3600 )) ] && ! lanes_active "$repo#$num" "$hours" "$now"; then st=stale; else st=live; fi
       # A live run is another session's unless this session was cleared from it (its lineage).
       [ "$st" = stale ] || [ "$lineage" -eq 1 ] || continue
       echo "orphan $repo#$num ${rk:-run} ${rs// /_} $last $st"
@@ -723,10 +742,13 @@ case "$cmd" in
       last="$(last_write "$repo" "$num")" || die "could not read the last write of the run $run"
       t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
       [ "$t" -gt 0 ] || die "could not read the last write of the run $run (got '$last')"
-      if [ $(( now - t )) -lt $(( hours * 3600 )) ]; then
+      why_live=""
+      if [ $(( now - t )) -lt $(( hours * 3600 )) ]; then why_live="wrote at $last"
+      elif [ "$hours" -gt 0 ] && lanes_active "$run" "$hours" "$now"; then why_live="changed a lane clone"; fi
+      if [ -n "$why_live" ]; then
         if [ "$finish" -eq 1 ]; then
           echo "live $run $last" >&2
-          echo "optivem: $run wrote at $last, less than $hours hours ago: it looks led by a live session; ${flag#--} only a run this session led before a /clear (--lineage), or wait until it is quiet" >&2
+          echo "optivem: $run $why_live, less than $hours hours ago: it looks led by a live session; ${flag#--} only a run this session led before a /clear (--lineage), or wait until it is quiet" >&2
           exit 4
         fi
         continue
@@ -748,6 +770,18 @@ case "$cmd" in
       fi
       echo "dead $run $last"
       done_list="" left_list="" bad=0 ret_refs=() link_list=""
+      # Unpushed commits in its lane clones (optivem/claude-skills#1091): returning its tickets would let a second run
+      # start the same work, so only --abandon, the user's explicit end of it, goes on.
+      held="$(lanes_unpushed "$run")" || exit 1
+      unpushed_shas=""
+      if [ -n "$held" ]; then
+        while IFS=$'\t' read -r lane_ line_; do echo "unpushed $run $lane_ $line_"; done <<<"$held"
+        if [ "$abandon" -eq 0 ]; then
+          echo "held $run - its lane clones hold work that is not pushed, so its tickets stay held and it stays open: pick and push it, or /optivem:implement --abandon $run"
+          continue
+        fi
+        unpushed_shas="$(awk -F '\t' '$2 !~ /^check failed/ { split($2, a, " "); printf "%s%s", (n++ ? ", " : ""), a[1] }' <<<"$held")"
+      fi
       mapfile -t open_refs < <(jqr .body <<<"$j" | sed -nE 's/^[[:space:]]*- \[ \] ([^/[:space:]]+\/[^#[:space:]]+#[0-9]+).*/\1/p')
       for ref in ${open_refs[@]+"${open_refs[@]}"}; do
         [ -n "$ref" ] || continue
@@ -827,6 +861,7 @@ case "$cmd" in
       if [ "$abandon" -eq 1 ]; then note="Run abandoned (last write $last), closed as not completed. Returned: ${done_list:-none}. Left: ${left_list:-none}."
       else note="Run cut off: no write since $last (more than $hours hours), closed as not completed. Returned: ${done_list:-none}. Left: ${left_list:-none}."; fi
       [ -z "$link_list" ] || note+=" Follow-ups linked: $link_list."
+      [ -z "$unpushed_shas" ] || note+=" Unpushed commits left in lane clones: $unpushed_shas."
       check_public_text "$repo" "$dir" comment "$note" || { echo "failed $run its closing comment names a private repo"; err=1; continue; }
       ghs api "repos/$repo/issues/$num/comments" -f "body=$note" >/dev/null || { echo "failed $run could not comment"; err=1; continue; }
       ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f state_reason=not_planned >/dev/null \

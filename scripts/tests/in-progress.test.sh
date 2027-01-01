@@ -12,6 +12,7 @@ export HOME="$tmp/home"; mkdir -p "$HOME"
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
 export OPTIVEM_GHO_SH="$tmp/bin/gho.sh"
+export OPTIVEM_SCRATCH_ROOT="$tmp/scratch"; mkdir -p "$OPTIVEM_SCRATCH_ROOT"   # no real lane clone is read
 
 old="2020-01-01T00:00:00Z" new="$(date -u -d '-5 minutes' +%Y-%m-%dT%H:%M:%SZ)"
 line() { printf '{"ref":"o/r#%s","title":"T%s","assignees":%s,"updated_at":"%s"}\n' "$1" "$1" "$2" "$3"; }
@@ -112,6 +113,17 @@ case="a dead run holds nothing (optivem/claude-skills#650)"
 ok "a run that wrote 5 minutes ago: live" "$(has 'live o/r#1 - unticked in the open run o/r#40 - T1')"
 ok "a run quiet past runStaleHours: stale, names the run and its last write" "$(has 'stale o/r#13 backlog - its run o/r#42 is quiet, last write 2020-01-02T00:00:00Z (more than 2 hours ago) - T13')"
 ok "a quiet run whose updated_at is recent (a transfer): still stale" "$(has 'stale o/r#14 backlog - its run o/r#43 is quiet, last write 2020-01-02T00:00:00Z (more than 2 hours ago) - T14')"
+
+case="a run still working in its lane clones is not stale (optivem/claude-skills#1091)"
+. "$scripts/tests/lane-fixture.sh"
+lane_fixture "$tmp/lanes" r-42   # o/r#42, quiet since 2020, holds o/r#13
+run
+ok "its ticket is live (got: $(grep ' o/r#13 ' <<<"$out") $(cat "$tmp/err"))" "$(has 'live o/r#13 - unticked in the open run o/r#42 - T13')"
+echo more > "$lane/file"; git -C "$lane" -c user.name=t -c user.email=t@t commit -q -am "Lane work (o/r#13)"
+age_tree "$lane" 2020-01-01T00:00:00Z
+run
+ok "quiet clone with an unpushed commit: still held (got: $(grep ' o/r#13 ' <<<"$out") $(cat "$tmp/err"))" "$(has 'live o/r#13 - unticked in the open run o/r#42 - T13')"
+rm -rf "$OPTIVEM_SCRATCH_ROOT/p"
 
 case="REST only: the run's last write never uses GraphQL, which a cloud session blocks (optivem/claude-skills#753)"
 rm -f "$STUB_DIR/gql"

@@ -34,14 +34,6 @@ join_some() { awk 'NR <= 10 { s = s (NR > 1 ? " " : "") $0 } END { if (NR > 10) 
 # github.com:o/r, https://github.com/o/r.git and the like read the same
 norm_url() { local u="${1%/}"; u="${u%.git}"; u="${u#*://}"; u="${u#*@}"; printf '%s' "${u/:/\/}" | tr 'A-Z' 'a-z'; }
 
-scratch_roots() {
-  if [ -n "${OPTIVEM_SCRATCH_ROOT:-}" ]; then printf '%s\n' "$OPTIVEM_SCRATCH_ROOT"; return; fi
-  local t
-  if [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath >/dev/null; then printf '%s\n' "$(cygpath -u "$LOCALAPPDATA")/Temp/claude"; fi
-  for t in "${CLAUDE_CODE_TMPDIR:-}" "${TMPDIR:-}" /tmp /private/tmp; do
-    if [ -n "$t" ]; then printf '%s\n' "${t%/}/claude-$(id -u)"; fi
-  done
-}
 # $1 = a clone: is its origin the main clone's, directly or through the clones it was cloned from?
 same_repo() {
   local d="$1" url i top

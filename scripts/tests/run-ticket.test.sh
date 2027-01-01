@@ -11,6 +11,7 @@ export HOME="$tmp/home"; mkdir -p "$HOME/.claude"
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
 unset CLAUDE_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_PID
+export OPTIVEM_SCRATCH_ROOT="$tmp/scratch"; mkdir -p "$OPTIVEM_SCRATCH_ROOT"   # no real lane clone is read
 # gh stub: logs each call; a created issue is number 77; a read of an issue prints $STUB_DIR/body; the label list
 # prints $STUB_DIR/labels; a PATCH body is saved to $STUB_DIR/patched.
 cat > "$tmp/bin/gh" <<'SH'
@@ -503,6 +504,42 @@ ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "a Heartbeat comment on the run ticket" "$(called 'api repos/o/hq/issues/96/comments -f body=Heartbeat ')"
 run heartbeat
 ok "needs the run (exit 2)" "$([ "$rc" -eq 2 ]; echo $?)"
+case="a run still working in its lane clones is not dead (optivem/claude-skills#1091)"
+# o/hq#99 last wrote 5 hours ago; its lane clone (marker: run hq-99) is what says whether it still works.
+. "$scripts/tests/lane-fixture.sh"
+export RUN_TICKET_NOW="$(date -u -d 2026-12-09T12:00:00Z +%s)"
+jq -n '[{number:99,body:"Run kind: implement\nSession: s\nComputer: pc\n\n## Tickets\n- [ ] o/r#11 A"}]' > "$STUB_DIR/runs.json"
+writes 99 2026-12-09T07:00:00Z; printf '{"state":"open"}' > "$STUB_DIR/issue-99.json"
+lane_fixture "$tmp/lanes" hq-99
+age_tree "$lane" 2026-12-01T00:00:00Z
+run alive o/hq#99; ok "an old clone, nothing unpushed: dead (got: $out $(cat "$tmp/err"))" "$([ "$out" = 'dead o/hq#99 2026-12-09T07:00:00Z' ]; echo $?)"
+touch -d 2026-12-09T11:00:00Z "$lane/file"
+run alive o/hq#99; ok "a file changed an hour ago: live (got: $out $(cat "$tmp/err"))" "$([ "$out" = 'live o/hq#99 2026-12-09T07:00:00Z' ]; echo $?)"
+rm -f "$STUB_DIR/moves"
+run dead --repo o/hq --apply
+ok "dead does not list it, nothing returned or closed (got: $out)" "$([ "$rc" -eq 0 ] && [ -z "$out" ] && [ ! -f "$STUB_DIR/moves" ] && [ "$(field 'state=closed')" -ne 0 ]; echo $?)"
+run runs --repo o/hq; ok "runs does not call it stale (got: $out)" "$(grep -qP '^run\to/hq#99\t0/1\tok\t' <<<"$out"; echo $?)"
+run dead --repo o/hq --run o/hq#99 --finish --apply
+ok "--finish refuses it (exit 4, got $rc)" "$([ "$rc" -eq 4 ]; echo $?)"
+run orphans --repo o/hq --computer pc --session other --lineage
+ok "orphans calls it live (got: $out)" "$(grep -q '^orphan o/hq#99 .* live$' <<<"$out"; echo $?)"
+# A commit not pushed, then quiet for days: held.
+echo more > "$lane/file"; git -C "$lane" -c user.name=t -c user.email=t@t commit -q -am "Lane work (o/r#11)"
+sha="$(git -C "$lane" log --format=%h -n1)"; age_tree "$lane" 2026-12-01T00:00:00Z
+run dead --repo o/hq --apply
+ok "dead names the unpushed commit (got: $out $(cat "$tmp/err"))" "$(grep -q "^unpushed o/hq#99 .*r-1 $sha Lane work" <<<"$out"; echo $?)"
+ok "--apply neither returns its tickets nor closes it" "$([ ! -f "$STUB_DIR/moves" ] && ! grep -qE '^(return|closed) ' <<<"$out" && [ "$(field 'state=closed')" -ne 0 ]; echo $?)"
+run alive o/hq#99; ok "alive: held (paused), so no other run takes it (got: $out)" "$([ "$out" = 'paused o/hq#99 2026-12-09T07:00:00Z' ]; echo $?)"
+run dead --repo o/hq --run o/hq#99 --abandon --apply
+ok "--abandon still closes it, naming the commit (got: $out)" "$(has 'closed o/hq#99')"
+ok "the closing note names the sha" "$(called "Unpushed commits left in lane clones: $sha")"
+# A check that cannot be made holds the run, it never reads as nothing unpushed.
+printf 'path\t%s\nmain\t%s\nrun\thq-99\n' "$lane" "$tmp/gone" > "$lane/.git/optivem-lane"; age_tree "$lane" 2026-12-01T00:00:00Z
+rm -f "$STUB_DIR/moves"
+run dead --repo o/hq --apply
+ok "an unreadable clone is named and holds the run (got: $out)" "$(grep -q '^unpushed o/hq#99 .*r-1 check failed' <<<"$out" && [ ! -f "$STUB_DIR/moves" ]; echo $?)"
+rm -rf "$OPTIVEM_SCRATCH_ROOT/p"
+
 unset RUN_TICKET_NOW
 
 echo "run-ticket: $pass passed, $fail failed"

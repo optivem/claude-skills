@@ -44,6 +44,11 @@
 #          of it may go, pass --discard-ignored, which prints `discarded <path>` each and deletes. Prints `deleted <path>`.
 #          A known tool cache (the list `caches` below, a whole path part) does not stop it: each one is discarded and
 #          printed, without the flag.
+#        lane-clone.sh active --run <owner/repo#N> --since <epoch>
+#          The first lane clone of that run on this computer with a commit or file changed after <epoch>, or nothing.
+#        lane-clone.sh unpushed --run <owner/repo#N>
+#          `<clone><TAB><sha> <subject>` per commit of the run's lane clones that is not pushed from its main clone, or
+#          `<clone><TAB>check failed: <why>`.
 # Exit codes: 0 ok, 1 a failure (disk space, dependencies, git), 2 bad arguments, 3 delete refused, 5 reverted, 6 a conflict.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -396,6 +401,77 @@ delete_clone() {
   rm -rf -- "$lane" && [ ! -e "$lane" ] || die "$lane could not be deleted completely (is a program still using it?)"
   echo "deleted $lane"
 }
+# The folders holding every session's scratchpad on this computer (lane-cleanup.sh searches the same ones).
+scratch_roots() {
+  if [ -n "${OPTIVEM_SCRATCH_ROOT:-}" ]; then printf '%s\n' "$OPTIVEM_SCRATCH_ROOT"; return; fi
+  local t
+  if [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath >/dev/null; then printf '%s\n' "$(cygpath -u "$LOCALAPPDATA")/Temp/claude"; fi
+  for t in "${CLAUDE_CODE_TMPDIR:-}" "${TMPDIR:-}" /tmp /private/tmp; do
+    if [ -n "$t" ]; then printf '%s\n' "${t%/}/claude-$(id -u)"; fi
+  done
+}
+# Sets lanes: the lane clones on this computer whose marker names run $1 (optivem/claude-skills#1091): `o/r#N`,
+# `o-r-N` or `r-N`. One grep over all the markers, so old clones of other runs cost nothing.
+run_lanes() {
+  local ref="$1" root m out rc o r n
+  [[ "$ref" =~ ^([^/#]+)/([^/#]+)#([0-9]+)$ ]] || die "'$ref' is not a run ref (owner/repo#N)" 2
+  o="${BASH_REMATCH[1]//[^A-Za-z0-9]/[^A-Za-z0-9]+}" r="${BASH_REMATCH[2]//[^A-Za-z0-9]/[^A-Za-z0-9]+}" n="${BASH_REMATCH[3]}"
+  local markers=()
+  while IFS= read -r root; do
+    for m in "$root"/*/scratchpad/*/.git/optivem-lane "$root"/*/*/scratchpad/*/.git/optivem-lane; do
+      [ ! -f "$m" ] || markers+=("$m")
+    done
+  done <<<"$(scratch_roots)"
+  lanes=""
+  [ ${#markers[@]} -gt 0 ] || return 0
+  rc=0; out="$(grep -ilE "^run[[:space:]]+($o[^A-Za-z0-9]+)?$r[^A-Za-z0-9]+$n[[:space:]]*$" "${markers[@]}")" || rc=$?
+  [ "$rc" -le 1 ] || die "cannot read the markers of the lane clones (see above)"
+  lanes="$(sed 's|/\.git/optivem-lane$||' <<<"$out" | sort -u)"
+}
+# The first lane clone of run $1 with a commit or a file changed after epoch $2, or nothing.
+active_lanes() {
+  local run="" since="" lane out rc
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --run) [ $# -ge 2 ] || usage; run="$2"; shift 2 ;;
+      --since) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; since="$2"; shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$run" ] && [ -n "$since" ] || usage
+  run_lanes "$run"
+  while IFS= read -r lane; do
+    [ -n "$lane" ] || continue
+    # git's own files are not work: `make` gives the object files the current date
+    rc=0; out="$(find "$lane" \( -name node_modules -o -name vendor -o -path "$lane/.git/objects" \) -prune -o -newermt "@$since" -print -quit)" || rc=$?
+    if [ -n "$out" ]; then echo "$lane"; return 0; fi
+    [ "$rc" -eq 0 ] || die "cannot search $lane for changed files (see above)"
+  done <<<"$lanes"
+}
+# `<lane clone><TAB><sha> <subject>` per commit of a lane clone of run $1 that is not pushed from its main clone, or
+# `<lane clone><TAB>check failed: <why>`: a check that cannot be made never reads as nothing unpushed.
+unpushed_lanes() {
+  local lane out rc errf
+  [ "${1:-}" = --run ] && [ $# -eq 2 ] || usage
+  run_lanes "$2"
+  errf="$(mktemp)" || die "cannot make a temporary file"
+  while IFS= read -r lane; do
+    [ -n "$lane" ] || continue
+    rc=0
+    out="$(
+      marker="$lane/.git/optivem-lane"; main="$(field "$marker" main)"
+      [ -n "$main" ] && git -C "$main" rev-parse --git-dir >/dev/null || die "its main clone '$main' is not a git clone"
+      find_unpushed
+      for sha in $unpushed; do
+        line="$(git -C "$main" log -1 --format='%h %s' "$sha")" || die "cannot read $sha"
+        printf '%s\t%s\n' "$lane" "$line"
+      done
+    2>"$errf")" || rc=$?
+    if [ "$rc" -ne 0 ]; then printf '%s\tcheck failed: %s\n' "$lane" "$(tr '\n' ' ' <"$errf")"
+    elif [ -n "$out" ]; then printf '%s\n' "$out"; fi
+  done <<<"$lanes"
+  rm -f "$errf"
+}
 main=""; pushed_refs=(--remotes=origin)
 # Sourced by lane-cleanup.sh for the checks above: nothing runs.
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
@@ -403,5 +479,7 @@ case "${1:-}" in
   make) shift; make_clone "$@" ;;
   pick) shift; pick "$@" ;;
   delete) shift; delete_clone "$@" ;;
+  active) shift; active_lanes "$@" ;;
+  unpushed) shift; unpushed_lanes "$@" ;;
   *) usage ;;
 esac

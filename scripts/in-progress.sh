@@ -31,7 +31,8 @@
 #                                             creation or a comment, read over REST; never updatedAt, which a transfer,
 #                                             label or cross-reference bumps) for longer than the runStaleHours setting
 #                                             is a dead run: it holds nothing, the reason names it and its last write
-#                                             (optivem/claude-skills#650)
+#                                             (optivem/claude-skills#650), unless its lane clones on this computer changed
+#                                             in that time or hold unpushed commits (optivem/claude-skills#1091)
 #   epic <ref> - <reason> - <title>           an `epic` label: never judged, moved or unassigned (it follows its
 #                                             sub-issues, which have their own lines; optivem/claude-skills#838)
 #   other <ref> - assigned to <logins> - <title>
@@ -174,7 +175,11 @@ if [ -n "$held" ]; then
     last="$(last_write "$rr" "${r#*#}")" || die "could not read the last write of the run $r"
     t="$(date -d "$last" +%s 2>/dev/null || echo 0)"
     [ "$t" -gt 0 ] || die "could not read the last write of the run $r (got '$last')"
-    [ $(( now - t )) -lt $(( run_hours * 3600 )) ] || quiet+="$r $last"$'\n'
+    [ $(( now - t )) -ge $(( run_hours * 3600 )) ] || continue
+    # Still working in its lane clones, or holding unpushed commits there (optivem/claude-skills#1091): not quiet.
+    busy="$(bash "$here/lane-clone.sh" active --run "$r" --since "$(( now - run_hours * 3600 ))")" || die "could not read the lane clones of the run $r"
+    [ -n "$busy" ] || busy="$(bash "$here/lane-clone.sh" unpushed --run "$r")" || die "could not read the lane clones of the run $r"
+    [ -n "$busy" ] || quiet+="$r $last"$'\n'
   done
 fi
 if [ -n "$ending" ] && ! grep -q "^$ending " <<<"$held"; then
