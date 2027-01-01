@@ -133,6 +133,8 @@ check "parallel: a/b saw a/c's call while its own was open" 'grep -q "^ok repo a
 check "parallel: lines in the order of the repos" '[ "$(grep -oE "^ok repo a/[bc]" <<<"$out" | paste -sd, -)" = "ok repo a/b,ok repo a/c" ]'
 out="$(STUB_STALL=1 OPTIVEM_PREFLIGHT_TIMEOUT=40 bash "$plugin/scripts/preflight.sh" "$repo" "$other" 2>&1)"; rc=$?
 check "timeout: a named fail for the stalled repo, exit 1" '[ "$rc" = 1 ] && grep -q "^fail repo a/b: its checks timed out after 40 s" <<<"$out"'
+check "timeout: the lines of its finished checks are still printed" 'grep -qE "^(ok|warn|info) .*a/b" <<<"$out"'
+check "timeout: the checks that did not finish are named" 'grep -qE "^fail repo a/b: .*\\(not finished: [a-z, ]+\\)" <<<"$out"'
 check "timeout: the other repo is still checked" 'grep -q "^ok repo a/c: push access" <<<"$out"'
 sleep 1
 check "timeout: the stalled gh call is stopped" '[ -s "$tmp/stall.pid" ] && ! kill -0 "$(cat "$tmp/stall.pid")" 2>/dev/null'

@@ -598,10 +598,22 @@ job() {
     done; } &
   $side || wait "$!"
 }
+parts_order="gate labels pending decision branches ruleset statuses pipelines"  # the order check_repo shows them in
 show() {
   [ ! -f "$state.$1" ] || cat "$state.$1"
+  : >"$state.$1.shown"
   [ ! -f "$state.$1.failed" ] || failed=1
   [ -f "$state.$1.done" ] || fail "repo $name: its $1 checks stopped before the end; run preflight.sh $d to see why"
+}
+# show_rest <state file>: what the parts of a repo stopped before the end had printed and check_repo never showed. Sets
+# unfinished: the parts that had not ended.
+show_rest() {
+  local p
+  unfinished=""
+  for p in $parts_order; do
+    [ -f "$1.$p.done" ] || unfinished+="${unfinished:+, }$p"
+    [ -f "$1.$p.shown" ] || [ ! -f "$1.$p" ] || cat "$1.$p"
+  done
 }
 # One repo's checks, run in its own background subshell: its lines go to stdout, what the run needs afterwards (a `fail`,
 # the toolchains, images and pins it detected) to the <state file>.
@@ -866,8 +878,9 @@ while [ "$i" -lt "$n" ]; do
     top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || top=""
     slug=""; [ -z "$top" ] || slug="$(slug_of "$top")"
     [ -z "$slug" ] || slugs+=("$slug")
-    if $late; then fail "repo ${slug:-$d}: its checks timed out after $limit s, so they are incomplete; retry, or raise OPTIVEM_PREFLIGHT_TIMEOUT"
-    elif [ ! -f "$rtmp/$k.done" ]; then fail "repo ${slug:-$d}: its checks stopped before the end; run preflight.sh $d to see why"; fi
+    unfinished=""; [ -f "$rtmp/$k.done" ] || show_rest "$rtmp/$k.state"
+    if $late; then fail "repo ${slug:-$d}: its checks timed out after $limit s, so they are incomplete${unfinished:+ (not finished: $unfinished)}; retry, or raise OPTIVEM_PREFLIGHT_TIMEOUT"
+    elif [ ! -f "$rtmp/$k.done" ]; then fail "repo ${slug:-$d}: its checks stopped before the end${unfinished:+ (not finished: $unfinished)}; run preflight.sh $d to see why"; fi
     [ -f "$rtmp/$k.state" ] || continue
     while IFS= read -r e; do
       case "$e" in

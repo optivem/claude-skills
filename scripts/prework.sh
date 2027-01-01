@@ -344,7 +344,7 @@ read_ok() { local r=""; [ ! -f "$td/$1.rc" ] || read -r r <"$td/$1.rc"; [ "$r" =
 one() {
   local repo="$1" num="$2" ref="$1#$2"  # errf and td stay global: the EXIT trap reads them after the return
   # $td: unbounded JSON reaches jq as a file, never as an argument (optivem/claude-skills#892).
-  errf="$(mktemp)"; td="$(mktemp -d)"; trap 'rm -f "$errf"; rm -rf "$td"' EXIT
+  errf="$(mktemp)"; td="$(mktemp -d)"; trap 'wait; rm -f "$errf"; rm -rf "$td"' EXIT  # wait: a background read still writes to $td
   # The ticket's reads (optivem/claude-skills#1136): side by side for one ticket, one after another in a batch, whose
   # tickets already run side by side. Every exit code is collected below, before anything uses a read.
   read_bg issue api "${status_api[@]}" "repos/$repo/issues/$num"

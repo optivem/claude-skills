@@ -25,7 +25,7 @@ SH
 cat > "$OPTIVEM_PRIORITY_SH" <<'SH'
 #!/usr/bin/env bash
 [ -z "${STUB_PRIORITY_RC:-}" ] || exit "$STUB_PRIORITY_RC"
-if [ "${3:-}" = open-list ] && [ "${4:-}" = --body ]; then echo "$*" > "$STUB_DIR/openlist.args"; cp "$STUB_DIR/open-list.jsonl" "$6"; echo "stub: summary"; exit 0; fi
+if [ "${3:-}" = open-list ] && [ "${4:-}" = --body ]; then echo "$*" > "$STUB_DIR/openlist.args"; cp "$STUB_DIR/open-list.jsonl" "$6"; [ ! -f "$STUB_DIR/counts" ] || cp "$STUB_DIR/counts" "$OPTIVEM_COUNTS_OUT"; echo "stub: summary"; exit 0; fi
 cat "$STUB_DIR/open-list.jsonl"
 SH
 cat > "$tmp/bin/fingerprints.sh" <<'SH'
@@ -110,6 +110,13 @@ echo "0 1" > "$STUB_DIR/issue-1"; echo "o/r#6" > "$STUB_DIR/blockers-1"
 echo "0 1" > "$STUB_DIR/issue-5"; echo "o/r#4" > "$STUB_DIR/blockers-5"
 run; rc_is 0 "first pass"; want "split parents and blocked tickets dropped" "o/r#4${tab}P0${tab}four
 o/r#5${tab}P2${tab}five"
+# The counts of the one list read (OPTIVEM_COUNTS_OUT, optivem/claude-skills#1136) give the same result: a ticket with a
+# count and no blocker is not read (its own read would say 9 blockers here), one without a count is.
+mv "$STUB_DIR/issue-2" "$STUB_DIR/issue-2.keep"; echo "0 9" > "$STUB_DIR/issue-4"
+printf '1 0 1\n2 2 0\n4 0 0\n5 0 1\n' > "$STUB_DIR/counts"
+run; rc_is 0 "counts from the list"; want "counts from the list: the same tickets dropped" "o/r#4${tab}P0${tab}four
+o/r#5${tab}P2${tab}five"
+mv "$STUB_DIR/issue-2.keep" "$STUB_DIR/issue-2"; rm -f "$STUB_DIR/counts" "$STUB_DIR/issue-4"
 run --top 1; want "the cut comes after the drop" "o/r#4${tab}P0${tab}four"
 run --with-skipped; rc_is 0 "--with-skipped"
 want "--with-skipped lists the dropped ones with the reason" "o/r#4${tab}P0${tab}four
