@@ -4,6 +4,7 @@ The rule for every UI design Claude makes for the user to approve before a UI is
 
 - **The word**: a **mockup** is a styled, clickable static HTML page with realistic sample data and no real logic. Not a wireframe (grey boxes) and not a prototype (partly working code): say "mockup".
 - **Where it lives**: its source is committed in the repo that will build the UI, at `docs/mockups/<name>.html` (`<name>`: short, kebab-case, after the screen or view, e.g. `run-view.html`), with its stylesheet beside it when it has one. Never only in a scratchpad or a session.
+- **Words**: before writing a mockup, read the repo's glossary ([shared-rules.md](../shared-rules.md) → **Glossary**).
 - **Only what changes**: the screens that change, each before and after, never the whole product.
 - **How the user sees it**: publish it as an artifact from that file, so the user can review it on any device, and republish it from the file on every change (the file is the source, the artifact a view of it). A session that can't publish artifacts gives the file's path instead.
 - **On the phone** (optivem/claude-skills#1013): before showing or asking about a mockup run `bash "$S/mockup-png.sh" status`; on `mobile review: on`, [mobile-review](../mobile-review/SKILL.md) wins over how it is shown and answered.

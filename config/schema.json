@@ -262,6 +262,10 @@
       },
       "description": "Globs (repo-relative, git pathspec glob syntax) of human-owned files the agent may not change, e.g. \".github/workflows/**\", \"CLAUDE.md\". At the gate /optivem:implement checks a ticket's commits against them (scripts/protected-paths.sh): a changed file they match sends the worker back unless the ticket's Done when names that path. Separate from acceptanceTestPaths. [] = none."
     },
+    "glossaryFile": {
+      "type": "string",
+      "description": "Repo-relative path of the repo's glossary: the agreed word per thing, its meaning and the words not to use (a table Word | Meaning | Don't use). Refine, implement and the mockup rules read it before writing user-facing text, a ticket or a mockup, and a corrected word gets a proposed line (skills/issues/shared-rules.md, Glossary). No file at the path: nothing changes; /optivem:setup offers a starter. Default \"docs/glossary.md\"."
+    },
     "ignoreLabels": {
       "type": "array",
       "items": { "type": "string" },

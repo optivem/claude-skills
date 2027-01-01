@@ -516,5 +516,15 @@ has "general remarks: never mid-review" "**never in the middle of a review**" "$
 has "general remarks: one repo only stays there" "A remark about one repo only goes into" "$gr"
 for s in triage refine implement unblock create; do has "general remarks: $s points to the rule" "**General remarks**" "$src/skills/issues/$s/SKILL.md"; done
 
+# optivem/claude-skills#1015: a repo's glossary is read before writing, and a corrected word gets a proposed line.
+has "glossary: the section" "## Glossary" "$gr"
+has "glossary: the setting and its default" 'the `glossaryFile` setting names (default `docs/glossary.md`' "$gr"
+has "glossary: read before writing" "before writing any user-facing text, a ticket or a mockup" "$gr"
+has "glossary: a corrected word is proposed" "when the user corrects a word, propose the glossary line" "$gr"
+has "glossary: unattended hands the line back" "puts the proposed line in its hand-back" "$gr"
+for f in "$refine/SKILL.md" "$impl/work.md" "$src/skills/issues/kickoff/mockups.md"; do has "glossary: ${f#"$src"/} names the rule" "**Glossary**" "$f"; done
+has "glossary: the implementer reads it" "--get glossaryFile <clone>" "$src/agents/implementer.md"
+has "glossary: setup offers a starter" "With no file there, offer to start one" "$src/skills/maintenance/setup/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

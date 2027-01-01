@@ -114,6 +114,14 @@ Each stage states its expected cost per ticket (the `tokenBudgets` setting; the 
 
 - **Mockups**: a UI design for the user to approve follows [mockups.md](kickoff/mockups.md): committed at `docs/mockups/<name>.html` in the repo that builds it, published as an artifact from that file, built only after the user approves (optivem/claude-skills#465).
 
+## Glossary
+
+A repo may keep a glossary of the agreed word per thing (optivem/claude-skills#1015): the file the `glossaryFile` setting names (default `docs/glossary.md`, relative to the repo), a table `| Word | Meaning | Don't use |`.
+
+- **Read it first**: before writing any user-facing text, a ticket or a mockup, read that repo's glossary; use its words, never the ones under **Don't use**.
+- **A corrected word**: when the user corrects a word, propose the glossary line (the table row) in the same run, at a natural stop, with a recommended answer; write it only on their yes, and commit it like any repo file. An `--unattended` run writes nothing and puts the proposed line in its hand-back, under **Needs your attention**.
+- **No file**: nothing changes, nothing is proposed; `/optivem:setup` offers to start one.
+
 ## Plugin gaps
 
 Note each plugin gap as it happens (a fallback, a script error, a refused command, an unclear step, a manual step, a user correction or extra instruction, avoidable token waste) and carry on. File each gap the tool hits by itself as an improvement ticket straight away (what the user said is asked first, **General remarks** below) (the `improvementFiling` setting, default `auto`), or, with `ask`, propose it and file it only on the user's yes, inside the run's one sitting of questions when it is known by then, else under **Needs your attention**: never a second dialog after the last question (nothing with `off`), per [improvements.md](implement/improvements.md) (off with `improvementRepo: null`); that file also covers the plugin errors the hook logged, offered in one line of the hand-back. Never save to (or read) Claude Code memory, not even on top of a ticket (the user works on several computers; a hook denies it): a user correction or preference becomes a ticket on their yes, and in the plugin's own repo a skill change in the same run (a rule for one repo: its `CLAUDE.md`).
