@@ -167,8 +167,8 @@ has "schedule.md: a script-started run skips the reserved repo" "doesn't wait: i
 has "SKILL.md: a held clone points to the wait" "that clone is held: **Reserved clone: wait**" "$impl/SKILL.md"
 
 # optivem/claude-skills#544: the Large context line is the bare command at a clean boundary; tickets are claimed as their lane starts.
-has "large context: the bare command" 'then `/optivem:implement` continues"*' "$impl/work.md"
-has "large context: only at a clean boundary" "print one line at the next **clean boundary**" "$impl/work.md"
+has "large context: the bare command" 'then `/optivem:implement` continues"*' "$impl/rare-paths.md"
+has "large context: only at a clean boundary" "print one line at the next **clean boundary**" "$impl/rare-paths.md"
 has "claim as the lane starts, not up front" "for each ticket as its lane starts" "$impl/work.md"
 has "a later wave is claimed as its lane starts" "a lane held for a later wave claims its tickets right before its worker starts" "$impl/work.md"
 has "implementer returns one line per ticket" "return **one line per ticket**" "$src/agents/implementer.md"
@@ -200,18 +200,18 @@ has "refine moves an answered ticket on" "**Answered open questions**" "$refine/
 has "refine --started stops only with no candidates and no topics" "Stop only when there are no candidates **and** no topics" "$refine/SKILL.md"
 
 # optivem/claude-skills#558: one session's run is bounded (implement.maxTickets, default 30): it stops at the next clean boundary and hands off.
-has "implement: the session bound is a setting" '**Session bound** (`implement.maxTickets`, default 30; optivem/claude-skills#558)' "$impl/work.md"
-has "session bound: stops between tickets, never mid-ticket" "never mid-ticket" "$impl/work.md"
+has "implement: the session bound is a setting" '**Session bound** (`implement.maxTickets`, default 30; optivem/claude-skills#558)' "$impl/rare-paths.md"
+has "session bound: stops between tickets, never mid-ticket" "never mid-ticket" "$impl/rare-paths.md"
 # optivem/claude-skills#751: only worked tickets count; below largeContextTokens the run keeps going; a stop continues as a background run.
-has "session bound: an already-shipped close doesn't count" "A ticket closed as already shipped (**shipped, not verified**, and pre-work check 3: no worker, no new commit) and a skipped one don't count" "$impl/work.md"
-has "session bound: only worked tickets count" "only the tickets this run worked, closed or stuck after a worker or inline work" "$impl/work.md"
-has "session bound: below largeContextTokens the run keeps going" "an interactive run whose context is still below \`largeContextTokens\` keeps going on its own" "$impl/work.md"
-has "session bound: stops only on a large context or an unknown size" "it stops only when the context is large, or when the bound is passed and the context size can't be told" "$impl/work.md"
-has "session bound: an interactive stop continues as a background script run" 'nohup bash "$S/morning.sh" -C <clone dir> --tracking <run ref>' "$impl/work.md"
-has "session bound: the hand-back names the log and tracking issue" "continued as a background run, log \`<log path>\`, tracking \`<run ref>\`" "$impl/work.md"
+has "session bound: an already-shipped close doesn't count" "A ticket closed as already shipped (**shipped, not verified**, and pre-work check 3: no worker, no new commit) and a skipped one don't count" "$impl/rare-paths.md"
+has "session bound: only worked tickets count" "only the tickets this run worked, closed or stuck after a worker or inline work" "$impl/rare-paths.md"
+has "session bound: below largeContextTokens the run keeps going" "an interactive run whose context is still below \`largeContextTokens\` keeps going on its own" "$impl/rare-paths.md"
+has "session bound: stops only on a large context or an unknown size" "it stops only when the context is large, or when the bound is passed and the context size can't be told" "$impl/rare-paths.md"
+has "session bound: an interactive stop continues as a background script run" 'nohup bash "$S/morning.sh" -C <clone dir> --tracking <run ref>' "$impl/rare-paths.md"
+has "session bound: the hand-back names the log and tracking issue" "continued as a background run, log \`<log path>\`, tracking \`<run ref>\`" "$impl/rare-paths.md"
 has "end of run: Next names the background-run hand-off line at the session bound" "the background-run hand-off line instead (*\"continued as a background run, log" "$impl/end-of-run.md"
 has "settings doc: maxTickets counts worked tickets only" "closing an already-shipped ticket and a skipped one don't count" "$src/docs/settings.md"
-has "session bound: a script-started run ends its cycle with continue" "\`optivem-cycle: continue\`" "$impl/work.md"
+has "session bound: a script-started run ends its cycle with continue" "\`optivem-cycle: continue\`" "$impl/rare-paths.md"
 has "settings doc names implement.maxTickets" '"maxTickets": 30' "$src/docs/settings.md"
 tmpc="$(mktemp -d)"; git -C "$tmpc" init -q; mkdir -p "$tmpc/.claude" "$tmpc/home"
 got="$(HOME="$tmpc/home" bash "$src/scripts/config.sh" --get implement.maxTickets "$tmpc" | tr -d '\r')"
@@ -332,6 +332,18 @@ has "pipelines: a script run never ignores red" "**A script-started run** (\`OPT
 size="$(wc -c <"$impl/SKILL.md")"
 if [ "$size" -le 36000 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: implement SKILL.md is $size bytes, over 36000 (optivem/claude-skills#871)"; fi
 
+# optivem/claude-skills#1053: SKILL.md and work.md keep room for a new rule; a warning comes before the limit.
+# Over the warning line: move a rule that not every run needs to a supporting file (rare-paths.md, prework.md).
+warn_below=2000
+room() { local n; n="$(wc -c <"$impl/$1")"; [ $(($2 - n)) -ge "$warn_below" ] || echo "WARN: implement $1 is $n bytes, under $warn_below left of $2: move a rule that not every run needs to a supporting file"; }
+room SKILL.md 36000
+room work.md 40000
+has "work.md points to the long-run rules" '[rare-paths.md](rare-paths.md) → **Long runs**' "$impl/work.md"
+has "work.md points to the large-change review" '[rare-paths.md](rare-paths.md) → **Large-change review**' "$impl/work.md"
+has "SKILL.md points to the release wait" '[rare-paths.md](rare-paths.md) → **Wait for a release**' "$impl/SKILL.md"
+has "SKILL.md points to the environment lines" '[prework.md](prework.md) → **Environment lines**' "$impl/SKILL.md"
+has "SKILL.md points to the named-parent rule" '[prework.md](prework.md) → **A named parent**' "$impl/SKILL.md"
+
 # optivem/claude-skills#881: a repo that needs setup stops the run, next to the red trunk gate; --ignore-pipeline does not skip it.
 has "SKILL.md runs the setup gate" 'bash "$S/setup-gate.sh" <clone dir>...' "$impl/SKILL.md"
 has "pipelines: setup gate section" "## Setup gate" "$impl/pipelines.md"
@@ -414,7 +426,7 @@ has "the fallback review: it follows agents/reviewer.md by absolute path and cha
 has "the fallback review: said under FYI" "so its read-only rule was only an instruction" "$impl/review.md"
 has "implement starts optivem:reviewer" 'subagent_type: "optivem:reviewer"' "$impl/review.md"
 has "the review gate uses it" 'read-only `optivem:reviewer` agent' "$impl/work.md"
-has "the large-change review uses it too" 'still gets the review above, by an `optivem:reviewer`' "$impl/work.md"
+has "the large-change review uses it too" 'still gets the review above, by an `optivem:reviewer`' "$impl/rare-paths.md"
 has "opus only for a risky ticket" '`model: "opus"` only for a **risky** ticket' "$impl/review.md"
 # optivem/claude-skills#1046: the kinds of change reviewed by Opus are one list, a setting a repo can narrow or widen.
 has "the risky kinds come from the opusReviews setting" 'config.sh" --get opusReviews' "$impl/review.md"
