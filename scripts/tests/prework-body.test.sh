@@ -78,4 +78,12 @@ ok "headings: Done when, the unanswered question and Decisions are read (got $(f
 ok "headings: a bold line with its text on it, regex characters in the name (got $(field 2 .done_when))" "$([ "$(field 2 .done_when)" = true ]; echo $?)"
 rm "$tmp/clone/.claude/optivem.json"
 
+# Unticked boxes outside Steps, Done when and Open questions (optivem/claude-skills#1072).
+run 302 16 17 1
+got="$(field 1 '[(.unticked_elsewhere // [])[] | "\(.heading)=\(.line)"] | join("|")')"
+ok "unticked_elsewhere: other headings only, not Steps, Done when, Open questions or code (got: $got)" "$([ "$got" = '=no heading|Before the work=which host? - Recommended: a|Steps to reproduce=c|Prerequisites=get a key' ]; echo $?)"
+ok "unticked_elsewhere: the Open question is still counted once (got $(field 1 .open_questions))" "$([ "$(field 1 .open_questions)" = 1 ]; echo $?)"
+got="$(jq -sc 'map([(.unticked_elsewhere // null)[]?.line] )' <<<"$out" | tr -d '\r')"
+ok "unticked_elsewhere: empty with no such box, and never an outside account's text (got: $got)" "$([ "$(field 3 '.unticked_elsewhere | tojson')" = '[]' ] && [ "$(field 4 '.unticked_elsewhere | tojson')" = '[]' ] && [ "$(field 2 '.unticked_elsewhere[0].line')" = secret ]; echo $?)"
+
 finish

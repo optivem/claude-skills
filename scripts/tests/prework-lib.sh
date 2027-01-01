@@ -148,6 +148,9 @@ Not before: 2.1.0
   repos/o/r/issues/40/dependencies/blocked_by) echo '[14,15,16,17]' | jq -c '[.[] | {state:"open",number:.,repository_url:"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
   repos/o/r/issues/97) issue 97 $'## Done when\n- ok\n\n## Decisions\n- This ticket is blocked by #14 (the user, 2026-12-09)\n- Wait: park until the shared parser rewrite (#15) is picked up\n- Parked until #16 ships\n- It waits until #17 is done\n- See #20 for the history\n- No longer waits on #21\n- No longer blocked by #22\n- This ticket is not blocked by #23\n- It isn\'t blocked by #24\n- Is it blocked by #25? No\n- Not actually parked until #26\n- Blocked by #14; see #27\n' open "" '[]' '[]' ;;
   repos/o/r/issues/97/dependencies/blocked_by) echo '[14,15,16,17,20,21,22,23,24,25,26,27]' | jq -c '[.[] | {state:"open",number:.,repository_url:"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/98) issue 98 $'## Done when\n- ok\n\n## Decisions\n- Maybe together with #14, in one release\n- Ship it maybe with o/r#15 and #16\n- See #17, maybe with #18\n- Maybe with #19; it changes the same file as #19\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/98/dependencies/blocked_by) echo '[14,15,16,17,18,19]' | jq -c '[.[] | {state:"open",number:.,repository_url:"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/302) issue 302 $'- [ ] no heading\n\n## Before the work\n- [ ] which host? - Recommended: a\n\n```\n- [ ] in a code block\n```\n- [x] done\n\n## Steps\n- [ ] a\n\n### Part two\n- [ ] b\n\n## Steps to reproduce\n- [ ] c\n\n## Done when\n- [ ] d\n\n## Open questions\n- [ ] e?\n\n**Prerequisites**\n* [ ] get a key\n' open "" '[]' '[]' ;;
   repos/o/r/issues/7[5-9]) n="${path##*/}"; l='[]'
     case "$n" in
       75|76) d='- which store?: file a spike first (2026-12-22)' ;;
@@ -170,7 +173,7 @@ Not before: 2.1.0
   repos/o/r/issues/14) issue 14 $'## Done when\n- ok\n\nNot before: x/y 1.7.0\n' open "" '[]' '[]' ;;
   repos/o/r/issues/15) issue 15 $'## Done when\n- ok\n\n- **Not before:** `x/y 1.8.0`\n' open "" '[]' '[]' ;;
   repos/o/r/issues/16|repos/o/r/issues/17) n="${path##*/}"; jq -nc --argjson n "$n" '{number: $n, title: "Pipeline failed", created_at: "2026-01-01T00:00:00Z", comments: 0, state: "open",
-    body: "**Run:** x\n\n**Failing jobs:**\n- build\n\n<!-- pipeline-bug state=red run=1 sha=abc -->\n", type: {name: "Bug"}, author_association: "NONE",
+    body: "**Run:** x\n\n**Failing jobs:**\n- build\n\n<!-- pipeline-bug state=red run=1 sha=abc -->\n\n## Before\n- [ ] secret\n", type: {name: "Bug"}, author_association: "NONE",
     user: {login: (if $n == 16 then "github-actions[bot]" else "someone" end), type: "Bot"}, assignees: [], labels: []}' ;;
   user) echo '{"login":"me"}' | jq -r "$filter" ;;
   repos/x/y/releases/latest) echo '{"tag_name":"v1.7.2"}' | jq -r "$filter" ;;

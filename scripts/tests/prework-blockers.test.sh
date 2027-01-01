@@ -16,6 +16,9 @@ ok "#40 a 'blocks this' / 'waits on' / 'still blocked by' line confirms the wait
 run 97
 ok "#97 'no longer waits on / blocked by' and 'not blocked by' stay stale (got $(field 1 -c .stale_blockers))" "$([ "$(field 1 '[.stale_blockers[].blocker]|join(",")')" = 'o/r#21,o/r#22,o/r#23' ]; echo $?)"
 ok "#97 confirmed waits are not unclear; a bare mention, a negation or a question still is (got $(field 1 -c '[.unclear_blockers[].blocker]'))" "$([ "$(field 1 '[.unclear_blockers[].blocker]|join(",")')" = 'o/r#20,o/r#24,o/r#25,o/r#26,o/r#27' ]; echo $?)"
+# "maybe with #N" blocks nothing (optivem/claude-skills#1072); the same blocker named again elsewhere still is unclear.
+run 98
+ok "#98 'maybe (together) with' is not an unclear blocker (got $(field 1 -c '[.unclear_blockers[].blocker]'))" "$([ "$(field 1 '[.unclear_blockers[].blocker]|join(",")')" = 'o/r#17,o/r#19' ]; echo $?)"
 # A spike a decision names but nothing links (optivem/claude-skills#919).
 run 75 76 77 78 79
 ok "#75 'file a spike first' with no link is flagged (got $(field 1 .unlinked_spike))" "$([ "$(field 1 '.unlinked_spike')" = 'which store?: file a spike first (2026-12-22)' ]; echo $?)"

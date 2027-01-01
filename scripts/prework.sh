@@ -58,6 +58,8 @@
 #    heading, that no `## Decisions` line answers: a decision line starting with the question's text up to its first `?`
 #    or `:`; a `- (draft) ...` line answers nothing), "decisions":bool (a `## Decisions` heading or bold `**Decisions**`
 #    line), "refined":bool (done_when and open_questions 0, and neither design nor mockup "draft")
+#    "unticked_elsewhere":[{"heading","line"}] (optivem/claude-skills#1072: unticked `- [ ]` outside `Steps`, `Done when`
+#    and `Open questions`, code blocks left out; "heading" is "" above the first one; [] for an outside account's ticket),
 #    "design":null|"unmarked"|"draft"|"approved"|"cleared" (optivem/claude-skills#909: the status of the `## Design` section
 #    (code blocks left out), from its first non-blank line: exactly `Design status: approved (YYYY-MM-DD)` or `... cleared
 #    (YYYY-MM-DD)`; any other `Design status` line is "draft", a section without one "unmarked", no section null)
@@ -104,7 +106,7 @@
 #    ticket no longer waits on: "no longer waits on / wait on / blocked by / depends on", "not blocked by", "doesn't
 #    wait on", "does not wait on" followed in the same clause by the blocker (`#M` for the ticket's own repo, or
 #    owner/repo#M, or its URL): remove the link with `gh-optivem.sh tickets unlink`, commenting that line),
-#    "unclear_blockers":[{"blocker","line"}] (a Decisions line that names an open blocker without saying so, nor that the
+#    "unclear_blockers":[{"blocker","line"}] ("maybe (together) with #N" is no mention (#1072); a Decisions line that names an open blocker without saying so, nor that the
 #    ticket still waits on it, is blocked by it or is parked until it (optivem/claude-skills#952): ask, never remove); both [] for an outside account's ticket
 #    "unlinked_spike":null|"<line>" (optivem/claude-skills#919: a `## Decisions` line says a spike comes first and no
 #    blocked-by link, open or closed, is to a `spike` ticket: file it and link it, never work the ticket as it is; null
@@ -464,6 +466,18 @@ one() {
               elif test("^" + $w + " status: cleared \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\)$") then "cleared"
               elif test($w + " status"; "i") then "draft" else "unmarked" end end;
       gate("Design") as $design | gate("Mockup") as $mockup
+    # Unticked boxes under any other heading (optivem/claude-skills#1072): a deeper heading under Steps or Done when
+    # belongs to it; Open questions covers only its own lines, as open_questions counts them.
+    | (reduce $nocode[] as $x ({h: "", lv: null, own: false, o: []};
+         if ($x | test("^#{1,6}[[:space:]]|^[*][*][^*]+[*][*]:?$") or heading("done when") or heading("open questions")) then
+           (($x | capture("^(?<m>#*)").m | length) as $n | if $n == 0 then 7 else $n end) as $n
+           | .h = ($x | sub("^(#+[[:space:]]*|[*][*][[:space:]]*)"; "") | sub("[[:space:]]*:?[[:space:]]*([*][*]:?)?$"; ""))
+           | .own = ($x | heading("open questions"))
+           | if .lv != null and $n > .lv then .
+             else .lv = (if ($x | heading("done when") or test("^(#{2,}|[*][*])[[:space:]]*steps[[:space:]]*:?[[:space:]]*([*][*]:?)?[[:space:]]*([(].*)?$"; "i")) then $n else null end) end
+         elif .lv == null and (.own | not) and ($x | test(bullet + "\\[ \\]")) then
+           .o += [{heading: .h, line: ($x | sub(bullet + "\\[ \\][[:space:]]*"; "") | .[0:200])}]
+         else . end) | .o) as $elsewhere
     | ($ref | sub("#[0-9]+$"; "")) as $own
     | ((.author_association // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not) as $ext
     | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | gsub("`"; "") | sub("[[:space:]]+$"; "")
@@ -480,9 +494,12 @@ one() {
       | (test("\\b(blocks? this|still blocked by|waits? (on|for)|waiting (on|for)|still waits?)\\b"; "i")
          or test("\\b(blocked (by|on)|(waits?|waiting|on hold) until|park(ed)?( this( ticket)?| it)? (until|till))\\b((?!;|[.] | but ).){0,160}?" + $re; "i"))
         and (test("(\\bnot\\b|n[\u0027\u2019]t\\b|no longer|\\bnever\\b|no need to)([[:space:]]+[a-z]+)?[[:space:]]+(block|wait|still|park|on hold)"; "i") | not);
+    # "maybe (together) with #N" only floats an idea (optivem/claude-skills#1072): those refs are no blocker mention.
+    def aside: gsub("\\bmaybe([[:space:]]+(together|along))?[[:space:]]+with[[:space:]]+R((,[[:space:]]*|[[:space:]]+(and|or)[[:space:]]+)R)*"
+        | gsub("R"; "(https://github[.]com/[^[:space:]),;]+|[A-Za-z0-9_./-]*#[0-9]+)"); ""; "i");
     ([$blockers[] as $b | refre($b) as $re
         | ([$dl[] | select(test(dropped + $re; "i"))] | .[0]) as $s
-        | ([$dl[] | select(test($re; "i")) | select(confirms($re) | not)] | .[0]) as $m
+        | ([$dl[] | select(aside | test($re; "i")) | select(confirms($re) | not)] | .[0]) as $m
         | if $s != null then {k: "stale", blocker: $b, line: ($s | .[0:300])}
           elif $m != null then {k: "unclear", blocker: $b, line: ($m | .[0:300])} else empty end]) as $bl
     # A decision that sends a spike first (optivem/claude-skills#919): read from the answer, after the `?` of the question;
@@ -510,7 +527,7 @@ one() {
        dwt: (section($l; "done when") | map(norm | select(length >= 12))), par: (.parent_issue_url // null),
        bare: $bare, done_when: $dw, done_when_in_decisions: $dwdec, open_questions: $nq, decisions: ([$l[] | select(heading("decisions"))] | length > 0),
        refined: ($pb or ($dw and $nq == 0 and $design != "draft" and $mockup != "draft")), design: $design, mockup: $mockup, restuck: $restuck, unstuck: $unstuck, removed_labels: $removed,
-       touches: $touches,
+       touches: $touches, unticked_elsewhere: (if $ext and ($pb | not) then [] else $elsewhere end),
        ignored: ([.labels[].name | select(ascii_downcase as $n | $il | index($n))] | .[0] // null),
        open_sub_issues: ((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)),
        parent: (((.sub_issues_summary.total // 0) - (.sub_issues_summary.completed // 0)) > 0),
