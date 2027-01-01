@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The all-day windows of one computer (optivem/claude-skills#1083): one command opens them, one stops their loops.
 #
-# Usage: day.sh start [-C <clone>] [--jobs <triage,prepare,implement>] [--until HH:MM] [--dry-run]
+# Usage: day.sh start [-C <clone>] [--repo <x>]... [--jobs <triage,prepare,implement>] [--until HH:MM] [--dry-run]
 #        day.sh stop             stop the loops; a round already going finishes first
-#        day.sh run [--until HH:MM] [--hold]   the autonomous window's program (start opens it)
+#        day.sh run [--repo <x>]... [--until HH:MM] [--hold]   the autonomous window's program (start opens it)
 #        day.sh human            the human window's program (start opens it)
 #        day.sh --install [bin-dir]   copy this script to <bin-dir>/optivem-day (default ~/.local/bin)
 # start opens two Windows Terminal windows:
@@ -14,6 +14,8 @@
 #   -C <clone>  the repo the windows work in; --jobs what this computer runs (e.g. implement only on a second computer).
 #               Both are remembered in ~/.claude/optivem-day/config.json, so a later `day.sh start` needs neither;
 #               the first start defaults to the current repo and all three jobs
+#   --repo <x>  (repeatable) the repos the autonomous window works (optivem/claude-skills#1121), as in every command
+#               (scope.sh): these, else the clone's scope.json, else the clone's repo. Not remembered
 # Without Windows Terminal (wt.exe) it says so and prints the two commands to start by hand.
 # Exit codes: 0 ok, 1 error (a second autonomous window is refused), 2 bad arguments.
 set -uo pipefail
@@ -64,10 +66,13 @@ remembered() {
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in start|stop|run|human) ;; *) usage ;; esac
-dir="" jobs="" until="" dry=false hold=false
+dir="" jobs="" until="" dry=false hold=false repoflags=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ "$cmd" = start ] && [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
+    --repo) [[ "$cmd" = start || "$cmd" = run ]] && [ -n "${2:-}" ] || usage
+      r="$2"; [[ "$r" != */* ]] || [ ! -d "$r" ] || r="$(mixed "$(cd "$r" && pwd)")"   # the window runs elsewhere
+      repoflags+=(--repo "$r"); shift 2 ;;
     --jobs) [ "$cmd" = start ] && [[ "${2:-}" =~ ^(triage|prepare|implement)(,(triage|prepare|implement))*$ ]] || usage; jobs="$2"; shift 2 ;;
     --until) [[ "${2:-}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage; until="$2"; shift 2 ;;
     --dry-run) dry=true; shift ;;
@@ -89,7 +94,7 @@ case "$cmd" in
   run)
     remembered
     rc=0
-    bash "$here/morning.sh" -C . --watch --jobs "$jobs" ${until:+--until "$until"} || rc=$?
+    bash "$here/morning.sh" -C . --watch --jobs "$jobs" ${repoflags[@]+"${repoflags[@]}"} ${until:+--until "$until"} || rc=$?
     if $hold; then echo "optivem: the autonomous window has ended (exit $rc); press Enter to close it"; read -r _ || true; fi
     exit "$rc"
     ;;
@@ -116,11 +121,19 @@ case "$cmd" in
     [ -n "$clone" ] || fail "${dir:-$(pwd)} is not a git clone: name one with -C"
     clone="$(mixed "$clone")"
     self="$(mixed "$here/day.sh")"
-    byhand="  bash \"$self\" run${until:+ --until $until}
+    byhand="  bash \"$self\" run${repoflags[*]:+ ${repoflags[*]}}${until:+ --until $until}
   bash \"$self\" human"
     if pid="$(window_pid)"; then
-      fail "an autonomous window is already running on this computer (pid $pid): only one per computer. Stop it first with: day.sh stop (the human window alone: bash \"$self\" human)"
+      covered="$(cat "$daydir/window.repos" 2>/dev/null || true)"
+      fail "an autonomous window is already running on this computer (pid $pid)${covered:+ and covers $covered}: only one per computer. Stop it first with: day.sh stop (the human window alone: bash \"$self\" human)"
     fi
+    # Which repos the window will work, said here too; an unknown --repo stops before anything opens.
+    scoped="$(bash "$here/scope.sh" -C "$clone" ${repoflags[@]+"${repoflags[@]}"})" || fail "could not resolve the repos of the autonomous window"
+    scoped="$(tr -d '\r' <<<"$scoped")"
+    read -r _ kind count file <<<"$(head -n1 <<<"$scoped")"
+    [ "$count" -gt 0 ] || fail "the autonomous window has no repo to work ($kind $file)"
+    case "$kind" in repo) from=--repo ;; current) from="the current repo" ;; *) from="$file" ;; esac
+    echo "optivem: the autonomous window works $(tail -n +2 <<<"$scoped" | cut -d' ' -f1 | paste -sd ' ' - | sed 's/ /, /g') (from $from)"
     if $dry; then
       printf 'optivem: would remember clone %s, jobs %s, and open:\n%s\n' "$clone" "$jobs" "$byhand"
       exit 0
@@ -144,7 +157,7 @@ case "$cmd" in
       local title="$1"; shift
       MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$wt" -w -1 new-tab --title "$title" -d "$clone" "$bash_exe" -l "$self" "$@"
     }
-    if ! { open_window "optivem autonomous" run ${until:+--until "$until"} --hold && open_window "optivem human" human; }; then
+    if ! { open_window "optivem autonomous" run ${repoflags[@]+"${repoflags[@]}"} ${until:+--until "$until"} --hold && open_window "optivem human" human; }; then
       printf 'optivem day: wt.exe failed; start what did not open by hand:\n%s\n' "$byhand" >&2
       exit 1
     fi

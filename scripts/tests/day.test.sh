@@ -63,6 +63,7 @@ chmod +x "$tmp/bin/"*
 export OPTIVEM_NOT_BEFORE_SH="$tmp/bin/not-before"
 export DAY="$scripts/day.sh" OPTIVEM_GATE_SH="$tmp/bin/gate" OPTIVEM_TOPICS_SH="$tmp/bin/topics" OPTIVEM_WT="$tmp/bin/wt"
 repo="$tmp/repo"; mkdir -p "$repo/.claude"; git -C "$repo" init -q
+git -C "$repo" remote add origin https://github.com/o/r.git
 echo '{"watchWaitMinutes": 1, "remoteControl": false}' > "$repo/.claude/optivem.json"
 
 ok() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s (rc %s, out: %s)\n' "$1" "${rc:-}" "${out:-}"; fi; }
@@ -143,6 +144,43 @@ for opt in "--after-release" "--tracking o/r#5"; do
   reset; watch --jobs triage,prepare $opt
   ok "$opt refused without implement" '[ "$rc" = 2 ] && grep -q "implement job only" <<<"$out" && [ ! -f "$STUB_DIR/rounds" ]'
 done
+
+# Several repos (optivem/claude-skills#1121): --repo, else scope.json, else the current repo. In their own workspace root.
+ws="$tmp/ws"
+for n in alpha beta home; do
+  mkdir -p "$ws/$n/.claude"; git -C "$ws/$n" init -q
+  git -C "$ws/$n" remote add origin "https://github.com/o/$n.git"
+  cp "$repo/.claude/optivem.json" "$ws/$n/.claude/"
+done
+multi() { out="$(bash "$scripts/morning.sh" -C "$ws/home" --watch --log-dir "$tmp/logs" "$@" 2>&1)"; rc=$?; }
+rounds() { tr '\n' '|' < "$STUB_DIR/rounds"; }
+
+reset; STUB_SLEEPS=1 multi --jobs triage
+ok "no scope.json: the current repo, no --repo in the round" '[ "$rc" = 0 ] && grep -q "window for o/home (from the current repo)" <<<"$out" && [ "$(rounds)" = "/optivem:triage --unattended|" ]'
+echo '{"repos": ["alpha", "beta"]}' > "$ws/home/scope.json"
+reset; STUB_SLEEPS=1 multi --jobs triage
+ok "scope.json over the current repo, worked in turn" '[ "$rc" = 0 ] && grep -q "window for o/alpha, o/beta (from .*scope.json)" <<<"$out" && [ "$(rounds)" = "/optivem:triage --unattended --repo o/alpha|/optivem:triage --unattended --repo o/beta|" ]'
+reset; STUB_SLEEPS=1 multi --jobs triage --repo beta
+ok "--repo wins over scope.json" '[ "$rc" = 0 ] && grep -q "window for o/beta (from --repo)" <<<"$out" && [ "$(rounds)" = "/optivem:triage --unattended --repo o/beta|" ]'
+for job in triage implement; do
+  reset; p="/optivem:$job --unattended"; [ "$job" = triage ] || p="/optivem:implement"
+  STUB_FAIL="$p --repo o/alpha" STUB_SLEEPS=6 multi --jobs "$job"
+  ok "$job: one repo fails, the other goes on" '[ "$rc" = 1 ] && grep -q "o/alpha: .* failed.*skipped until its next turn" <<<"$out" && grep -qx -- "$p --repo o/beta" "$STUB_DIR/rounds" && [ "$(grep -c "repo o/alpha" "$STUB_DIR/rounds")" -ge 2 ] && grep -q "still failing at the end: o/alpha" <<<"$out"'
+  ok "$job: the failure is pushed once" '[ "$(grep -c "o/alpha" "$STUB_DIR/push")" = 1 ]'
+done
+ok "no lock left in any repo" '[ -z "$(ls "$ws"/*/.git/optivem-loop-*.pid 2>/dev/null)" ] && [ ! -f "$HOME/.claude/optivem-day/window.repos" ]'
+reset; echo '{"dailyBudgetUsd": 2, "watchWaitMinutes": 1, "remoteControl": false}' > "$ws/home/.claude/optivem.json"
+multi --jobs triage
+ok "the daily cap counts the repos together" '[ "$(grep -c . "$STUB_DIR/rounds")" = 2 ] && grep -q "spent 2.00 of 2 USD" <<<"$out"'
+cp "$repo/.claude/optivem.json" "$ws/home/.claude/"
+reset; day start -C "$ws/home" --repo alpha,beta
+ok "start shows the repos and passes --repo to the window" '[ "$rc" = 0 ] && grep -q "works o/alpha, o/beta (from --repo)" <<<"$out" && grep -q "day.sh run --repo alpha,beta --hold" "$STUB_DIR/wt"'
+reset; day start -C "$ws/home" --repo nosuch
+ok "an unknown --repo opens nothing" '[ "$rc" = 1 ] && [ ! -f "$STUB_DIR/wt" ]'
+reset; echo "$$" > "$HOME/.claude/optivem-day/window.pid"; echo "o/alpha, o/beta" > "$HOME/.claude/optivem-day/window.repos"
+day start -C "$ws/home"; ok "a second start names what is covered" '[ "$rc" = 1 ] && grep -q "covers o/alpha, o/beta" <<<"$out"'
+multi --jobs triage; ok "a second window names what is covered" '[ "$rc" = 1 ] && grep -q "covers o/alpha, o/beta" <<<"$out" && [ ! -f "$STUB_DIR/rounds" ]'
+rm -f "${HOME:?}/.claude/optivem-day/window.pid" "${HOME:?}/.claude/optivem-day/window.repos"
 
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

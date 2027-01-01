@@ -23,6 +23,11 @@
 #                        computer (~/.claude/optivem-day/window.pid). They share the daily cap. The window says the plugin
 #                        version once, gives --after-release and --tracking to the implement job (refused without one)
 #                        and exits 1 when a job ended with an error
+#                        Its repos (optivem/claude-skills#1121) follow scope.sh: those named with --repo, else the clone's
+#                        scope.json, else the clone's repo; it says which and from where at its start. Each job takes
+#                        them in turn, each round in one repo (`--repo <owner/repo>` added to its command); a failed
+#                        repo is named and skipped until its next turn, and the daily cap counts all repos together
+#   --repo <x>           with --jobs or --job (repeatable): a repo of the window; without them it is passed to implement
 #   --job <job>          with --watch: one job's loop. It asks gate.sh before every round, the first too, so an empty
 #                        queue costs no tokens, and re-checks every watchWaitMinutes. triage and prepare run
 #                        `/optivem:triage --unattended` and `/optivem:refine --unattended`; a ticket the last round did
@@ -76,7 +81,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,48p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,53p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 if [ "${1:-}" = --install ]; then
   bin="${2:-$HOME/.local/bin}"
@@ -97,7 +102,9 @@ fi
 OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 
 dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false tracking="" tracking_given=false args=()
-watch=false until= after_release=false job="" jobs="" given=()
+watch=false until= after_release=false job="" jobs="" given=() repos=() windowed=false
+# With --jobs or --job, --repo names the window's repos; else it is an implement arg.
+for a in "$@"; do case "$a" in --job|--jobs) windowed=true ;; esac; done
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
@@ -113,6 +120,7 @@ while [ $# -gt 0 ]; do
     --watch) watch=true; shift ;;
     --until) [[ "${2:-}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage; until="$2"; shift 2 ;;
     -h|--help) usage ;;
+    --repo) if $windowed; then [ -n "${2:-}" ] || usage; repos+=("$2"); shift 2; else args+=("$1"); shift; fi ;;
     *) args+=("$1"); shift ;;
   esac
 done
@@ -128,7 +136,8 @@ daydir="$HOME/.claude/optivem-day"
 started="${OPTIVEM_STARTED:-$(date +%s)}"   # a `day.sh stop` after this moment ends the watch loop
 # The window hands these to its job loops only: taken here and unset, so no claude (or test it runs) sees them.
 spend_file="${OPTIVEM_SPEND_FILE:-}"
-unset OPTIVEM_SPEND_FILE OPTIVEM_STARTED
+repos_from="${OPTIVEM_REPOS_FROM:-}"
+unset OPTIVEM_SPEND_FILE OPTIVEM_STARTED OPTIVEM_REPOS_FROM
 . "$here/loop-lock.sh"
 
 # Which plugin version the cycles run (optivem/claude-skills#168); never stops the run.
@@ -158,6 +167,27 @@ if [ -n "$jobs" ]; then
   ! $after_release || impl+=(--after-release)
   ! $tracking_given || impl+=(--tracking "$tracking")
   impl+=(${args[@]+"${args[@]}"})
+  # The window's repos, by the rule of every command (scope.sh, optivem/claude-skills#1121).
+  flags=()
+  for r in ${repos[@]+"${repos[@]}"}; do flags+=(--repo "$r"); done
+  scoped="$(bash "$here/scope.sh" -C . ${flags[@]+"${flags[@]}"})" \
+    || { echo "optivem: could not resolve the repos of the autonomous window" >&2; exit 1; }
+  scoped="$(tr -d '\r' <<<"$scoped")"
+  read -r _ kind count file <<<"$(head -n1 <<<"$scoped")"
+  [ "$count" -gt 0 ] || { echo "optivem: the autonomous window has no repo to work ($kind $file)" >&2; exit 1; }
+  names=""
+  while read -r name path; do
+    names+="${names:+, }$name"
+    [ "$kind" = current ] || pass+=(--repo "$path")
+  done <<<"$(tail -n +2 <<<"$scoped")"
+  if [ "$count" -gt 1 ]; then
+    for a in ${args[@]+"${args[@]}"}; do
+      [[ ! "$a" =~ ^#?[0-9]+$ ]] || { echo "optivem: $a names no repo and the window works several: write it as owner/repo#N" >&2; exit 2; }
+    done
+  fi
+  if [ -z "$repos_from" ]; then
+    case "$kind" in repo) repos_from=--repo ;; current) repos_from="the current repo" ;; *) repos_from="$file" ;; esac
+  fi
   if $dry; then
     for j in "${list[@]}"; do
       extra=(); [ "$j" != implement ] || extra=(${impl[@]+"${impl[@]}"})
@@ -168,14 +198,16 @@ if [ -n "$jobs" ]; then
   mkdir -p "$daydir" || { echo "optivem: cannot create $daydir" >&2; exit 1; }
   lrc=0; pid="$(take_lock "$daydir/window.pid")" || lrc=$?
   if [ "$lrc" -ne 0 ]; then
-    [ "$lrc" -ne 1 ] || echo "optivem: an autonomous window is already running on this computer (pid $pid): only one per computer; stop it with: optivem-day stop" >&2
+    covered="$(cat "$daydir/window.repos" 2>/dev/null || true)"
+    [ "$lrc" -ne 1 ] || echo "optivem: an autonomous window is already running on this computer (pid $pid)${covered:+ and covers $covered}: only one per computer; stop it with: optivem-day stop" >&2
     exit 1
   fi
   spend="$(mktemp "${TMPDIR:-/tmp}/optivem-spend-XXXXXX")" || exit 1
-  trap 'rm -f "$spend" "$daydir/window.pid"' EXIT
+  trap 'rm -f "$spend" "$daydir/window.pid" "$daydir/window.repos"' EXIT
+  echo "$names" >"$daydir/window.repos" || exit 1
   trap 'trap - INT TERM HUP; kill 0' INT TERM HUP
   show_version
-  echo "optivem: autonomous window for $(pwd): ${list[*]} side by side; stop with: optivem-day stop"
+  echo "optivem: autonomous window for $names (from $repos_from): ${list[*]} side by side; stop with: optivem-day stop"
   pids=()
   for j in "${list[@]}"; do
     extra=(); [ "$j" != implement ] || extra=(${impl[@]+"${impl[@]}"})
@@ -209,24 +241,54 @@ case "$job" in
   prepare) prompt="/optivem:refine --unattended" gate_loop=refine rc_name=prepare ;;
   *) prompt="/optivem:implement${args[*]:+ ${args[*]}}" gate_loop=implement rc_name=morning ;;
 esac
-cmd=(claude -p "$prompt" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget" --output-format json)
-if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then cmd+=(--permission-prompts none); fi
+# The loop's repos (optivem/claude-skills#1121): a window's job gets them as --repo <clone>, else it works this one.
+rdirs=() rnames=()
+for r in ${repos[@]+"${repos[@]}"}; do
+  rdirs+=("$r")
+  name="$(git -C "$r" remote get-url origin 2>/dev/null | tr -d '\r' | sed -E 's#^.*github\.com[:/]+##; s#\.git$##')" || name=""
+  [ -n "$name" ] || { echo "optivem: $r is not a clone with a GitHub origin" >&2; exit 1; }
+  rnames+=("$name")
+done
+if [ ${#rdirs[@]} -eq 0 ]; then rdirs=("$(pwd)") rnames=("$(basename "$(pwd)")"); fi
+multi=false; [ ${#rdirs[@]} -eq 1 ] || multi=true
+case "$logdir" in /*|[A-Za-z]:*) ;; *) logdir="$(pwd)/$logdir" ;; esac   # a round runs in its repo's folder
+claude_help="$(claude --help 2>/dev/null || true)"
 # Remote control (optivem/claude-skills#691): the run shows in the Claude app and a stuck question can be answered from a
 # phone; the remoteControl setting (default true) switches it off per computer.
 rc_on="$(bash "$here/config.sh" --get remoteControl . 2>/dev/null || true)"
-if [ "$rc_on" != false ] && claude --help 2>/dev/null | grep -q -- '--remote-control'; then
-  cmd+=(--remote-control "optivem-$rc_name-$(basename "$(pwd)")")
-fi
+# The plugin's own repo: its manifest names the repository this plugin comes from.
+own="$(jq -r '.repository // empty' "$here/../.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r')"
+# Makes repo $1 the current one: its folder, claude command and tracking issue.
+cur=0 tag="" gd="" own_repo=false trk=()
+use_repo() {
+  ! $multi || $tracking_given || { trk[cur]="$tracking"; tracking="${trk[$1]:-}"; }
+  cur="$1"
+  ! $multi || tag="${rnames[cur]}: "
+  cd "${rdirs[cur]}" || { echo "optivem: cannot cd to ${rdirs[cur]}" >&2; exit 1; }
+  local p="$prompt"
+  [ ${#repos[@]} -eq 0 ] || p+=" --repo ${rnames[cur]}"
+  cmd=(claude -p "$p" --permission-mode auto --max-turns "$turns" --max-budget-usd "$budget" --output-format json)
+  if grep -q -- '--permission-prompts' <<<"$claude_help"; then cmd+=(--permission-prompts none); fi
+  if [ "$rc_on" != false ] && grep -q -- '--remote-control' <<<"$claude_help"; then
+    cmd+=(--remote-control "optivem-$rc_name-$(basename "$(pwd)")")
+  fi
+  own_repo=false
+  if [ -n "$own" ] && [ -f .claude-plugin/plugin.json ] && [ "$(jq -r '.repository // empty' .claude-plugin/plugin.json 2>/dev/null | tr -d '\r')" = "$own" ]; then
+    own_repo=true
+  fi
+}
+window_dir="$(pwd)"   # its settings (cap, waits) hold for all its repos
+use_repo 0
 
 [ -n "$spend_file" ] || show_version   # a window said it once for all its jobs
 
-cycles="$(bash "$here/config.sh" --get maxCycles . 2>/dev/null || true)"
+cycles="$(bash "$here/config.sh" --get maxCycles "$window_dir" 2>/dev/null || true)"
 [[ "$cycles" =~ ^[1-9][0-9]*$ ]] || cycles=5
 if $once; then cycles=1; fi
 # Watch mode (optivem/claude-skills#417): the end time and the daily cap stop it, not maxCycles.
-wait_min="$(bash "$here/config.sh" --get watchWaitMinutes . 2>/dev/null || true)"
+wait_min="$(bash "$here/config.sh" --get watchWaitMinutes "$window_dir" 2>/dev/null || true)"
 [[ "$wait_min" =~ ^[0-9]+$ ]] || wait_min=10
-cap="$(bash "$here/config.sh" --get dailyBudgetUsd . 2>/dev/null || true)"
+cap="$(bash "$here/config.sh" --get dailyBudgetUsd "$window_dir" 2>/dev/null || true)"
 [[ "$cap" =~ ^[0-9]+(\.[0-9]+)?$ ]] || cap=100
 deadline=""
 if [ -n "$until" ]; then
@@ -260,7 +322,7 @@ if $dry && $watch; then
   else
     echo "# watch: $job rounds until ${until:+$until or }the daily cap ($cap USD) or a failure; checked every $wait_min min (gate.sh $gate_loop):"
   fi
-  printf '%q ' "${cmd[@]}"; echo
+  for i in "${!rdirs[@]}"; do use_repo "$i"; printf '%q ' "${cmd[@]}"; echo; done
   exit 0
 fi
 if $dry; then
@@ -282,11 +344,11 @@ push() (
 )
 
 # The clone's lock for this loop, shared with loop.sh: never two runs of one loop on one clone.
-res="" lockf="" ended=false
+res="" lockfs=() ended=false
 on_exit() {
   local rc=$?
   [ -z "$res" ] || rm -f "$res"
-  [ -z "$lockf" ] || rm -f "$lockf"
+  [ ${#lockfs[@]} -eq 0 ] || rm -f "${lockfs[@]}"
   # A job that dies unexpectedly must not just go quiet.
   if [ -n "$job" ] && ! $ended; then
     echo "optivem: the $job loop ended unexpectedly (exit $rc)"
@@ -294,14 +356,20 @@ on_exit() {
   fi
 }
 if $watch; then
-  gd="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd)" || { echo "optivem: $(pwd) is not a git clone" >&2; exit 1; }
-  lrc=0; pid="$(take_lock "$gd/optivem-loop-$gate_loop.pid")" || lrc=$?
-  if [ "$lrc" -ne 0 ]; then
-    [ "$lrc" -ne 1 ] || echo "optivem: the $gate_loop loop of this repo already runs on this computer (pid $pid): not started" >&2
-    exit 1
-  fi
-  lockf="$gd/optivem-loop-$gate_loop.pid"
   trap on_exit EXIT
+  for i in "${!rdirs[@]}"; do
+    use_repo "$i"
+    gd="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd)" || { echo "optivem: $(pwd) is not a git clone" >&2; ended=true; exit 1; }
+    lrc=0; pid="$(take_lock "$gd/optivem-loop-$gate_loop.pid")" || lrc=$?
+    if [ "$lrc" -ne 0 ]; then
+      held="this repo"; ! $multi || held="${rnames[cur]}"
+      [ "$lrc" -ne 1 ] || echo "optivem: the $gate_loop loop of $held already runs on this computer (pid $pid): not started" >&2
+      ended=true
+      exit 1
+    fi
+    lockfs+=("$gd/optivem-loop-$gate_loop.pid")
+  done
+  use_repo 0
 fi
 
 # --after-release (optivem/claude-skills#829): wait for each ticket's `Not before:` release, only reading; exits with
@@ -311,22 +379,16 @@ if $after_release; then
   refs=()
   for a in ${args[@]+"${args[@]}"}; do
     if [[ "$a" =~ ^[^/[:space:]]+/[^#[:space:]]+#[0-9]+$ ]]; then refs+=("$a")
-    elif [[ "$a" =~ ^#?[0-9]+$ ]]; then refs+=("$(. "$here/lib.sh"; repo_of . 2>/dev/null || true)#${a#\#}"); fi
+    elif [[ "$a" =~ ^#?[0-9]+$ ]]; then refs+=("$(. "$here/lib.sh"; repo_of "$window_dir" 2>/dev/null || true)#${a#\#}"); fi
   done
   [ ${#refs[@]} -gt 0 ] || { echo "optivem: --after-release needs ticket refs (the tickets carry the Not before: line)" >&2; exit 2; }
   for r in "${refs[@]}"; do
     body="$(gh_t issue view "${r##*#}" -R "${r%#*}" --json body -q .body 2>/dev/null)" \
       || { echo "optivem: --after-release: could not read $r" >&2; exit 1; }
-    wrc=0; wout="$(printf '%s\n' "$body" | bash "$not_before_sh" -C . --wait)" || wrc=$?
+    wrc=0; wout="$(printf '%s\n' "$body" | bash "$not_before_sh" -C "$window_dir" --wait)" || wrc=$?
     [ "$wrc" -eq 0 ] || { echo "optivem: --after-release: $r: ${wout:-stopped (not-before.sh exit $wrc)}" >&2; exit "$wrc"; }
     echo "optivem: --after-release: $r: ${wout:-no Not before: line, nothing to wait for}"
   done
-fi
-
-# The plugin's own repo: its manifest names the repository this plugin comes from.
-own_repo=false own="$(jq -r '.repository // empty' "$here/../.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r')"
-if [ -n "$own" ] && [ -f .claude-plugin/plugin.json ] && [ "$(jq -r '.repository // empty' .claude-plugin/plugin.json 2>/dev/null | tr -d '\r')" = "$own" ]; then
-  own_repo=true
 fi
 
 # The stop notice (see the header). $1: why it stopped; $2: the last cycle's log; $3 (optional): what the cycle left
@@ -390,6 +452,8 @@ sync_clone() { if [ -n "${OPTIVEM_SYNC_SH:-}" ]; then bash "$OPTIVEM_SYNC_SH" .;
 resume() (
   set +e
   prev="$(ls -1 "$logdir"/implement-*.log 2>/dev/null | sort | tail -n1)"
+  # Several repos share the log folder: the newest log of this one (its first line names the folder).
+  ! $multi || prev="$(grep -lF " in $(pwd), " "$logdir"/implement-*.log 2>/dev/null | sort | tail -n1)"
   [ -n "$prev" ] || exit 0
   ! grep -qE 'optivem-cycle: *(continue|done|no-progress|budget)' "$prev" || exit 0
   echo "optivem: the last cycle ($prev) ended with no outcome (cut off or crashed): resuming what it left behind"
@@ -417,7 +481,10 @@ resume() (
     grep -E '^(moved|failed|shipped) ' <<<"$tout" | head -n 20 | sed 's/^/  /'
   fi
 )
-[ "$gate_loop" != implement ] || resume
+if [ "$gate_loop" = implement ]; then
+  for i in "${!rdirs[@]}"; do use_repo "$i"; resume; done
+  use_repo 0
+fi
 
 # What a cycle that ended with no outcome (cut off or crashed) left in the clone (optivem/claude-skills#419):
 # unpushed commits, uncommitted files and tickets still marked in progress (in-progress.sh, read-only). Read-only.
@@ -460,14 +527,34 @@ pause() {
     [ "$(watch_stop)" != "$stopped_by_user" ] || return 0
   done
 }
-# Waits, checking with gate.sh (no model tokens), until the queue has work. $1: `now` checks before the first wait.
-# Returns 1 when the watch must stop ($stop says why). A job's triage or prepare round starts at once when a ticket
-# waits that the last round did not see (gate.sh --refs); tickets that round left are not repeated for six waits (one it
-# cannot settle would otherwise start a round at every check).
-last_refs="" last_at=0 gate_errs=0
-wait_for_work() {
-  local first="$1" g gout refs r new extra=(--refs)
+# Asks gate.sh (no model tokens) whether the current repo has work for this loop. A job's triage or prepare round starts
+# at once when a ticket waits that the last round did not see (gate.sh --refs); tickets that round left are not repeated
+# for six waits (one it cannot settle would otherwise start a round at every check).
+lrefs=() lat=() errs=()
+has_work() {
+  local g=0 gout refs r new=false extra=(--refs)
   [ "$gate_loop" != implement ] || extra=(--round)
+  gout="$(bash "$gate_sh" "$gate_loop" -C . "${extra[@]}" 2>&1)" || g=$?
+  case "$g" in
+    0) errs[cur]=0
+       [ "$gate_loop" != implement ] || return 0
+       refs="$(sed -n 's/^refs: //p' <<<"$gout" | tr -d '\r')" gout="$(grep -v '^refs:' <<<"$gout")"
+       for r in $refs; do [[ " ${lrefs[cur]:-} " == *" $r "* ]] || new=true; done
+       if ! $new && [ $(($(date +%s) - ${lat[cur]:-0})) -lt $((wait_min * 360)) ]; then
+         echo "optivem: ${tag}waiting: the last round left the same work ($gout); checking again in $wait_min min"; return 1
+       fi
+       lrefs[cur]="$refs"; return 0 ;;
+    1) errs[cur]=0 lrefs[cur]="" lat[cur]=0; [ "$gate_loop" = implement ] || echo "optivem: ${tag}waiting: $gout; checking again in $wait_min min" ;;
+    *) echo "optivem: ${tag}could not read the ready queue (exit $g: $(tail -n1 <<<"$gout")); checking again later"
+       errs[cur]=$((${errs[cur]:-0} + 1))
+       [ "${errs[cur]}" -ne 3 ] || push "optivem $rc_name loop: ${tag}the queue check failed 3 times (exit $g)." ;;
+  esac
+  return 1
+}
+# One repo: waits until its queue has work. $1: `now` checks before the first wait. Returns 1 when the watch must stop
+# ($stop says why).
+wait_for_work() {
+  local first="$1"
   while :; do
     stop="$(watch_stop)"; [ -z "$stop" ] || return 1
     if [ "$first" = now ]; then first=later
@@ -476,22 +563,45 @@ wait_for_work() {
       pause $((wait_min * 60))
       stop="$(watch_stop)"; [ -z "$stop" ] || return 1
     fi
-    g=0; gout="$(bash "$gate_sh" "$gate_loop" -C . "${extra[@]}" 2>&1)" || g=$?
-    case "$g" in
-      0) gate_errs=0
-         [ "$gate_loop" != implement ] || return 0
-         refs="$(sed -n 's/^refs: //p' <<<"$gout" | tr -d '\r')" gout="$(grep -v '^refs:' <<<"$gout")" new=false
-         for r in $refs; do [[ " $last_refs " == *" $r "* ]] || new=true; done
-         if ! $new && [ $(($(date +%s) - last_at)) -lt $((wait_min * 360)) ]; then
-           echo "optivem: waiting: the last round left the same work ($gout); checking again in $wait_min min"; continue
-         fi
-         last_refs="$refs"; return 0 ;;
-      1) gate_errs=0 last_refs="" last_at=0; [ "$gate_loop" = implement ] || echo "optivem: waiting: $gout; checking again in $wait_min min" ;;
-      *) echo "optivem: could not read the ready queue (exit $g: $(tail -n1 <<<"$gout")); checking again later"
-         gate_errs=$((gate_errs + 1))
-         [ "$gate_errs" -ne 3 ] || push "optivem $rc_name loop: the queue check failed 3 times (exit $g)." ;;
-    esac
+    ! has_work || return 0
   done
+}
+# Several repos (optivem/claude-skills#1121): makes the next repo in turn that has work the current one. A pass through
+# them in which no round moved on (pass_ok) is followed by a wait. Returns 1 when the watch must stop.
+turn=0 pass_ok=false
+next_turn() {
+  while :; do
+    stop="$(watch_stop)"; [ -z "$stop" ] || return 1
+    if [ "$turn" -ge "${#rdirs[@]}" ]; then
+      turn=0
+      if ! $pass_ok; then
+        echo "optivem: no repo's turn has work; checking them again in $wait_min min"
+        pause $((wait_min * 60))
+        stop="$(watch_stop)"; [ -z "$stop" ] || return 1
+      fi
+      pass_ok=false
+    fi
+    use_repo "$turn"; turn=$((turn + 1))
+    ! has_work || return 0
+  done
+}
+# Names a failed repo of several; it gets its next turn. Told (push, and for implement the stop notice) once until a
+# round of it works again. $1: what failed; $2 (optional): what it left behind.
+warned=()
+repo_failed() {
+  lrefs[cur]="" lat[cur]=0
+  echo "optivem: ${tag}$1: skipped until its next turn; the other repos go on"
+  if [ -z "${warned[cur]:-}" ]; then
+    if [ "$gate_loop" = implement ]; then notify "${tag}$1; the other repos go on" "$log" "${2:-}"
+    else push "optivem $rc_name loop: ${tag}$1; the other repos go on. Log: $log" "$log"; fi
+  fi
+  warned[cur]=1
+}
+# The repos whose last round failed, comma separated.
+still_failing() {
+  local i out=""
+  for i in "${!rdirs[@]}"; do [ -z "${warned[i]:-}" ] || out+="${out:+, }${rnames[i]}"; done
+  echo "$out"
 }
 
 # After a prepare round: announce the questions that wait for the user, once, when there are new ones.
@@ -517,7 +627,7 @@ $watch || trap 'rm -f "$res"' EXIT
 # The triage and prepare jobs: one fresh session per round, only when gate.sh says there is work.
 if [ "$gate_loop" != implement ]; then
   n=0 first=now fail="" log="$logdir/$job-$(date +%Y-%m-%d-%H%M%S)-c0.log"
-  while wait_for_work "$first"; do
+  while if $multi; then next_turn; else wait_for_work "$first"; fi; do
     first=later n=$((n + 1))
     log="$logdir/$job-$(date +%Y-%m-%d-%H%M%S)-c$n.log"
     { echo "# $(date -Iseconds) in $(pwd), $job round $n"; printf '# %q ' "${cmd[@]}"; echo; } >"$log"
@@ -525,24 +635,30 @@ if [ "$gate_loop" != implement ]; then
     rc=0; "${cmd[@]}" </dev/null >"$res" 2>>"$log" || rc=$?
     read_result "$res" "$log"
     add_spent "${cost:-$budget}"
-    last_at="$(date +%s)"
+    lat[cur]="$(date +%s)"
     echo "# $(date -Iseconds) exit $rc${cost:+, cost \$$cost}" >>"$log"
     echo "optivem: round $n finished (exit $rc${cost:+, cost \$$cost}); log: $log"
     if [ "$rc" -ne 0 ] || jq -e '.is_error == true' "$res" >/dev/null 2>&1; then
-      fail="round $n failed (exit $rc; a reached --max-budget-usd or --max-turns ends this way too)"; break
+      fail="round $n failed (exit $rc; a reached --max-budget-usd or --max-turns ends this way too)"
+      $multi || break
+      repo_failed "$fail"; fail=""
+      continue
     fi
+    ! $multi || { pass_ok=true; warned[cur]=""; }
     [ "$job" != prepare ] || announce_questions
   done
   ended=true
   why="${fail:-$stop}"
   echo "optivem: stopped: $why"
   [ "$why" = "$stopped_by_user" ] || push "optivem $job loop stopped: $why. Log: $log" "$log"
+  bad="$(still_failing)"
+  [ -z "$bad" ] || { echo "optivem: still failing at the end: $bad"; exit 1; }
   [ -z "$fail" ] || exit 1
   exit 0
 fi
 
 rc=0 n=0 outcome="" stop="" log="$logdir/implement-$(date +%Y-%m-%d-%H%M%S)-c0.log"
-[ "$job" != implement ] || wait_for_work now || true
+[ "$job" != implement ] || if $multi; then next_turn || true; else wait_for_work now || true; fi
 while $watch || [ "$n" -lt "$cycles" ]; do
   if $watch; then stop="$(watch_stop)"; [ -z "$stop" ] || break; fi
   n=$((n + 1)) of="of up to $cycles"
@@ -570,6 +686,16 @@ while $watch || [ "$n" -lt "$cycles" ]; do
     { ( . "$here/lib.sh"; . "$here/public-text.sh"; check_public_text "${tracking%#*}" . comment "$note" ) 2>>"$log" \
       && gh_t api -X POST "repos/${tracking%#*}/issues/${tracking##*#}/comments" -f body="$note" >/dev/null 2>>"$log"; } \
       || echo "optivem: could not post cycle $n's cost on $tracking (see $log)"
+  fi
+  if $multi; then   # several repos: on to the next one in turn; a failed one never stops the others
+    if [ "$rc" -eq 0 ] && [ -n "$outcome" ] && [ "$outcome" != no-progress ]; then
+      warned[cur]=""; [ "$outcome" != continue ] || pass_ok=true
+      update_plugin
+    else
+      repo_failed "cycle $n failed (exit $rc, outcome ${outcome:-none})" "$([ -n "$outcome" ] || leftovers)"
+    fi
+    next_turn || break
+    continue
   fi
   # a watch goes on after a run that stopped at its token budget: the next round is a new run (optivem/claude-skills#1101)
   if $watch && [ "$rc" -eq 0 ] && { [ "$outcome" = done ] || [ "$outcome" = budget ]; }; then
@@ -606,12 +732,17 @@ fi
 # The run's total (optivem/claude-skills#412), per ticket over the tracking issue's ticked lines when it has any.
 if [ "$n" -gt 0 ]; then
   per="" done_n=""
-  if [ -n "$tracking" ] && [ "$costed" -gt 0 ]; then
+  if [ -n "$tracking" ] && [ "$costed" -gt 0 ] && ! $multi; then
     done_n="$(gh_t api "repos/${tracking%#*}/issues/${tracking##*#}" --jq '.body // ""' 2>/dev/null | tr -d '\r' \
       | grep -cE '^[[:space:]]*- \[[xX]\]' || true)"
     [[ "$done_n" =~ ^[1-9][0-9]*$ ]] && per=", ~\$$(awk -v a="$run_cost" -v b="$done_n" 'BEGIN { printf "%.2f", a / b }') per ticket ($done_n done on $tracking)"
   fi
   unk=$((n - costed))
   echo "optivem: run cost: \$$run_cost over $n cycle(s)${per}$([ "$unk" -eq 0 ] || echo "; $unk cycle(s) gave no cost")"
+fi
+if $multi; then
+  bad="$(still_failing)"
+  [ -z "$bad" ] || { echo "optivem: still failing at the end: $bad"; exit 1; }
+  exit 0
 fi
 exit "$rc"
