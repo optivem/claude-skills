@@ -11,17 +11,25 @@
 #   `largeChange.files` is at least normal.
 #   --body <file>   the ticket's body: a Risk line the user wrote or corrected (any without `(auto)`) is printed
 #                   unchanged and wins over everything else
-# Usage: risk.sh check -C <clone> (<owner/repo>#<N> | --body <file>) (--staged | --range <a>..<b>) [--area <kind>]...
+# Usage: risk.sh check -C <clone> (<owner/repo>#<N> | --body <file>) (--staged [--since <commit>] | --range <a>..<b>)
+#                     [--area <kind>]...
 #   Prints what implement does with the ticket's change:
 #     level: <level> - <why>
 #     review: none|code|code+security
 #     look: yes|no         yes: the user looks at the change before it is pushed
-#   The level is the ticket's Risk line; no line, or an unclear one, is normal, never low. The user's own line wins.
+#     change: <id>         level high only: the id of the judged diff (line numbers left out, so a rebase keeps it)
+#   --since <commit>  with --staged: the diff from <commit> to the index (an ATDD ticket's red commit: <red>~1)
+#   An empty diff (nothing staged, an empty range) is an error, never "not large".
+#   The level is the ticket's Risk line; no line, or an unclear one, is normal, never low, and an unclear one that
+#   says `high` anywhere is high. The user's own line wins.
 #   On any other, a large change (`largeChange`: more changed lines, added plus deleted, or more files) is at least
 #   normal and a hard-to-undo area (--area, the high kinds) is high.
 #   review: high: always, even with `reviewGate: "none"`; normal: the `reviewGate` review, with "none" only a large
-#   change is reviewed; low: none. look: high, until `## Decisions` approves the push.
-#   An outside author's ticket body is not read (issue.sh body), so its level is never low.
+#   change is reviewed; low: none. look: high, until `## Decisions` approves the push of this change id:
+#   `- Push the high-risk change of this ticket? (commit <sha>, change <id>): approve (<date>, ...)`; an answer with
+#   anything more than approve or yes is no approval.
+#   An outside author's ticket body is not read (issue.sh view): its Risk line and approval are unknown, the level is
+#   normal, and a hard-to-undo area or a large change still count.
 # Exit codes: 0 ok, 1 a setting, the ticket or the diff could not be read, 2 bad arguments or an unknown kind.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,6 +50,7 @@ kind_level() {
 read_line() {
   local all lines l v lv user="" auto="" top="" bad=no n=0 first="" src=user
   line_level="" line_src=missing line_text=""
+  [ -r "$1" ] || die "the ticket body '$1' can't be read"
   all="$(tr -d '\r' < "$1" | awk '/^[[:space:]]*(```|~~~)/ { fence = !fence; next } !fence' \
     | grep -iE '^(\*\*)?risk(\*\*)?[[:space:]]*:' || true)"
   [ -n "$all" ] || return 0
@@ -50,7 +59,7 @@ read_line() {
   lines="$user"; [ -n "$user" ] || { lines="$auto"; src=auto; }
   while IFS= read -r l; do
     v="$(sed -E 's/^[^:]*:(\*\*)?[[:space:]]*//; s/\*\*//g' <<<"$l" | tr '[:upper:]' '[:lower:]')"
-    if [[ "$v" =~ ^(low|normal|high)([[:space:]]*$|[[:space:]]+-[[:space:]]|[[:space:]]*[\(.,\;]) ]]; then
+    if [[ "$v" =~ ^(low|normal|high)([[:space:]]*$|[[:space:]]+-[[:space:]]|[[:space:]]*[\(.,\;:!]|[[:space:]]*(—|–)) ]]; then
       lv="${BASH_REMATCH[1]}"
       [ -z "$top" ] || [ "$lv" = "$top" ] || bad=yes
       if [ -z "$top" ] || [ "$(rank "$lv")" -gt "$(rank "$top")" ]; then top="$lv"; fi
@@ -60,7 +69,8 @@ read_line() {
   done <<<"$lines"
   if [ "$bad" = yes ]; then
     line_src=unclear line_level=normal
-    [ "$top" != high ] || line_level=high
+    # The safe side: `high` in any Risk line, the user's or the script's, wins over what can't be read.
+    ! grep -qiE '(^|[^[:alpha:]])high' <<<"$all" || line_level=high
   else line_src="$src" line_level="$top" line_text="$first"; fi
 }
 
@@ -76,7 +86,7 @@ large_over() {
 }
 
 cmd="${1:-}"; case "$cmd" in level|check) shift ;; *) usage ;; esac
-clone="" body="" ref="" range="" staged=no files="" kinds=()
+clone="" body="" ref="" range="" staged=no since="" files="" kinds=()
 while [ $# -gt 0 ]; do
   case "$cmd:$1" in
     *:-C) [ -n "${2:-}" ] || usage; clone="$2"; shift 2 ;;
@@ -84,6 +94,7 @@ while [ $# -gt 0 ]; do
     level:--kind|check:--area) [ -n "${2:-}" ] || usage; kinds+=("$2"); shift 2 ;;
     level:--files) [ $# -ge 2 ] || usage; files="$2"; shift 2 ;;
     check:--staged) staged=yes; shift ;;
+    check:--since) [ -n "${2:-}" ] || usage; since="$2"; shift 2 ;;
     check:--range) [ -n "${2:-}" ] || usage; range="$2"; shift 2 ;;
     check:*'#'[0-9]*) [ -z "$ref" ] || usage; ref="$1"; shift ;;
     *) usage ;;
@@ -122,13 +133,24 @@ fi
 
 { [ -n "$ref" ] && [ -z "$body" ]; } || { [ -z "$ref" ] && [ -n "$body" ]; } || usage
 { [ "$staged" = yes ] && [ -z "$range" ]; } || { [ "$staged" = no ] && [ -n "$range" ]; } || usage
+[ -z "$since" ] || [ "$staged" = yes ] || usage
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+outside=no
 if [ -n "$ref" ]; then
   body="$tmp/body"
-  bash "$here/issue.sh" body "$ref" >"$body" || die "could not read the body of $ref (see above)"
+  # view, not body: body prints nothing for an outside author's ticket, the same as for an empty one.
+  bash "$here/issue.sh" view "$ref" >"$tmp/view" || die "could not read the body of $ref (see above)"
+  tail -n +3 "$tmp/view" >"$body" || die "could not read the body of $ref"
+  [ "$(tr -d '\r' <"$body")" != "outside: true" ] || { outside=yes; : >"$body"; }
 fi
-if [ "$staged" = yes ]; then diff=(--cached); else diff=("$range"); fi
+if [ "$staged" = yes ]; then
+  rc=0; git -C "$clone" diff --cached --quiet -- || rc=$?
+  [ "$rc" -le 1 ] || die "could not read the staged diff in $clone"
+  [ "$rc" -eq 1 ] || die "the diff is empty: nothing is staged in $clone (stage the ticket's files first)"
+  diff=(--cached ${since:+"$since"})
+else diff=("$range"); fi
 git -C "$clone" diff --numstat "${diff[@]}" -- >"$tmp/numstat" || die "could not read the diff ${diff[*]} in $clone"
+[ -s "$tmp/numstat" ] || die "the diff ${diff[*]} is empty in $clone, so there is no change to judge"
 read -r n_lines n_files < <(awk -F'\t' 'NF >= 3 { l += ($1 == "-" ? 0 : $1) + ($2 == "-" ? 0 : $2); f++ } END { print l + 0, f + 0 }' "$tmp/numstat")
 large=no; ! large_over "$n_lines" "$n_files" || large=yes
 
@@ -138,6 +160,7 @@ case "$line_src" in
   unclear) level="$line_level" why="an unclear Risk line on the ticket" ;;
   *) level=normal why="no Risk line on the ticket" ;;
 esac
+[ "$outside" = no ] || why="an outside author's ticket: its body is not read, so its Risk line and approval are unknown"
 areas=""
 for k in ${kinds[@]+"${kinds[@]}"}; do [ "$(kind_level "$k")" != high ] || areas+="${areas:+, }$k"; done
 if [ "$line_src" != user ]; then
@@ -147,15 +170,24 @@ fi
 
 gate="$(bash "$here/config.sh" --get reviewGate "$clone")" || die "reviewGate could not be read (see above)"
 case "$gate" in none|code|code+security) ;; *) die "reviewGate is '$gate': set none, code or code+security" ;; esac
-review=none look=no
+review=none look=no id=""
 case "$level" in
   high)
     review=code
     [ "$gate" != code+security ] || review=code+security
     if [[ " $areas $(grep -i -m1 '^\(\*\*\)\?risk' "$body" || true) " =~ (security|permissions) ]]; then review=code+security; fi
-    # The user's answer to the run's question, as refine records it under `## Decisions`; the last one counts.
-    answer="$(tr -d '\r' < "$body" | grep -iE '^[[:space:]]*- +Push the high-risk change of this ticket\?' | tail -n1 || true)"
-    if ! grep -qiE 'of this ticket\?[[:space:]]*:[[:space:]]*(approved?|yes)([^[:alnum:]]|$)' <<<"$answer"; then look=yes; fi ;;
+    # The id of the judged diff: the diff without its line numbers, so a rebase keeps it; a binary file by its blob.
+    git -C "$clone" -c core.quotepath=false diff --no-ext-diff --no-textconv --no-color --no-renames \
+      --diff-algorithm=myers -U3 --full-index --src-prefix=a/ --dst-prefix=b/ "${diff[@]}" -- >"$tmp/diff" \
+      || die "could not read the diff ${diff[*]} in $clone"
+    id="$(awk '/^index / { split($2, o, "[.][.]"); oid = o[2]; next } /^Binary files / { print "binary " oid }
+      /^@@ / { print "@@"; next } { print }' "$tmp/diff" | git -C "$clone" hash-object --stdin)" \
+      || die "could not work out the id of the change"
+    id="${id:0:12}"
+    # The user's answer to the run's question for this change, as refine records it under `## Decisions`; the last one
+    # counts. Only a plain approve or yes, with refine's date note, is an approval.
+    answer="$(tr -d '\r' < "$body" | grep -E "^[[:space:]]*- +Push the high-risk change of this ticket\? \([^)]*change $id\)" | tail -n1 || true)"
+    if ! grep -qiE "change $id\)[[:space:]]*:[[:space:]]*(approved?|yes)[.!]?[[:space:]]*(\(20[0-9]{2}-[0-9]{2}-[0-9]{2}[^()]*\))?[[:space:]]*$" <<<"$answer"; then look=yes; fi ;;
   normal)
     if [ "$gate" != none ]; then review="$gate"
     elif [ "$large" = yes ]; then review=code; fi ;;
@@ -163,3 +195,4 @@ esac
 echo "level: $level - $why"
 echo "review: $review"
 echo "look: $look"
+[ -z "$id" ] || echo "change: $id"
