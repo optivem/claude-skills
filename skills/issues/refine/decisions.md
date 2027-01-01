@@ -56,7 +56,7 @@ Per answered topic, also one a run cleared before its apply step answered (defau
 - **Approved criteria** (`Approve the drafted criteria?`, optivem/claude-skills#1118): on *change them* make the user's changes first, then drop *Draft* from `## Draft Done when` (and `## Draft Acceptance Criteria`) before **Checked again**.
 - **A big ticket stays in the backlog** until the size gate: a decided ticket that needs several sessions or changes several repos is never moved to ready by its decision alone; the pre-flight's **Size gate** splits it into sub-issues.
 - **Blocked work**: name the tickets this decision unblocks; those in scope are **Checked again**.
-- **Later**: change nothing; it stays on the agenda for next time.
+- **Later**: on an open question, record it as refine does (`answers.sh add <ref> --later "<question text>"`, [SKILL.md](SKILL.md) step 5): the ticket then waits, off the agenda until named or `--postponed`. A decision ticket or a deferred decision: change nothing; it stays on the agenda for next time.
 
 ## Rules
 

@@ -466,7 +466,8 @@ one() {
     | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
     | (section($l; "open questions")
        | map(select(test(bullet + "\\[ \\]"))
-             | sub(bullet + "\\[ \\][[:space:]]*"; "") | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; "") | norm
+             | sub(bullet + "\\[ \\][[:space:]]*"; "") | sub("[[:space:]]*[(]later [0-9]{4}-[0-9]{2}-[0-9]{2}[)][[:space:]]*$"; "")
+             | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; "") | norm
              | (capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
              | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)))
        | length) as $nq

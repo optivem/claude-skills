@@ -11,7 +11,7 @@
 # blocks is the shared blocker-kind rule (blocker-kind.sh, optivem/claude-skills#812): a queue wait (Ready or In progress,
 # a chain, optivem/claude-skills#736) and a live check never block; a repo outside the run (this clone's repo plus
 # --run-repos) is the rule's `outside`.
-# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped] [--to-target] [--skip-unchanged] [--started] [--run-repos <list>]
+# Usage: next-refine.sh [-C <dir>] [--top <N>] [--with-skipped] [--to-target] [--skip-unchanged] [--started] [--postponed] [--run-repos <list>]
 #   -C <dir>    the clone (default: the current directory)
 #   --top <N>   at most N tickets (overrides refineLimit)
 #   --with-skipped  also print the dropped tickets, after the others, with a 4th column: "skipped: <reason>"
@@ -21,6 +21,10 @@
 #               the repo isn't attached (gh optivem tickets exit 5) the ready queue can't be counted: the cut is readyTarget.
 #   --started   (optivem/claude-skills#808) only the started work: the candidates that `started.sh --refs --kind refine`
 #               lists (the started epics' open sub-issues to refine, in-flight epic first); the rest are dropped before any read
+#   --postponed (optivem/claude-skills#1073) the user asked for the postponed questions: a ticket waiting for them is a
+#               candidate like any other (never `unchanged`). Without it such a ticket (every unanswered question is marked
+#               `(later <date>)`, `issue-body.sh --later`) is no candidate; --with-skipped lists it with a 4th column
+#               `waiting` and a 5th, its questions (as for `unchanged`)
 #   --run-repos <owner/repo,...>  the other repos of the run (optivem/claude-skills#927): a queue wait there does not block
 #   --skip-unchanged  (optivem/claude-skills#547) set aside the candidates whose title, body and comment count are the
 #               same as when refine last stored them (`fingerprints.sh unchanged --skill refine`; labels, assignees and
@@ -38,7 +42,8 @@
 # Source: `gh-optivem.sh tickets list intake --json` (optivem/claude-skills#387: the Backlog issues plus the open issues with no
 # native status); when it exits 5 (repo not attached), `priority.sh open-list` instead, which has no status, so tickets
 # already refined are not dropped here. A ticket with unticked `## Open questions` items that no `## Decisions` line
-# answers waits for the sitting's topics (topics.sh, /optivem:refine) and is dropped here (optivem/claude-skills#565).
+# answers waits for the sitting's topics (topics.sh, /optivem:refine) and is dropped here (optivem/claude-skills#565); one
+# whose questions were all put off is listed as `waiting` instead (--postponed, above).
 # Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title> (an unchanged one: + `unchanged` + its questions). None: no output, exit 0. Reasons:
 # "split parent (N open sub-issues)", "blocked by <owner/repo#M>" (an open issue outside the run), "blocked by <ref>,
 # itself skipped" (a dropped candidate), "deferred" (labelled `deferred` or the old `parked`: never a candidate, never
@@ -50,7 +55,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
-usage() { sed -n '14,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '14,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"          # stubs in scripts/tests/next-refine.test.sh
@@ -58,7 +63,7 @@ priority_sh="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}"
 fingerprints_sh="${OPTIVEM_FINGERPRINTS_SH:-$here/fingerprints.sh}"
 started_sh="${OPTIVEM_STARTED_SH:-$here/started.sh}"
 
-dir=. top="" skipped=false totarget=false skipunch=false started=false run_repos=""
+dir=. top="" skipped=false totarget=false skipunch=false started=false postponed=false run_repos=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage ;;
@@ -68,6 +73,7 @@ while [ $# -gt 0 ]; do
     --to-target) totarget=true; shift ;;
     --skip-unchanged) skipunch=true; shift ;;
     --started) started=true; shift ;;
+    --postponed) postponed=true; shift ;;
     --run-repos) [ -n "${2:-}" ] || usage; run_repos="$2"; shift 2 ;;
     *) usage ;;
   esac
@@ -141,32 +147,54 @@ th="$(ticket_headings "$dir")" || die "could not read the headings setting"
 # `## Open questions` items that no `## Decisions` line answers; every pass would re-read them, so they are dropped here.
 # The rule is prework.sh's open_questions. A list that can't be read drops nothing.
 # A page wait is not dropped (optivem/claude-skills#1051): its page is built and accepted with the candidate.
-pages=""
+pages="" waitq="" asked=""
 if $haslist; then
   unanswered="$(jq -r -s --argjson th "$th" "$body_defs"'
     .[] | select(.body != null) | lines as $l
-    | unanswered($l) as $q
+    | unanswered_items($l) as $items | ($items | map(.n)) as $q
     | select($q | length > 0)
     | (section($l; "mockup") | map(norm | select(. != ""))) as $m
     | "\(.number) \(if any($q[]; test("^accept the (mockup|decisions) page")) then "page"
+        elif all($items[]; .later) then "later \($items | map({s: "later", t}) | tojson)"
         elif (($m[0] // "") | test("^mockup status:[[:space:]]*draft")) and (any($m[]; test("^not built:")) | not) then "build"
         else "wait" end)"' "$lst" | tr -d '\r')" \
     || die "could not read the ticket bodies (jq failed)"
   $totarget || pages="$(awk '$2 == "page" { print $1 }' <<<"$unanswered")"
   # "page": the user is asked (a plain run). "build": only an unattended run can prepare it (--to-target).
-  waiting="$(awk -v tt="$totarget" 'NF && ($2 == "wait" || ($2 == "page" && tt == "true") || ($2 == "build" && tt != "true")) { print $1 }' <<<"$unanswered")"
+  # "later": every question was put off; listed as waiting, or a candidate with --postponed (optivem/claude-skills#1073).
+  if $postponed; then asked="$(awk '$2 == "later" { print $1 }' <<<"$unanswered")"
+  elif $skipped; then
+    # The lines go to jq as a file, never as an argument (Windows' command-line limit, optivem/claude-skills#845).
+    uf="$(mktemp)"; if command -v cygpath >/dev/null 2>&1; then uf="$(cygpath -m "$uf")"; fi
+    printf '%s\n' "$unanswered" >"$uf"
+    waitq="$(jq -r -s --arg r "$repo" --rawfile u "$uf" '
+      ($u | split("\n") | map(capture("^(?<n>[0-9]+) later (?<q>.*)$") | {key: .n, value: .q}) | from_entries) as $w
+      | .[] | select((.ref | sub("#.*"; "")) == $r) | $w[.ref | sub(".*#"; "")] as $q | select($q != null)
+      | [.ref, .priority, .title, "waiting", $q] | @tsv' <<<"$cands" | tr -d '\r')" \
+      || { rm -f "$uf"; die "could not read the ticket list (jq failed)"; }
+    rm -f "$uf"
+  fi
+  waiting="$(awk -v tt="$totarget" -v pp="$postponed" 'NF && ($2 == "wait" || ($2 == "later" && pp != "true") || ($2 == "page" && tt == "true") || ($2 == "build" && tt != "true")) { print $1 }' <<<"$unanswered")"
   if [ -n "$waiting" ]; then
     cands="$(jq -c -s --arg r "$repo" --arg w "$waiting" '($w | split("\n") | map(select(. != "") | tonumber)) as $n
       | .[] | select(((.ref | sub("#.*"; "")) == $r and (.ref | sub(".*#"; "") | tonumber | IN($n[]))) | not)' <<<"$cands" | tr -d '\r')" \
       || die "could not read the ticket list (jq failed)"
   fi
 fi
-[ -n "$cands" ] || { [ -z "$deferred" ] || printf '%s\n' "$deferred"; exit 0; }
+# The lines after the candidates: the skipped deferred ones, the waiting ones, the unchanged ones.
+unch=""
+rest_lines() { local x; for x in "$deferred" "$waitq" "$unch"; do [ -z "$x" ] || printf '%s\n' "$x"; done; }
+[ -n "$cands" ] || { rest_lines; exit 0; }
 
 # --skip-unchanged: set aside what refine already checked and nobody changed since (no call per ticket).
-unch=""
 if $skipunch; then
   if $haslist && fp="$(bash "$fingerprints_sh" unchanged --skill refine -C "$dir" --list "$lst" 2>/dev/null | tr -d '\r')"; then
+    # Asked for (--postponed): a postponed ticket is checked again, never `unchanged`.
+    if [ -n "$fp" ] && [ -n "$asked" ]; then
+      fp="$(jq -c --arg a "$asked" '($a | split("\n") | map(select(. != "") | tonumber)) as $an
+        | select(.number as $n | any($an[]; . == $n) | not)' <<<"$fp" | tr -d '\r')" \
+        || die "could not read the fingerprints (jq failed)"
+    fi
     # A page wait is never `unchanged` (optivem/claude-skills#1051): on the ticket (above) or in a stored question.
     if [ -n "$fp" ] && ! $totarget; then
       fp="$(jq -c --arg p "$pages" '($p | split("\n") | map(select(. != "") | tonumber)) as $pn
@@ -206,7 +234,7 @@ if $skipunch; then
     echo "optivem: could not read the stored fingerprints: no candidate is set aside as unchanged" >&2
   fi
 fi
-[ -n "$cands" ] || { [ -z "$deferred" ] || printf '%s\n' "$deferred"; [ -z "$unch" ] || printf '%s\n' "$unch"; exit 0; }
+[ -n "$cands" ] || { rest_lines; exit 0; }
 
 # First pass, per candidate: its open sub-issues, and its open blockers (listed only when it has any).
 # read_candidate <candidate json> <result file>: writes the candidate with its `subs` and `blockers` (run in a subshell).
@@ -292,5 +320,4 @@ jq -r -s --arg top "$top" --argjson sk "$skipped" '
     (if $sk then $c[] | select($s[.ref] != null) | [.ref, .priority, .title, "skipped: \($s[.ref])"] | @tsv else empty end)
 ' <<<"$facts" | tr -d '\r'
 [ "${PIPESTATUS[0]}" -eq 0 ] || die "could not read the ticket list (jq failed)"
-[ -z "$deferred" ] || printf '%s\n' "$deferred"
-[ -z "$unch" ] || printf '%s\n' "$unch"
+rest_lines

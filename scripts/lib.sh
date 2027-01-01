@@ -319,7 +319,8 @@ subject_refs() {
 }
 # body_defs (optivem/claude-skills#565, #1112): the sections of a ticket body, and `unanswered($l)`, the unticked
 # `## Open questions` items no `## Decisions` line answers: the one rule of next-refine.sh and waiting-limit.sh for a
-# question that waits on the user. `lines` needs --argjson th (ticket_headings).
+# question that waits on the user. A question the user put off ends in `(later <date>)` (`issue-body.sh --later`,
+# optivem/claude-skills#1073): still unanswered, and `unanswered_items($l)` gives it with `later: true`. `lines` needs --argjson th (ticket_headings).
 body_defs="$headings_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n") | english_headings($th);
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
@@ -330,12 +331,16 @@ body_defs="$headings_jq"'
           | (if $stop == null then $rest else $rest[:$stop] end) end;
     def bullet: "^[[:space:]]*[-*][[:space:]]+";
     def norm: ascii_downcase | gsub("[*`]"; "") | gsub("^[[:space:]]+|[[:space:]]+$"; "");
-    def unanswered($l): (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
+    def later_mark: "[[:space:]]*[(]later [0-9]{4}-[0-9]{2}-[0-9]{2}[)][[:space:]]*$";
+    def unanswered_items($l): (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
       | section($l; "open questions")
       | map(select(test(bullet + "\\[ \\]"))
-            | sub(bullet + "\\[ \\][[:space:]]*"; "") | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; "") | norm
-            | (capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
-            | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)));'
+            | sub(bullet + "\\[ \\][[:space:]]*"; "")
+            | {later: test(later_mark), t: (sub(later_mark; "") | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; ""))}
+            | .n = (.t | norm)
+            | (.n | capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
+            | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)));
+    def unanswered($l): unanswered_items($l) | map(.n);'
 # ticket_commit <clone> <sha> <owner/repo>#<N> <own shas>: whose commit <sha> is, the one rule of stuck-branch.sh
 # drop-commit and sync.sh --release (optivem/claude-skills#1002). Prints `own` (its subject names the ref and no other
 # ticket, or it is the exact revert of one of <own shas>, space-separated full SHAs), `multi` (its subject names the ref

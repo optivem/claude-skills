@@ -193,6 +193,35 @@ run o/r#5 --decision "- a: 1 (d)" --decision "- b: 2 (d)"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"; has "- a: 1 (d)"; has "- b: 2 (d)"
 unset STUB_RACE
 
+# --later (optivem/claude-skills#1073): the one fixed form of a postponed question.
+today="$(date +%F)"
+case=later-marks; body "$B"
+run o/r#5 --later "Pick A or B?"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+has "- [ ] Pick A or B? - Recommended: A (later $today)"; has "- [ ] Name it?"
+ok "nothing goes under Decisions" "$([ "$(grep -c '^- ' "$STUB_DIR/body")" -eq 4 ]; echo $?)"
+rm "$STUB_DIR/patches"; run o/r#5 --later "Pick A or B?"
+ok "marked once: exit 0, no write" "$([ "$rc" -eq 0 ] && [ ! -e "$STUB_DIR/patches" ]; echo $?)"
+
+case=later-adds; body "$B"
+run o/r#5 --later "Which colour?"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "added at the end of Open questions" \
+  "$([ "$(grep -A1 -xF -e '- [ ] Name it?' "$STUB_DIR/body" | tail -n1)" = "- [ ] Which colour? (later $today)" ]; echo $?)"
+
+case=later-no-section; body '## Why\nx\n'
+run o/r#5 --later "Which colour?"
+has "## Open questions"; has "- [ ] Which colour? (later $today)"
+
+case=later-answered; body '## Open questions\n- [x] Pick A or B?\n'
+run o/r#5 --later "Pick A or B?"
+ok "says already decided elsewhere" "$(grep -qxF 'already decided elsewhere: - [x] Pick A or B?' <<<"$out"; echo $?)"
+ok "no write" "$([ ! -e "$STUB_DIR/patches" ]; echo $?)"
+
+case=later-ambiguous; body '## Open questions\n- [ ] Same thing?\n- [ ] Same thing again?\n'
+run o/r#5 --later "Same thing"
+ok "exit 1" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says several" "$(grep -q 'several open questions' "$tmp/err"; echo $?)"
+
 case=bad-args
 run o/r#5; ok "usage names the flags" "$(grep -q -- "--decision" "$tmp/err"; echo $?)"; ok "no change given: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 run notaref --decision x; ok "bad ref: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"

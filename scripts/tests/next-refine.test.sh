@@ -344,6 +344,26 @@ run; rc_is 0 "open questions"
 want "tickets with unanswered open questions are dropped" "o/r#42${tab}P1${tab}answered\no/r#43${tab}P1${tab}ticked\no/r#44${tab}P2${tab}no body"
 mv "$STUB_DIR/open-list.keep" "$STUB_DIR/open-list.jsonl"
 
+# A postponed question (optivem/claude-skills#1073): a ticket whose unanswered questions are all marked `(later <date>)`
+# is listed as waiting (--with-skipped) with its questions, never a candidate unless --postponed asks for them.
+cp "$STUB_DIR/open-list.jsonl" "$STUB_DIR/open-list.keep"
+cat > "$STUB_DIR/open-list.jsonl" <<'J'
+{"number":41,"body":"## Open questions\n- [ ] Which scope? - Recommended: all (later 2027-01-01)\n\n## Done when\n- x"}
+{"number":42,"body":"## Open questions\n- [ ] Name it (later 2027-01-01)\n- [ ] Which colour?\n"}
+{"number":43,"body":"## Open questions\n- [x] Which scope? (later 2027-01-01)\n"}
+{"number":45,"body":"## Open questions\n- [ ] Name it (later 2027-01-01)\n\n## Decisions\n- Name it: Z\n"}
+J
+w41="o/r#41${tab}P0${tab}asks${tab}waiting${tab}[{\"s\":\"later\",\"t\":\"Which scope?\"}]"
+rest="o/r#43${tab}P1${tab}ticked\no/r#44${tab}P2${tab}no body\no/r#45${tab}P2${tab}draft answer"
+run; rc_is 0 "postponed"; want "a postponed ticket is no candidate" "$rest"
+run --with-skipped; want "listed as waiting with its question; one with a question not put off waits for the topics" "$rest\n$w41"
+echo '{"number":41,"questions":[{"s":"later","t":"Which scope?"}]}' > "$STUB_DIR/unchanged.jsonl"
+run --with-skipped --skip-unchanged; want "waiting, not unchanged" "$rest\n$w41"
+run --postponed --with-skipped --skip-unchanged; rc_is 0 "--postponed"
+want "--postponed: a candidate again, never unchanged" "o/r#41${tab}P0${tab}asks\n$rest"
+rm -f "$STUB_DIR/unchanged.jsonl"
+mv "$STUB_DIR/open-list.keep" "$STUB_DIR/open-list.jsonl"
+
 # --started (optivem/claude-skills#808): only the candidates started.sh lists as `refine`; a failing started.sh is an error.
 cat > "$tmp/bin/started.sh" <<'SH'
 #!/usr/bin/env bash

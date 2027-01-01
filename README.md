@@ -116,7 +116,7 @@ Four main commands carry the workflow: **create** tickets, **triage** the backlo
 | `/optivem:monitor` | Watch running pipelines and say when they finish; `--repo`, `--run` |
 | `/optivem:plugin-feedback` | File feedback on the optivem plugin as a ticket |
 | `/optivem:progress` | Show where the work stands, read-only, from any session; `--repo` |
-| `/optivem:refine` | Get work ready: research what waits on your judgment, check the top backlog tickets (Done when, size, questions, splits), ask every question at once, apply the answers, move tickets to ready; `--repo`, `--label`, `--workspace`, `--top`, `--started`, `--unattended` |
+| `/optivem:refine` | Get work ready: research what waits on your judgment, check the top backlog tickets (Done when, size, questions, splits), ask every question at once, apply the answers, move tickets to ready; `--repo`, `--label`, `--workspace`, `--top`, `--started`, `--postponed`, `--unattended` |
 | `/optivem:search` | Find tickets by words; `--open`, `--repo`, `--workspace`, `--scope` |
 | `/optivem:triage` | Sort the backlog; `--repo`, `--workspace`, `--include-deferred`, `--unattended` |
 | `/optivem:unblock` | Clear what the agent loops wait on, in one sitting; `--pipelines`, `--started`, `--repo`, `--workspace` |

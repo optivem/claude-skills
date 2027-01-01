@@ -7,7 +7,11 @@
 # tick an `## Open questions` checkbox, never a hand-made read-modify-write PATCH. The body is normalised to LF line endings.
 #
 # Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"]... [--tick "<question text>"]...
-#                      [--append-section <file>]
+#                      [--later "<question text>"]... [--append-section <file>]
+#   --later "<text>"     the user answered "later" (repeatable; optivem/claude-skills#1073): mark the one open `- [ ]` item
+#                        under `## Open questions` that contains <text> with `(later <date>)`, or add `- [ ] <text> (later
+#                        <date>)` there (the section added when missing). It stays open, nothing goes under `## Decisions`:
+#                        next-refine.sh lists the ticket as waiting. An item already ticked: `already decided elsewhere`
 #   --draft "<text>"     first remove every draft decision line (`- (draft) ...`) that contains <text>: a debate's
 #                        current leaning is written as `--draft <q> --decision "- (draft) <q>: <leaning>"` and replaced
 #                        the same way by the next leaning or the final answer (optivem/claude-skills#529)
@@ -32,16 +36,17 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 . "$here/public-text.sh"
 gh_time_limit
-usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"]... [--tick "<question text>"]... [--append-section <file>]' >&2; exit 2; }
+usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"]... [--tick "<question text>"]... [--later "<question text>"]... [--append-section <file>]' >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
-ref="" decisions=() draft="" section="" ticks=()
+ref="" decisions=() draft="" section="" ticks=() laters=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --decision) [ -n "${2:-}" ] || usage; decision="$(printf '%s' "$2" | tr -d '\r')"
       printf '%s\n' ${decisions[@]+"${decisions[@]}"} | grep -qxF -- "$decision" || decisions+=("$decision")   # the same line twice is written once
       shift 2 ;;
     --tick) [ -n "${2:-}" ] || usage; ticks+=("$2"); shift 2 ;;
+    --later) [ -n "${2:-}" ] || usage; laters+=("$(printf '%s' "$2" | tr -d '\r')"); shift 2 ;;
     --draft) [ -n "${2:-}" ] || usage; draft="$2"; shift 2 ;;
     --append-section) [ -n "${2:-}" ] || usage; section="$2"; shift 2 ;;
     -h|--help|-*) usage ;;
@@ -49,7 +54,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$ref" ] || usage
-[ "${#decisions[@]}" -gt 0 ] || [ -n "$draft" ] || [ -n "$section" ] || [ "${#ticks[@]}" -gt 0 ] || usage
+[ "${#decisions[@]}" -gt 0 ] || [ -n "$draft" ] || [ -n "$section" ] || [ "${#ticks[@]}" -gt 0 ] || [ "${#laters[@]}" -gt 0 ] || usage
 case "$ref" in
   */*#[0-9]*) repo="${ref%#*}"; num="${ref##*#}" ;;
   *) die "'$ref' is not <owner/repo>#<N>" ;;
@@ -76,14 +81,15 @@ check_moved
 # Only the text this call adds is checked: the rest of the body is there already (optivem/claude-skills#973).
 added=()
 for decision in ${decisions[@]+"${decisions[@]}"}; do added+=("decision line" "$decision"); done
+for t in ${laters[@]+"${laters[@]}"}; do added+=("question" "$t"); done
 [ -z "$section" ] || added+=("section" "$(cat "$tmp/section")")
 [ "${#added[@]}" -eq 0 ] || check_public_text "$repo" . "${added[@]}" || exit 1
 
-# The repo's own names for `## Decisions` (the `headings` setting, optivem/claude-skills#1071), one per line: from the
+# The repo's own names for `## Decisions` and `## Open questions` (the `headings` setting, optivem/claude-skills#1071), one per line: from the
 # current directory's clone when it is the ticket's repo, else that repo's clone (workspace.sh, from any folder). With no
 # clone found only the user settings count, said as a `note:` line (answers.sh passes those on), never silently.
-decision_names=""
-if [ "${#decisions[@]}" -gt 0 ]; then
+decision_names="" question_names=""
+if [ "${#decisions[@]}" -gt 0 ] || [ "${#laters[@]}" -gt 0 ]; then
   cl="" why=""
   if git rev-parse --git-dir >/dev/null 2>&1; then
     if here_repo="$(repo_of . 2>"$tmp/repo-err")"; then
@@ -96,15 +102,50 @@ if [ "${#decisions[@]}" -gt 0 ]; then
     else why+="workspace.sh failed: $(tail -n1 "$tmp/ws-err")"; fi
     cl="$(awk -v r="${repo,,}" 'tolower($1) == r { sub(/^[^ ]+ /, ""); print; exit }' <<<"$list")"
   fi
-  [ -n "$cl" ] || echo "note: no clone of $repo found ($why), so its own settings were not read: headings.decisions is from the user settings only; check $ref for a second Decisions heading" >&2
+  [ -n "$cl" ] || echo "note: no clone of $repo found ($why), so its own settings were not read: headings are from the user settings only; check $ref for a second Decisions or Open questions heading" >&2
   th="$(ticket_headings "${cl:-$tmp}")" || die "could not read the headings setting"
   decision_names="$(jqr '.decisions // [] | .[] | select(test("[^[:space:]]"))' <<<"$th")"
+  question_names="$(jqr '.openQuestions // [] | .[] | select(test("[^[:space:]]"))' <<<"$th")"
 fi
+today="$(date +%F)"
 
 read_body() { gh_t api "repos/$repo/issues/$num" --jq '.body // ""' | tr -d '\r' > "$tmp/body" || die "could not read $ref; check gh auth and the ref"; }
 
 drafts_out() { awk -v t="$draft" '!($0 ~ /^[[:space:]]*- \(draft\) / && index($0, t))'; }
 drafts_in() { awk -v t="$draft" 't != "" && $0 ~ /^[[:space:]]*- \(draft\) / && index($0, t) { n++ } END { print n + 0 }' "$tmp/body"; }
+
+# --later: $tmp/new with the question $1 marked; exit 3: several open items contain it, 4: it is ticked, 5: already marked.
+mark_later() {
+  LC_ALL=C.UTF-8 T="$1" D="$today" NAMES="$question_names" awk '
+    function questions(s,  r, n) {
+      r = tolower(s)
+      if (!sub(/^##+[ \t]*/, "", r) && !sub(/^[*][*][ \t]*/, "", r)) return 0
+      for (n in own) if (index(r, n) == 1) return 1
+      return 0
+    }
+    BEGIN { own["open questions"] = 1; n = split(ENVIRON["NAMES"], w, "\n"); for (i = 1; i <= n; i++) if (w[i] != "") own[tolower(w[i])] = 1
+            t = ENVIRON["T"]; mark = " (later " ENVIRON["D"] ")" }
+    { a[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (questions(a[i])) { in_q = 1; if (!h) h = i; continue }
+        if (a[i] ~ /^#+[ \t]/ || a[i] ~ /^[*][*][^*]+[*][*]:?[ \t]*$/) { in_q = 0; continue }
+        if (!in_q) continue
+        if (h && a[i] !~ /^[ \t]*$/) last = i
+        if (index(a[i], t) && a[i] ~ /^[ \t]*[-*][ \t]+\[ \]/) { m++; at = i }
+        if (index(a[i], t) && a[i] ~ /^[ \t]*[-*][ \t]+\[[xX]\]/) ticked = 1
+      }
+      if (m > 1) exit 3
+      if (!m && ticked) exit 4
+      if (m && a[at] ~ /\(later [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\)[ \t]*$/) exit 5
+      if (m) { sub(/[ \t]+$/, "", a[at]); a[at] = a[at] mark }
+      for (i = 1; i <= NR; i++) {
+        print a[i]
+        if (!m && h && i == (last ? last : h)) { if (!last) print ""; print "- [ ] " t mark }
+      }
+      if (!m && !h) { if (NR && a[NR] != "") print ""; print "## Open questions"; print "- [ ] " t mark }
+    }' "$tmp/new" > "$tmp/new2"
+}
 
 # Build $tmp/new from $tmp/body; $skipped names what another session already did.
 apply() {
@@ -124,6 +165,17 @@ apply() {
     [ "$m" -eq 1 ] || die "tick match count $m for '$t' in $ref: use more of the question's text"
     awk -v t="$t" '!d && index($0, t) && $0 ~ /^[[:space:]]*- \[ \]/ { sub(/- \[ \]/, "- [x]"); d = 1 } { print }' "$tmp/new" > "$tmp/new2"
     mv "$tmp/new2" "$tmp/new"
+  done
+  for t in ${laters[@]+"${laters[@]}"}; do
+    local lrc=0
+    mark_later "$t" || lrc=$?
+    case "$lrc" in
+      0) mv "$tmp/new2" "$tmp/new" ;;
+      3) die "several open questions of $ref contain '$t': use more of the question's text" ;;
+      4) skipped+="${skipped:+$'\n'}$(grep -E '^[[:space:]]*[-*] \[[xX]\]' "$tmp/new" | grep -F -m1 -- "$t")" ;;
+      5) echo "already marked later: $t" ;;
+      *) die "could not mark '$t' as later in $ref (awk exit $lrc)" ;;
+    esac
   done
   if [ -n "$section" ]; then
     # Replace the section with the same heading (up to the next `## ` heading), else append it after a blank line.
@@ -198,6 +250,9 @@ verify() {  # the change is in the re-read body
   [ "$(drafts_in)" -le "$keep" ] || return 1
   for t in ${ticks[@]+"${ticks[@]}"}; do
     grep -E '^[[:space:]]*- \[[xX]\]' "$tmp/body" | grep -qF -- "$t" || return 1
+  done
+  for t in ${laters[@]+"${laters[@]}"}; do   # marked, or answered in the meantime
+    grep -F -- "$t" "$tmp/body" | grep -qE '^[[:space:]]*[-*] +\[([xX]\]| \].*\(later [0-9-]{10}\)[[:space:]]*$)' || return 1
   done
 }
 
