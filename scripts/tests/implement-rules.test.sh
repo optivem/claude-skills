@@ -20,6 +20,13 @@ has "implementer: red before green for a Bug" "**Red before green**" "$src/agent
 has "implementer result carries the red evidence" "Red: <a Bug:" "$src/agents/implementer.md"
 has "Gate checks the red evidence on a Bug" "A Bug also needs its **red before green** evidence" "$impl/work.md"
 
+# optivem/claude-skills#1157: a Bug is reproduced from the reporter's steps first; a slow diagnosis reaches the user.
+has "implementer: reporter's steps first" "repeat the reporter's exact steps from the same starting state" "$src/agents/implementer.md"
+has "implementer: a suggested cause is a guess" "A cause suggested in the ticket is a guess to check" "$src/agents/implementer.md"
+has "implementer: a message after 15 minutes" "**After 15 minutes without a confirmed cause**" "$src/agents/implementer.md"
+has "implementer: the worker writes the slow file" '<owner>-<repo>-<N>.slow.md' "$src/agents/implementer.md"
+has "the leading session passes the slow message on" "**A slow diagnosis reaches the user**" "$impl/work.md"
+
 # optivem/claude-skills#510: the Gate checks protectedPaths; the worker brief and the implementer carry them.
 has "Gate runs protected-paths.sh" 'bash "$S/protected-paths.sh"' "$impl/work.md"
 has "worker brief names the protected paths" "its globs as \`Protected paths:\`" "$impl/work.md"
