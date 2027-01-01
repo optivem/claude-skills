@@ -4,6 +4,69 @@ Generic [Claude Code](https://claude.com/claude-code) skills for issue-driven, t
 
 **Goal:** get from idea to implementation with the least hassle and the least micromanaging of AI. You give Claude the goal and the big picture; it organises the work itself (tickets, order, splits, steps, fixes, commits) and comes back only for what truly needs you.
 
+## Start here: your two windows
+
+You work with two windows per computer, and one command opens both:
+
+- **Autonomous window**: works alone all day. It sorts new tickets, prepares questions and mockups, and implements the ready tickets. It asks you nothing.
+- **Human window**: waits for you. Type **1** to talk a new idea into tickets, or **2** to answer the questions that wait for you.
+
+**1. Once per computer**, after [Install](#install): paste this into Git Bash, then run `/optivem:setup` in Claude Code, in the folder of your project.
+
+```bash
+plugin="$(claude plugin list --json | tr -d '\r' | jq -r '.[] | select(.id == "optivem@claude-skills") | .installPath' | tr '\\' '/' | head -1)"
+bash "$plugin/scripts/day.sh" --install
+```
+
+**2. Start**, in Git Bash. The first time, do it in the folder of your project:
+
+```bash
+~/.local/bin/optivem-day start
+```
+
+It remembers the project, so later the same command works from any folder. It tells you which project and jobs it runs, and says so when something is missing. An existing project needs nothing special: its open GitHub issues are the work.
+
+**3. Stop** (a round already going finishes first):
+
+```bash
+~/.local/bin/optivem-day stop
+```
+
+### What you see
+
+| Where | What |
+|---|---|
+| Autonomous window | One line when a job starts a round, finishes it (with its cost) or waits for work. You don't see Claude typing here |
+| `/optivem:progress`, in any Claude Code session | Which tickets are being worked on now, and how far they are |
+| GitHub | The run's ticket, labelled `run`, lists its tickets and results, also on your phone |
+| The log file named in the window | The details of a round, mainly after it has finished |
+| Human window | A normal Claude Code chat: you see everything and can type |
+
+**The human window needs no `/clear`**: each choice opens a fresh Claude. When you are done, type `/exit`, and the menu is back for the next choice.
+
+### Several computers or projects
+
+Do step 1 on each computer. One computer does everything, each other one only implements. Say so at its first start, and it remembers that too:
+
+| Computer | First start |
+|---|---|
+| The main one | `~/.local/bin/optivem-day start` |
+| Each other one | `~/.local/bin/optivem-day start --jobs implement` |
+
+They share the work through GitHub: each takes a few tickets at a time and locks them, so two computers never work on the same ticket. Answer the questions on any of them. All of them use the same Claude subscription and the same GitHub limits.
+
+For several projects in one window, add `--repo <owner/repo>` for each to `start` (every time, it is not remembered), or list them in a `scope.json`.
+
+### When it is slow or costs too much
+
+Run only one autonomous window per computer, and no `/optivem:implement` next to it. Every run measures its steps and compares its tokens with a budget; what went wrong or took too much becomes an improvement ticket for the plugin. To see for yourself where the time and tokens of the last 14 days went, per skill and per command, paste this into Git Bash. It uses no tokens and can take several minutes:
+
+```bash
+bash "$plugin/scripts/skill-timings.sh"     # set $plugin as in step 1
+```
+
+More: [the all-day windows](docs/how-it-works.md#the-all-day-windows).
+
 ## Install
 
 ```
