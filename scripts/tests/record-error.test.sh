@@ -125,6 +125,27 @@ feed 'bash "$S/sync.sh" .' $'Exit code 1\nsync.sh: pull failed\nsync: 19 passed,
 feed 'bash "$S/issue.sh" claim bob/repo#1' $'Exit code 1\noptivem: could not read the comments of bob/repo#1'
 [ "$(lines)" = 2 ] && ok || no "a failed claim that is not 'taken' is logged ($(lines) lines)"
 
+# The script an entry names (optivem/claude-skills#1064): the one its error line names, else the command's only plugin
+# script, else none; never a script picked by its place in the command, and never one the plugin does not have.
+logged() { bash "$hook" --clear; feed "$1" "$2"; tail -n 1 "$log" | jq -r .script | tr -d '\r'; }
+s="$(logged 'bash "$S/run-log.sh" start gate; bash "$S/lane-clone.sh" delete x' $'Exit code 3\noptivem: lane-clone.sh: x has a stash, so it is not deleted')"
+[ "$s" = lane-clone ] && ok || no "'optivem: <script>.sh:' names the script: $s"
+s="$(logged 'bash "$S/run-log.sh" start gate; bash "$S/review-record.sh" x' $'Exit code 1\noptivem: no review is recorded')"
+[ "$s" = null ] && ok || no "no script named, two in the command: none: $s"
+s="$(logged 'bash scripts/commit-stage-local.sh; bash "$S/review-record.sh" x' $'Exit code 1\noptivem: no review is recorded')"
+[ "$s" = review-record ] && ok || no "a script of the user's repo is not picked: $s"
+s="$(logged 'bash scripts/status.sh; bash "$S/review-record.sh" x' $'Exit code 1\noptivem: no review is recorded')"
+[ "$s" = review-record ] && ok || no "nor a user's script with a plugin script's name: $s"
+s="$(logged "bash \"$root/scripts/sync.sh\" . && bash \"\$S/sync.sh\" ." $'Exit code 1\noptivem: the push was refused')"
+[ "$s" = sync ] && ok || no "one plugin script, named twice: $s"
+s="$(logged 'bash "$S/sync.sh" .' $'Exit code 1\noptivem: commit-stage-local.sh: failed')"
+[ "$s" = null ] && ok || no "a script the plugin does not have is never logged: $s"
+
+# A log that cannot be read is not "no errors".
+echo 'damaged' > "$log"
+out="$(bash "$hook" --count 2>"$tmp/count.err")"; rc=$?
+[ "$rc" -ne 0 ] && [ -z "$out" ] && grep -q 'record-error.sh: cannot read' "$tmp/count.err" && ok || no "--count on a damaged log fails with a message: rc=$rc out=$out"
+
 bash "$hook" --clear
 [ "$(bash "$hook" --count)" = "0 0" ] && [ ! -s "$log" ] && ok || no "--clear empties the log"
 

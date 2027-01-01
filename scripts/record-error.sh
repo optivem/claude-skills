@@ -8,7 +8,8 @@
 # or 422 (a wrong owner, repo or number Claude passed) or 5xx (GitHub is down). A gate run's `quiet-run: exit` line, a
 # test's `<name>: N passed, M failed` summary and a claim refused because the ticket is taken are not error lines
 # (optivem/claude-skills#750, optivem/claude-skills#912). Appends one JSON line to ~/.claude/optivem-errors.log (one log
-# per computer): time, plugin version, skill (from a skills/<group>/<name>/ path in the command, else null), script,
+# per computer): time, plugin version, skill (from a skills/<group>/<name>/ path in the command, else null), script (the
+# one the error line names; else the command's only plugin script; else null, never a guess; optivem/claude-skills#1064),
 # command, exit code, error (the script's own last error line) and the last 20 lines of the output, with home paths replaced by <user> and the plugin's path by <plugin>. Nothing is
 # logged when the improvementFiling setting is "off". Always exits 0.
 #
@@ -16,7 +17,7 @@
 #        record-error.sh --entry < hook-input.json   print the entry this call would log (nothing when it is not a
 #                                             plugin error), whatever improvementFiling says; session-log.sh reads it
 #        record-error.sh --log                print the log path
-#        record-error.sh --count              print "<entries> <groups>" (0 0 when there is no log)
+#        record-error.sh --count              print "<entries> <groups>" (0 0 when there is no log; exit 1 when unreadable)
 #        record-error.sh --report             the entries grouped by error, as a JSON array (count, skill, script,
 #                                             exit, error, version, first, last, command, stderr), most frequent first
 #        record-error.sh --clear              empty the log (after filing)
@@ -25,7 +26,7 @@ root="$(cd "$here/.." && pwd)"
 log="$HOME/.claude/optivem-errors.log"
 
 case "${1:-}" in
-  -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
+  -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
   --log) echo "$log"; exit 0 ;;
   --clear) [ -f "$log" ] && : > "$log"; exit 0 ;;
 esac
@@ -39,7 +40,9 @@ report='[ .[] | select(type == "object") ] | group_by([.skill, .script, .exit, .
   | sort_by(-.count)'
 case "${1:-}" in
   --count)
-    if [ -s "$log" ]; then jq -rs "$report | \"\\(map(.count) | add // 0) \\(length)\"" "$log" 2>/dev/null || echo "0 0"
+    if [ -s "$log" ]; then
+      jq -rs "$report | \"\\(map(.count) | add // 0) \\(length)\"" "$log" \
+        || { echo "record-error.sh: cannot read $log (see above): fix it, or empty it with --clear" >&2; exit 1; }
     else echo "0 0"; fi
     exit 0 ;;
   --report)
@@ -98,9 +101,14 @@ else
 fi
 
 version="$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json" 2>/dev/null)"
+# For an error line that names no script: the command's only plugin script, called through $S or a plugin path. A
+# script of the user's own repo does not count, and with two or more, which one failed is not known.
+called="$(printf '%s' "${ncmd//"$nroot"/@plugin@}" | grep -oE "[^][[:space:]\"';=|&()<>\`]*/($names)\.sh" \
+  | grep -E '^\$(s|\{s\})/|@plugin@/|/plugins/cache/[^/]+/optivem/' | sed -E 's#.*/##; s/\.sh$//' | sort -u)"
+case "$called" in *$'\n'*) called="" ;; esac
 # The two paths go in as one JSON array: Git Bash would turn a bare /c/... or /tmp/... argument into a Windows path.
 ctx="$(printf '%s\n%s' "$root" "$HOME" | jq -Rsc 'split("\n")')"
-jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg v "$version" --argjson ctx "$ctx" --arg own "$own" --arg noise "$noise" '
+jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg v "$version" --argjson ctx "$ctx" --arg own "$own" --arg noise "$noise" --arg names "$names" --arg called "$called" '
   # Backslashes become slashes; the plugin path (this copy, or any copy in the plugin cache) becomes <plugin> and a
   # home path <user>; what follows <user> (a clone, a file) becomes <path>, so no private repo or file name is kept.
   def esc: gsub("(?<c>[.^$*+?()\\[\\]{}|])"; "\\\(.c)");
@@ -121,7 +129,8 @@ jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg v "$version" --argjson ctx 
       time: $t,
       version: $v,
       skill: ($cmd | gsub("\\\\"; "/") | capture("(^|/)skills/[^/]+/(?<s>[a-z0-9-]+)/").s // null),
-      script: ((($own_line // "") | capture("^\\s*(?<s>[A-Za-z0-9_-]+)\\.sh: ").s) // ([$cmd | gsub("\\\\"; "/") | capture("(\\$\\{?S\\}?|scripts)/(?<s>[A-Za-z0-9_-]+)\\.sh"; "g").s] | first)),
+      script: ((($own_line // "") | capture("^\\s*(optivem: )?(?<s>" + $names + ")(\\.sh)?: ").s)
+        // (if $called == "" or (($own_line // "") | test("^\\s*(optivem: )?[A-Za-z0-9_.-]+\\.sh: ")) then null else $called end)),
       command: ($cmd | .[0:500] | clean),
       exit: ($err | capture("(?i)exit code:? *(?<n>[0-9]+)").n | tonumber? // null),
       error: ($own_line // "" | clean),
