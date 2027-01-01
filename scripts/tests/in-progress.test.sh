@@ -283,6 +283,11 @@ ok "a failed move: reported, exit 1 (got $rc)" "$([ "$rc" = 1 ] && has 'failed o
 ok "and it stays assigned, for the next run to retry" "$([ ! -f "$STUB_DIR/deletes" ]; echo $?)"
 rm -f "$STUB_DIR/movefail" "$STUB_DIR/ready"
 
+case="a ticket that waits for a person goes back to backlog, never ready (optivem/claude-skills#1103)"
+printf '{"ref":"o/r#10","title":"T10","assignees":["me"],"updated_at":"%s","labels":["human"]}\n' "$old" > "$STUB_DIR/list"
+run
+ok "human: backlog" "$(has 'stale o/r#10 backlog - no running implement run holds it; it waits for a person - T10')"
+
 case="a stalled gh call fails within the limit, never a silent hang (optivem/claude-skills#861)"
 mkdir -p "$tmp/stall"; printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$tmp/stall/gh"; chmod +x "$tmp/stall/gh"
 line 3 '[]' "$old" > "$STUB_DIR/list"; rm -f "$STUB_DIR/moves"

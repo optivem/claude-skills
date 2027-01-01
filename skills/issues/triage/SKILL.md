@@ -69,7 +69,7 @@ Triage every repo in the workspace in one report. **`--repo <name>`** (repeatabl
 
 ## Statuses
 
-Statuses are GitHub's native issue statuses (optivem/claude-skills#259): **backlog** = Backlog (where new issues land; not refined yet; an open issue with no status counts as backlog) and **ready** = Todo (refined, can start). Done is Done. Status steps go through `bash "$S/gh-optivem.sh" tickets -C <target clone dir> <command>` (written `bash "$GHO" tickets` below), over REST; exit **5** (the repo isn't attached to this session): skip its status reads and say so once; classification, closes and priorities run as usual. The ready queue, by priority label, then oldest (each line is `<owner/repo#N> #N <title>`, open issues only):
+Statuses are GitHub's native issue statuses (optivem/claude-skills#259): **backlog** = Backlog (where new issues land; not refined yet; an open issue with no status counts as backlog) and **ready** = Todo (refined, and Claude can code it now: never a `human` or `decision` ticket, or one assigned to another person, [shared-rules.md](../shared-rules.md) → **What Ready holds**). **In review** is coded and pushed, waiting for something outside the run, such as a deploy: with `closeAt: deploy` never close one on its commits alone. Done is Done. Status steps go through `bash "$S/gh-optivem.sh" tickets -C <target clone dir> <command>` (written `bash "$GHO" tickets` below), over REST; exit **5** (the repo isn't attached to this session): skip its status reads and say so once; classification, closes and priorities run as usual. The ready queue, by priority label, then oldest (each line is `<owner/repo#N> #N <title>`, open issues only):
 
 ```bash
 bash "$GHO" tickets -C <target clone dir> list ready     # the queue's current order

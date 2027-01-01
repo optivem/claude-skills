@@ -815,7 +815,8 @@ case "$cmd" in
         fi
         if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(jqr .body <<<"$issue")"; then to=ready; else to=backlog; fi
         # implement skips a stuck ticket, so in ready it would be skipped on every run (optivem/claude-skills#1095).
-        if jq -e 'any(.labels[]; ascii_downcase == "stuck")' <<<"$issue" >/dev/null; then to=backlog; fi
+        # A human or decision ticket waits for a person, so it is never Ready either (optivem/claude-skills#1103).
+        if jq -e 'any(.labels[]; ascii_downcase | IN("stuck", "human", "decision"))' <<<"$issue" >/dev/null; then to=backlog; fi
         echo "return $run $ref $to${sha:+ $sha}"
         [ "$apply" -eq 1 ] || continue
         if [ "$abandon" -eq 1 ]; then cm="Run $run was abandoned; returned to $to"

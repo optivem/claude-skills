@@ -359,6 +359,7 @@ move_ready() {
     || die "could not read $repo#$num ($(jq -r '.error // empty' <<<"$line" 2>/dev/null)), nothing changed; retry: $retry"
   why="$(jq -r 'if .state != "open" then "it is closed"
     elif .open_questions > 0 then "it has an open question: answer it under ## Decisions first"
+    elif any(.labels[]; ascii_downcase | IN("human", "decision")) then "it waits for a person (labelled human or decision), so it stays in Backlog"
     elif .restuck and any(.labels[]; ascii_downcase == "stuck") then "it was marked stuck again after the last body edit: read that comment and write the answer into the body first"
     else "" end' <<<"$line" | tr -d '\r')" || die "could not read the prework line of $repo#$num, nothing changed"
   [ -z "$why" ] || die "$repo#$num not moved to Ready and its labels left as they are: $why"

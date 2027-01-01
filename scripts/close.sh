@@ -25,7 +25,8 @@
 # --ready-dependents (optivem/claude-skills#737; /optivem:implement passes it): each open ticket the closed one blocked
 # (native blocked-by links) that is in Backlog (or has no status), refined (a `Done when` section, no unticked `- [ ]`
 # under `Open questions`), with no draft `## Design` or `## Mockup` section (optivem/claude-skills#1094), not itself
-# labelled `stuck`, `deferred` (or `parked`), `human` or `decision` (`left <ref> - labelled <label>`), and whose open
+# labelled `stuck`, `deferred` (or `parked`), `human` or `decision` (`left <ref> - labelled <label>`), not assigned to
+# another person (`left <ref> - assigned to <logins>`; optivem/claude-skills#1103), and whose open
 # blockers none block by the shared blocker-kind rule (blocker-kind.sh,
 # optivem/claude-skills#733, #812: a queue wait in a repo of the run, the closed ticket's repo, the dependent's repo and
 # --scope, or a live check), moves to Ready: `ready <ref>`. Every other one prints `left <ref> - <why>`. A ticket whose
@@ -152,6 +153,7 @@ deps="$(ghs api --paginate "repos/$repo/issues/$num/dependencies/blocking" \
   --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)"')" \
   || die "closed $repo#$num, but could not read the tickets it blocked (run close.sh again to retry)"
 [ "$(grep -c . <<<"$deps")" -le 1 ] || gh_pace
+me=""  # the current account, read once and only for an assigned dependent
 for d in $deps; do
   dr="${d%%#*}" dn="${d#*#}"
   st="$(bash "$here/gh-optivem.sh" tickets -R "$dr" status "$d" 2>/dev/null)" || { echo "left $d - could not read its status"; continue; }
@@ -162,6 +164,12 @@ for d in $deps; do
   dj="$(ghs api "repos/$dr/issues/$dn")" || { echo "left $d - could not read it"; continue; }
   held="$(jq -r '[.labels[]?.name | ascii_downcase | select(IN("stuck", "deferred", "parked", "human", "decision", "discussion"))] | first // ""' <<<"$dj" | tr -d '\r')"
   if [ -n "$held" ]; then echo "left $d - labelled $held"; continue; fi
+  who="$(jq -r '[.assignees[]?.login] | join(",")' <<<"$dj" | tr -d '\r')"
+  if [ -n "$who" ]; then
+    [ -n "$me" ] || me="$(ghs api user --jq .login | tr -d '\r')" || { echo "left $d - could not read who you are"; continue; }
+    others="$(tr ',' '\n' <<<"$who" | awk -v me="$me" 'tolower($0) != tolower(me)' | paste -sd, -)"
+    if [ -n "$others" ]; then echo "left $d - assigned to $others"; continue; fi
+  fi
   body="$(jq -r '.body // ""' <<<"$dj" | tr -d '\r')"
   refined=no
   if grep -qE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$body" && [ -z "$(open_questions <<<"$body")" ]; then refined=yes; fi

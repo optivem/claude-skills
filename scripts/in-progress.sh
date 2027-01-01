@@ -27,7 +27,7 @@
 #                                             `(partial, o/r#N)`), doesn't count
 #   stale <ref> <ready|backlog> - <reason> - <title>
 #                                             no running run holds it: back to ready (its body has a Done when) or to
-#                                             backlog (not refined, or labelled `deferred` or `stuck`: never ready, #838, #1095). A tracking issue with no write of its own (its
+#                                             backlog (not refined, or labelled `deferred`, `stuck`, `human` or `decision`: never ready, #838, #1095, #1103). A tracking issue with no write of its own (its
 #                                             creation or a comment, read over REST; never updatedAt, which a transfer,
 #                                             label or cross-reference bumps) for longer than the runStaleHours setting
 #                                             is a dead run: it holds nothing, the reason names it and its last write
@@ -267,6 +267,8 @@ while IFS= read -r j; do
   if [[ ",$labels," == *,deferred,* ]]; then to=backlog; reason="$reason; it is deferred"; fi
   # implement skips a stuck ticket, so in ready it would be skipped on every run (optivem/claude-skills#1095).
   if [[ ",$labels," == *,stuck,* ]]; then to=backlog; reason="$reason; it is stuck"; fi
+  # A ticket that waits for a person is never Ready (optivem/claude-skills#1103).
+  if [[ ",$labels," == *,human,* || ",$labels," == *,decision,* ]]; then to=backlog; reason="$reason; it waits for a person"; fi
   echo "stale $ref $to - $reason - $title"
   [ -n "$apply" ] || continue
   if [ -n "$who" ]; then

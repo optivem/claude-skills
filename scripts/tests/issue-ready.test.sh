@@ -57,6 +57,7 @@ ok "label first, then the move" "$([ "$(line_of "$del")" -lt "$(line_of "$move")
 case="not stuck"; ticket "$answered" '[]'; run ready o/r#1; ok "rc0 (got $rc)" "$rc"; ok "no DELETE" "$(not_called DELETE)"; ok "moved" "$(called "$move")"
 case="open question"; ticket "$open"; run ready o/r#1; ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says why" "$(says 'open question')"
 ok "label kept" "$(not_called DELETE)"; ok "not moved" "$(not_called 'tickets')"
+case="human ticket"; ticket "$answered" '["stuck","human"]'; run ready o/r#1; ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says why" "$(says 'waits for a person')"; ok "nothing changed" "$(not_called DELETE)"
 case="marked stuck again"; ticket "$answered"; echo 2026-12-01T12:00:00Z >"$STUB_DIR/edited"; run ready o/r#1
 ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; ok "says why" "$(says 'marked stuck again')"; ok "label kept" "$(not_called DELETE)"; ok "not moved" "$(not_called 'tickets')"
 case="closed"; ticket "$answered" '["stuck"]' closed; run ready o/r#1; ok "exit 1 (got $rc)" "$([ "$rc" -eq 1 ]; echo $?)"; ok "nothing changed" "$(not_called DELETE)"
