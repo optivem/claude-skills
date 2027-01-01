@@ -209,6 +209,9 @@ for b in "$(git -C "$top" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/de
   [ -n "$b" ] && git -C "$top" rev-parse -q --verify "$b^{commit}" >/dev/null 2>&1 && ups+=("$b")
 done
 repo="$(repo_of "$top" 2>/dev/null || true)"
+# A repo with a deploy closes no ticket at the push (optivem/claude-skills#1103): a verified shipped one goes to In review.
+close_at="$(bash "$here/config.sh" --get closeAt "$top" | tr -d '\r')" || die "could not read the closeAt setting (config.sh failed)"
+next=""; [ "$close_at" != deploy ] || next="; verify it, then move it to In review (closeAt: deploy)"
 while IFS= read -r j; do
   [ -n "$j" ] || continue
   ref="$(jqr .ref <<<"$j")" title="$(jqr .title <<<"$j")"
@@ -259,7 +262,7 @@ while IFS= read -r j; do
   # whether or not --ending holds it (#463); implement verifies and closes it (CI and Sonar items count as met, #628).
   for up in ${ups[@]+"${ups[@]}"}; do
     sha="$(git -C "$top" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' | grep -viE '\([^)]*partial[^)]*\)' | head -n1 | cut -d' ' -f1 || true)"
-    if [ -n "$sha" ]; then echo "shipped $ref $sha - $reason, but commit $sha on $up names it - $title"; continue 2; fi
+    if [ -n "$sha" ]; then echo "shipped $ref $sha - $reason, but commit $sha on $up names it$next - $title"; continue 2; fi
   done
   body="$(ghs api "repos/${ref%%#*}/issues/$n" --jq '.body // ""')" || die "could not read $ref"
   if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(tr -d '\r' <<<"$body")"; then to=ready; else to=backlog; fi

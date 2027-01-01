@@ -137,6 +137,9 @@ run
 case="shipped, not verified (#436)"
 ok "a pushed commit names it: shipped" "$(has "shipped o/r#7 $s7 - no running implement run holds it, but commit $s7 on origin/main names it - T7")"
 ok "unassigned, full ref: shipped" "$(has "shipped o/r#9 $s9 - no running implement run holds it, but commit $s9 on origin/main names it - T9")"
+mkdir -p "$tmp/clone/.claude"; echo '{"closeAt":"deploy"}' > "$tmp/clone/.claude/optivem.json"; run --apply
+ok "closeAt deploy: a shipped one says In review, and is not moved (optivem/claude-skills#1103)" "$(has "shipped o/r#7 $s7 - no running implement run holds it, but commit $s7 on origin/main names it; verify it, then move it to In review (closeAt: deploy) - T7" && ! grep -q "o/r#7 " "$STUB_DIR/moves" 2>/dev/null; echo $?)"
+rm -rf "$tmp/clone/.claude"; run
 ok "only a WIP commit names it: stale" "$(has 'stale o/r#8 backlog - no running implement run holds it - T8')"
 
 ok "only a partial commit names it: stale" "$(has 'stale o/r#10 ready - no running implement run holds it - T10')"

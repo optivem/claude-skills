@@ -29,6 +29,7 @@
   "pluginAutoUpdate": true,
   "remoteControl": true,
   "triggerWorkflows": true,
+  "closeAt": "push",
   "atdd": false,
   "acceptanceTestPaths": [],
   "productCodePaths": ["src/**", "system/**", "system-test/**"],

@@ -237,6 +237,13 @@
       ],
       "description": "How skills file the improvement tickets they find themselves (plugin gaps, and plugin script errors the PostToolUseFailure hook logged to ~/.claude/optivem-errors.log). auto (the default) = file without asking. ask = propose each and file it only on your yes, in the run's one sitting of questions. off = never propose or file, and log no errors."
     },
+    "closeAt": {
+      "enum": [
+        "push",
+        "deploy"
+      ],
+      "description": "Whether the repo has a deploy (optivem/claude-skills#1103). push (default) = no deploy: a coded ticket is closed at the push. deploy = /optivem:implement moves a coded and pushed ticket to In review, with a comment saying what it waits for, and never closes it; whoever ships it (the after-deploy step) closes it."
+    },
     "atdd": {
       "type": "boolean",
       "description": "true = ATDD repo: /optivem:implement works each Feature or Bug ticket acceptance test first (a red commit), then the implementation (a green commit that may not touch acceptanceTestPaths). false = no acceptance-test-first step."
