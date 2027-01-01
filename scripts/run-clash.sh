@@ -18,14 +18,14 @@
 #                         with each other and prints the lines again, a common `::overlap-<i>-<j>` entry on each pair
 #                         that overlaps, so `brief.sh groups` keeps the two in one worker; one `shared:` line per pair
 #                         on stderr
-# Held tickets: the open issues In progress or In review of each candidate's repo (gh-optivem.sh tickets list), epics and
+# Held tickets: the open issues In progress of each candidate's repo (one In review is coded and pushed: it holds no file, optivem/claude-skills#1103; (gh-optivem.sh tickets list), epics and
 # parents apart, that another live run holds: the latest run marker names a run other than --run that `run-ticket.sh
 # alive` calls live (or paused); no marker, a dead or a closed run holds nothing. A run that is no issue ref (homeRepo
 # none) holds while the marker comment is younger than the runStaleHours setting. Held too: a ticket another run has
 # locked (ticket-lock.sh, claim-rule.sh lock_holds), still in Ready included (optivem/claude-skills#1085), a refine
 # run's lock apart: refining changes ticket texts, not code, so a ticket only a refine run locked is never held and its
 # text and commits are not read (optivem/claude-skills#1123). The run's kind is the `Run kind:` line of its run ticket,
-# else the start of its id (`refine-<session id>`); a ticket In progress or In review, and a run whose kind cannot be
+# else the start of its id (`refine-<session id>`); a ticket In progress, and a run whose kind cannot be
 # read, still count. Files that
 # match the implement.overlapIgnorePaths setting never count as overlap. A held ticket's files: its `Touches:`
 # line, plus the files of the commits on the upstream default branch (fetched here) that name it, its full ref.
@@ -200,12 +200,10 @@ for i in "${!clones[@]}"; do
   for c in "${cands[@]}"; do [ "$(lower "${c%%#*}")" != "${repos[$i]}" ] || has=1; done
   [ -n "$has" ] || continue
   refs=""
-  for status in inProgress inReview; do
-    list="$(bash "$gho_sh" tickets -C "${clones[$i]}" list "$status" --json)" || die "could not list the $status tickets of ${repos[$i]}"
-    out="$(jq -r 'select(.parent != true) | select([(.labels // [])[] | (.name? // .) | ascii_downcase] | index("epic") | not) | .ref' <<<"$list")" \
-      || die "could not read the $status tickets of ${repos[$i]} (not JSON)"
-    refs+="$(tr -d '\r' <<<"$out")"$'\n'
-  done
+  list="$(bash "$gho_sh" tickets -C "${clones[$i]}" list inProgress --json)" || die "could not list the inProgress tickets of ${repos[$i]}"
+  out="$(jq -r 'select(.parent != true) | select([(.labels // [])[] | (.name? // .) | ascii_downcase] | index("epic") | not) | .ref' <<<"$list")" \
+    || die "could not read the inProgress tickets of ${repos[$i]} (not JSON)"
+  refs+="$(tr -d '\r' <<<"$out")"$'\n'
   mapfile -t open_refs < <(awk 'NF && !seen[$0]++' <<<"$refs")
   statused=" $(lower "${open_refs[*]-}") "
   rm -rf "$work/marks" && mkdir "$work/marks"

@@ -25,6 +25,9 @@ eq "$(link '{"status":"Todo","labels":[],"stuck":true}')" needs-you "a stuck fla
 eq "$(link '{"status":"Todo","labels":[]}')" queue-wait "a Ready (Todo) blocker is a queue wait"
 eq "$(link '{"status":"Ready","labels":["p1"]}')" queue-wait "a Ready blocker is a queue wait"
 eq "$(link '{"status":{"name":"In progress"},"labels":[]}')" queue-wait "an In progress blocker is a queue wait"
+eq "$(link '{"status":"In review","labels":[]}')" outside-wait "an In review blocker waits outside the run: implement can't clear it (optivem/claude-skills#1103)"
+eq "$(link '{"status":"In review","labels":["human"]}')" needs-you "a human blocker In review still needs you"
+eq "$(ticket '[{"status":"Todo","labels":[]},{"status":"In review","labels":[]}]')" outside-wait "an outside wait over a queue wait"
 # live-check: never blocks, even though a live check is a human ticket.
 eq "$(link '{"status":"Backlog","labels":["human","live-check","deferred"]}')" live-check "a live-check blocker is a live check"
 eq "$(link '{"status":"Backlog","labels":["live-check"],"state":"CLOSED"}')" closed "a closed link never counts"
@@ -54,8 +57,8 @@ eq "$(echo '[{"status":"Backlog","labels":[]}]' | bash "$bk" ticket | tr -d '\r'
 
 # The jq definitions: blocks_kind holds only needs-you and needs-refining.
 defs="$(bash "$bk" jq)"
-eq "$(jq -r -n "$defs"' ["needs-you","needs-refining","unknown","parked","queue-wait","live-check","none"] | map(blocks_kind) | map(tostring) | join(",")' | tr -d '\r')" \
-  "true,true,true,true,false,false,false" "needs-you, needs-refining, unknown and parked block"
+eq "$(jq -r -n "$defs"' ["needs-you","needs-refining","unknown","parked","outside-wait","queue-wait","live-check","none"] | map(blocks_kind) | map(tostring) | join(",")' | tr -d '\r')" \
+  "true,true,true,true,true,false,false,false" "needs-you, needs-refining, unknown and parked block"
 bash "$bk" link 'not json' >/dev/null 2>&1; eq "$?" 2 "bad JSON exits 2"
 bash "$bk" >/dev/null 2>&1; eq "$?" 2 "no subcommand exits 2"
 

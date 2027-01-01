@@ -94,7 +94,7 @@ for raw in "${refs[@]}"; do
     if ! blockers="$(jqr 'map(.ref) | join(", ")' <<<"$blk")" || ! acts="$(jqr "$bk_defs"'
         def cmd: blocker_kind as $k
           | if $k == "live-check" or any(.labels[]; ascii_downcase == "human") then "unblock"
-            elif $k == "queue-wait" then "implement" else "refine" end;
+            elif $k == "queue-wait" then "implement" elif $k == "outside-wait" then "wait" else "refine" end;
         . as $b | [("unblock", "refine", "implement") as $c | [$b[] | select(cmd == $c) | .ref]
           | select(length > 0) | "/optivem:\($c) \(join(" "))"] | join(", ")' <<<"$blk")"; then
       blockers="(not read)" acts=""
@@ -156,8 +156,8 @@ for raw in "${refs[@]}"; do
   if [ "$state" = closed ]; then
     if [ "$reason" = not_planned ]; then flow="closed, not planned"; else flow="done"; fi
   elif [ -n "$run_line" ] && [ "${run_line#* }" = open ]; then flow="in progress in run ${run_line%% *} (open)"
-  elif [ -n "$shipped" ]; then flow="shipped, not verified ($shipped)"
   elif [ "$status" = "In review" ]; then flow="in review"
+  elif [ -n "$shipped" ]; then flow="shipped, not verified ($shipped)"
   elif [ "$status" = "In progress" ]; then flow="in progress, no live run"
   elif [ "$refined" = no ]; then flow="not refined (no Done when)"
   elif [ "$status" = Todo ] || [ "$status" = ready ]; then flow="ready"

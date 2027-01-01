@@ -139,7 +139,7 @@ has "ready$tab#1${tab}Fix login"
 lacks "ready$tab#4"
 has "status${tab}In progress${tab}inProgress${tab}0"
 has "status${tab}In review${tab}inReview${tab}1"
-has "waiting${tab}review$tab#9${tab}Stale label CRLF"
+has "in-review$tab#9${tab}Stale label CRLF"   # trunk-based: not waiting on you (optivem/claude-skills#1103)
 has "status${tab}(intake)$tab-${tab}1"
 has "blocked$tab#1${tab}Fix login${tab}o/r#3,o/other#9${tab}blocked${tab}unrefined"
 lacks "blocked$tab#2"

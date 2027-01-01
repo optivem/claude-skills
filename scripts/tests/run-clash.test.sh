@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/run-clash.sh (optivem/claude-skills#1049) with `gh` and gh-optivem.sh (OPTIVEM_GHO_SH) stubbed: no
 # other run, no shared file, a shared file, the lane rule's cases (the twin of speedup.sh), a missing `Touches:` line,
-# pushed commits, this run's own tickets, live, paused, dead, closed and unmarked holders, the `held` lines, In review,
+# pushed commits, this run's own tickets, live, paused, dead, closed and unmarked holders, the `held` lines, In review holding nothing,
 # epics and parents, a ticket named by ref, and a failed read. run-ticket.sh (OPTIVEM_RUN_TICKET_SH) is stubbed too.
 # Local git repos only, no network. Run: bash scripts/tests/run-clash.test.sh
 set -uo pipefail
@@ -89,7 +89,7 @@ T=$'\t'
 body 1 "scripts/a.sh"
 clash o/r#1 o/r#2
 ok "no other run: every candidate is clear" "$(is 0 "clear${T}o/r#1"$'\n'"clear${T}o/r#2")"
-ok "no other run: only the two lists are read" "$([ "$(wc -l < "$STUB/gho.calls")" -eq 2 ] && [ ! -f "$STUB/gh.calls" ] && [ -z "$held" ]; echo $?)"
+ok "no other run: only the In progress list is read" "$([ "$(wc -l < "$STUB/gho.calls")" -eq 1 ] && [ ! -f "$STUB/gh.calls" ] && [ -z "$held" ]; echo $?)"
 
 reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh, scripts/tests/b.test.sh"; body 1 "scripts/a.sh, scripts/tests/a.test.sh"
 clash o/r#1
@@ -261,10 +261,10 @@ for d in "" soon; do
   ok "a marker date that can't be read ('$d'): exit 1, no line" "$([ "$rc" -eq 1 ] && [ -z "$out$held" ]; echo $?)"
 done
 
-# In review counts; epics and parents don't; a ticket is never compared with itself.
+# In review holds nothing (coded and pushed, optivem/claude-skills#1103); epics and parents don't either; a ticket is never compared with itself.
 reset; t 12 > "$STUB/inReview"; body 12 "scripts/b.sh"; body 2 "scripts/b.sh"
 clash o/r#2 o/r#12
-ok "an In review ticket counts, and not against itself" "$(is 0 "clash${T}o/r#2${T}o/r#12${T}scripts/b.sh"$'\n'"clear${T}o/r#12")"
+ok "an In review ticket holds no file (optivem/claude-skills#1103)" "$(is 0 "clear${T}o/r#2"$'\n'"clear${T}o/r#12")"
 reset; { t 13 '"labels":["Epic"]'; t 14 '"parent":true'; } > "$STUB/inProgress"; body 2 "scripts/b.sh"
 clash o/r#2
 ok "epics and parents are left out" "$(is 0 "clear${T}o/r#2")"

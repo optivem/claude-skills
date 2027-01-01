@@ -18,18 +18,20 @@
 #   needs-refining  a `spike` blocker (its findings refine the ticket it blocks, whatever its status), or one outside
 #                   the run's scope (outside): /optivem:refine
 #   unknown         a blocker in a repo not read (unread): its status can't be told
-#   queue-wait      a blocker that is Ready or In progress (or In review): nobody acts, implement clears it; not blocked
+#   outside-wait    a blocker In review: coded and pushed, it waits for something outside the run (a deploy, a step after it,
+#                   a test, a PR review), which implement can't clear: blocked until it closes (optivem/claude-skills#1103)
+#   queue-wait      a blocker that is Ready or In progress: nobody acts, implement clears it; not blocked
 #   <inherited>     a blocker in Backlog or with no status that is itself held (its inherited kind blocks): the kind at
 #                   the root of the chain, so a ticket behind a human ticket needs you, behind deferred work is parked
 #   needs-refining  any other blocker in Backlog or with no status: /optivem:refine
-# A ticket's kind, first found among its links: needs-you, needs-refining, unknown, parked, queue-wait, live-check; none
-# with no open link. needs-you, needs-refining, unknown and parked block (hold a ticket out of Ready); the dashboard
-# counts only the first three as Blocked: a parked ticket waits on the user's own deferral.
+# A ticket's kind, first found among its links: needs-you, needs-refining, unknown, parked, outside-wait, queue-wait,
+# live-check; none with no open link. needs-you, needs-refining, unknown, parked and outside-wait block (hold a ticket out
+# of Ready); the dashboard counts only the first three and outside-wait as Blocked: a parked ticket waits on the user's own deferral.
 # Exit codes: 0 printed, 2 bad arguments or JSON.
 set -uo pipefail
 
 defs='
-def blocks_kind: IN("needs-you", "needs-refining", "unknown", "parked");
+def blocks_kind: IN("needs-you", "needs-refining", "unknown", "parked", "outside-wait");
 def blocker_kind:
   ((.labels // []) | map(if type == "object" then (.name // "") else . end | ascii_downcase)) as $l
   | ((.status // "") | if type == "object" then (.name // "") else . end | ascii_downcase) as $s
@@ -39,12 +41,13 @@ def blocker_kind:
     elif any($l[]; IN("human", "decision", "discussion", "stuck")) or (.stuck // false) or ((.title // "") | test("^Decide:"; "i")) then "needs-you"
     elif any($l[]; . == "spike") or (.outside // false) then "needs-refining"
     elif .unread // false then "unknown"
-    elif $s | IN("todo", "ready", "in progress", "in review") then "queue-wait"
+    elif $s == "in review" then "outside-wait"
+    elif $s | IN("todo", "ready", "in progress") then "queue-wait"
     elif (.inherited // null) != null and (.inherited | blocks_kind) then .inherited
     else "needs-refining" end;
 def ticket_block_kind:
   [.[] | blocker_kind] as $k
-  | first(("needs-you", "needs-refining", "unknown", "parked", "queue-wait", "live-check") as $x | select($k | index($x)) | $x) // "none";
+  | first(("needs-you", "needs-refining", "unknown", "parked", "outside-wait", "queue-wait", "live-check") as $x | select($k | index($x)) | $x) // "none";
 '
 
 usage() { sed -n '4,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }

@@ -155,9 +155,9 @@ if [ -s "$tmp/candidates" ]; then
         elif .mockup == "draft" then "not refined: it has no accepted mockup"
         elif .done_when != true then "not refined: no Done when"
         elif ((.open_questions // 0) > 0 and .decisions != true) then "not refined: \(.open_questions) open questions"
-        elif any($bk[]; .kind | IN("needs-you", "needs-refining", "parked"))
-          then "blocked by \([$bk[] | select(.kind | IN("needs-you", "needs-refining", "parked")) | "\(.ref) (\(.kind))"] | join(", "))"
-        elif (($stale | length) == 0 and (.blocked_kind // "none" | IN("needs-you", "needs-refining", "parked"))) then "blocked (\(.blocked_kind))"
+        elif any($bk[]; .kind | IN("needs-you", "needs-refining", "parked", "outside-wait"))
+          then "blocked by \([$bk[] | select(.kind | IN("needs-you", "needs-refining", "parked", "outside-wait")) | "\(.ref) (\(.kind))"] | join(", "))"
+        elif (($stale | length) == 0 and (.blocked_kind // "none" | IN("needs-you", "needs-refining", "parked", "outside-wait"))) then "blocked (\(.blocked_kind))"
         elif any($bk[]; .kind == "queue-wait" and ((.ref | split("#")[0] | ascii_downcase) as $r | $run | index($r) | not))
           then "blocked by a ticket outside this run: \([$bk[] | select(.kind == "queue-wait") | .ref] | join(", "))"
         elif .not_before.verdict == "waiting" then "waiting on release \(.not_before.version)"

@@ -21,8 +21,10 @@
 #   pipeline  pass | none (no completed run) | error <what could not be read> | fail <workflow> <url> tracked <refs> | fail <workflow> <url> untracked | fail <workflow> <url> tracking-unknown <why> | waiting <workflow> <url> <environment> <N>h
 #             read by `gh optivem actions status` (pipelines.sh); pass only when every pipeline was read and none is red or waiting
 #   pipeline  custom  <command>                      actionsStatusCommand is set: it overrides the read above; run it instead
+#   in-review  #<N>  <title>                         coded and pushed, waiting for something outside the run, not for the user
+#                (optivem/claude-skills#1103): every In review ticket of a trunk-based repo
 #   waiting  <decision|human|review>  #<N>  <title>   what needs the user, one line per ticket at most (optivem/claude-skills#669):
-#                review (In review) before decision (the decision label, or a title starting with "Decide:") before human
+#                review (In review, PR strategies only) before decision (the decision label, or a title starting with "Decide:") before human
 #   inbox  <rank>  <kind>  <ref|url>  <title>  <needs>  <next step>   (optivem/claude-skills#788) what waits on a person, one line each, by rank:
 #                1 back (a PR you reviewed with new commits since), 2 human (a `human` ticket), 3 tests (a story in Tests In Review,
 #                label `status:tests-in-review`, oldest first; ref o/r#N; optivem/claude-skills#815), 5 refine (fewer Todo tickets than the `inbox.readyBuffer`
@@ -154,13 +156,16 @@ one() {
 
   # Statuses: the native issue status of each open issue, from the same list (optivem/claude-skills#259).
   say source native
+  local reviews="in-review" bs
+  bs="$(cfg_get branchingStrategy "$path")"
+  case "$bs" in scaled-trunk-based|feature-branching) reviews="waiting\treview" ;; esac
   for role in "${roles[@]}"; do
     name="$(native_status "$role")"
-    jqr -s --arg n "$name" --arg r "$repo" --arg role "$role" '
+    jqr -s --arg n "$name" --arg r "$repo" --arg role "$role" --arg rv "$reviews" '
       [.[] | select(((.status // "") | ascii_downcase) == ($n | ascii_downcase))] as $in
       | "\($r)\tstatus\t\($n)\t\($role)\t\($in | length)",
         (if $role == "ready" then $in | sort_by([.p, .created_at]) | .[:3][] | "\($r)\tready\t#\(.number)\t\(.title)" else empty end),
-        (if $role == "inReview" then $in[] | "\($r)\twaiting\treview\t#\(.number)\t\(.title)" else empty end)' <<<"$issues"
+        (if $role == "inReview" then $in[] | "\($r)\t\($rv)\t#\(.number)\t\(.title)" else empty end)' <<<"$issues"
   done
   # The ten story statuses (optivem/claude-skills#815), read from the `status:` label; no label is Backlog. Open issues only,
   # so Done (closed) counts 0.

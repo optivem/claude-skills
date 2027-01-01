@@ -57,14 +57,14 @@ ticket${tab}refine${tab}o/r#11${tab}o/r#10${tab}needs refining
 ticket${tab}unblock${tab}o/r#12${tab}o/r#10${tab}needs you
 ticket${tab}implement${tab}o/r#13${tab}o/r#10${tab}ready child
 outside${tab}o/r#42${tab}In progress${tab}working standalone
-outside${tab}o/r#43${tab}In review${tab}reviewed standalone
+waiting${tab}o/r#43${tab}reviewed standalone
 notstarted${tab}o/r#30${tab}2${tab}untouched epic" "$full"
 ck "--refs" "o/r#21
 o/r#11
 o/r#12
 o/r#13
-o/r#42
-o/r#43" "$(bash "$scripts/started.sh" -C "$repo" --refs)"
+o/r#42" "$(bash "$scripts/started.sh" -C "$repo" --refs)"
+ck "--refs --kind wait: the In review one (optivem/claude-skills#1103)" "o/r#43" "$(bash "$scripts/started.sh" -C "$repo" --refs --kind wait)"
 ck "--refs --kind refine" "o/r#11" "$(bash "$scripts/started.sh" -C "$repo" --refs --kind refine)"
 ck "--refs --kind implement" "o/r#21
 o/r#13

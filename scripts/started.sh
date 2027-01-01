@@ -2,15 +2,18 @@
 # The started work (finish before starting, optivem/claude-skills#807, #808): the one place that says which tickets are
 # started, so /optivem:progress and the --started flag of refine, unblock and implement never disagree.
 # Started = the open sub-issues of each started epic (an open `epic` with a sub-issue closed, In progress or In review),
-# plus the tickets outside any epic that are In progress or In review. Read-only, REST (gh optivem tickets).
+# plus the tickets outside any epic that are In progress. One In review is coded and waits for something outside the run:
+# no work in hand (optivem/claude-skills#1103), listed apart. Read-only, REST (gh optivem tickets).
 # Usage: started.sh [-C <dir>] [--refs [--kind unblock|refine|implement|wait]]
 #   -C <dir>    the clone (default: the current directory); one repo per call
 #   (default)   tab-separated lines, in this order:
 #                 epic <ref> <closed> <total> <in-flight|-> <title>  a started epic (the in-flight one first)
 #                 ticket <kind> <ref> <epic ref> <title>           an open sub-issue of it, by the command that moves it
 #                 outside <ref> <status> <title>                   a started ticket outside any epic
+#                 waiting <ref> <title>                            an In review ticket outside any epic
 #                 notstarted <ref> <total> <title>                 an open epic with no sub-issue closed or started
-#   --refs      only the started set, one `<owner/repo#N>` per line (the epics' open sub-issues, then the outside tickets)
+#   --refs      only the started set, one `<owner/repo#N>` per line (the epics' open sub-issues, then the outside tickets;
+#               an In review one outside an epic only with --kind wait)
 #   --kind <k>  with --refs: only that kind (an outside ticket is `implement`)
 # Kinds: `unblock` (labelled human: an action only you can do), `refine` (labelled decision, deferred or parked: a
 # question or choice of yours, optivem/claude-skills#917; else Backlog, no status or stuck), `implement` (Todo, or In
@@ -18,7 +21,7 @@
 # Exit codes: 0 ok, 1 a read failed, 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '6,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '7,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"   # a stub in scripts/tests/started.test.sh
 
@@ -66,11 +69,11 @@ jq -r -s --argjson refs "$refs" --arg kind "$kind" --slurpfile epics "$work/epic
   | ([$se[] as $e | $items[] | select(.epic == $e.ref) | {kind: kindof, ref, epic: $e.ref, title}]) as $subs
   | ([$items[] | select(.epic == null and (st | IN("in progress", "in review"))) | {ref, status: (.status // ""), title, kind: (if st == "in review" then "wait" else "implement" end)}]) as $out
   | if $refs then
-      ([$subs[] | {kind, ref}] + [$out[] | {kind, ref}]) | map(select($kind == "" or .kind == $kind)) | .[].ref
+      ([$subs[] | {kind, ref}] + [$out[] | select(.kind != "wait" or $kind == "wait") | {kind, ref}]) | map(select($kind == "" or .kind == $kind)) | .[].ref
     else
       ($se[] | ["epic", .ref, .closed, .total, (if .in_flight then "in-flight" else "-" end), .title] | @tsv),
       ($subs[] | ["ticket", .kind, .ref, .epic, .title] | @tsv),
-      ($out[] | ["outside", .ref, .status, .title] | @tsv),
+      ($out[] | if .kind == "wait" then ["waiting", .ref, .title] else ["outside", .ref, .status, .title] end | @tsv),
       ($epics[] | select((started_epic | not)) | ["notstarted", .ref, .total, .title] | @tsv)
     end' <<<"$items" | tr -d '\r'
 [ "${PIPESTATUS[0]}" -eq 0 ] || die "could not read the started work (jq failed)"
