@@ -273,6 +273,14 @@
       "additionalProperties": false,
       "description": "A repo's own names for the ticket headings Done when, Open questions, Decisions and Steps, for tickets written in another language (optivem/claude-skills#1071). prework.sh, next-refine.sh and issue-body.sh read a `##` heading or bold line starting with one of them (any case) like the English one, which always counts too. Empty lists = English only."
     },
+    "smokeTest": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "\\S",
+      "description": "The repo's smoke test: the command that checks 5 to 10 main flows in the running system, not the whole acceptance suite (optivem/claude-skills#1114). scripts/smoke-test.sh runs it from the clone's root before every deploy and reads only its exit code, so it must exit non-zero when a flow fails, is skipped or does not finish; only green deploys. null (default) = no smoke test, deploys as before."
+    },
     "glossaryFile": {
       "type": "string",
       "description": "Repo-relative path of the repo's glossary: the agreed word per thing, its meaning and the words not to use (a table Word | Meaning | Don't use). Refine, implement and the mockup rules read it before writing user-facing text, a ticket or a mockup, and a corrected word gets a proposed line (skills/issues/shared-rules.md, Glossary). No file at the path: nothing changes; /optivem:setup offers a starter. Default \"docs/glossary.md\"."
