@@ -93,6 +93,15 @@ STUB_WORK_AT=1 run --tokens 2800k --tickets 2
 ok "budget used up: stop budget, exit 1" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop budget:"* ]] && [ "$(calls)" -eq 0 ]; echo $?)"
 STUB_WORK_AT=1 run --tokens 150k --tickets 2
 ok "within budget: goes on" "$([ "$rc" -eq 0 ]; echo $?)"
+# By ticket size, from the state file (optivem/claude-skills#1021): two big tickets allow what two medium ones don't.
+printf 'a\to/r#1\tT\tsonnet\tbig\tdone\t-\t-\t-\t-\na\to/r#2\tT\tsonnet\tbig\tdone\t-\t-\t-\t-\n' > "$tmp/state.tsv"
+STUB_WORK_AT=1 run --tokens 2800k --state "$tmp/state.tsv" --skipped "7"
+ok "two big tickets: within budget, goes on" "$([ "$rc" -eq 0 ]; echo $?)"
+STUB_WORK_AT=1 run --tokens 5300k --state "$tmp/state.tsv" --skipped o/r#2
+ok "a skipped ticket leaves the budget: 5300k over 2x of one big, stop" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop budget:"* ]]; echo $?)"
+STUB_WORK_AT=1 run --tokens 11000k --state "$tmp/state.tsv"
+ok "over 2x of two big tickets: stop budget" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop budget:"* ]]; echo $?)"
+STUB_WORK_AT=1 run --tokens 150k --tickets 2 --state "$tmp/state.tsv"; ok "--tickets with --state: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 STUB_WORK_AT=1 run --closed 0 --left 1 --tokens 5000k --tickets 1
 ok "no progress is checked before budget" "$([[ "$out" == "stop no-progress:"* ]]; echo $?)"
 

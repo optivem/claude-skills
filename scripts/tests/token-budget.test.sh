@@ -18,7 +18,7 @@ run triage 68k 5;          ok "the 68k baseline for 5, direct: over 2x, exit 1 (
 run triage 68k 5 --subagent; ok "68k for 5 in a subagent (budget 35k): 1.9x, no gap ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
 run triage 71k 5 --subagent; ok "71k for 5 in a subagent: over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"
 run refine 75k 19 --subagent; ok "the refine baseline 75k for 19 (budget 68k): over budget only ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"over budget" ]]; echo $?)"
-run implement 1600000 2;   ok "implement 1600000 for 2 (budget 1300k): over budget ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"1.2x"* ]]; echo $?)"
+run implement 1600000 2;   ok "implement 1600000 for 2 (no size: medium, budget 1300k): over budget ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"1.2x"* ]]; echo $?)"
 run implement 2800000 2;   ok "implement 2800000 for 2: over 2x" "$([ $rc -eq 1 ]; echo $?)"
 run bogus 1k 1;            ok "unknown stage: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run triage abc 1;          ok "bad tokens: exit 2" "$([ $rc -eq 2 ]; echo $?)"
@@ -112,7 +112,7 @@ line() {  # <ticket> <step> <tokens> <agent id>: the log row, and the agent's tr
   if [ -n "$4" ]; then if [ -n "$3" ]; then transcript "$4" "$3"; else rm -f "$tr_dir/agent-$4.jsonl"; fi; fi
 }
 # the --split cases keep their small figures: a budget of 100k per ticket
-split_cfg() { echo "{\"tokenBudgets\":{\"implement\":100000}${1:+,$1}}" > "$tmp/repo/.claude/optivem.json"; }
+split_cfg() { echo "{\"tokenBudgets\":{\"implement\":100000,\"implementSmall\":100000,\"implementBig\":100000}${1:+,$1}}" > "$tmp/repo/.claude/optivem.json"; }
 split_cfg
 has() { ok "$1 ($out)" "$(grep -qxF -- "$2" <<<"$out"; echo $?)"; }
 hasnt() { ok "$1 ($out)" "$(! grep -qF -- "$2" <<<"$out"; echo $?)"; }
@@ -120,7 +120,7 @@ s="$tmp/split.tsv"
 { line o/r#1 worker 60000 w1; line o/r#2 worker 70000 w2; line o/r#1 review 10000 r1; line o/r#1 review 20000 r1
   line - "subagent pre-work" 10000 p1; line o/r#1 gate "" ""; line - pull "" ""; } > "$s"
 run --split "$s"; ok "within budget: exit 0" "$rc"
-has "within: each kind with its share, a resumed agent once, the average" "Tokens by kind: workers 130k (81%, 2 agents), reviews 20k (12%, 1 agent), pre-work 10k (6%, 1 agent); 160k in all, ~80k per ticket for 2 ticket(s) against a budget of ~200k; processed tokens, weighted by price, from the agents' transcripts"
+has "within: each kind with its share, a resumed agent once, the average" "Tokens by kind: workers 130k (81%, 2 agents), reviews 20k (12%, 1 agent), pre-work 10k (6%, 1 agent); 160k in all, ~80k per ticket for 2 ticket(s) against a budget of ~200k (2 with no size, at the medium figure); processed tokens, weighted by price, from the agents' transcripts"
 has "within: the verdict" "Token verdict: within budget"
 hasnt "within: nothing offered" "Offer:"
 hasnt "within: no missing figures" "No figure"
@@ -152,7 +152,7 @@ run --split "$s" --tickets 0; ok "--split --tickets 0: exit 2" "$([ $rc -eq 2 ];
 # Steps named `work` are workers, not pre-work (optivem/claude-skills#949): counted, budgeted and named when unmeasured.
 { line o/r#1 work 60000 w1; line o/r#2 work 70000 w2; line o/r#1 review 20000 r1; line o/r#3 work "" w3; } > "$s"
 run --split "$s"; ok "steps named work: exit 0" "$rc"
-has "work counts as workers, its tickets counted" "Tokens by kind: workers 130k (87%, 2 agents), reviews 20k (13%, 1 agent), pre-work 0 (0%, 0 agents); 150k in all for 3 ticket(s) against a budget of ~300k; processed tokens, weighted by price, from the agents' transcripts"
+has "work counts as workers, its tickets counted" "Tokens by kind: workers 130k (87%, 2 agents), reviews 20k (13%, 1 agent), pre-work 0 (0%, 0 agents); 150k in all for 3 ticket(s) against a budget of ~300k (3 with no size, at the medium figure); processed tokens, weighted by price, from the agents' transcripts"
 has "an unmeasured work step is named" "No figure for 1 step: work o/r#3 (no transcript); the total is at least this, so no average per ticket"
 
 # A malformed row stops both readers with the file and line (review of optivem/claude-skills#924); start rows, rows
@@ -208,7 +208,7 @@ transcript w1 60000
 run --split "$s"; ok "with a leading session: exit 0" "$rc"
 has "the orchestrator is a kind of its own, between the first and last line" "Leading session: orchestrator 730k (its transcript between the log's first and last line, weighted like the agents'; its inline steps are in it; not counted in the verdict: tokenBudgets.implement was set from agents only)"
 has "an inline step: at most its window" "Inline, at most (the leading session's tokens in the step's time window, where other work can fall too; part of the orchestrator figure, not added to it or to the total): inline o/r#4 626k"
-has "the total is the agents' only, no average" "Tokens by kind: workers 60k (100%, 1 agent), reviews 0 (0%, 0 agents), pre-work 0 (0%, 0 agents); 60k in all for 2 ticket(s) against a budget of ~200k; processed tokens, weighted by price, from the agents' transcripts"
+has "the total is the agents' only, no average" "Tokens by kind: workers 60k (100%, 1 agent), reviews 0 (0%, 0 agents), pre-work 0 (0%, 0 agents); 60k in all for 2 ticket(s) against a budget of ~200k (2 with no size, at the medium figure); processed tokens, weighted by price, from the agents' transcripts"
 has "the verdict is on the agents only" "Token verdict: within budget on the recorded figures only"
 hasnt "the inline step has a figure" "No figure"
 run --run-tokens "$s"; ok "--run-tokens stays the agents' ($out)" "$([ "$out" = 60000 ]; echo $?)"
@@ -242,5 +242,28 @@ run --split "$s" --state "$st"; ok "a malformed state file: exit 2" "$([ $rc -eq
 run --split "$s" --state "$tmp/no-state"; ok "no state file: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run --split "$s" --skipped o/r#1; ok "--skipped without --state: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 run --split "$s" --tickets 1 --state "$st"; ok "--tickets with --state: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+
+# Budget by ticket size (optivem/claude-skills#1021): small + medium + big figures; no size uses the medium one, said.
+echo '{"tokenBudgets":{"implementSmall":50000,"implement":100000,"implementBig":500000}}' > "$tmp/repo/.claude/optivem.json"
+sized() { printf 'a\to/r#%s\tT\tsonnet\t%s\t%s\t-\t-\t-\t-\n' "$1" "$2" "$3"; }   # <number> <size> <status>
+{ sized 1 small done; sized 2 medium done; sized 3 big done; sized 4 - done; sized 5 big queued; } > "$st"
+line o/r#1 worker 240000 w1 > "$s"
+run --split "$s" --state "$st"
+ok "mixed sizes: 50k + 100k + 500k + one unsized 100k = 750k ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"for 4 ticket(s) against a budget of ~750k (1 with no size, at the medium figure);"* ]]; echo $?)"
+run implement 900k --state "$st"
+ok "the stage line by size: 900k against 750k ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"for 4 ticket(s), 1 with no size, at the medium figure ("*"budget of ~750k, 1.2x: over budget" ]]; echo $?)"
+run implement 900k --state "$st" --skipped o/r#3
+ok "a skipped ticket leaves the budget: 250k, over 2x ($out)" "$([ $rc -eq 1 ] && [[ "$out" == *"for 3 ticket(s)"*"budget of ~250k"* ]]; echo $?)"
+{ sized 1 small done; sized 2 big done; } > "$st"
+run implement 100k --state "$st"
+ok "all sized: nothing said about sizes ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"budget of ~550k"* ]] && [[ "$out" != *"no size"* ]]; echo $?)"
+run implement 100k 2
+ok "a bare count: every ticket medium, said ($out)" "$([[ "$out" == *"for 2 ticket(s), 2 with no size, at the medium figure ("*"budget of ~200k"* ]]; echo $?)"
+{ sized 1 small queued; } > "$st"
+run implement 100k --state "$st"; ok "nothing worked yet: said, exit 0 ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"no ticket worked yet"* ]]; echo $?)"
+run implement 100k 2 --state "$st"; ok "a count with --state: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run refine 10k --state "$st"; ok "--state is implement only: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run implement 100k 2 --skipped o/r#1; ok "--skipped without --state in the stage form: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+rm "$tmp/repo/.claude/optivem.json"
 
 printf 'token-budget.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

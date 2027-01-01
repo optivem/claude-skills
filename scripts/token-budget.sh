@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compare a stage's measured tokens with its budget (optivem/claude-skills#403), for the hand-back.
 # Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>] [--bare <N>] [--mockups <N>] [--human <N>] [--in-session-repos <N>]
+#        token-budget.sh implement <tokens> --state <state file> [--skipped <refs>] [--already-done <refs>]
 #        token-budget.sh --run-tokens <run log>   the run's measured tokens so far (optivem/claude-skills#566)
 #        token-budget.sh --split <run log> [--state <state file> [--skipped <refs>] [--already-done <refs>] | --tickets <N>]
 #                                                 an implement run's tokens per kind, checked (#924)
@@ -16,9 +17,16 @@
 #   `--in-session-repos <N>` (triage only, not with --subagent, optivem/claude-skills#948): the pass ran in the calling
 #   session over N repos; with N above 1 the budget adds `tokenBudgets.triagePass` (default 18k), the reads of every
 #   repo in scope that hardly depend on the number of tickets.
+#   `--state <state file>` (implement only, in place of <units>; `--skipped`, `--already-done` as for --split): the run's
+#   worked tickets and their sizes, from the progress state file (optivem/claude-skills#1021).
+# An implement budget is the sum of a figure per ticket size (optivem/claude-skills#1021): `tokenBudgets.implementSmall`
+#   (default 350k), `implement` (medium, 650k) and `implementBig` (2600k). The size is the state file's; a ticket with
+#   none (and every ticket without --state) uses the medium figure, and the line says how many did.
 # Budget = units x per-ticket tokens (+ N x the start-up tokens), from the `tokenBudgets` setting
 #   (optivem/claude-skills#548; defaults: triage 1k per ticket in the triage set, refine 2k per ticket, implement
-#   650k per ticket in processed tokens (below), measured on three runs, optivem/claude-skills#964),
+#   650k per medium ticket in processed tokens (below), measured on three runs, optivem/claude-skills#964; small and
+#   big are the rounded means of 51 small and 51 big tickets of 21 runs, 2026-12-23 to 2026-12-31 (109 medium ones
+#   averaged 703k), a lane worker's tokens split evenly over its tickets, optivem/claude-skills#1021),
 #   subagent 30k), read in the current directory's repo.
 # An implement run's figures (--run-tokens, --split and so the `implement` budget) are processed tokens weighted by price
 # (optivem/claude-skills#964), not the `Agent` result's count in the run log, which is the agent's context size at its last
@@ -31,7 +39,8 @@
 #   per-run count, not an estimate.
 # --split (optivem/claude-skills#924) reads the run log's agent steps, each agent once, and prints:
 #   Tokens by kind: workers <n> (<share>, <agents>), reviews ..., pre-work ...; <total> in all[, ~<n> per ticket] for <N>
-#     ticket(s) against a budget of <N x tokenBudgets.implement>; processed tokens weighted by price
+#     ticket(s) against a budget of <the sum of each ticket's size figure>[ (<K> with no size, at the medium figure)];
+#     processed tokens weighted by price
 #   No figure for <K> step(s): <names>; ...   only when a finished agent step (worker, inline, review, subagent ...) has
 #     no agent id or no transcript: the total is then a lower bound and no average per ticket is given
 #   Leading session: orchestrator <n> (optivem/claude-skills#984): the session(s) the log names (`session` rows), each
@@ -54,7 +63,7 @@
 # Without --split or --run-tokens, prints one plain-terms line ending in `within budget`, `over budget` (up to 2x) or `OVER 2x: file a plugin gap`.
 # Exit codes: 0 within 2x, 1 over 2x (the caller proposes or files a plugin-gap ticket), 2 bad arguments.
 set -euo pipefail
-usage() { sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 # The rows of a run log, CR and blank lines dropped, in the format run-log.sh writes: <epoch> TAB start|end TAB <ticket>
 # TAB <step> TAB <result> TAB <tokens or empty>[ TAB <agent id>]; or <epoch> TAB session TAB - TAB - TAB <session id> TAB
 # (which session writes the rows that follow). An unreadable log or any other row: exit 2, never skipped.
@@ -188,6 +197,26 @@ setting() {  # a whole-number setting, read in the current repo
   [[ "$v" =~ ^[0-9]+$ ]] || { echo "optivem: the $1 setting '$v' is not a whole number" >&2; exit 2; }
   echo "$v"
 }
+# `<worked> <small> <medium> <big>` of the state file $1 without the refs of $2: every status but queued and running.
+state_sizes() {
+  [ -f "$1" ] || { echo "optivem: no state file at $1" >&2; exit 2; }
+  tr -d '\r' < "$1" | STATE_FILE="$1" LEFT="$2" awk -F'\t' '
+    BEGIN { n = split(ENVIRON["LEFT"], l, /[ ,]+/); for (i = 1; i <= n; i++) out[l[i]] = 1 }
+    /^#/ || /^[ \t]*$/ { next }
+    NF < 10 || $6 !~ /^(queued|running|reviewing|committed|done|rerun|blocked|stuck)$/ {
+      print "optivem: " ENVIRON["STATE_FILE"] " line " NR " is not a state-file row (progress.sh header); fix it: " substr($0, 1, 120) > "/dev/stderr"
+      bad = 1; exit 2
+    }
+    $6 != "queued" && $6 != "running" && !($2 in out) && !($2 in seen) { seen[$2] = 1; c++; s[$5]++ }
+    END { if (!bad) print c + 0, s["small"] + 0, s["medium"] + 0, s["big"] + 0 }' || exit 2
+}
+# the lists are refs: a bare count (as progress.sh --counts takes) can't say which tickets to leave out
+refs_only() { ! tr ', ' '\n\n' <<<"$1" | grep -v '#' | grep -q .; }
+size_setting() {
+  local v; v="$(setting "tokenBudgets.$1")" || exit 2
+  [ "$v" -ge 1 ] || { echo "optivem: the tokenBudgets.$1 setting must be 1 or more" >&2; exit 2; }
+  echo "$v"
+}
 if [ "${1:-}" = --split ]; then
   [ $# -ge 2 ] || usage
   runlog="$2"; shift 2
@@ -203,29 +232,24 @@ if [ "${1:-}" = --split ]; then
     shift 2
   done
   [ -z "$state" ] || [ "$tickets" -eq 0 ] || usage
-  # the lists are refs: a bare count (as progress.sh --counts takes) can't say which tickets to leave out
-  [ -z "${left//[ ,]/}" ] || { [ -n "$state" ] && ! tr ', ' '\n\n' <<<"$left" | grep -v '#' | grep -q .; } || usage
+  [ -z "${left//[ ,]/}" ] || { [ -n "$state" ] && refs_only "$left"; } || usage
   [ -f "$runlog" ] || { echo "optivem: no run log at $runlog" >&2; exit 2; }
   log="$(rows "$runlog")" || exit 2
+  small=0 medium=0 big=0
   if [ -n "$state" ]; then
-    [ -f "$state" ] || { echo "optivem: no state file at $state" >&2; exit 2; }
-    tickets="$(tr -d '\r' < "$state" | STATE_FILE="$state" LEFT="$left" awk -F'\t' '
-      BEGIN { n = split(ENVIRON["LEFT"], l, /[ ,]+/); for (i = 1; i <= n; i++) out[l[i]] = 1 }
-      /^#/ || /^[ \t]*$/ { next }
-      NF < 10 || $6 !~ /^(queued|running|reviewing|committed|done|rerun|blocked|stuck)$/ {
-        print "optivem: " ENVIRON["STATE_FILE"] " line " NR " is not a state-file row (progress.sh header); fix it: " substr($0, 1, 120) > "/dev/stderr"
-        bad = 1; exit 2
-      }
-      $6 != "queued" && $6 != "running" && !($2 in out) && !($2 in seen) { seen[$2] = 1; c++ }
-      END { if (!bad) print c + 0 }')" || exit 2
+    sizes="$(state_sizes "$state" "$left")" || exit 2
+    read -r tickets small medium big <<<"$sizes"
   fi
-  per="$(setting tokenBudgets.implement)"; limit="$(setting reviewSharePercent)"
-  [ "$per" -ge 1 ] || { echo "optivem: the tokenBudgets.implement setting must be 1 or more" >&2; exit 2; }
+  per="$(size_setting implement)" && per_small="$(size_setting implementSmall)" && per_big="$(size_setting implementBig)" || exit 2
+  limit="$(setting reviewSharePercent)"
+  # the budget of the state file's tickets; without one no size is known and awk takes tickets x the medium figure
+  sized=$((small * per_small + medium * per + big * per_big)) unsized=0
+  if [ -n "$state" ]; then unsized=$((tickets - small - medium - big)); sized=$((sized + unsized * per)); fi
   [ "$limit" -le 100 ] || { echo "optivem: the reviewSharePercent setting '$limit' is over 100" >&2; exit 2; }
   proc="$(processed <<<"$log")" || exit 2
   command -v jq >/dev/null 2>&1 || { echo "optivem: jq is needed to read the transcripts" >&2; exit 2; }
   leading "$log"
-  PROC="$proc" ORCH="$orch" INLINE="$inline" awk -F'\t' -v per="$per" -v limit="$limit" -v tickets="$tickets" -v state="$state" '
+  PROC="$proc" ORCH="$orch" INLINE="$inline" awk -F'\t' -v per="$per" -v limit="$limit" -v tickets="$tickets" -v state="$state" -v sized="$sized" -v unsized="$unsized" '
     function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t + 0 }
     function pct(t) { return sprintf("%.0f%%", t * 100 / sum) }
     function part(c, label) { return label " " k(t[c]) " (" pct(t[c]) ", " n[c] + 0 " agent" (n[c] == 1 ? "" : "s") ")" }
@@ -258,6 +282,8 @@ if [ "${1:-}" = --split ]; then
       }
       from_log = !tickets && state == ""
       if (from_log) tickets = worked + 0
+      budget = sized
+      if (state == "") { budget = tickets * per; unsized = tickets }
       nofig = miss ? "No figure for " miss " step" (miss == 1 ? "" : "s") ": " missing : ""
       if (!sum) {
         print "Tokens by kind: none recorded"
@@ -268,15 +294,15 @@ if [ "${1:-}" = --split ]; then
       }
       line = "Tokens by kind: " part("w", "workers") ", " part("r", "reviews") ", " part("p", "pre-work") "; " k(sum) " in all"
       part_only = miss || inl != ""
-      if (tickets) line = line (part_only ? "" : ", ~" k(int(sum / tickets)) " per ticket") " for " tickets " ticket(s) against a budget of ~" k(tickets * per)
+      if (tickets) line = line (part_only ? "" : ", ~" k(int(sum / tickets)) " per ticket") " for " tickets " ticket(s) against a budget of ~" k(budget) (unsized ? " (" unsized " with no size, at the medium figure)" : "")
       print line "; processed tokens, weighted by price, from the agents\047 transcripts"
       if (from_log) print "Tickets: counted from the run log\047s rows only (no --state), where a lane\047s later tickets are missing"
       if (miss) print nofig "; the total is at least this, so no average per ticket"
       session()
       miss = part_only
-      over = tickets && sum > tickets * per
+      over = tickets && sum > budget
       high = t["r"] * 100 > limit * sum
-      ratio = tickets ? sprintf("%.1fx", int(sum * 10 / (tickets * per)) / 10) : ""
+      ratio = tickets ? sprintf("%.1fx", int(sum * 10 / budget) / 10) : ""
       v = !tickets ? "no ticket to budget against" : over ? "over budget (" ratio ")" : miss ? "within budget on the recorded figures only" : "within budget"
       if (high) v = v "; reviews " pct(t["r"]) (miss ? " of the recorded tokens" : "") ", above the " limit "% limit"
       print "Token verdict: " v
@@ -297,8 +323,9 @@ if [ "${1:-}" = --split ]; then
   exit $?
 fi
 [ $# -ge 3 ] || usage
-stage="$1"; tok="$2"; units="$3"; shift 3
-sub=0 bare=0 human=0 mocks=0 repos=0
+stage="$1"; tok="$2"; units=""
+if [ "$3" = --state ]; then shift 2; else units="$3"; shift 3; [ -n "$units" ] || usage; fi
+sub=0 bare=0 human=0 mocks=0 repos=0 state="" left=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --subagent) sub=1; shift ;;
@@ -307,6 +334,8 @@ while [ $# -gt 0 ]; do
     --mockups) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; mocks="$2"; shift 2 ;;
     --human) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; human="$2"; shift 2 ;;
     --in-session-repos) [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage; repos="$2"; shift 2 ;;
+    --state) [ $# -ge 2 ] && [ -n "$2" ] && [ -z "$units$state" ] || usage; state="$2"; shift 2 ;;
+    --skipped|--already-done) [ $# -ge 2 ] || usage; left="$left $2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -315,6 +344,14 @@ case "$stage" in triage|refine|implement) ;; *) usage ;; esac
 [ "$human" -eq 0 ] || [ "$stage" = triage ] || usage
 [ "$mocks" -eq 0 ] || [ "$stage" = refine ] || usage
 [ "$repos" -eq 0 ] || { [ "$stage" = triage ] && [ "$sub" -eq 0 ]; } || usage
+[ -z "$state" ] || [ "$stage" = implement ] || usage
+[ -z "${left//[ ,]/}" ] || { [ -n "$state" ] && refs_only "$left"; } || usage
+small=0 medium=0 big=0
+if [ -n "$state" ]; then
+  sizes="$(state_sizes "$state" "$left")" || exit 2
+  read -r units small medium big <<<"$sizes"
+  [ "$units" -ge 1 ] || { echo "implement: no ticket worked yet in the state file, no budget to compare"; exit 0; }
+fi
 budget_of() { setting "tokenBudgets.$1"; }  # the tokenBudgets setting (defaults 1000, 2000, 650000, 30000)
 per="$(budget_of "$stage")"; startup="$(budget_of subagent)"
 [ "$per" -ge 1 ] || { echo "optivem: the tokenBudgets.$stage setting must be 1 or more" >&2; exit 2; }
@@ -325,12 +362,19 @@ bper=0; [ "$bare" -eq 0 ] || bper="$(budget_of bare)"
 hper=0 humans=""; [ "$human" -eq 0 ] || { hper="$(budget_of triageHuman)"; humans=", $human of them human"; }
 mper=0 pages=""; [ "$mocks" -eq 0 ] || { mper="$(budget_of mockup)"; pages=", $mocks mockup page(s)"; }
 fixed=0; [ "$repos" -le 1 ] || fixed="$(budget_of triagePass)"
-budget=$(((units - bare - human) * per + bare * bper + human * hper + sub * startup + mocks * mper + fixed))
+nosize=""; sizes_extra=0
+if [ "$stage" = implement ]; then
+  psmall="$(size_setting implementSmall)" && pbig="$(size_setting implementBig)" || exit 2
+  sizes_extra=$((small * (psmall - per) + big * (pbig - per)))
+  unsized=$((units - small - medium - big))
+  [ "$unsized" -eq 0 ] || nosize=", $unsized with no size, at the medium figure"
+fi
+budget=$(((units - bare - human) * per + sizes_extra + bare * bper + human * hper + sub * startup + mocks * mper + fixed))
 r=$((tok * 10 / budget))
 x="$((r / 10)).$((r % 10))x"
 if [ "$tok" -gt $((budget * 2)) ]; then v='OVER 2x: file a plugin gap'; rc=1
 elif [ "$tok" -gt "$budget" ]; then v='over budget'; rc=0
 else v='within budget'; rc=0; fi
 printf '%s: ~%dk tokens for %d ticket(s)%s (~%dk per ticket) against a budget of ~%dk, %s: %s\n' \
-  "$stage" $((tok / 1000)) "$units" "$humans$pages" $((tok / units / 1000)) $((budget / 1000)) "$x" "$v"
+  "$stage" $((tok / 1000)) "$units" "$humans$pages$nosize" $((tok / units / 1000)) $((budget / 1000)) "$x" "$v"
 exit "$rc"

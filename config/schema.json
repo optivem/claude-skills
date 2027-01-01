@@ -452,7 +452,17 @@
         "implement": {
           "type": "integer",
           "minimum": 1,
-          "description": "Per implement ticket, in processed tokens weighted by price (input-token equivalents), read from the agents' transcripts; the other figures are the context size an Agent result reports"
+          "description": "Per medium ticket implemented, and per ticket with no size, in processed tokens weighted by price (optivem/claude-skills#964)"
+        },
+        "implementSmall": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per small ticket implemented, in processed tokens weighted by price: the rounded mean of 51 small tickets, measured 2026-12-23 to 2026-12-31 (optivem/claude-skills#1021)"
+        },
+        "implementBig": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per big ticket implemented, in processed tokens weighted by price: the rounded mean of 51 big tickets, measured 2026-12-23 to 2026-12-31 (optivem/claude-skills#1021)"
         },
         "subagent": {
           "type": "integer",
@@ -471,7 +481,7 @@
       "minimum": 0,
       "maximum": 100,
       "default": 30,
-      "description": "Reviews above this percentage of an implement run's recorded tokens count as too high: scripts/token-budget.sh --split names the main causes and offers a ticket to investigate, as it does over the tokenBudgets.implement budget. 100 = never for the reviews."
+      "description": "Reviews above this percentage of an implement run's recorded tokens count as too high: scripts/token-budget.sh --split names the main causes and offers a ticket to investigate, as it does over the implement budget (tokenBudgets, by ticket size). 100 = never for the reviews."
     },
     "largeChange": {
       "type": [
