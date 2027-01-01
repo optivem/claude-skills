@@ -84,7 +84,7 @@ Example `~/.claude/optivem.json` for a custom commit tool:
 
 - **Gained**: in one measured week, about 18% of all tokens was re-reading context above 120,000; compacting at about 150,000 saves an estimated 10-15%.
 - **Lost**: some details from earlier in a long session, which compaction replaces with a summary.
-- **With `largeContextTokens`** (120000) the two don't conflict: at a clean boundary the run first suggests `/clear`; automatic compaction is the net when the work runs on past that line.
+- **With `largeContextTokens`** (120000) the two don't conflict: at a clean boundary the run first suggests `/clear`; automatic compaction is the net when the work runs on past that line. Which to type by hand: [Clear or compact](../skills/issues/shared-rules.md#clear-or-compact).
 
 `branchingStrategy` decides how `main` gets into your work (pull) and how your work gets into `main` (merge):
 

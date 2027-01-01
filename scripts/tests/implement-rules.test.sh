@@ -560,5 +560,16 @@ has "reviewer checks the command and the list first" "check the command and the 
 has "reviewer reports every missed place at once" "Report all missed places in this one round" "$src/agents/reviewer.md"
 has "refine splits by component past the figure" "More than 30 places, more than one worker can check, makes the ticket **big**: split it by component" "$refine/SKILL.md"
 
+# optivem/claude-skills#1017: one rule for /clear or /compact; the Large context line names the choice and why, at a boundary.
+sr="$src/skills/issues/shared-rules.md"
+has "clear or compact: the rule" '**`/clear` at a boundary, `/compact` in the middle of work.**' "$sr"
+has "clear or compact: saved before clear" "everything is on the tickets or committed and pushed" "$sr"
+has "clear or compact: saved before compact" "each decision and answer already given goes on its ticket" "$sr"
+has "clear or compact: what is not measured" "**Not measured**: the cost of writing the summary" "$sr"
+for f in "$refine/SKILL.md" "$impl/rare-paths.md"; do has "clear or compact: ${f#"$src"/} points to the rule" "**Clear or compact**" "$f"; done
+has "large context: implement says why" '`/clear` (everything is saved; it costs no more than `/compact` and leaves less context), then `/optivem:implement` continues' "$impl/rare-paths.md"
+has "large context: refine says why" '`/clear` (everything is saved, and it leaves less context than `/compact`), then `/optivem:refine --run' "$refine/SKILL.md"
+has "large context: refine, never mid-mockup" "never mid-question or mid-mockup review" "$refine/SKILL.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
