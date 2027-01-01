@@ -63,7 +63,7 @@ rc=0; limited "$t" bash "$here/gh-optivem.sh" check >"$work/out" 2>"$work/err" <
 # GitHub name), so the repo is always read by name.
 mkdir -p "$work/ws/no clone/.git" && echo '{"folders": [{"path": "no clone"}]}' >"$work/ws/none.code-workspace" || fail "could not write to $work"
 # Output to files, never a pipe: a call that is stopped must not leave this waiting for its child.
-rc=0; GH_OPTIVEM_WORKSPACE="$work/ws" limited "$((t * 5))" gh optivem actions status --json --repo "$repo" >"$work/out" 2>"$work/err" </dev/null || rc=$?
+rc=0; OPTIVEM_GH_TIMEOUT="$((t * 5))" GH_OPTIVEM_WORKSPACE="$work/ws" gh_t optivem actions status --json --repo "$repo" >"$work/out" 2>"$work/err" </dev/null || rc=$?
 ! timed_out "$rc" || fail "gh optivem actions status timed out after $((t * 5))s; retry, or raise OPTIVEM_GH_TIMEOUT"
 why="$(tr -d '\r' <"$work/err" | grep . | head -n1)"
 jq -e '(.repos | length) == 1 and (.repos[0]

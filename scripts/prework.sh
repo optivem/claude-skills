@@ -233,6 +233,7 @@ if [ "${1:-}" = --start ]; then
       append "$f" "$(jq -nc --arg c "$c" --arg o "$line" '{clone: $c, step: "scope", rc: 0, out: $o}')"
     done
   fi
+  [ $# -le 1 ] || gh_pace
   for c in "$@"; do
     step "$f" "$c" sync do_sync "$c" & pids+=("$!")
     if $lists; then
@@ -601,6 +602,7 @@ one() {
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"; rm -f "$errf"' EXIT
 pids=()
+[ ${#refs[@]} -le 1 ] || gh_pace   # a per-ticket batch: slowed down when the allowance is low (#1106)
 for i in "${!refs[@]}"; do
   if [ "$i" -ge "$jobs" ]; then wait "${pids[$((i - jobs))]}" || true; fi
   ( one "${repos[$i]}" "${nums[$i]}" ) >"$work/$i.out" 2>"$work/$i.err" & pids[$i]=$!

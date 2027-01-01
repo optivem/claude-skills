@@ -125,6 +125,7 @@ fi
 refine="$( { pick refine; [ ${#roots[@]} -eq 0 ] || rootpick needs-refining; printf '%s\n' $asks; } | join)"
 [ -z "$refine" ] || next "/optivem:refine $refine"
 you=""
+[ "$(pick hand | grep -c .)" -le 1 ] || gh_pace
 for ref in $(pick hand); do
   body="$(bash "$here/comments.sh" "$ref")"; rc=$?
   [ "$rc" -ne 5 ] || exit 5

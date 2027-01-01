@@ -71,6 +71,7 @@ topics="$(jq -r --arg me "$me" "$nld_jq"'
   | [.number, ($k | join(",")), .title, $q, .created_at, .updated_at, $pri] | @tsv' <<<"$issues" | tr -d '\r' | sort -t$'\t' -k5,5)" \
   || die "could not read the issues of $repo (jq failed on the issue list)"
 [ -n "$topics" ] || exit 0
+[ "$(grep -c . <<<"$topics")" -le 1 ] || gh_pace   # a per-topic batch: slowed down when the allowance is low (#1106)
 
 # Open issues freed by $1: its blocking links, followed through the chain (each issue read once).
 freed_count() {

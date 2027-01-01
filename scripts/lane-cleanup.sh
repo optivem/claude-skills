@@ -314,6 +314,7 @@ do_branch() {
   all=true
   if [ -z "$named" ]; then grep -qvE '[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+' <<<"$subjects" && all=false; fi
   [ -n "$refs" ] || closed=false
+  [ "$(wc -w <<<"$refs")" -le 1 ] || gh_pace
   for t in $refs; do
     if st="$(gh_t api "repos/${t%#*}/issues/${t#*#}" --jq '.state + " " + (.state_reason // "")' 2>/dev/null | tr -d '\r')"; then
       [ "$st" = "closed completed" ] || closed=false

@@ -10,7 +10,8 @@
 #   name with --dir), {repos} by every repo of the run, comma-separated, e.g. each-repo.sh --workspace -- bash scripts/gh-optivem.sh tickets -C {dir} list ready
 #   --jobs N     at most N repos at once (default and cap 7: one batch of 7 stays inside the gh rate limit)
 #   --timeout S  stop a repo's command after S seconds (optivem/claude-skills#862): its stderr line is
-#                `each-repo: <repo> timed out after S s` and it counts as failed; the others still run
+#                `each-repo: <repo> timed out after S s` and it counts as failed; the others still run. The time the
+#                command spends waiting for GitHub's rate limits does not count (optivem/claude-skills#1106)
 #   --in-dir     run the command with the repo's clone dir as its working directory (a custom syncCommand runs inside its
 #                clone this way, with no `cd <dir> && ...` for the agent to write, optivem/claude-skills#865)
 #   --no-prefix  print each repo's output as it is; by default every line is `<repo><TAB><line>`
@@ -22,7 +23,7 @@ set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
-usage() { sed -n '6,17p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 clone="." jobs=7 prefix=true indir=false dirs=() scope_args=() secs=""
 while [ $# -gt 0 ]; do
@@ -43,10 +44,6 @@ done
 case "$jobs" in ''|*[!0-9]*|0) echo "each-repo: --jobs must be a positive number" >&2; exit 2 ;; esac
 [ "$jobs" -le 7 ] || jobs=7
 case "$secs" in '') ;; *[!0-9]*|0) echo "each-repo: --timeout must be a positive number of seconds" >&2; exit 2 ;; esac
-tmo=(); if [ -n "$secs" ]; then
-  command -v timeout >/dev/null 2>&1 || { echo "each-repo: --timeout needs the timeout command" >&2; exit 2; }
-  tmo=(timeout -k 5 "$secs")
-fi
 
 names=() paths=()
 if [ ${#dirs[@]} -gt 0 ]; then
@@ -67,18 +64,44 @@ run_one() { # <index>
   shift
   for a in "$@"; do a="${a//\{repos\}/$all_repos}"; a="${a//\{dir\}/${paths[$i]}}"; a="${a//\{repo\}/${names[$i]}}"; cmd+=("$a"); done
   if $indir; then cd "${paths[$i]}" || { echo "each-repo: no such folder: ${paths[$i]}" > "$tmp/$i.err"; echo 1 > "$tmp/$i.rc"; return; }; fi
-  ${tmo[@]+"${tmo[@]}"} "${cmd[@]}" > "$tmp/$i.out" 2> "$tmp/$i.err" < /dev/null
+  export OPTIVEM_GH_WAITS="$tmp/$i.waits"
+  "${cmd[@]}" > "$tmp/$i.out" 2> "$tmp/$i.err" < /dev/null
   echo $? > "$tmp/$i.rc"
 }
 show() { # <index> <file>
   if $prefix; then sed "s#^#${names[$1]//#/\\#}	#" "$2"; else cat "$2"; fi
 }
 
-rc=0 n=${#names[@]} i=0
+# Stops each command of the batch <first>..<i-1> that ran over --timeout, with the processes it started (each has its
+# own process group), and writes 124 as its exit code. The time it waited for GitHub is added to its limit.
+watch_batch() { # <first> <end> <start second>
+  local k pid running t
+  while :; do
+    running=false
+    for ((k = $1; k < $2; k++)); do
+      pid="${pids[$k]}"
+      if [ -f "$tmp/$k.rc" ] || ! kill -0 "$pid" 2>/dev/null; then continue; fi
+      gh_waited "$tmp/$k.waits"
+      if [ $((SECONDS - $3)) -le $((secs + GH_WAITED)) ]; then running=true; continue; fi
+      kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
+      for ((t = 0; t < 25; t++)); do kill -0 -- "-$pid" 2>/dev/null || break; sleep 0.2; done
+      kill -KILL -- "-$pid" 2>/dev/null
+      echo 124 > "$tmp/$k.rc"
+    done
+    $running || return 0
+    sleep 0.2
+  done
+}
+
+rc=0 n=${#names[@]} i=0 pids=()
 while [ "$i" -lt "$n" ]; do
   first=$i
-  while [ "$i" -lt "$n" ] && [ $((i - first)) -lt "$jobs" ]; do run_one "$i" "$@" & i=$((i + 1)); done
-  wait
+  start=$SECONDS
+  [ -z "$secs" ] || set -m   # each command gets its own process group, so a timed-out one is stopped whole
+  while [ "$i" -lt "$n" ] && [ $((i - first)) -lt "$jobs" ]; do run_one "$i" "$@" & pids[$i]=$!; i=$((i + 1)); done
+  set +m
+  [ -z "$secs" ] || watch_batch "$first" "$i" "$start"
+  wait 2>/dev/null
   for ((k = first; k < i; k++)); do
     show "$k" "$tmp/$k.out"
     show "$k" "$tmp/$k.err" >&2

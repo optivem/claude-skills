@@ -55,7 +55,8 @@ ok "--blockers: a failed blocker read is exit 1 with its error line" "$([ "$rc" 
 ok "--blockers: ref and the three fields only" "$([ "$(field 1 'keys_unsorted | join(",")')" = ref,stale_blockers,unclear_blockers,prose_wait ]; echo $?)"
 want="$(jq -c 'if has("error") then . else {ref, stale_blockers, unclear_blockers, prose_wait} end' <<<"$full")"
 ok "--blockers: the same values as the full pre-flight (got: $out)" "$([ "$out" = "$want" ] && [ "$(field 1 '.stale_blockers | length')" -gt 0 ] && [ "$(field 2 '.prose_wait')" != null ]; echo $?)"
-ok "--blockers: no events, comments or other reads (got: $(tr '\n' ' ' < "$tmp/gh.log"))" "$([ -s "$tmp/gh.log" ] && ! grep -qvE '^repos/o/r/issues/[0-9]+(/dependencies/blocked_by)?$' "$tmp/gh.log"; echo $?)"
+# An empty line is the free rate_limit read before a batch (gh_pace, optivem/claude-skills#1106).
+ok "--blockers: no events, comments or other reads (got: $(tr '\n' ' ' < "$tmp/gh.log"))" "$([ -s "$tmp/gh.log" ] && ! grep -qvE '^(repos/o/r/issues/[0-9]+(/dependencies/blocked_by)?)?$' "$tmp/gh.log"; echo $?)"
 export MEET="$tmp/meet"; mkdir -p "$MEET"
 run --blockers o/r#70 o/r#71
 ok "--blockers: two tickets are read at once, printed in the order given (rc $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$(jq -sr 'map(.ref) | join(",")' <<<"$out")" = o/r#70,o/r#71 ]; echo $?)"

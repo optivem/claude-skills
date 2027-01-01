@@ -100,6 +100,7 @@ rc=0
 list="$(bash "$gho_sh" tickets -C "$top" list inProgress --json)" || rc=$?
 [ "$rc" -eq 0 ] || exit "$rc"
 list="$(tr -d '\r' <<<"$list")"
+[ "$(grep -c . <<<"$list")" -le 1 ] || gh_pace   # a per-ticket batch: slowed down when the allowance is low (#1106)
 
 err=0
 [ -n "$me" ] || me="$(ghs api user --jq .login)" || die "could not read the current account (gh api user)"
@@ -110,6 +111,7 @@ err=0
 stale_ready() {
   local rl j ref n who comments run out claim
   rl="$(bash "$gho_sh" tickets -C "$top" list ready --json 2>"$skip_err" | tr -d '\r')" || { timed_out "$?"; return 0; }
+  [ "$(grep -c . <<<"$rl")" -le 1 ] || gh_pace
   while IFS= read -r j; do
     [ -n "$j" ] || continue
     ref="$(jqr .ref <<<"$j")" who="$(jqr '.assignees // [] | join(",")' <<<"$j")"

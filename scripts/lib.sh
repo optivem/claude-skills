@@ -29,7 +29,19 @@ gh_once() {
 #   OPTIVEM_GH_LOW        gh_pace slows down below this remaining allowance (default 500)
 #   OPTIVEM_GH_WAIT_LOG   where each wait is recorded for the hand-back (default ~/.claude/optivem-gh-waits.log)
 #   OPTIVEM_GH_SLEEP, OPTIVEM_GH_NOW   replace `sleep` and the current epoch second (tests)
+#   OPTIVEM_GH_WAITS      set by a script that limits a command's time (each-repo.sh, preflight.sh): a file gets one line
+#                         of seconds per wait, which that limit does not count (gh_waited)
 gh_now() { if [ -n "${OPTIVEM_GH_NOW:-}" ]; then echo "$OPTIVEM_GH_NOW"; else date +%s; fi; }
+gh_sleep() {
+  [ -z "${OPTIVEM_GH_WAITS:-}" ] || echo "$1" >>"$OPTIVEM_GH_WAITS"
+  ${OPTIVEM_GH_SLEEP:-sleep} "$1"
+}
+# GH_WAITED: the seconds of waiting recorded in <file> (no file: 0). No $( ), so a poll spawns no process.
+gh_waited() {
+  local n; GH_WAITED=0
+  [ -f "$1" ] || return 0
+  while read -r n; do GH_WAITED=$((GH_WAITED + 10#$n)); done <"$1"
+}
 # short, hourly or nothing (not a rate limit: any other failure), from a failed call's stderr.
 gh_limit_kind() { # bash's own matching, no process spawned: this runs on every failed call
   local m; m="$(<"$1")"
@@ -83,13 +95,18 @@ gh_t() {
   # No mktemp: a process spawn per gh call is slow on Windows.
   d="${TMPDIR:-/tmp}/optivem-gh.${BASHPID:-$$}.$RANDOM$RANDOM"
   [ -z "$stdin" ] || cat >"$d.in"
-  [ "$pace" = 0 ] || ${OPTIVEM_GH_SLEEP:-sleep} "$pace"
+  [ "$pace" = 0 ] || gh_sleep "$pace"
   while :; do
     rc=0
     if [ -n "$stdin" ]; then gh_once "$t" "$@" >"$d.out" 2>"$d.err" <"$d.in" || rc=$?
     else gh_once "$t" "$@" >"$d.out" 2>"$d.err" || rc=$?; fi
     [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || break
     kind="$(gh_limit_kind "$d.err")"
+    # `gh optivem actions status --json` (a read) puts its failed reads in the JSON on stdout.
+    if [ -z "$kind" ] && [ "${1:-} ${2:-}" = "optivem actions" ]; then
+      jq -r '.repos[].errors[]' "$d.out" >"$d.lim" 2>/dev/null && kind="$(gh_limit_kind "$d.lim")"
+      rm -f "$d.lim"
+    fi
     [ -n "$kind" ] || break
     if [ "$kind" = hourly ]; then hourly=$((hourly + 1)); n=$hourly; else short=$((short + 1)); n=$short; fi
     if [ "${OPTIVEM_GH_WAIT:-1}" = 0 ] || [ "$n" -gt "$tries" ]; then
@@ -98,7 +115,7 @@ gh_t() {
     fi
     read -r secs why <<<"$(gh_limit_seconds "$kind" "$t" "$d.out" "$d.err")"
     gh_wait_note "GitHub rate limit ($kind): waiting $secs s${why:+ $why}, then repeating: $(gh_call "$@")"
-    ${OPTIVEM_GH_SLEEP:-sleep} "$secs"
+    gh_sleep "$secs"
   done
   [ ! -s "$d.out" ] || cat "$d.out"
   [ ! -s "$d.err" ] || cat "$d.err" >&2
@@ -109,6 +126,7 @@ gh_t() {
 # same one), every later gh_t call, in child scripts too, first waits OPTIVEM_GH_PACE seconds, at most 10.
 gh_pace() {
   local row pace
+  [ "${OPTIVEM_GH_WAIT:-1}" != 0 ] || return 0   # a hook is never slowed down
   row="$(gh_once "${OPTIVEM_GH_TIMEOUT:-60}" api rate_limit --jq '[.resources.core, .resources.graphql] | min_by(.remaining) | "\(.remaining) \(.reset)"' 2>/dev/null </dev/null | tr -d '\r')" || row=""
   if ! [[ "$row" =~ ^([0-9]+)\ ([0-9]+)$ ]]; then
     echo "optivem: could not read the remaining GitHub allowance, so this batch is not slowed down" >&2
@@ -306,6 +324,7 @@ ticket_commit() {
 # what the nth (from 0) printed, and stops the caller with its message and exit code when it failed.
 par_read() {
   local dir="$1" fn="$2" x n=0; shift 2
+  [ $# -le 1 ] || gh_pace
   for x in "$@"; do
     ( errf="$dir/$n.gh" rc=0; ( "$fn" "$x" ) >"$dir/$n.out" 2>"$dir/$n.err" || rc=$?; echo "$rc" >"$dir/$n.rc" ) &
     n=$((n + 1)); [ $((n % 8)) -ne 0 ] || wait

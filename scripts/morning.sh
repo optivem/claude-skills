@@ -382,6 +382,7 @@ if $after_release; then
     elif [[ "$a" =~ ^#?[0-9]+$ ]]; then refs+=("$(. "$here/lib.sh"; repo_of "$window_dir" 2>/dev/null || true)#${a#\#}"); fi
   done
   [ ${#refs[@]} -gt 0 ] || { echo "optivem: --after-release needs ticket refs (the tickets carry the Not before: line)" >&2; exit 2; }
+  [ ${#refs[@]} -le 1 ] || gh_pace
   for r in "${refs[@]}"; do
     body="$(gh_t issue view "${r##*#}" -R "${r%#*}" --json body -q .body 2>/dev/null)" \
       || { echo "optivem: --after-release: could not read $r" >&2; exit 1; }

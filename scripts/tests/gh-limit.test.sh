@@ -72,10 +72,40 @@ reset; FAILS=1 MSG="$hourly" RATE_FAIL=1 run gh_t api repos/o/r
 eq "hourly, reset unreadable: a long wait, so three cover the hour" "1200" "$(naps)"
 ok "hourly, reset unreadable: said and recorded, with the cause" "$(grep -q 'waiting 1200 s (the reset time could not be read from gh api rate_limit: HTTP 502' "$tmp/waits.log"; echo $?)"
 
-# Every GitHub call of the scripts goes through gh_t or ghs: a command in `if`, `$( )`, `&&` or `||` position too.
-direct="$(grep -rnE '(^|\$\(|&&|\|\||[;|]|\b(if|elif|while|until|then|else|do))[[:space:]]*(![[:space:]]*)?gh (api|issue|pr|run|repo|label|search|variable|secret|workflow|release) ' \
-  "$scripts" --include='*.sh' --exclude-dir=tests | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#|fix: ')"   # a fix hint printed for a person is no call
+# Every GitHub call of the scripts goes through gh_t or ghs: a command in `if`, `$( )`, `&&`, `||`, a group or a
+# subshell, behind `VAR=x`, `timeout`, `limited`, `env` or `xargs`, and a `gh optivem` subcommand that calls GitHub.
+# (`(gh` in the middle of a message is prose, so `(` and `{` count with a space after them or right after a command start.)
+start='(^|\$\(|&&|\|\||[;|]|[({][[:space:]]|\b(if|elif|while|until|then|else|do)[[:space:]])[[:space:]]*(![[:space:]]*)?(\([[:space:]]*)?'
+assign='([A-Za-z_][A-Za-z0-9_]*=("[^"]*"|[^[:space:]]*)[[:space:]]+)*'
+wrapper='((limited|timeout|env|xargs|command|exec|nohup|nice|time)[[:space:]]+(("[^"]*"|[^[:space:];&|"]+)[[:space:]]+)*)?'
+calls='gh[[:space:]]+((api|issue|pr|run|repo|label|search|variable|secret|workflow|release)[[:space:]]|optivem[[:space:]]+[a-z]|extension[[:space:]]+(install|upgrade|remove))'
+re="$start$assign$wrapper$calls"
+for line in 'gh api x' 'x="$(gh api x)"' 'rc=0; A="$w" limited "$((t * 5))" gh optivem actions status' 'timeout -k 5 20 gh issue view 1' \
+  'xargs gh api x' 'if (gh api x); then' '{ gh pr list; }' '( gh run list )' 'GH_TOKEN=x gh api x' 'if ! gh optivem tickets list; then' 'a || gh extension upgrade optivem'; do
+  ok "the direct-call pattern catches: $line" "$(grep -qE "$re" <<<"$line"; echo $?)"
+done
+for line in 'gh_t api x' 'command -v gh >/dev/null' 'gh extension list' 'gh optivem --version' 'OPTIVEM_GH_TIMEOUT=0 gh_t optivem sync'; do
+  ok "the direct-call pattern leaves: $line" "$(! grep -qE "$re" <<<"$line"; echo $?)"
+done
+# A comment, a printed fix hint and an allow rule (`Bash(...)`) are no call.
+direct="$(grep -rnE "$re" "$scripts" --include='*.sh' --exclude-dir=tests | grep -vE "^[^:]+:[0-9]+:[[:space:]]*#|fix: |to switch: |Bash\(")"
 eq "no direct gh call is left in the scripts" "" "$direct"
+
+# A time limit does not count the waits (each-repo.sh, preflight.sh read them from $OPTIVEM_GH_WAITS).
+reset; rm -f "$tmp/w"; FAILS=1 MSG="$short" RETRY=90 OPTIVEM_GH_WAITS="$tmp/w" run gh_t api repos/o/r
+eq "the wait is recorded for a time limit" "90" "$(cat "$tmp/w" 2>/dev/null)"
+
+# `gh optivem actions status --json` puts a limited read in its JSON on stdout.
+cat > "$tmp/bin/gh.actions" <<'SH'
+#!/usr/bin/env bash
+case "$*" in "api -i user") exit 1 ;; esac
+n=$(($(cat "$T/n" 2>/dev/null || echo 0) + 1)); echo "$n" >"$T/n"
+[ "$n" -gt 1 ] || { echo '{"repos":[{"errors":["could not list the workflows: You have exceeded a secondary rate limit"]}]}'; exit 1; }
+echo '{"repos":[{"errors":[]}]}'
+SH
+mkdir -p "$tmp/actions"; mv "$tmp/bin/gh.actions" "$tmp/actions/gh"; chmod +x "$tmp/actions/gh"
+reset; PATH="$tmp/actions:$PATH" run gh_t optivem actions status --json
+eq "actions status: a limit named in the JSON is waited out" "0 2 60" "$rc $(tries) $(naps)"
 
 # ghs: a GraphQL limit is not taken for a blocked session.
 reset; FAILS=99 MSG='gh: API rate limit exceeded (HTTP 403)' OPTIVEM_GH_TRIES=1 RESET=1001 \
@@ -86,6 +116,15 @@ reset; LEFT=100 RESET=1500 run eval 'gh_pace; gh_t api x'
 eq "low allowance: slows down before each call" "5" "$(naps)"
 reset; LEFT=4000 run eval 'gh_pace; gh_t api x'
 eq "enough allowance: no slowing" "" "$(naps)"
+
+reset; LEFT=100 RESET=1500 OPTIVEM_GH_WAIT=0 run eval 'gh_pace; gh_t api x'
+eq "a hook is never slowed down" "" "$(naps)"
+# A per-ticket batch checks the allowance first: par_read, and each script that loops over tickets.
+reset; LEFT=100 RESET=1500 bash -c '. "$0"; f() { :; }; par_read "$1" f a b' "$scripts/lib.sh" "$tmp" >/dev/null 2>&1
+ok "par_read of two items reads the allowance" "$(grep -q '^api rate_limit' "$tmp/calls"; echo $?)"
+for f in prework ticket-progress close run-ticket topics epic-next in-progress lane-cleanup pick morning; do
+  ok "$f.sh checks the allowance before its batch" "$(grep -qE '(\|\| |then )gh_pace' "$scripts/$f.sh"; echo $?)"
+done
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

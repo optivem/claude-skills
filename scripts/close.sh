@@ -150,6 +150,7 @@ fi
 deps="$(ghs api --paginate "repos/$repo/issues/$num/dependencies/blocking" \
   --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)"')" \
   || die "closed $repo#$num, but could not read the tickets it blocked (run close.sh again to retry)"
+[ "$(grep -c . <<<"$deps")" -le 1 ] || gh_pace
 for d in $deps; do
   dr="${d%%#*}" dn="${d#*#}"
   st="$(bash "$here/gh-optivem.sh" tickets -R "$dr" status "$d" 2>/dev/null)" || { echo "left $d - could not read its status"; continue; }

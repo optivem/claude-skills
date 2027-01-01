@@ -63,7 +63,8 @@
 #
 # Exit codes: 0 no `fail` line, 1 at least one `fail` line (invalid settings, gh not logged in, no repo access),
 # 2 bad arguments.
-# The repos are checked side by side (up to 7 at once), each capped at OPTIVEM_PREFLIGHT_TIMEOUT seconds (default 300).
+# The repos are checked side by side (up to 7 at once), each capped at OPTIVEM_PREFLIGHT_TIMEOUT seconds (default 300),
+# not counting the time spent waiting for GitHub's rate limits.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
@@ -792,8 +793,8 @@ check_repo() { # <dir> <state file>
 
 # The repos are checked side by side, up to 7 at once, their lines printed in repo order (optivem/claude-skills#883). Each
 # has OPTIVEM_PREFLIGHT_TIMEOUT seconds (default 300): one over it is stopped, with the calls it started, and is a `fail`.
-# With the calls paced (a low GitHub allowance, #1106) each repo gets longer.
-limit="${OPTIVEM_PREFLIGHT_TIMEOUT:-${OPTIVEM_GH_PACE:+1800}}"; limit="${limit:-300}"
+# The time spent waiting for GitHub (a rate limit, a paced call; #1106) does not count.
+limit="${OPTIVEM_PREFLIGHT_TIMEOUT:-300}"
 [[ "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "preflight.sh: OPTIVEM_PREFLIGHT_TIMEOUT '$limit' is not a positive number of seconds" >&2; exit 2; }
 rtmp="$(mktemp -d)"
 n=${#dirs[@]} i=0
@@ -801,7 +802,7 @@ while [ "$i" -lt "$n" ]; do
   first=$i pids=()
   set -m  # each repo gets its own process group, so a timed-out one is stopped with its gh calls
   while [ "$i" -lt "$n" ] && [ $((i - first)) -lt 7 ]; do
-    { check_repo "${dirs[$i]}" "$rtmp/$i.state"; : > "$rtmp/$i.done"; } > "$rtmp/$i.out" 2> "$rtmp/$i.err" < /dev/null &
+    { export OPTIVEM_GH_WAITS="$rtmp/$i.waits"; check_repo "${dirs[$i]}" "$rtmp/$i.state"; : > "$rtmp/$i.done"; } > "$rtmp/$i.out" 2> "$rtmp/$i.err" < /dev/null &
     pids+=("$!"); i=$((i + 1))
   done
   set +m
@@ -809,7 +810,8 @@ while [ "$i" -lt "$n" ]; do
   for ((k = first; k < i; k++)); do
     pid="${pids[$((k - first))]}" late=false
     while [ ! -f "$rtmp/$k.done" ] && kill -0 "$pid" 2>/dev/null; do
-      if [ "$SECONDS" -ge "$end" ]; then late=true; kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null; break; fi
+      gh_waited "$rtmp/$k.waits"
+      if [ "$SECONDS" -ge $((end + GH_WAITED)) ]; then late=true; kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null; break; fi
       sleep 0.2
     done
     wait "$pid" 2>/dev/null

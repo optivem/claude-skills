@@ -23,6 +23,7 @@ cp "$src/scripts/version.sh" "$src/scripts/lib.sh" "$src/scripts/config.sh" "$ca
 printf '{"version":"2.0.0","repository":"https://github.com/o/r"}\n' > "$cache/.claude-plugin/plugin.json"
 cat > "$new/scripts/preflight.sh" <<'SH'
 #!/usr/bin/env bash
+[ -z "${STUB_WAIT_FILE:-}" ] || echo "${OPTIVEM_GH_WAIT:-unset}" > "$STUB_WAIT_FILE"
 [ "$1" = --drift ] && [ -n "${STUB_DRIFT:-}" ] && printf '%s\n' "$STUB_DRIFT"
 exit 0
 SH
@@ -59,6 +60,12 @@ check "update, drift: both lines listed" '[ "$(grep -c "^drift " <<<"$out")" -eq
 STUB_DRIFT="$d" hook
 check "hook, drift: reported under Needs your attention" 'grep -q "Needs your attention after the update (nothing was changed" <<<"$out" && grep -q "label-rename a:" <<<"$out" && grep -q "allow-rules b:" <<<"$out"'
 check "hook, drift: settings.json untouched" '[ "$(cat "$HOME/.claude/settings.json")" = "$before" ]'
+
+# A hook never waits at a GitHub rate limit, its drift check included (optivem/claude-skills#1106).
+rm -f "$tmp/wait"; STUB_WAIT_FILE="$tmp/wait" STUB_DRIFT="" hook
+check "hook: the drift check runs with OPTIVEM_GH_WAIT=0" '[ "$(cat "$tmp/wait")" = 0 ]'
+rm -f "$tmp/wait"; STUB_WAIT_FILE="$tmp/wait" STUB_DRIFT="" upd
+check "update by hand: the drift check waits as usual" '[ "$(cat "$tmp/wait")" = unset ]'
 
 # Working rules (optivem/claude-skills#999): the update compares the old and the new copy, never a CLAUDE.md.
 printf 'My own rules.\n' > "$HOME/.claude/CLAUDE.md"

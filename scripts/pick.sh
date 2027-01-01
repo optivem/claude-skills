@@ -161,6 +161,7 @@ if [ ! -s "$tmp/queue" ]; then printf 'none\tthe ready queue has no workable tic
 : >"$tmp/similar"
 if [ "$check" = 0 ] && [ -n "${done_refs// /}" ]; then
   : >"$tmp/done"; to=()
+  [ "$(wc -w <<<"$done_refs")" -le 1 ] || gh_pace
   for ref in $done_refs; do
     # It only orders the queue: one that can't be read is named and left out, never stops the pick.
     if ! is_ref "$ref"; then

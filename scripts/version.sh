@@ -505,7 +505,7 @@ case "$#:${1:-}" in
   1:gh-optivem) gh_optivem ;;
   2:gh-optivem) [ "$2" = --check ] || usage; gh_optivem_versions ;;
   1:--check) quick_check ;;
-  2:--check) case "$2" in --hook|--status) quick_check "$2" ;; *) usage ;; esac ;;
+  2:--check) case "$2" in --hook) export OPTIVEM_GH_WAIT=0; quick_check "$2" ;; --status) quick_check "$2" ;; *) usage ;; esac ;;
   3:--check) [ "$2" = --command ] || usage; stopped_cmd="$3"; quick_check ;;
   *) usage ;;
 esac

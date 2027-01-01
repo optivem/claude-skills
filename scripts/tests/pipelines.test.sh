@@ -15,6 +15,7 @@ case "$1 ${2:-}" in
   "optivem --version") [ "${STUB_VERSION:-}" != none ] || { echo 'unknown command "optivem" for "gh"' >&2; exit 1; }; echo "gh-optivem ${STUB_VERSION:-v1.19.0}" ;;
   "optivem actions")
     [ -z "${STUB_STALL:-}" ] || exec sleep 60
+    [ -z "${STUB_LIMIT:-}" ] || [ -e "$STUB/limited" ] || { : >"$STUB/limited"; echo "HTTP 403: You have exceeded a secondary rate limit" >&2; exit 1; }
     { echo "$*"; pwd -W 2>/dev/null || pwd; echo "${GH_OPTIVEM_WORKSPACE:-}"; [ -z "${GH_OPTIVEM_WORKSPACE:-}" ] || ls "$GH_OPTIVEM_WORKSPACE"; } >"$STUB/call"
     [ -z "${STUB_ERR:-}" ] || echo "$STUB_ERR" >&2
     printf '%s' "${STUB_JSON:-}"; exit "${STUB_RC:-0}" ;;
@@ -76,6 +77,10 @@ STUB_JSON='{"enabled":false}' run o/r --enabled; check "--enabled: false" '[ "$r
 STUB_JSON='{"message":"x"}' run o/r --enabled; check "--enabled: neither true nor false is exit 3" '[ "$rc" -eq 3 ] && [ -z "$out" ] && grep -q "neither true nor false" <<<"$err"'
 STUB_ERR="HTTP 403: Must have admin rights" run o/r --enabled; check "--enabled: unreadable is exit 3 with the cause" '[ "$rc" -eq 3 ] && [ -z "$out" ] && grep -q "HTTP 403" <<<"$err"'
 run nope; check "not an owner/repo: exit 2" '[ "$rc" -eq 2 ]'
+
+# A rate limit is waited out and the read repeated (optivem/claude-skills#1106).
+rm -f "$STUB/limited"; STUB_LIMIT=1 OPTIVEM_GH_SLEEP=true OPTIVEM_GH_WAIT_LOG="$tmp/waits.log" run o/r
+check "actions status at a rate limit: waits, repeats, exit 0" '[ "$rc" -eq 0 ] && grep -q "rate limit (short): waiting" "$tmp/waits.log" && [ "$(jq -r ".runs | length" <<<"$out" | tr -d "\r")" = 3 ]'
 
 echo "pipelines.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -71,6 +71,7 @@ fi
 # The live runs' items, once: `item<TAB><run><TAB>done|open<TAB><ticket><TAB>...` lines.
 runs="$(bash "$here/run-ticket.sh" -C "$clone" runs 2>/dev/null | tr -d '\r')" || runs=""
 
+[ ${#refs[@]} -le 1 ] || gh_pace   # a per-ticket batch: slowed down when the allowance is low (#1106)
 rc=0 first=true
 for raw in "${refs[@]}"; do
   case "$raw" in

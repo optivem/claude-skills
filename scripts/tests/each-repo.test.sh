@@ -77,6 +77,14 @@ ok "--timeout: exit 1 when one repo ran over" "$([ "$rc" = 1 ] && echo 0 || echo
 ok "--timeout: the slow repo is named on stderr (got: $(cat "$tmp/err"))" "$(grep -q '^each-repo: a timed out after 2 s$' "$tmp/err" && echo 0 || echo 1)"
 eq "--timeout: the others' output kept" "$(printf 'b\tin b as b\nc\tin c as c')" "$out"
 ok "--timeout: stopped within the limit, not after 30 s (took $((e - s)) s)" "$([ $((e - s)) -lt 15 ] && echo 0 || echo 1)"
+# The time a command waits for GitHub does not count against --timeout (optivem/claude-skills#1106).
+cat > "$tmp/waits.sh" <<'SH'
+OPTIVEM_GH_LIB_ONLY=1 . "$1"
+gh_sleep 3
+echo waited
+SH
+out="$(er --timeout 1 -- bash "$tmp/waits.sh" "$scripts/lib.sh" 2>"$tmp/err" | tr -d '\r')"; rc=$?
+eq "--timeout: a wait for GitHub is not counted" "$(printf 'a\twaited\nb\twaited\nc\twaited')" "$out"
 bash "$scripts/each-repo.sh" --dir "$tmp/a" --timeout x -- true >/dev/null 2>&1; ok "a bad --timeout: exit 2" "$([ $? = 2 ] && echo 0 || echo 1)"
 
 # --in-dir (optivem/claude-skills#865): the command runs with the repo's clone dir as its working directory.

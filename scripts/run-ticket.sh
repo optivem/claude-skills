@@ -391,6 +391,7 @@ case "$cmd" in
         || why="$(tail -n1 <<<"$why"); its lock stays ($(tail -n1 <<<"$out")): free it with run-ticket.sh release $run $1"
       failed "$1" "$why"
     }
+    [ $# -le 1 ] || gh_pace
     for ref in "$@"; do
       if ! st="$(ghs api "repos/${ref%%#*}/issues/${ref#*#}" --jq .state 2>"$lerr" | tr -d '\r')"; then
         failed "$ref" "could not read it: $(cat "$lerr" "$errf" 2>/dev/null)"; continue

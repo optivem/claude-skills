@@ -120,6 +120,7 @@ cat > "$tmp/bin/gh" <<'SH'
 case "$*" in
   "api repos/a/c --jq"*) touch "$STUB_DIR/c.met"; echo true ;;
   "api repos/a/b --jq"*.permissions*)
+    if [ -n "${STUB_LIMITED:-}" ] && [ ! -e "$STUB_DIR/limited" ]; then : >"$STUB_DIR/limited"; echo "You have exceeded a secondary rate limit" >&2; exit 1; fi
     if [ -n "${STUB_STALL:-}" ]; then echo $$ > "$STUB_DIR/stall.pid"; exec sleep 300; fi
     for _ in $(seq 300); do [ -f "$STUB_DIR/c.met" ] && { echo true; exit 0; }; sleep 0.1; done; echo false ;;
   *) exec "$(dirname "$0")/gh.orig" "$@" ;;
@@ -135,6 +136,14 @@ check "timeout: a named fail for the stalled repo, exit 1" '[ "$rc" = 1 ] && gre
 check "timeout: the other repo is still checked" 'grep -q "^ok repo a/c: push access" <<<"$out"'
 sleep 1
 check "timeout: the stalled gh call is stopped" '[ -s "$tmp/stall.pid" ] && ! kill -0 "$(cat "$tmp/stall.pid")" 2>/dev/null'
+# The time spent waiting for GitHub does not count against the limit (optivem/claude-skills#1106): a 45 s wait, limit 40.
+cat > "$tmp/nap" <<'SH'
+#!/usr/bin/env bash
+sleep 45
+SH
+chmod +x "$tmp/nap"; rm -f "$tmp/limited"; touch "$tmp/c.met"
+out="$(STUB_LIMITED=1 OPTIVEM_GH_SLEEP="$tmp/nap" OPTIVEM_GH_WAIT_LOG="$tmp/waits.log" OPTIVEM_PREFLIGHT_TIMEOUT=40 bash "$plugin/scripts/preflight.sh" "$repo" "$other" 2>&1)"; rc=$?
+check "timeout: a wait for GitHub is not counted" 'grep -q "^ok repo a/b: push access" <<<"$out" && ! grep -q "timed out" <<<"$out"'
 out="$(OPTIVEM_PREFLIGHT_TIMEOUT=soon bash "$plugin/scripts/preflight.sh" "$repo" 2>&1)"; rc=$?
 check "a timeout that is not a number: exit 2 with why" '[ "$rc" = 2 ] && grep -q "OPTIVEM_PREFLIGHT_TIMEOUT .soon." <<<"$out"'
 mv "$tmp/bin/gh.orig" "$tmp/bin/gh"
