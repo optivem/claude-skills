@@ -22,13 +22,19 @@ cat >"$tmp/bin/find" <<STUB
 if [ "\${3:-}" = -type ] && [ "\${4:-}" = l ]; then case "\$2" in */linked*) echo "\$2/alink"; exit 0 ;; esac; fi
 # FIND_FAIL: the transcript search fails; the search for clones finds them and fails
 # WALK_FAIL: the walk over a clone's own files fails
-if [ -n "\${WALK_FAIL:-}" ]; then case " \$* " in *" -exec stat "*) exit 1 ;; esac; fi
+if [ -n "\${WALK_FAIL:-}" ]; then case " \$* " in *" -exec stat "*) echo 1000; exit 1 ;; esac; fi
 if [ -n "\${FIND_FAIL:-}" ]; then case " \$* " in *" -mmin "*) exit 1 ;; *" -maxdepth 4 "*) "$(command -v find)" "\$@"; exit 1 ;; esac; fi
 exec "$(command -v find)" "\$@"
 STUB
 cat >"$tmp/bin/readlink" <<STUB
 #!/usr/bin/env bash
 case "\${1:-}" in */alink) echo "$tmp/outside" ;; *) exec "$(command -v readlink)" "\$@" ;; esac
+STUB
+# GREP_FAIL: the search of the transcripts for scratchpads fails
+cat >"$tmp/bin/grep" <<STUB
+#!/usr/bin/env bash
+if [ -n "\${GREP_FAIL:-}" ] && [ "\${1:-}" = -rHoE ]; then exit 2; fi
+exec "$(command -v grep)" "\$@"
 STUB
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" HOME="$tmp/home" GIT_CONFIG_NOSYSTEM=1
@@ -167,6 +173,26 @@ lc delete -C "$m" "$g"; ok "gone, no yes: bad arguments" "$([ "$rc" -eq 2 ] && [
 lc delete -C "$m" --unsaved-ok "$g"; ok "gone, yes: deleted" "$([ "$rc" -eq 0 ] && [ ! -e "$g" ]; echo $?)"
 has "gone, yes: names what went" 'uncommitted: scrap.txt'
 has "gone, yes: says so" "transcript gone, nothing in it changed since $since"
+
+# no session at all: the clone was known only from its transcript, which is removed
+export OPTIVEM_SCRATCH_ROOT="$tmp/lost"
+g="$tmp/lost/s/8/scratchpad/g"; mkdir -p "${g%/g}"; clone "$g"
+printf 'heartbeat\t1000\n' >"$g/.git/optivem-lane"
+mkdir -p "$g/.phpunit.cache"; echo x >"$g/.phpunit.cache/x"; age_g; ll
+says "unknown: said, and since when" /scratchpad/g "session: unknown, not known \(no open session can own it\), nothing in it changed since $since"
+says "unknown: only a yes deletes it" /scratchpad/g 'kept: its session is not known; only the user.s yes deletes it'
+says "unknown: list names the tool caches" /scratchpad/g 'would discard cache: .*phpunit'
+lc run -C "$m"; ok "unknown: run keeps it" "$([ -d "$g/.git" ]; echo $?)"
+says "unknown: run names the tool caches" /scratchpad/g 'would discard cache: .*phpunit'
+echo '{"pid":3,"sessionId":"nopad"}' >"$tmp/cfg/sessions/3.json"; refused "unknown, an open session with no known scratchpad" 'an open session has no known scratchpad'
+rm "$tmp/cfg/sessions/3.json"
+mkdir "$tmp/cfg/sessions/2.json"; refused "unknown, the open sessions unreadable" 'open sessions cannot be read'
+rmdir "$tmp/cfg/sessions/2.json"
+GREP_FAIL=1 lc delete -C "$m" --unsaved-ok "$g"
+ok "unknown, the transcript search failed: refused" "$([ "$rc" -eq 3 ] && [ -d "$g/.git" ]; echo $?)"
+has "unknown, the transcript search failed: said" 'the transcripts could not be searched'
+export WALK_FAIL=1; refused "unknown, the clone's files unreadable" 'its files cannot be read'; unset WALK_FAIL
+lc delete -C "$m" --unsaved-ok "$g"; ok "unknown, yes: deleted" "$([ "$rc" -eq 0 ] && [ ! -e "$g" ]; echo $?)"
 export OPTIVEM_SCRATCH_ROOT="$tmp/claude"
 
 # branches (only the running session's clone stays: the clone cases are done)

@@ -15,6 +15,8 @@
 #   Claude Code removes old transcripts (optivem/claude-skills#1070): with every other check passed, and nothing in the
 #   clone changed within runStaleHours, such a clone is reported as `transcript gone`. `run` keeps it; only `delete` on
 #   the user's yes deletes it, and not while a git operation is in progress.
+#   A clone known only from such a removed transcript (no session at all) is treated the same, but only when no open
+#   session can own it: the transcripts and the open sessions were read, and each open one has a known scratchpad.
 #   An ended session's clone is deleted when it has nothing unsaved (the checks of lane-clone.sh delete), marker or not.
 #   A known tool cache (lane-clone.sh) is not unsaved work: it is named as discarded.
 #   Links are never unlinked or followed: a clone with a link pointing out of it (on Windows: with any junction or
@@ -101,10 +103,24 @@ changed_last() {
   out="$(sort -n <<<"$out" | tail -n 1)"
   [[ "$out" =~ ^[0-9]+$ ]] && echo "$out"
 }
-# $1 = a clone, $2 = its scratchpad. Sets ids (its sessions), state (running|ended|gone: its transcript is) and why;
-# for gone, since (the time of the clone's latest change).
+# For a clone with no known session: true only when it is shown that no open session can own it. Else sets not_shown.
+unowned() {
+  local f id found
+  if ! $transcripts_ok; then not_shown="the transcripts could not be searched"; return 1; fi
+  if ! ls "$cfg_dir/sessions" >/dev/null 2>&1; then not_shown="the open sessions cannot be read"; return 1; fi
+  for f in "$cfg_dir"/sessions/*.json; do
+    [ -e "$f" ] || continue
+    found="$(grep -oE '"sessionId":"[A-Za-z0-9-]+"' "$f" 2>/dev/null)" || { not_shown="the open sessions cannot be read"; return 1; }
+    for id in $(cut -d'"' -f4 <<<"$found"); do
+      S="$id" awk '$2 == ENVIRON["S"] { f = 1 } END { exit !f }' <<<"$owners" ||
+        { not_shown="an open session has no known scratchpad"; return 1; }
+    done
+  done
+}
+# $1 = a clone, $2 = its scratchpad. Sets ids (its sessions), state (running|ended|gone: its transcript is, or no session
+# of it is known and no open one can own it) and why; for gone, since (the time of the clone's latest change).
 session_of() {
-  local marker="$1/.git/optivem-lane" key hb id parent out rc f files gone_id=false t
+  local marker="$1/.git/optivem-lane" key hb id parent out rc f files gone_id=false t not_shown lost
   key="$(key_of "$2")"; parent="${2%/*}"; parent="${parent##*/}"
   ids="$( { field "$marker" session
             K="$key" awk '$1 == ENVIRON["K"] { print $2 }' <<<"$owners"
@@ -114,7 +130,11 @@ session_of() {
   if [ -e "$marker" ] && ! cat -- "$marker" >/dev/null; then why="its marker cannot be read, so it is treated as running"; return; fi
   hb="$(field "$marker" heartbeat | tail -n 1)"
   if [[ "$hb" =~ ^[0-9]+$ ]] && [ $(($(date +%s) - hb)) -lt $((quiet * 60)) ]; then why="its heartbeat is recent"; return; fi
-  if [ -z "$ids" ] || ! $transcripts_ok; then why="its session is not known, so it is treated as running"; return; fi
+  lost="no transcript of its session"
+  if [ -z "$ids" ]; then
+    unowned || { why="its session is not known and $not_shown, so it is treated as running"; return; }
+    gone_id=true; lost="its session is not known"
+  elif ! $transcripts_ok; then why="its session is not known, so it is treated as running"; return; fi
   # ended needs every probe to work and a transcript of every session: an old heartbeat alone says nothing
   for id in $ids; do
     if [ "$id" = "${CLAUDE_CODE_SESSION_ID:-}" ]; then why="this session"; return; fi
@@ -135,10 +155,10 @@ session_of() {
     if [ -z "$out" ]; then gone_id=true; fi
   done
   if ! $gone_id; then state=ended; why="ended"; return; fi
-  t="$(changed_last "$1")" || { why="no transcript of its session and its files cannot be read, so it is treated as running"; return; }
-  if [ $(($(date +%s) - t)) -lt $((quiet * 60)) ]; then why="no transcript of its session, but a file in it changed recently"; return; fi
+  t="$(changed_last "$1")" || { why="$lost and its files cannot be read, so it is treated as running"; return; }
+  if [ $(($(date +%s) - t)) -lt $((quiet * 60)) ]; then why="$lost, but a file in it changed recently"; return; fi
   since="$(date -d "@$t" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$t" '+%Y-%m-%d %H:%M' 2>/dev/null)"
-  [ -n "$since" ] || { why="no transcript of its session and its last change cannot be dated, so it is treated as running"; return; }
+  [ -n "$since" ] || { why="$lost and its last change cannot be dated, so it is treated as running"; return; }
   state=gone; why="transcript gone"
 }
 # Reads lane. Prints `block<TAB>...` for each link pointing out of the clone and for worktrees: not deleted, yes or not.
@@ -245,14 +265,16 @@ remove_clone() {
 }
 # $1 = index, $2 = list|run|delete
 do_clone() {
-  local lane="${clones[$1]}" pad="${pads[$1]}" ids state why since out rc age blocks items cache ops
+  local lane="${clones[$1]}" pad="${pads[$1]}" ids state why since out rc age blocks items cache ops lost
   session_of "$lane" "$pad"
   age=$((($(date +%s) - $(mtime "$lane/.git/config" || mtime "$lane/.git")) / 3600))
   if [ "$age" -ge 48 ]; then age="$((age / 24)) days"; else age="$age hours"; fi
   echo "clone $lane"
   case "$state" in
     ended) out=ended ;;
-    gone) out="transcript gone, nothing in it changed since $since" ;;
+    gone) lost="its session's transcript is gone"; out="transcript gone"
+      [ -n "$ids" ] || { lost="its session is not known"; out="not known (no open session can own it)"; }
+      out="$out, nothing in it changed since $since" ;;
     *) out="running ($why)" ;;
   esac
   echo "  session: $(paste -sd ' ' - <<<"${ids:-unknown}"), $out"
@@ -273,8 +295,10 @@ do_clone() {
   elif [ -n "$blocks" ]; then echo "  kept: deleting could reach outside it; remove what is named above first"
   elif [ "$rc" -ne 0 ]; then echo "  kept: a check failed"
   # no transcript says nothing about the session's end: never without the user's yes
-  elif [ -n "$ops" ]; then echo "  kept: its session's transcript is gone and a git operation is in progress, so it is not deleted, yes or not"
-  elif [ "$state" = gone ] && [ "$2" != delete ]; then echo "  kept: its session's transcript is gone; only the user's yes deletes it"
+  elif [ -n "$ops" ]; then echo "  kept: $lost and a git operation is in progress, so it is not deleted, yes or not"
+  elif [ "$state" = gone ] && [ "$2" != delete ]; then
+    [ -z "$cache" ] || sed 's/^/  would discard cache: /' <<<"$cache"
+    echo "  kept: $lost; only the user's yes deletes it"
   elif [ "$2" != delete ] && [ -n "$items" ]; then echo "  kept: possibly unsaved work"
   elif [ "$2" = list ]; then
     [ -z "$cache" ] || sed 's/^/  would discard cache: /' <<<"$cache"
