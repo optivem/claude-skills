@@ -353,7 +353,7 @@ room() { local n; n="$(wc -c <"$impl/$1")"; [ $(($2 - n)) -ge "$warn_below" ] ||
 room SKILL.md 36000
 room work.md 40000
 has "work.md points to the long-run rules" '[rare-paths.md](rare-paths.md) → **Long runs**' "$impl/work.md"
-has "work.md points to the large-change review" '[rare-paths.md](rare-paths.md) → **Large-change review**' "$impl/work.md"
+has "work.md points to the high-risk look" '[rare-paths.md](rare-paths.md) → **A high-risk change**' "$impl/work.md"
 has "SKILL.md points to the release wait" '[rare-paths.md](rare-paths.md) → **Wait for a release**' "$impl/SKILL.md"
 has "SKILL.md points to the environment lines" '[prework.md](prework.md) → **Environment lines**' "$impl/SKILL.md"
 has "SKILL.md points to the named-parent rule" '[prework.md](prework.md) → **A named parent**' "$impl/SKILL.md"
@@ -446,7 +446,7 @@ has "the fallback review: it follows agents/reviewer.md by absolute path and cha
 has "the fallback review: said under FYI" "so its read-only rule was only an instruction" "$impl/review.md"
 has "implement starts optivem:reviewer" 'subagent_type: "optivem:reviewer"' "$impl/review.md"
 has "the review gate uses it" 'read-only `optivem:reviewer` agent' "$impl/work.md"
-has "the large-change review uses it too" 'still gets the review above, by an `optivem:reviewer`' "$impl/rare-paths.md"
+has "a high-risk change is never pushed before the user looked" 'never push its commits and never pick them into the main clone' "$impl/rare-paths.md"
 has "opus only for a risky ticket" '`model: "opus"` only for a **risky** ticket' "$impl/review.md"
 # optivem/claude-skills#1046: the kinds of change reviewed by Opus are one list, a setting a repo can narrow or widen.
 has "the risky kinds come from the opusReviews setting" 'config.sh" --get opusReviews' "$impl/review.md"

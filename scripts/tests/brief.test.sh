@@ -45,7 +45,7 @@ check "gateUnits []: no gate-units line" '! grep -q "^gate-units" <<<"$out"'
 cfg '{"gateUnits":[{"paths":["api/**"],"command":"make api"}]}'; b 2
 check "gateUnits set: gate-units: yes" '[ $rc -eq 0 ] && grep -qx "gate-units: yes" <<<"$out"'
 cfg '{"reviewGate":"none"}'; b 1
-check "reviewGate none, one lane: gh optivem commit, pushed" 'is "$(gho "")" && grep -q "^review: no" <<<"$out" && grep -q "^local: the commit is pushed" <<<"$out"'
+check "reviewGate none, one lane: still --no-push, a high-risk ticket must not go out (#1113)" 'is "$(gho " --no-push")" && grep -q "^review: no" <<<"$out" && grep -q "^local: the commit stays local" <<<"$out"'
 b 2
 check "two lanes: --no-push --files-only even with reviewGate none" 'is "$(gho " --no-push --files-only")" && grep -q "^lanes:" <<<"$out"'
 check "two lanes: the lanes line tells the worker to check git diff -- <file> before each commit (optivem/claude-skills#817)" 'grep -q "^lanes: .*git diff -- <file>.*another lane" <<<"$out"'
@@ -75,7 +75,7 @@ check "custom command without --no-push: falls back to gh optivem commit --no-pu
 b 2
 check "custom command without --files-only, 2+ lanes: gh optivem commit --no-push --files-only" 'is "$(gho " --no-push --files-only")" && grep -q "^note: " <<<"$out"'
 cfg "{\"commitCommand\":\"bash $tmp/bare.sh\",\"reviewGate\":\"none\"}"; b 1
-check "custom command, no flag needed: kept as is, no probe note" '[ "$(grep ^commit: <<<"$out")" = "commit: bash $tmp/bare.sh --yes --repo $ctop" ] && ! grep -q "^note:" <<<"$out"'
+check "custom command without --no-push, reviewGate none: falls back too" 'is "$(gho " --no-push")" && grep -q "^note: " <<<"$out"'
 cfg '{}'; out="$(STUB_GHO_VERSION=v1.15.1 bash "$scripts/brief.sh" commit-cmd -C "$tmp/clone" --lanes 1 2>&1)"; rc=$?
 check "a too old gh-optivem: exit 1 with the upgrade command, no commit line" '[ $rc -eq 1 ] && grep -q "gh extension upgrade optivem" <<<"$out" && ! grep -q "^commit:" <<<"$out"'
 bash "$scripts/brief.sh" commit-cmd -C "$tmp/clone" --lanes x >/dev/null 2>&1

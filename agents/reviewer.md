@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews the commits of one or more GitHub issues against their Done when, read-only, from a brief given by /optivem:implement (its Review gate and Large-change review). Returns each ticket's review with its important findings; it never edits, commits or posts anything.
+description: Reviews the commits of one or more GitHub issues against their Done when, read-only, from a brief given by /optivem:implement (its review by the ticket's risk level). Returns each ticket's review with its important findings; it never edits, commits or posts anything.
 tools: Read, Glob, Grep, Bash
 # Sonnet by default; the orchestrator passes model: "opus" for a risky ticket (optivem/claude-skills#930)
 model: sonnet

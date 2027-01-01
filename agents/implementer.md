@@ -26,7 +26,6 @@ Your prompt is the brief. It contains:
 - **ATDD** (only for a Feature or Bug in an ATDD repo): `ATDD: yes` and the `acceptanceTestPaths` globs.
 - **Restart** (`Restart: yes`, only on a fresh restart of a ticket whose first attempt failed two gate runs): a short note of what was learned (the failing check, the first real error, what was tried). Start at the ticket's first unticked step (committed green steps stay), from its written **Done when**; use the note to avoid the dead end, never re-decide the settled decisions.
 - **Budget** (a `Budget: <command>` line, optivem/claude-skills#1101): run it before each later ticket of a lane (step 1). Exit 1: the run's token budget is reached, so start no more tickets; write each remaining one's result as `Status: skipped` (token budget), `act:budget`. Exit 3: the tokens could not all be read: put its line under `Notes` and go on.
-- **Large change** (`Large change: more than <lines> lines or <files> files`): before committing an issue, count its staged change (`git -C <repo> diff --cached --numstat`: added plus deleted lines, and files). Above either count, or when it touches a hard-to-undo area its `## Decisions` settled (a public interface or behaviour, deleting or migrating data, spending money, security), commit it with `--no-push` added to the commit command and report `Large: yes`: the orchestrator has it reviewed before it is pushed.
 - **Results** (`Results: <dir>`): the directory for your full result files (see **Result**). Without it, use your scratchpad.
 - **Review gate** (`Review gate: yes`): the orchestrator reviews each issue's commit before it is pushed. The commit command then carries `--no-push` (also when other lanes run in the same clone): see step 5.
 - **Re-check** (a `Re-check: <command>` line, optivem/claude-skills#832): the command that confirms this run still holds a later ticket's reservation; run it before each later ticket of a lane (step 1). A second one running `run-clash.sh` (optivem/claude-skills#1049): run it as written, its `--files <ref>=<files>` included, with the ticket's ref last; read that ref's line (not the `held` or `stale` ones). `clash` skips that ticket the same way. On `unknown`, look for the likely files of the refs it names yourself, once (their bodies and `grep`), and run it again with a `--files` for each; skip it only when it is still not `clear` or `warn`.
@@ -94,21 +93,20 @@ If something essential is missing or contradicts the code (a settled decision no
 Write the full result of each ticket to `<Results dir>/<owner>-<repo>-<N>.result.md` (the block below), then return **one line per ticket** and nothing else, so the orchestrator's context stays small (optivem/claude-skills#544):
 
 ```
-<owner/repo#N> <done|blocked|stuck|skipped|handover> <sha | none> gate:<pass|fail|none> act:<none | comma list of blocker,question,large,budget,red,deferred-edits,proposals,notes,decisions,not-run> <result file path>
+<owner/repo#N> <done|blocked|stuck|skipped|handover> <sha | none> gate:<pass|fail|none> act:<none | comma list of blocker,question,budget,red,deferred-edits,proposals,notes,decisions,not-run> <result file path>
 ```
 
-`act` names each field of the file the orchestrator must act on (a non-`none` Blocker, a stuck question, `Large: yes`, a Bug's `Red:` evidence, Deferred edits, Proposed new issues, Notes, Decisions made, a `not run:` suite); it reads the file only then. The full result, not a transcript:
+`act` names each field of the file the orchestrator must act on (a non-`none` Blocker, a stuck question, a Bug's `Red:` evidence, Deferred edits, Proposed new issues, Notes, Decisions made, a `not run:` suite); it reads the file only then. The full result, not a transcript:
 
 ```
 Status: done | blocked | stuck (question: <question> - Recommended: <answer>, because <why>; steps done: <list>) | handover (context past the limit: done, remaining, uncommitted files, failed gate runs)
 Files changed: <path>, <path>, ...
 Gate: pass | fail: <commands run and the key output lines as evidence>; name every suite you could not run or finish (timeout, hang, not runnable here) as `not run: <suite>`, never as passed (CI is then its only check)
 Done-when: <how it was checked and the outcome>
-Commit: <SHA (<N> files, the count the commit printed; it must equal the Files changed count), one per step> | none (ATDD: red <SHA>, green <SHA>); with Review gate: yes, add "(local, not pushed)"
+Commit: <SHA (<N> files, the count the commit printed; it must equal the Files changed count), one per step> | none (ATDD: red <SHA>, green <SHA>); with `--no-push` in the commit command, add "(local, not pushed)"
 Branch: <pushed work branch> | none
 Decisions made: <choices you made that the brief didn't settle, or "none">
 Blocker: <what stopped you and what remains, or "none">
-Large: yes (<lines> lines, <files> files, or the hard-to-undo area) | no
 Red: <a Bug: the regression test's command and its failing output on the unfixed code, or the ATDD red SHA> | n/a (not a Bug)
 Restart note: <after two failed gate runs: the failing check; the first real error line; what was tried> | none
 Deferred edits: <file and exact edit for each (a table row: table and row text), or "none">

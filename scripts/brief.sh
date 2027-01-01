@@ -3,8 +3,8 @@
 # Usage: brief.sh commit-cmd -C <clone> --lanes <N> [--owner "<who>"]
 #   Prints the commit instruction for the brief, from the clone's effective settings (config.sh):
 #     commit: <command>   `commitCommand`, or `gh optivem commit` (gh-optivem.sh commit-cmd), always with --yes, plus
-#                          --no-push   when reviewGate isn't `none`, 2+ lanes share the clone, or it is a lane's own
-#                          clone (lane-clone.sh; `--lanes 1`; optivem/claude-skills#959); also with a custom command
+#                          --no-push   always, also with a custom command: whether a ticket is reviewed or waits for the
+#                          user's look depends on its change (risk.sh, optivem/claude-skills#1113), so the orchestrator pushes
 #                          --files-only   when 2+ lanes share the clone
 #                          --repo <clone top>   always, as an absolute path (never `.`): `--paths` is repo-scoped, and a
 #                          custom command has reported `0 committed` for a relative one (optivem/claude-skills#242)
@@ -175,25 +175,20 @@ done
 cfg() { bash "$here/config.sh" --get "$1" "$clone"; }
 custom="$(cfg commitCommand)" review="$(cfg reviewGate)" stack="$(cfg localStackGate)" wf="$(cfg triggerWorkflows)" tests="$(cfg gateTests | tr -d '\r')"
 units="$(cfg gateUnits | tr -d '\r[:space:]')"
-nopush=no; [ "$review" = none ] || nopush=yes
-[ "$lanes" -lt 2 ] || nopush=yes
 # A lane's own clone (lane-clone.sh, optivem/claude-skills#959) cannot push: its commits are picked into the main clone.
 gd="$(git -C "$clone" rev-parse --absolute-git-dir)" || { echo "optivem: brief.sh: $clone is not a git clone" >&2; exit 1; }
-own=no; [ ! -f "$gd/optivem-lane" ] || { own=yes; nopush=yes; }
+own=no; [ ! -f "$gd/optivem-lane" ] || own=yes
 # A custom command must list every flag the brief needs in its `--help` (10 s probe), else `gh optivem commit` takes its place
 # (gh-optivem v1.7.1 rejected --no-push, optivem/claude-skills#573).
-note="" flags=() default=()
-[ "$nopush" = no ] || flags+=(--no-push)
+note="" flags=(--no-push) default=()
 [ "$lanes" -lt 2 ] || flags+=(--files-only)
 if [ -n "$custom" ]; then
-  if [ ${#flags[@]} -gt 0 ]; then
-    tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
-    help="$(${tmo:+$tmo 10} bash -c "$custom --help" 2>&1 </dev/null)" || true
-    miss=(); for f in "${flags[@]}"; do grep -q -- "$f" <<<"$help" || miss+=("$f"); done
-    if [ ${#miss[@]} -gt 0 ]; then
-      note="commitCommand \`$custom\` doesn't list ${miss[*]} in its --help, so the brief uses gh optivem commit instead"
-      default=(--default)
-    fi
+  tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
+  help="$(${tmo:+$tmo 10} bash -c "$custom --help" 2>&1 </dev/null)" || true
+  miss=(); for f in "${flags[@]}"; do grep -q -- "$f" <<<"$help" || miss+=("$f"); done
+  if [ ${#miss[@]} -gt 0 ]; then
+    note="commitCommand \`$custom\` doesn't list ${miss[*]} in its --help, so the brief uses gh optivem commit instead"
+    default=(--default)
   fi
 fi
 cmd="$(bash "$here/gh-optivem.sh" commit-cmd ${default[@]+"${default[@]}"} ${flags[@]+"${flags[@]}"} "$clone")" || exit 1
@@ -202,7 +197,7 @@ echo "commit: $cmd"
 [ -z "$note" ] || echo "note: $note"
 if [ "$review" = none ]; then echo "review: no"; else echo "review: yes"; fi
 if [ "$own" = yes ]; then echo "local: this clone is the lane's own and cannot push: the commit stays local (--no-push), the orchestrator picks it into the main clone and pushes from there"
-elif [ "$nopush" = yes ]; then echo "local: the commit stays local (--no-push); the orchestrator pushes"; else echo "local: the commit is pushed by the commit command"; fi
+else echo "local: the commit stays local (--no-push); the orchestrator pushes"; fi
 [ "$lanes" -lt 2 ] || echo "lanes: list files, never a directory, in --paths; before each commit run git diff -- <file> for every file you list: a hunk you did not write is another lane's, so stop and report it, never commit it (optivem/claude-skills#817); the index is shared too: stage a new or deleted file only in the same command line as its commit, and commit only while git diff --cached --name-only lists nobody else's files, else wait and check again (optivem/claude-skills#957)"
 case "$stack" in
   run) echo "gate: run the full gate, including local system-test stacks" ;;

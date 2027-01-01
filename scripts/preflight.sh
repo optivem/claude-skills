@@ -982,8 +982,8 @@ else
   fail "gh-optivem: ${gv#optivem: }"
 fi
 
-# A custom commitCommand should take --no-push and --files-only (optivem/claude-skills#573): implement's brief needs them for a
-# review gate or 2+ lanes in one clone, and falls back on gh optivem commit without them. The same `--help` probe (10 s).
+# A custom commitCommand should take --no-push and --files-only (optivem/claude-skills#573): implement's brief needs --no-push for
+# its workers' commits and --files-only for 2+ lanes in one clone, and falls back on gh optivem commit without them. The same `--help` probe (10 s).
 cfg ccm commitCommand "${dirs[0]}"
 if [ -n "$ccm" ]; then
   tmo=""; command -v timeout >/dev/null 2>&1 && tmo=timeout
@@ -992,7 +992,7 @@ if [ -n "$ccm" ]; then
   if [ ${#miss[@]} -eq 0 ]; then
     ok "commitCommand: accepts --no-push and --files-only"
   else
-    warn "commitCommand: \`$ccm --help\` does not list ${miss[*]} (or failed), so /optivem:implement commits with gh optivem commit instead whenever it needs them (a review gate, or 2+ lanes in one clone); fix: add the flags to that command (for gh-optivem: \`gh extension upgrade optivem\`), or set commitCommand to null"
+    warn "commitCommand: \`$ccm --help\` does not list ${miss[*]} (or failed), so /optivem:implement commits with gh optivem commit instead whenever it needs them (--no-push for its workers' commits, --files-only for 2+ lanes in one clone); fix: add the flags to that command (for gh-optivem: \`gh extension upgrade optivem\`), or set commitCommand to null"
   fi
 fi
 
