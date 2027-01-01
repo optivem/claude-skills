@@ -317,6 +317,19 @@
       ],
       "description": "Whether an unattended /optivem:implement run may start a local system-test stack (e.g. Docker, --sample runs) as part of a ticket's gate. ci = never: workers skip local stack runs and CI acceptance is the check (the ticket goes to Done at the push). run = workers run them."
     },
+    "errorsCommand": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The product's command that lists its errors, one <kind> TAB <count> TAB <last time> line each, or the line none (scripts/deploy-errors.sh, optivem/claude-skills#1115); null: the errors are unknown."
+    },
+    "errorsWaitMinutes": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 15,
+      "description": "Minutes scripts/deploy-errors.sh after waits after the deploy before it lists the errors again."
+    },
     "reviewGate": {
       "enum": [
         "none",

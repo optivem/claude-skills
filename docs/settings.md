@@ -81,6 +81,8 @@ Example `~/.claude/optivem.json` for a custom commit tool:
 | `opusReviews` | `["mail or messages to real people", "joining, migrating or deleting data", "money", "security"]` | The kinds of change, in plain words, whose review `/optivem:implement` runs on Opus, because a problem missed there can't be undone; every other review runs on Sonnet. A repo's own list replaces this one: leave a kind out to narrow it, add one to widen it (e.g. `["mail to people", "deleting data"]`). `[]`: Sonnet reviews everything |
 | `largeChange` | `{ "lines": 300, "files": 10 }` | When a ticket's change is **large** (more changed lines, added plus deleted, or more files than these) or touches a hard-to-undo area (a public interface or behaviour, deleting or migrating data, spending money, security), `/optivem:implement` has a fresh read-only agent review it against the ticket's Done when before it is pushed, even with `reviewGate: "none"`, and fixes each finding or records on the ticket why not. Smaller changes are committed without that review. `null`: only the hard-to-undo areas |
 | `sonar` | `{ "enabled": false, "minSeverity": "INFO" }` | SonarCloud findings as a source of work. `enabled: true` (per repo): `/optivem:setup` offers the sonar-findings caller workflow (`SONAR_TOKEN` secret for a private project), which keeps one open `SonarCloud: <project>` ticket per project key with the findings at or above `minSeverity` (`BLOCKER` > `CRITICAL` > `MAJOR` > `MINOR` > `INFO`; `INFO`: all), at `P3`, ranked by triage; implement never reads SonarCloud itself (optivem/claude-skills#620). Each finding is fixed the proper way, at its root cause (never suppressed or accepted as "won't fix" by default); one is deferred with a question only when the proper fix is unclear, too costly or a real trade-off (optivem/claude-skills#549). `false`: no caller |
+| `errorsCommand` | `null` | The product's command that lists its errors, for `scripts/deploy-errors.sh`, which compares them before and after a deploy (optivem/claude-skills#1115; its output format: [Errors after a deploy](#errors-after-a-deploy)). It runs with `bash -c` from the clone's root. `null`: the errors are reported as unknown |
+| `errorsWaitMinutes` | `15` | Minutes `deploy-errors.sh after` waits before it lists the errors again |
 
 **Automatic compaction** (optivem/claude-skills#1048) is Claude Code's own setting, not a plugin one: `autoCompactWindow`, a top-level key of `~/.claude/settings.json`, a token count (minimum 100000, capped at the model's context window; unset is `auto`, about 400K on a native 1M model and the model's limit elsewhere). See [Set the auto-compact window](https://code.claude.com/docs/en/model-config.md). `/optivem:setup` shows the current value and offers 150000; it writes it only on your yes and keeps a value you chose. The environment variable `CLAUDE_CODE_AUTO_COMPACT_WINDOW` wins over the key.
 
@@ -101,3 +103,29 @@ For all three: `main` is never force-pushed, the commands abort on a conflict (e
 **No stray branches (trunk-based).** Two protections keep a `trunk-based` repo on its default branch (optivem/claude-skills#277): the `guard-branch.sh` hook (see What the hooks block) denies `git checkout -b`, `git switch -c`, `git branch <name>` and a push to another branch, and `/optivem:setup` adds a GitHub branch ruleset (`scripts/ruleset.sh`, idempotent) that targets every branch except the default one with **Restrict creations** on and an empty bypass list, so nobody, in any session, can open one. **Free-plan limit:** on the GitHub free plan, rulesets work on public repos only, so a private repo is skipped with one FYI line and has the hook alone. `preflight.sh` reports any branch already on the remote (`warn stray-branch`), and `/optivem:implement` lists each one under Needs your attention, with the delete command ready for the ones with no unique commits (it never makes the delete call itself: auto mode refuses it as destructive).
 
 The owner (organisation or user) is always derived at runtime from the clone's `origin` remote (`gh repo view` as a fallback).
+
+## Errors after a deploy
+
+`scripts/deploy-errors.sh` compares a product's errors before and after a deploy and warns when they rise (optivem/claude-skills#1115). It is a plain script, without AI. It never blocks, undoes or fixes a deploy. The product supplies one command, `errorsCommand`, that reads its own monitoring:
+
+```json
+{ "errorsCommand": "bash ops/list-errors.sh", "errorsWaitMinutes": 15 }
+```
+
+The command prints one line per kind of error, three tab-separated fields, `<kind>`, `<count>`, `<last time>`, and exits 0. With no errors it prints the single line `none`. It exits non-zero when it cannot read the monitoring. Keep the kind the same for the same error (no ids or times in it), and count over a time window of the same length on every call (e.g. the last hour), so that old errors leaving the window only lower a count.
+
+The deploy calls the script before it starts and again as its last step; that second call waits `errorsWaitMinutes` first. It can be run by hand the same way:
+
+```bash
+errors="<plugin dir>/scripts/deploy-errors.sh"
+bash "$errors" before || true   # never blocks the deploy; the printed line says when the errors are unknown
+./deploy.sh
+rc=0; bash "$errors" after || rc=$?
+case "$rc" in
+  0) ;;                                                   # no new and no doubled kind
+  1) echo "errors rose after the deploy (listed above)" ;;
+  *) echo "errors after the deploy are unknown (reason above), not zero" ;;
+esac
+```
+
+A kind is warned about when it is new or its count at least doubled; a rise in the total alone is not. Exit codes: 0 saved or no rise, 1 warning, 2 bad arguments, 3 unknown (no command set, the command failed, timed out after 300 seconds or printed something unreadable, or there is no list from before). The list from before is kept in the clone's git dir; when the two calls run in different jobs or checkouts, name a file with `--file <path>` in both and pass it along.

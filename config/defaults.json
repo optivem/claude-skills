@@ -54,6 +54,8 @@
     "files": 10
   },
   "localStackGate": "ci",
+  "errorsCommand": null,
+  "errorsWaitMinutes": 15,
   "sonar": {
     "enabled": false,
     "minSeverity": "INFO"
