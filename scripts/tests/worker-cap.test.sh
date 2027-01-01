@@ -57,5 +57,16 @@ run --round 3 -C "$tmp"; is "a round: no more workers than tickets" '^workers 3:
 echo '{"tokenBudgets":{"subagent":150000}}' > "$HOME/.claude/optivem.json"
 run --round 3 -C "$tmp"; is "a round: the start-up token limit lowers it" '^workers 2: .*; a round of 3 tickets takes at most 2: .*~150000 tokens'
 
+# --sizes (optivem/claude-skills#1120): the expected tokens by ticket size (350k, 650k, 2600k), start-up 150000.
+run --round 3 --sizes small,small,small -C "$tmp"; is "a small round" '^workers 1: .*; a round of 3 tickets takes at most 1: .*~1050000$'
+run --round 3 --sizes big,big,big -C "$tmp"; is "a big round" '^workers 3: .*; a round of 3 tickets takes at most 3: .*~7800000$'
+run --round 3 --sizes small,-,big -C "$tmp"; is "a mixed round, no size is medium" '^workers 3: .*takes at most 3: .*~3600000$'
+run --round 3 --sizes small -C "$tmp"; is "a ticket past the list is medium" '^workers 2: .*~1650000$'
+echo '{"tokenBudgets":{"subagent":150000,"implementSmall":800000}}' > "$HOME/.claude/optivem.json"
+run --round 3 --sizes small,small,small -C "$tmp"; is "the sizes' settings are read" '^workers 2: .*~2400000$'
+run --round 2 --sizes small,small,big; ok "more sizes than tickets: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+run --round 2 --sizes large; ok "an unknown size: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+run --sizes small; ok "--sizes without --round: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+
 run --running x; ok "a bad --running: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 printf 'worker-cap.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
