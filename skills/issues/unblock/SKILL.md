@@ -47,7 +47,7 @@ The user may stop at any point: every answer is applied to its ticket as it is g
 - Step 1: each Bug's `human` steps: the Bug itself when labelled `human`, and every `human` ticket it is blocked by, oldest P0 first. The open questions of those Bugs and their blockers are not asked: the report counts them for `/optivem:refine`.
 
 - `deferred` is not skipped for a P0 pipeline Bug (its `human` blockers are asked), so **Deferred last** does not apply to them.
-- **Re-run last**: after the last human step of a Bug is done, offer to re-run or dispatch its failing workflow (the Bug's `## Diagnosis` names it), as implement's **Re-run or dispatch as the fix** ([pipelines.md](../implement/pipelines.md)) words it: the same evidence rules, the run URL reported, no waiting. The Bug is not closed here: the pipeline-bug caller closes it on the green run.
+- **Re-run last**: after the last human step of a Bug is done, offer to re-run or dispatch its failing workflow (the Bug's `## Diagnosis` names it), as **A workflow run as the fix** ([fix-pipelines](../fix-pipelines/SKILL.md)) words it: the same evidence rules, the repo's smoke test `green` or `none` before a run that deploys (optivem/claude-skills#1114; [end-of-run.md](../implement/end-of-run.md) → **Smoke test before every deploy**), the run URL reported, no waiting. The Bug is not closed here: the pipeline-bug caller closes it on the green run.
 
 Plain `/optivem:unblock` (no flag) lists the pipeline-Bug items first, ahead of the other human tickets, in the same order.
 
