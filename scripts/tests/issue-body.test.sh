@@ -169,6 +169,30 @@ case=translated-non-ascii; body '## ŠUMSKE ODLUKE\n- prva: da\n\n## Koraci\n- x
 echo '{"headings":{"decisions":["šumske odluke"]}}' > "$tmp/home2/.claude/optivem.json"
 LC_ALL=C from "$tmp/plain" o/r#5 --decision "- q: a (d)"; under
 
+# optivem/claude-skills#1075: every --decision of a call is written, in order.
+case=several-decisions; body "$B"
+run o/r#5 --decision "- a: 1 (d)" --decision "- b: 2 (d)" --decision "- c: 3 (d)"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "all three, in order, inside the section" "$([ "$(sed -n '/^## Decisions/,/^## Done when/p' "$STUB_DIR/body" | grep '^- ' | tr '\n' '|')" = '- first: yes (2026-12-07)|- a: 1 (d)|- b: 2 (d)|- c: 3 (d)|' ]; echo $?)"
+case=several-decisions-no-section; body '## Why\nx\n'
+run o/r#5 --decision "- a: 1" --decision "- b: 2" --decision "- a: 1"
+ok "one section, each line once, in order (got $rc)" "$([ "$(grep -e '^## Decisions' -e '^- ' "$STUB_DIR/body" | tr '\n' '|')" = '## Decisions|- a: 1|- b: 2|' ]; echo $?)"
+case=several-decisions-one-present; body "$B"
+run o/r#5 --decision "- first: yes (2026-12-07)" --decision "- b: 2 (d)"
+ok "exit 0 (got $rc)" "$rc"; has "- b: 2 (d)"; ok "names the present line" "$(grep -qx 'already decided elsewhere: - first: yes (2026-12-07)' <<<"$out"; echo $?)"
+ok "prints recorded" "$(grep -qx 'recorded: o/r#5' <<<"$out"; echo $?)"
+ok "the present line stays once" "$([ "$(grep -cxF -- '- first: yes (2026-12-07)' "$STUB_DIR/body")" = 1 ]; echo $?)"
+case=several-decisions-all-present; body '## Decisions\n- a: 1\n- b: 2\n'
+run o/r#5 --decision "- a: 1" --decision "- b: 2"
+ok "names each present line, no write (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$(tr '\n' '|' <<<"$out")" = 'already decided elsewhere: - a: 1|already decided elsewhere: - b: 2|' ] && [ ! -e "$STUB_DIR/patches" ]; echo $?)"
+case=several-decisions-settled-tick; body '## Open questions\n- [x] Pick A or B?\n\n## Decisions\n- Pick A or B?: B\n'
+run o/r#5 --decision "- Pick A or B?: A" --decision "- more: x" --tick "Pick A or B?"
+ok "no write (got $rc)" "$([ "$rc" -eq 0 ] && [ ! -e "$STUB_DIR/patches" ]; echo $?)"; lacks "- more: x"
+case=several-decisions-one-dropped; body "$B"; export STUB_RACE='- other: late'
+run o/r#5 --decision "- a: 1 (d)" --decision "- b: 2 (d)"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"; has "- a: 1 (d)"; has "- b: 2 (d)"
+unset STUB_RACE
+
 case=bad-args
 run o/r#5; ok "usage names the flags" "$(grep -q -- "--decision" "$tmp/err"; echo $?)"; ok "no change given: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 run notaref --decision x; ok "bad ref: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"

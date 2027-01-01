@@ -6,13 +6,14 @@
 # re-written, not prevented. refine, implement and create use it wherever they write a `## Decisions` line or
 # tick an `## Open questions` checkbox, never a hand-made read-modify-write PATCH. The body is normalised to LF line endings.
 #
-# Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"] [--tick "<question text>"]...
+# Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"]... [--tick "<question text>"]...
 #                      [--append-section <file>]
 #   --draft "<text>"     first remove every draft decision line (`- (draft) ...`) that contains <text>: a debate's
 #                        current leaning is written as `--draft <q> --decision "- (draft) <q>: <leaning>"` and replaced
 #                        the same way by the next leaning or the final answer (optivem/claude-skills#529)
 #   --decision "<line>"  append the line (a `- ...` bullet) at the end of the `## Decisions` section (added at the end of
 #                        the body when there is none). A heading named in the repo's `headings.decisions` setting counts too
+#                        (repeatable: every line is written, in the order given; optivem/claude-skills#1075)
 #   --tick "<text>"      tick the one open `- [ ]` item whose line contains <text> (repeatable)
 #   --append-section <file>  add the section in <file> (its first line a `## <Heading>`, e.g. `## Diagnosis`) at the end
 #                        of the body, or replace the section with that heading when the body has one. The body is read
@@ -31,13 +32,15 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 . "$here/public-text.sh"
 gh_time_limit
-usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"] [--tick "<question text>"]... [--append-section <file>]' >&2; exit 2; }
+usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"]... [--tick "<question text>"]... [--append-section <file>]' >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
-ref="" decision="" draft="" section="" ticks=()
+ref="" decisions=() draft="" section="" ticks=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --decision) [ -n "${2:-}" ] || usage; decision="$(printf '%s' "$2" | tr -d '\r')"; shift 2 ;;
+    --decision) [ -n "${2:-}" ] || usage; decision="$(printf '%s' "$2" | tr -d '\r')"
+      printf '%s\n' ${decisions[@]+"${decisions[@]}"} | grep -qxF -- "$decision" || decisions+=("$decision")   # the same line twice is written once
+      shift 2 ;;
     --tick) [ -n "${2:-}" ] || usage; ticks+=("$2"); shift 2 ;;
     --draft) [ -n "${2:-}" ] || usage; draft="$2"; shift 2 ;;
     --append-section) [ -n "${2:-}" ] || usage; section="$2"; shift 2 ;;
@@ -46,7 +49,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$ref" ] || usage
-[ -n "$decision" ] || [ -n "$draft" ] || [ -n "$section" ] || [ "${#ticks[@]}" -gt 0 ] || usage
+[ "${#decisions[@]}" -gt 0 ] || [ -n "$draft" ] || [ -n "$section" ] || [ "${#ticks[@]}" -gt 0 ] || usage
 case "$ref" in
   */*#[0-9]*) repo="${ref%#*}"; num="${ref##*#}" ;;
   *) die "'$ref' is not <owner/repo>#<N>" ;;
@@ -72,7 +75,7 @@ check_moved() {
 check_moved
 # Only the text this call adds is checked: the rest of the body is there already (optivem/claude-skills#973).
 added=()
-[ -z "$decision" ] || added+=("decision line" "$decision")
+for decision in ${decisions[@]+"${decisions[@]}"}; do added+=("decision line" "$decision"); done
 [ -z "$section" ] || added+=("section" "$(cat "$tmp/section")")
 [ "${#added[@]}" -eq 0 ] || check_public_text "$repo" . "${added[@]}" || exit 1
 
@@ -80,7 +83,7 @@ added=()
 # current directory's clone when it is the ticket's repo, else that repo's clone (workspace.sh, from any folder). With no
 # clone found only the user settings count, said as a `note:` line (answers.sh passes those on), never silently.
 decision_names=""
-if [ -n "$decision" ]; then
+if [ "${#decisions[@]}" -gt 0 ]; then
   cl="" why=""
   if git rev-parse --git-dir >/dev/null 2>&1; then
     if here_repo="$(repo_of . 2>"$tmp/repo-err")"; then
@@ -147,10 +150,11 @@ apply() {
     # The lines outside the replaced section, to check after the write that nothing else was dropped.
     awk -v h="$heading" '{ t = $0; sub(/[[:space:]]+$/, "", t) } t == h { in_s = 1; next } in_s && /^## / { in_s = 0 } !in_s && NF { print }' "$tmp/body" > "$tmp/keep"
   fi
-  if [ -n "$decision" ]; then
-    if grep -qxF -- "$decision" "$tmp/new"; then skipped="$decision"
-    elif [ -n "$skipped" ]; then :   # its question was settled elsewhere: don't add a second answer
-    else
+  # A question another session settled (a ticked --tick item) gets no second answer: none of the lines is added.
+  local decision settled="$skipped" present=""
+  for decision in ${decisions[@]+"${decisions[@]}"}; do
+    if grep -qxF -- "$decision" "$tmp/new"; then present+="${present:+$'\n'}$decision"
+    elif [ -z "$settled" ]; then
       # C.UTF-8: under LC_ALL=C tolower leaves capitals outside ASCII unchanged.
       LC_ALL=C.UTF-8 DECISION_NAMES="$decision_names" awk -v line="$decision" '
         function decisions(s) {
@@ -175,7 +179,8 @@ apply() {
         }' "$tmp/new" > "$tmp/new2"
       mv "$tmp/new2" "$tmp/new"
     fi
-  fi
+  done
+  [ -z "$present" ] || skipped="$present"
 }
 
 verify() {  # the change is in the re-read body
@@ -185,25 +190,35 @@ verify() {  # the change is in the re-read body
     grep -qxF -- "$heading" "$tmp/body" || return 1
     while IFS= read -r t; do grep -qxF -- "$t" "$tmp/body" || return 1; done < "$tmp/keep"
   fi
-  [ -z "$decision" ] || grep -qxF -- "$decision" "$tmp/body" || return 1
-  local keep=0; case "$decision" in *"(draft)"*"$draft"*) keep=1 ;; esac
+  local keep=0
+  for t in ${decisions[@]+"${decisions[@]}"}; do
+    grep -qxF -- "$t" "$tmp/body" || return 1
+    case "$t" in *"(draft)"*"$draft"*) keep=$((keep + 1)) ;; esac
+  done
   [ "$(drafts_in)" -le "$keep" ] || return 1
   for t in ${ticks[@]+"${ticks[@]}"}; do
     grep -E '^[[:space:]]*- \[[xX]\]' "$tmp/body" | grep -qF -- "$t" || return 1
   done
 }
 
+report_skipped() {
+  [ -n "$skipped" ] || return 0
+  local l
+  while IFS= read -r l; do echo "already decided elsewhere: $l"; done <<<"$skipped"
+  [ -z "$theirs" ] || echo "their answer: $theirs"
+}
+
 for attempt in 1 2 3 4 5; do
   read_body
   apply
   if cmp -s "$tmp/body" "$tmp/new"; then
-    [ -z "$skipped" ] || { echo "already decided elsewhere: $skipped"; [ -z "$theirs" ] || echo "their answer: $theirs"; }
+    report_skipped
     exit 0
   fi
   gh_t api -X PATCH "repos/$repo/issues/$num" -F "body=@$tmp/new" >/dev/null || die "could not write the body of $ref; check gh auth"
   sleep "${OPTIVEM_BODY_SETTLE:-2}"   # let a racing write that landed after ours show up in the re-read
   if verify; then
-    [ -z "$skipped" ] || { echo "already decided elsewhere: $skipped"; [ -z "$theirs" ] || echo "their answer: $theirs"; }
+    report_skipped
     echo "recorded: $ref"
     exit 0
   fi
