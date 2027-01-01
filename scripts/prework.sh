@@ -127,7 +127,7 @@ usage() { sed -n '3,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2;
 . "$here/lib.sh"
 . "$here/claim-rule.sh"
 
-# --start / --wait (optivem/claude-skills#581): stubs in scripts/tests/prework.test.sh
+# --start / --wait (optivem/claude-skills#581): stubs in scripts/tests/prework-start.test.sh
 pbugs_sh="${OPTIVEM_PIPELINE_BUGS_SH:-$here/pipeline-bugs.sh}" gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"
 version_sh="${OPTIVEM_VERSION_SH:-$here/version.sh}"
 scope_sh="${OPTIVEM_SCOPE_SH:-$here/scope.sh}"
