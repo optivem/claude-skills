@@ -171,4 +171,18 @@ ok "make: the unpushed commit's test is picked" "$([ "$out" = scripts/tests/x.te
 git -C "$u" remote set-head origin -d; git -C "$u" switch -q -c local-only; mk_u 22; n="$(sed -n 's/^clone: //p' <<<"$out")"
 ok "make: a branch that was never pushed has no origin/ entry" "$([ "$rc" -eq 0 ] && ! git -C "$n" rev-parse -q --verify refs/remotes/origin/local-only >/dev/null && ! git -C "$n" symbolic-ref -q refs/remotes/origin/HEAD >/dev/null; echo $?)"
 
+# pick: a source clone that lost old git files is named, with the fix, before anything is picked (#1026)
+git init -q -b main "$tmp/old"; o="$(git -C "$tmp/old" rev-parse --show-toplevel)"
+git -C "$o" config user.name "Ana Test"; git -C "$o" config user.email ana@test; git -C "$o" config core.autocrlf false
+echo base > "$o/a.txt"; commit "$o" base; git -C "$o" gc -q
+git clone -q --no-hardlinks "$o" "$tmp/take"; t="$(git -C "$tmp/take" rev-parse --show-toplevel)"
+git -C "$t" config user.name "Ana Test"; git -C "$t" config user.email ana@test; git -C "$t" config core.autocrlf false
+echo new > "$o/b.txt"; commit "$o" "new (o/r#11)"; n1="$(git -C "$o" rev-parse --short HEAD)"
+git clone -q --no-hardlinks "$t" "$tmp/take2"; git -C "$tmp/take2" config user.name "Ana Test"; git -C "$tmp/take2" config user.email ana@test; lc pick -C "$tmp/take2" "$o" "$n1"; has "pick: a readable source clone is picked from" "^picked $n1 "
+rm -f "$o"/.git/objects/pack/* "$o"/.git/objects/info/commit-graph
+before="$(git -C "$t" rev-parse HEAD)"; lc pick -C "$t" "$o" "$n1"
+ok "pick: an unreadable source clone: exit 1, nothing picked" "$([ "$rc" -eq 1 ] && [ "$(git -C "$t" rev-parse HEAD)" = "$before" ]; echo $?)"
+has "pick: and says which clone cannot read its commits" "lane-clone\.sh: $o cannot read its commits"
+has "pick: and names the fix" "copy the missing files from .*/take/\.git/objects into .*/old/\.git/objects.*fsck --connectivity-only"
+
 echo "lane-clone.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]

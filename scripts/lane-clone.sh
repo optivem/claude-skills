@@ -25,6 +25,9 @@
 #          A commit that is in the history while its change is no longer in the files (reverted) is not picked again:
 #          prints `reverted <sha> <subject>`, exit 5, and stops the same way. When later commits changed the same lines,
 #          a revert cannot be told apart and the commit counts as `already`.
+#          Before that, checks that the source clone can read its HEAD and these commits with their whole history
+#          (`git fsck --connectivity-only`; a lane's clone can lose old git files, #1026). When it can't: picks nothing,
+#          exit 1, prints git's first error and the fix.
 #        lane-clone.sh delete -C <main clone> [--discard-ignored] <lane clone>
 #          Deletes a clone that `make` made (its marker names this folder and this main clone), and nothing else. Refuses,
 #          exit 3, while it has uncommitted files (whatever git is configured to hide), a stash, a git operation in
@@ -226,6 +229,7 @@ pick() {
   if [ -f "$marker" ]; then beat "$(field "$marker" main)" "$(dirname "$from")"
   elif [ -f "$(marker_of "$into")" ]; then beat "$(field "$(marker_of "$into")" main)" "$(dirname "$into")"; fi
   # Every commit is checked before the first one is picked.
+  readable "$from" "$into" "$@"
   for sha in "$@"; do
     full="$(git -C "$from" rev-parse --verify -q "$sha^{commit}")" || die "$sha is no commit of $from"
     [ "$(git -C "$from" rev-list --parents -n 1 "$full" | wc -w)" -eq 2 ] || die "$sha is a merge or a first commit; only a plain commit can be picked"
@@ -249,6 +253,21 @@ pick() {
     if [ -n "$record" ]; then printf '%s\t%s\n' "$full" "$new" >>"$record"; fi
     echo "picked $sha $(git -C "$into" rev-parse --short HEAD) $subject"
   done
+}
+# $1 = the source clone, $2 = the other clone of the repo, the rest the commits to be picked: dies, naming the fix, when
+# $1 cannot read its HEAD or one of them, history included (optivem/claude-skills#1026). A commit that does not resolve is
+# left to pick's own "is no commit of": with HEAD readable, it is most likely a wrong SHA.
+readable() {
+  local from="$1" other="$2" sha full out main roots="HEAD" src dst; shift 2
+  for sha in "$@"; do
+    if full="$(git -C "$from" rev-parse --verify -q "$sha^{commit}" 2>/dev/null)"; then roots="$roots $full"; fi
+  done
+  # shellcheck disable=SC2086  # one word per commit
+  if out="$(git -C "$from" fsck --connectivity-only --no-dangling --no-progress $roots 2>&1)"; then return 0; fi
+  main="$(field "$(marker_of "$from")" main)"
+  src="$(git -C "${main:-$other}" rev-parse --path-format=absolute --git-common-dir)" || die "cannot find the git folder of ${main:-$other}"
+  dst="$(git -C "$from" rev-parse --path-format=absolute --git-common-dir)" || die "cannot find the git folder of $from"
+  die "$from cannot read its commits, so nothing was picked ($(grep -m1 . <<<"$out")). Fix: copy the missing files from $src/objects into $dst/objects (cp -Rn \"$src/objects/.\" \"$dst/objects\"), check with git -C \"$from\" fsck --connectivity-only, then pick again"
 }
 # commit $1 of the main clone's object store is in its pushed history: itself, or a commit with the same patch
 pushed() {
