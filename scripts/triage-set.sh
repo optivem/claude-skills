@@ -2,6 +2,7 @@
 # Which issues does a triage pass re-read? The anchor is this repo's last triage pass, whatever ran since: an
 # implement run never moves it (optivem/claude-skills#950). A full pass is due when the last full pass is over `triage.fullPassDays` (default 7) days old (optivem/claude-skills#420, #548).
 # Usage: triage-set.sh anchor -C <dir> [--now <iso>]                             print the listing time, mode and anchor
+#        triage-set.sh set -C <dir> --scratch <dir> [--tracking <o/r|none>] [--now <iso>]  the triage set, each ticket marked
 #        triage-set.sh record -C <dir> --full|--pass --listed <iso>              record that a pass ran
 #        triage-set.sh missed -C <dir> [--repo <o/r>...] [--now <iso>] | --record <month>  monthly missed checks
 #        triage-set.sh fresh -C <dir> --list <file> [--ref <ref>] [--only "<N>..."]  tickets nothing changed since filing
@@ -11,6 +12,17 @@
 # `since=<iso>` (incremental only) and `note=<why>`; an unreadable variable is a full pass, said in `note`, never an error. REST only.
 # `record --listed` takes that `listed=` time, not the time the pass ends, so a ticket changed while the pass ran is in the
 # next triage set (optivem/claude-skills#967).
+#
+# `set` (optivem/claude-skills#1042): the whole triage-set step of one repo, from `anchor`, `priority.sh open-list --body`,
+# `commit-map.sh` (the two side by side), then `fingerprints.sh unchanged`, `fresh` and `in-progress.sh` (side by side).
+# The set: every open issue on a full pass; else those updated after `since` less the ones whose fingerprint is
+# unchanged, plus those a commit since `since` names. Writes `<owner>-<repo>.list.jsonl` and `.map.txt` to --scratch.
+# Prints the anchor lines, the commit map's `ref=` line, `list=`, `map=`, one `ticket #<N> <mark>` per ticket of the set
+# (`outside`: an outside account's; `in-flight`: a running run holds it; `fresh`: nothing changed since filing and no
+# commit names it; `read`: needs a code read), `set=<n> read=<r> fresh=<f> outside=<o> in-flight=<i> unchanged=<u>
+# labels-only=<b>`, `numbers=` (the set), `classify=` (the set less outside and in-flight), then in-progress.sh's lines
+# (not run for an empty set). The helper limits count `read=` only. Behind `behind=unknown` no ticket is `fresh`.
+# A read that fails stops with that script's exit code, never an empty set.
 #
 # `fresh` (optivem/claude-skills#848, local git only, no gh call; run after commit-map.sh fetched): for each issue of
 # the `priority.sh open-list` file (outside accounts skipped; `--only`: just those numbers), prints `fresh #<N> <why>`
@@ -34,15 +46,17 @@
 # Exit codes: 0 ok, 1 failure (the variable could not be written), 2 bad arguments, 5 repo not attached to this session.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '4,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
-case "$cmd" in anchor|record|fresh|cost|missed) ;; *) usage ;; esac
-dir=.; now=""; kind=""; listed=""; list=""; ref=""; only=""; inreview=""; checked=""; repos=(); month=""
+case "$cmd" in anchor|set|record|fresh|cost|missed) ;; *) usage ;; esac
+dir=.; now=""; kind=""; listed=""; list=""; ref=""; only=""; inreview=""; checked=""; repos=(); month=""; scratch=""; tracking=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
+    --scratch) [ "$cmd" = set ] && [ $# -ge 2 ] || usage; scratch="$2"; shift 2 ;;
+    --tracking) [ "$cmd" = set ] && [ $# -ge 2 ] || usage; tracking="$2"; shift 2 ;;
     --listed) [ $# -ge 2 ] || usage; listed="$2"; shift 2 ;;
     --now) [ $# -ge 2 ] || usage; now="$2"; shift 2 ;;
     --full|--pass) kind="${1#--}"; shift ;;
@@ -56,6 +70,67 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+cmd_set() {
+  local head since repo list map rows cands behind ref p1 p2 p3 rc1 rc2 rc3
+  local priority="${OPTIVEM_PRIORITY_SH:-$here/priority.sh}" cmap="${OPTIVEM_COMMIT_MAP_SH:-$here/commit-map.sh}"
+  local prints="${OPTIVEM_FINGERPRINTS_SH:-$here/fingerprints.sh}" inprog="${OPTIVEM_IN_PROGRESS_SH:-$here/in-progress.sh}"
+  [ -n "$scratch" ] || usage
+  mkdir -p "$scratch" || die "could not make $scratch"
+  repo="$(repo_of "$dir")" || exit $?
+  list="$scratch/${repo//\//-}.list.jsonl"; map="$scratch/${repo//\//-}.map.txt"
+  # The anchor comes first: its listed= time must be before the list (optivem/claude-skills#967).
+  head="$(bash "$here/triage-set.sh" anchor -C "$dir" ${now:+--now "$now"} | tr -d '\r')" || exit $?
+  since="$(sed -n 's/^since=//p' <<<"$head")"
+  t="$(mktemp -d)"; trap 'rm -rf "$t" "$errf"' EXIT
+  bash "$priority" -C "$dir" open-list --body --out "$list" >/dev/null & p1=$!
+  bash "$cmap" -C "$dir" ${since:+--since "$since"} >"$map" & p2=$!
+  rc1=0; wait "$p1" || rc1=$?
+  rc2=0; wait "$p2" || rc2=$?
+  [ "$rc1" -eq 0 ] || { echo "optivem: could not list the open issues of $repo" >&2; exit "$rc1"; }
+  [ "$rc2" -eq 0 ] || { echo "optivem: commit-map.sh failed for $repo" >&2; exit "$rc2"; }
+  tr -d '\r' <"$map" >"$t/map"; cp "$t/map" "$map"
+  ref="$(sed -n '1s/^ref=\([^ ]*\) .*/\1/p' "$map")"; behind="$(sed -n '1s/.* behind=//p' "$map")"
+  [ -n "$ref" ] && [ -n "$behind" ] || die "commit-map.sh printed no ref= line for $repo"
+  jq -r --arg since "$since" '[.number, (if $since == "" or .updated_at > $since then 1 else 0 end), (if .outside then 1 else 0 end)] | @tsv' "$list" |
+    tr -d '\r' >"$t/rows" || die "could not read the issue list $list"
+  cands="$(awk -F'\t' 'FILENAME == ARGV[1] { if ($0 ~ /^#[0-9]+\t/) named[substr($1, 2)] = 1; next }
+    $2 == 1 || ($1 in named) { printf "%s ", $1 }' "$t/map" "$t/rows")"
+  : >"$t/same"; : >"$t/fresh"; : >"$t/prog"
+  if [ -n "$cands" ]; then
+    p1=""; p2=""; rc1=0; rc2=0; rc3=0
+    if [ -n "$since" ]; then bash "$prints" unchanged --skill triage -C "$dir" --list "$list" >"$t/same" & p1=$!; fi
+    if [ "$behind" != unknown ]; then bash "$here/triage-set.sh" fresh -C "$dir" --list "$list" --ref "$ref" --only "$cands" >"$t/fresh" & p2=$!; fi
+    bash "$inprog" -C "$dir" ${tracking:+--tracking "$tracking"} >"$t/prog" & p3=$!
+    [ -z "$p1" ] || wait "$p1" || rc1=$?
+    [ -z "$p2" ] || wait "$p2" || rc2=$?
+    wait "$p3" || rc3=$?
+    [ "$rc1" -eq 0 ] || { echo "optivem: fingerprints.sh unchanged failed for $repo" >&2; exit "$rc1"; }
+    [ "$rc2" -eq 0 ] || { echo "optivem: the fresh check failed for $repo" >&2; exit "$rc2"; }
+    # exit 5 (repo not attached): the skill skips the in-progress list and says so
+    [ "$rc3" -eq 0 ] || [ "$rc3" -eq 5 ] || { echo "optivem: in-progress.sh failed for $repo" >&2; exit "$rc3"; }
+    [ "$rc3" -ne 5 ] || echo "note=in-progress list skipped (repo not attached): no ticket is marked in-flight" >>"$t/prog"
+  fi
+  echo "$head"
+  head -n1 "$map"
+  [ "$behind" != unknown ] || echo "note=behind=unknown: no ticket is marked fresh"
+  echo "list=$list"; echo "map=$map"
+  awk -F'\t' -v full="$([ -n "$since" ] || echo 1)" '
+    { sub(/\r$/, "") }
+    FILENAME == ARGV[1] { if ($0 ~ /^#[0-9]+\t/) named[substr($1, 2)] = 1; next }
+    FILENAME == ARGV[2] { if (match($0, /"number":[0-9]+/)) same[substr($0, RSTART + 9, RLENGTH - 9)] = 1; next }
+    FILENAME == ARGV[3] { if (split($0, w, " ") > 1 && w[1] == "fresh") fresh[substr(w[2], 2)] = 1; next }
+    FILENAME == ARGV[4] { if (split($0, w, " ") > 1 && w[1] == "live") { n = w[2]; sub(/^.*#/, "", n); live[n] = 1 } next }
+    { if ($2 != 1 && !($1 in named)) { unchanged++; next }
+      if (full != 1 && ($1 in same) && !($1 in named)) { labels++; next }
+      if ($3 == 1) m = "outside"; else if ($1 in live) m = "in-flight"
+      else if (($1 in fresh) && !($1 in named)) m = "fresh"; else m = "read"
+      print "ticket #" $1 " " m; c[m]++; total++; nums = nums (nums == "" ? "" : " ") $1
+      if (m == "read" || m == "fresh") cls = cls (cls == "" ? "" : " ") $1 }
+    END { printf "set=%d read=%d fresh=%d outside=%d in-flight=%d unchanged=%d labels-only=%d\n", total, c["read"], c["fresh"], c["outside"], c["in-flight"], unchanged, labels
+      print "numbers=" nums; print "classify=" cls }' "$t/map" "$t/same" "$t/fresh" "$t/prog" "$t/rows"
+  tr -d '\r' <"$t/prog"
+}
+if [ "$cmd" = set ]; then cmd_set; exit 0; fi
 if [ "$cmd" = cost ]; then
   [ -n "$inreview" ] && [ -n "$checked" ] || usage
   [ -r "$inreview" ] && [ -r "$checked" ] || die "cannot read $inreview or $checked"

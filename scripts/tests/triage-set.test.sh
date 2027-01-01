@@ -114,6 +114,47 @@ cost --only "1 2 3"; ok "cost: fewer than 10 of the set: no output ($rc: $out)" 
 mkdir -p "$f/.github/workflows"; echo 'run: gh optivem tickets acceptance --done' > "$f/.github/workflows/deploy.yml"; git -C "$f" add -A; gc 2026-12-07T10:00:00Z deploy
 cost; ok "cost: names the repo's own step that closes tickets ($out)" "$(grep -qx 'close-step: .github/workflows/deploy.yml' <<<"$out"; echo $?)"
 
+# set (optivem/claude-skills#1042): the triage set of a repo, each ticket marked. The other scripts are stubs that end
+# every line with CR LF (as jq does on Windows); fresh runs for real on a local repo.
+s="$tmp/set"; mkdir -p "$s/stub"; git -C "$s" init -q; git -C "$s" remote add origin https://github.com/o/r.git
+sc() { GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" git -C "$s" -c user.name=t -c user.email=t@t commit -q -m "$2"; }
+mkdir -p "$s/src" "$s/docs"; echo a > "$s/src/a.sh"; echo b > "$s/docs/b.md"; git -C "$s" add src docs; sc 2026-12-01T10:00:00Z base
+echo a2 > "$s/src/a.sh"; git -C "$s" add src; sc 2026-12-07T10:00:00Z "touch a"
+git -C "$s" update-ref refs/remotes/origin/main HEAD
+t() { jq -nc --argjson n "$1" --arg u "$2" --arg b "$3" --argjson o "${4:-false}" '{number: $n, created_at: "2026-12-03T00:00:00Z", updated_at: $u, body: $b, outside: $o}'; }
+new=2026-12-08T10:00:00Z old=2026-12-04T00:00:00Z
+{ t 1 $new "Touches: src/a.sh"; t 2 $new "Touches: docs/b.md"; t 3 $new x true; t 4 $new "Touches: docs/b.md"
+  t 5 $old "Touches: docs/b.md"; t 6 $old "Touches: docs/b.md"; t 7 $new "Touches: docs/b.md"; t 8 $new "Touches: docs/b.md"; } > "$s/issues"
+cat > "$s/stub/priority" <<'SH'
+[ -z "${STUB_FAIL_LIST:-}" ] || { echo "boom" >&2; exit 1; }
+while [ "$1" != --out ]; do shift; done
+cp "$STUB_ISSUES" "$2"
+SH
+printf '%s\n' 'printf "ref=origin/main behind=%s\r\n#6\tabc1234 x\r\n#8\tabc1234 y\r\n" "${STUB_BEHIND:-0}"' > "$s/stub/map"
+printf '%s\n' 'printf "{\"number\":7,\"questions\":[]}\r\n{\"number\":8,\"questions\":[]}\r\n"' > "$s/stub/prints"
+printf '%s\n' '[ -z "${STUB_FAIL_PROG:-}" ] || exit 1; printf "live o/r#4 - held by a run - t\r\n"' > "$s/stub/prog"
+export STUB_ISSUES="$s/issues" OPTIVEM_PRIORITY_SH="$s/stub/priority" OPTIVEM_COMMIT_MAP_SH="$s/stub/map"
+export OPTIVEM_FINGERPRINTS_SH="$s/stub/prints" OPTIVEM_IN_PROGRESS_SH="$s/stub/prog"
+export STUB_VAR="2026-12-05T00:00:00Z,2026-12-03T09:00:00Z"
+tset() { bash "$scripts/triage-set.sh" set -C "$s" --scratch "$s/scratch" --now 2026-12-08T12:00:00Z >"$s/out" 2>"$tmp/err"; rc=$?; out="$(cat "$s/out")"; }
+tset
+got="$(grep '^ticket ' <<<"$out" | sed 's/^ticket //' | tr '\n' ';')"
+want="#1 read;#2 fresh;#3 outside;#4 in-flight;#6 read;#8 read;"
+ok "set: changed, less unchanged, plus named by a commit, each marked ($rc: $got $(cat "$tmp/err"))" "$([ "$rc" -eq 0 ] && [ "$got" = "$want" ]; echo $?)"
+ok "set: counts ($out)" "$(has 'set=6 read=3 fresh=1 outside=1 in-flight=1 unchanged=1 labels-only=1' && has 'numbers=1 2 3 4 6 8' && has 'classify=1 2 6 8'; echo $?)"
+ok "set: anchor, list and map lines" "$(has mode=incremental && has since=2026-12-05T00:00:00Z && has "list=$s/scratch/o-r.list.jsonl" && [ -s "$s/scratch/o-r.map.txt" ]; echo $?)"
+ok "set: no CR in the output or the map" "$([ "$(cat "$s/out" "$s/scratch/o-r.map.txt" | tr -cd "\r" | wc -c)" -eq 0 ]; echo $?)"
+export STUB_BEHIND=unknown; tset
+ok "set: behind=unknown marks nothing fresh ($out)" "$(has 'ticket #2 read'; echo $?)"
+unset STUB_BEHIND
+export STUB_VAR=""; tset
+ok "set: a full pass takes every open issue ($out)" "$(has mode=full && has 'numbers=1 2 3 4 5 6 7 8'; echo $?)"
+export STUB_VAR="2026-12-05T00:00:00Z,2026-12-03T09:00:00Z"
+export STUB_FAIL_LIST=1; tset; ok "set: a failed list is an error, no set ($rc: $out)" "$([ "$rc" -ne 0 ] && ! grep -q '^set=' <<<"$out"; echo $?)"
+unset STUB_FAIL_LIST
+export STUB_FAIL_PROG=1; tset; ok "set: a failed in-progress read is an error, no set ($rc: $out)" "$([ "$rc" -ne 0 ] && ! grep -q '^set=' <<<"$out"; echo $?)"
+unset STUB_FAIL_PROG OPTIVEM_PRIORITY_SH OPTIVEM_COMMIT_MAP_SH OPTIVEM_FINGERPRINTS_SH OPTIVEM_IN_PROGRESS_SH
+
 # missed (optivem/claude-skills#1111): the monthly count of the `Missed check:` lines over the closed Bugs.
 bug() { jq -nc --argjson n "$1" --arg closed "$2" --arg line "$3" --arg type "${4:-Bug}" --arg why "${5:-completed}" \
   '{number: $n, closed_at: $closed, type: {name: $type}, state_reason: $why, labels: [], body: ("## Why\nMissed check: lint\n\n## Diagnosis\r\nRoot cause.\n" + $line + "\n\n## Notes\nMissed check: build")}'; }
