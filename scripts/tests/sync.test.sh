@@ -71,6 +71,21 @@ out="$(bash "$scripts/sync.sh" --no-push "$tmp/w" 2>&1)"; rc=$?
 check "--no-push without --release is a usage error" '[ "$rc" -eq 2 ]'
 
 
+# Accepted means the subject names accepted refs and no others (optivem/claude-skills#1069).
+bash "$scripts/sync.sh" --hold "implement run R" "$tmp/w" >/dev/null 2>&1
+git commit -q --allow-empty -m "Other work (o/r#9)" -m "Unblocks o/r#1"
+git commit -q --allow-empty -m "Mention only" -m "Unblocks o/r#1"
+git commit -q --allow-empty -m "Mixed work (o/r#1, o/r#9)"
+git commit -q --allow-empty -m "Bump to 1.2.0 (o/r#1, o/r#4)"
+out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1 o/r#4" "$tmp/w" 2>&1)"; rc=$?
+check "release --accepted: a body-only mention refuses" '[ "$rc" -eq 4 ] && [[ "$out" == *"Other work (o/r#9)"* ]] && [[ "$out" == *"Mention only"* ]] && [ "$(git rev-list --count @{u}..HEAD)" -eq 4 ] || { echo "$out"; false; }'
+check "release --accepted: a subject with an accepted and a not-accepted ref refuses" '[[ "$out" == *"Mixed work"* ]] || { echo "$out"; false; }'
+check "release --accepted: a bump commit of accepted refs is not named" '[[ "$out" != *"Bump to"* ]] || { echo "$out"; false; }'
+git reset -q --hard HEAD~4
+git commit -q --allow-empty -m "Bump to 1.2.0 (o/r#1, o/r#4)" -m "Leaves o/r#9 out"
+out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1 o/r#4" "$tmp/w" 2>&1)"; rc=$?
+check "release --accepted: a bump commit of accepted refs pushes" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] || { echo "$out"; false; }'
+
 # The release integrates through the clone's sync (optivem/claude-skills#896).
 hold() { bash "$scripts/sync.sh" --hold "implement run R" "$tmp/w" >/dev/null 2>&1; }
 git commit -q --allow-empty -m "Later (o/r#5)"; hold

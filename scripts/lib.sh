@@ -306,15 +306,21 @@ headings_jq='def english_headings($h):
   | if $names == [] then . else map(. as $x | (first($names[] | . as $n | select($x | test($n.re; "i"))
       | $x | sub($n.re; "\(.p)" + $n.en; "i")) // $x)) end;
   def english_body($h): (. // "") | gsub("\r"; "") | split("\n") | english_headings($h) | join("\n"); '
+# subject_refs <clone> <sha>: the tickets the commit's subject names, one `[owner/repo]#N` per line (none: no output).
+# Returns 1 when the commit can't be read.
+subject_refs() {
+  local subject rc=0
+  subject="$(git -C "$1" log -1 --format=%s "$2")" || return 1
+  grep -oE '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+' <<<"$subject" || rc=$?
+  [ "$rc" -le 1 ]  # 1: the subject names no ticket
+}
 # ticket_commit <clone> <sha> <owner/repo>#<N> <own shas>: whose commit <sha> is, the one rule of stuck-branch.sh
 # drop-commit and sync.sh --release (optivem/claude-skills#1002). Prints `own` (its subject names the ref and no other
 # ticket, or it is the exact revert of one of <own shas>, space-separated full SHAs), `multi` (its subject names the ref
 # and another ticket) or `none` (a mention in the body alone included). Returns 1 when the commit can't be read.
 ticket_commit() {
-  local dir="$1" sha="$2" ref="$3" own=" $4 " subject refs msg reverted tree undone rc=0
-  subject="$(git -C "$dir" log -1 --format=%s "$sha")" || return 1
-  refs="$(grep -oE '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+' <<<"$subject")" || rc=$?
-  [ "$rc" -le 1 ] || return 1  # 1: the subject names no ticket
+  local dir="$1" sha="$2" ref="$3" own=" $4 " refs msg reverted tree undone rc=0
+  refs="$(subject_refs "$dir" "$sha")" || return 1
   if grep -qxF -- "$ref" <<<"$refs"; then
     if grep -qvxF -- "$ref" <<<"$refs"; then echo multi; else echo own; fi
     return 0

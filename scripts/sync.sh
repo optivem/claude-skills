@@ -27,7 +27,7 @@
 #                the line). stuck.md uses it, so a stuck ticket's commit is saved and dropped before anything pushes.
 #   A --release that would push refuses (exit 4, the hold kept, nothing pulled or pushed) while a commit not on origin
 #   is a stuck ticket's (its subject names a ref recorded with --stuck, or it exactly reverts such a commit; lib.sh
-#   ticket_commit), or, with --accepted, names none of the accepted refs. After the `refused` line, one line per kind
+#   ticket_commit), or, with --accepted, whose subject does not name accepted refs only. After the `refused` line, one line per kind
 #   names each such commit (`<sha> <subject>`) and what to do: a stuck ticket's (save it, revert it,
 #   `stuck-branch.sh drop-commit`), one naming a stuck ticket with other tickets (never reverted or dropped), and those
 #   of another session or a not-accepted ticket (never dropped as stuck; optivem/claude-skills#1002).
@@ -95,26 +95,33 @@ if [ -n "$stuck" ]; then
   echo "$name: $stuck marked stuck in the hold of $relwho; a --release that would push refuses its commits"; exit 0
 fi
 
-# names_ref <message> <ref>: the message names owner/repo#N, not owner/repo#N0.
-names_ref() { local re; re="$(printf '%s' "$2" | sed 's/[][\.^$*+?(){}|]/\\&/g')"; grep -qE -- "${re}([^0-9]|\$)" <<<"$1"; }
+# accepted_only <sha>: the commit's subject names accepted refs and no others (optivem/claude-skills#1069); a mention
+# in the body accepts nothing. Exit 1: not accepted; 2: the commit can't be read.
+accepted_only() {
+  local refs ref
+  refs="$(subject_refs "$d" "$1")" || return 2
+  [ -n "$refs" ] || return 1
+  for ref in $refs; do [[ " ${accepted//$'\n'/ } " == *" $ref "* ]] || return 1; done
+}
 # The commits not on origin that a release must not push (optivem/claude-skills#772): a stuck ticket's (a ref recorded
-# in the hold), or, with --accepted, one naming none of the accepted refs. Prints `stuck <sha> <subject>`,
+# in the hold), or, with --accepted, one whose subject is not of accepted refs only. Prints `stuck <sha> <subject>`,
 # `multi <sha> <subject>` (a stuck ref with other tickets) or `other <sha> <subject>` per commit; returns 1 when the
 # commits can't be listed or read.
 unaccepted() {
-  local shas sha msg ref kind whose own=" " stucks=""
+  local shas sha ref kind whose rc own=" " stucks=""
   [ ! -f "$f" ] || stucks="$(sed -n 's/^stuck //p' "$f" | tr -d '\r')" || return 1
   { [ -n "$stucks" ] || $accepted_set; } || return 0
   shas="$(git -C "$d" rev-list --reverse --topo-order HEAD --not --remotes=origin)" || return 1
   for sha in $shas; do
-    msg="$(git -C "$d" log -1 --format=%B "$sha")" || return 1; kind=""
+    kind=""
     for ref in $stucks; do
       whose="$(ticket_commit "$d" "$sha" "$ref" "$own")" || return 1
       case "$whose" in multi) kind=multi ;; own) [ -n "$kind" ] || kind=stuck ;; esac
     done
     [ "$kind" != stuck ] || own+="$sha "
     if [ -z "$kind" ] && $accepted_set; then
-      kind=other; for ref in $accepted; do names_ref "$msg" "$ref" && kind=""; done
+      rc=0; accepted_only "$sha" || rc=$?
+      case "$rc" in 0) ;; 1) kind=other ;; *) return 1 ;; esac
     fi
     [ -z "$kind" ] || git -C "$d" log -1 --format="$kind %h %s" "$sha" || return 1
   done
@@ -138,7 +145,7 @@ if [ -n "$bad" ]; then
   list="$(of_kind multi)"
   [ -z "$list" ] || echo "$name: unpushed commit(s) naming a stuck ticket together with other tickets: $list. Never revert or drop one: lift with --release --no-push, so every commit stays local, and name it in the report"
   list="$(of_kind other)"
-  [ -z "$list" ] || echo "$name: unpushed commit(s) naming no accepted ref, of another session or a not-accepted ticket: $list. A ticket of this run: handle it as a stuck one; another session's: never drop it, lift with --release --no-push and leave it to that session, or, when it may be pushed, release without --accepted"
+  [ -z "$list" ] || echo "$name: unpushed commit(s) whose subject does not name accepted refs only, of another session or a not-accepted ticket: $list. A ticket of this run: handle it as a stuck one; another session's: never drop it, lift with --release --no-push and leave it to that session, or, when it may be pushed, release without --accepted"
   exit 4
 fi
 bash "$here/gh-optivem.sh" sync-check "$d" || { echo "$name: failed: not pulled or pushed, the hold kept: the clone can't be synced (see the line above)"; exit 1; }
