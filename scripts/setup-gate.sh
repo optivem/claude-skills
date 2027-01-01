@@ -103,7 +103,11 @@ collect() { # <owner/repo> <clone dir> <work prefix> [<runs file>]
           watcher: (if ($check | startswith("missing")) then "bad" elif ($check | startswith("none")) or ($pl | length) == 0 then "na"
                     elif $check == "" or ($check | startswith("stale unreadable")) then "unreadable" else "ok" end),
           unwatched: [$pl[] | select(.name as $n | $unw | index([$n])) | .name],
-          sonar: (if $sonar != "true" then "na" elif any($runs[]; .file == "sonar-findings") then "ok" else "bad" end),
+          # missing only when every read error is about another workflow: any other one could hide the watcher,
+          # which `unread` then says (optivem/claude-skills#1041)
+          sonar: (if $sonar != "true" then "na" elif any($runs[]; .file == "sonar-findings") then "ok"
+                  elif all($prf[0].errors // [] | .[]; test("^could not read (the last run of (?!sonar-findings: )|the triggers of )")) then "bad"
+                  else "unreadable" end),
           missingLabels: (if $labels == null then null else [$need[] | select(. as $x | $labels | index([$x]) | not)] end) } }'
 }
 

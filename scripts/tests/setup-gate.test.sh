@@ -73,6 +73,11 @@ mk stale; printf 'name: Dry run\non: push\n' >"$tmp/ws/stale/.github/workflows/d
 echo "{\"workflows\":[$(wf 1 CI ci.yml),$(wf 2 pipeline-bug pipeline-bug.yml),$(wf 3 'Dry run' dry.yml)]}" >"$STUB/stale.workflows.json"; run stale.run.3 success
 mk nowatcher; rm "$tmp/ws/nowatcher/.github/workflows/pipeline-bug.yml"; echo "{\"workflows\":[$(wf 1 CI ci.yml)]}" >"$STUB/nowatcher.workflows.json"
 mk nosonar; echo '{"sonar":{"enabled":true}}' >"$tmp/ws/nosonar/.claude/optivem.json"
+# The sonar-findings watcher is there but its runs can't be read (optivem/claude-skills#1041): unread, never missing.
+# lostci: another workflow's failed read does not hide a watcher that is really missing.
+mk lostsonar; echo '{"sonar":{"enabled":true}}' >"$tmp/ws/lostsonar/.claude/optivem.json"
+echo "{\"workflows\":[$(wf 1 CI ci.yml),$(wf 2 pipeline-bug pipeline-bug.yml),$(wf 4 sonar-findings sonar-findings.yml)]}" >"$STUB/lostsonar.workflows.json"
+mk lostci; echo '{"sonar":{"enabled":true}}' >"$tmp/ws/lostci/.claude/optivem.json"; rm "$STUB/lostci.run.1.json"
 mk nolabels; jq -c 'map(select(IN("stuck", "run") | not) | {name: .})' <<<"$labels" >"$STUB/nolabels.labels.json"
 mk failed; run failed.run.2 failure
 mk silent; run silent.run.2 success "$old"
@@ -97,7 +102,8 @@ judge() {
   judge two green clean red & wait; }
 { for r in stale nowatcher nosonar nolabels; do judge "$r" red "$r" & done; wait; }
 { for r in failed silent disabled unread; do judge "$r" red "$r" & done; judge several red clean stale nolabels & wait; }
-for n in clean red manylabels two stale nowatcher nosonar nolabels failed silent disabled unread several; do
+{ for r in lostsonar lostci; do judge "$r" red "$r" & done; wait; }
+for n in clean red manylabels two stale nowatcher nosonar nolabels failed silent disabled unread several lostsonar lostci; do
   read -r v why <"$tmp/verdict.$n"; ok "${v:-1}" "${why:-$n: no verdict}"
 done
 
@@ -105,6 +111,9 @@ has "$tmp/gate.stale" 'setup o/stale pipeline-bug.yml does not watch Dry run'
 has "$tmp/gate.stale" 'fix: /optivem:setup --repo stale'
 has "$tmp/gate.nowatcher" 'setup o/nowatcher no pipeline-bug.yml watcher'
 has "$tmp/gate.nosonar" 'setup o/nosonar no sonar-findings.yml watcher'
+has "$tmp/gate.lostsonar" 'unread o/lostsonar could not read the last run of sonar-findings'
+! grep -qE '^(setup|fix:)' "$tmp/gate.lostsonar"; ok $? "a failed read of the watcher's runs names no missing watcher (got: $(cat "$tmp/gate.lostsonar"))"
+has "$tmp/gate.lostci" 'setup o/lostci no sonar-findings.yml watcher'
 has "$tmp/gate.nolabels" 'setup o/nolabels missing labels stuck, run'
 has "$tmp/gate.failed" 'watcher pipeline-bug.yml failed its last run (https://x/failed.run.2)'
 has "$tmp/gate.silent" 'watcher pipeline-bug.yml completed no run for 7 days'
@@ -123,6 +132,10 @@ has "$tmp/gate.noperm" 'unread o/noperm could not read actions/permissions'
 # gh-optivem failing (optivem/claude-skills#901): the repo is unread with the cause, never set up.
 STUB_GHO_FAIL=1 bash "$gate_sh" --now "$now" "$tmp/ws/clean" >"$tmp/gate.nogho" 2>&1; ok "$([ $? -eq 3 ]; echo $?)" "an unreadable answer: exit 3"
 has "$tmp/gate.nogho" 'unread o/clean could not read the pipeline runs: gh optivem actions status gave no answer that can be read (exit 2: panic: boom)'
+# The whole read failing says nothing about the watcher either (optivem/claude-skills#1041).
+STUB_GHO_FAIL=1 bash "$gate_sh" --now "$now" "$tmp/ws/nosonar" >"$tmp/gate.noghosonar" 2>&1
+has "$tmp/gate.noghosonar" 'unread o/nosonar could not read the pipeline runs'
+! grep -qE '^(setup|fix:)' "$tmp/gate.noghosonar"; ok $? "runs unreadable: no missing watcher (got: $(cat "$tmp/gate.noghosonar"))"
 # Several repos need setup: one /optivem:setup for all.
 has "$tmp/gate.several" 'setup o/stale'; has "$tmp/gate.several" 'setup o/nolabels'
 [ "$(grep '^fix:' "$tmp/gate.several")" = 'fix: /optivem:setup' ]; ok $? "several repos: plain /optivem:setup"
