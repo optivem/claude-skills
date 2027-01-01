@@ -92,6 +92,15 @@ ok "login unreadable: an error, no list (got $rc)" "$([ "$rc" != 0 ] && [ -z "$o
 out="$(STUB_NO_COMMENTS=1 bash "$scripts/gh-optivem.sh" tickets -C "$tmp/clone" list ready --json 2>"$tmp/err")"; rc=$?
 ok "comments unreadable: an error, no list (got $rc)" "$([ "$rc" != 0 ] && [ -z "$out" ] && grep -q 'could not read the comments of o/r#1' "$tmp/err"; echo $?)"
 
+# Translated Decisions heading (optivem/claude-skills#1071): "No longer a decision" under it frees the ticket too.
+jq 'map(if .number == 9 then .body = "## Odluke\n- No longer a decision\n" else . end)' "$STUB_DIR/issues.json" > "$STUB_DIR/issues.tr" && mv "$STUB_DIR/issues.tr" "$STUB_DIR/issues.json"
+mkdir -p "$tmp/clone/.claude"; echo '{"headings":{"decisions":["Odluke"]}}' > "$tmp/clone/.claude/optivem.json"
+out="$(bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$tmp/err")"
+ok "open-list, translated Decisions: same workable set (got $(pick 'select(.workable) | .number'): $(cat "$tmp/err"))" "$([ "$(pick 'select(.workable) | .number')" = "$work" ]; echo $?)"
+out="$(bash "$scripts/gh-optivem.sh" tickets -C "$tmp/clone" list ready --json 2>"$tmp/err")"
+ok "tickets list, translated Decisions: same workable set (got $(pick 'select(.workable) | .number'): $(cat "$tmp/err"))" "$([ "$(pick 'select(.workable) | .number')" = "$work" ]; echo $?)"
+rm "$tmp/clone/.claude/optivem.json"
+
 # A ticket's lock holds an own assignment like a claim comment (optivem/claude-skills#1084); a closed run's does not.
 lock() { bash "$scripts/ticket-lock.sh" "$@" >/dev/null || exit 1; }
 own_free() { out="$(bash "$scripts/priority.sh" -C "$tmp/clone" open-list 2>"$tmp/err")"; pick 'select(.own_free) | .number'; }

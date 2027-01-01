@@ -143,6 +143,7 @@ case "$cmd" in
     repo="$(repo_here)"
     # One list call per 100 issues (no search API, so no search rate limit), PRs dropped.
     il="$(ignore_labels "$dir")" || exit 1
+    th="$(ticket_headings "$dir")" || exit 1
     items="$(ghs api "${status_api[@]}" --paginate "repos/$repo/issues?state=open&per_page=100" \
       --jq '.[] | select(.pull_request | not) | '"$(ignore_select "$il")"' | select([.labels[].name | ascii_downcase] | any(IN("run", "pending-verification")) | not) | {number, title,
               priority: ([.labels[].name | ascii_upcase | select(test("^P[0-3]$"))] | sort | .[0] // "P2"),
@@ -151,10 +152,10 @@ case "$cmd" in
     tmp_list="$(mktemp)"
     if [ -n "$items" ]; then
       items="$(mark_own_free "$repo" "$dir" <<<"$items")" || exit $?
-      jq -c -s "$nb_jq$outside_jq$nld_jq$pipeline_bug_jq"'sort_by([.priority, .created_at]) | .[]
+      jq -c -s --argjson th "$th" "$nb_jq$outside_jq$nld_jq$pipeline_bug_jq$headings_jq"'sort_by([.priority, .created_at]) | .[]
       | .pipeline_bug = pipeline_bug
       | .outside = ((.pipeline_bug | not) and (.author_association | outside))
-      | .workable = ((.outside | not) and ((.assignees | length) == 0 or .own_free == true) and (held(.labels; .body) | not))
+      | .workable = ((.outside | not) and ((.assignees | length) == 0 or .own_free == true) and (held(.labels; .body | english_body($th)) | not))
       | .not_before = (if .outside then null else .body | not_before end)
       | del(.user) | if $withbody and (.outside | not) then . else del(.body) end' --argjson withbody "$withbody" <<<"$items" | tr -d '\r' >"$tmp_list"
     fi

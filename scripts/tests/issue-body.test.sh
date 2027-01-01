@@ -144,6 +144,29 @@ HOME="$tmp/home" run o/r#5 --decision "- q: a (d)"
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"; lacks "## Decisions"
 ok "appended inside the section" "$([ "$(sed -n 3p "$STUB_DIR/body")" = '- q: a (d)' ]; echo $?)"
 
+# The repo's own settings (optivem/claude-skills#1071): from its clone, as the current folder or found by workspace.sh
+# from any folder; with no clone found the fallback to the user settings is said.
+git init -q "$tmp/w s/r" && git -C "$tmp/w s/r" remote add origin https://github.com/o/r.git
+mkdir -p "$tmp/w s/r/.claude" "$tmp/home2/.claude" "$tmp/plain"
+echo '{"headings":{"decisions":["Odluke"]}}' > "$tmp/w s/r/.claude/optivem.json"
+from() { local d="$1"; shift; out="$(cd "$d" && HOME="$tmp/home2" GIT_CEILING_DIRECTORIES="$tmp" bash "$scripts/issue-body.sh" "$@" 2>"$tmp/err")"; rc=$?; }
+under() { ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"; lacks "## Decisions"; ok "appended inside the section" "$([ "$(sed -n 3p "$STUB_DIR/body")" = '- q: a (d)' ]; echo $?)"; }
+case=settings-cwd-clone; body '## Odluke\n- prva: da\n\n## Koraci\n- x\n'
+from "$tmp/w s/r" o/r#5 --decision "- q: a (d)"; under
+ok "no note" "$(! grep -q '^note:' "$tmp/err"; echo $?)"
+case=settings-workspace; body '## Odluke\n- prva: da\n\n## Koraci\n- x\n'
+jq -nc --arg r "$tmp/w s" '{workspaceRoot: $r}' > "$tmp/home2/.claude/optivem.json"
+from "$tmp/plain" o/r#5 --decision "- q: a (d)"; under
+ok "no note" "$(! grep -q '^note:' "$tmp/err"; echo $?)"
+case=settings-no-clone; body '## Why\nx\n'
+echo '{}' > "$tmp/home2/.claude/optivem.json"
+from "$tmp/plain" o/r#5 --decision "- q: a (d)"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"; has "- q: a (d)"
+ok "the fallback is said, with the reason" "$(grep -q '^note: no clone of o/r found (workspace.sh failed: .*), so its own settings were not read' "$tmp/err"; echo $?)"
+case=translated-non-ascii; body '## ŠUMSKE ODLUKE\n- prva: da\n\n## Koraci\n- x\n'
+echo '{"headings":{"decisions":["šumske odluke"]}}' > "$tmp/home2/.claude/optivem.json"
+LC_ALL=C from "$tmp/plain" o/r#5 --decision "- q: a (d)"; under
+
 case=bad-args
 run o/r#5; ok "usage names the flags" "$(grep -q -- "--decision" "$tmp/err"; echo $?)"; ok "no change given: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 run notaref --decision x; ok "bad ref: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"

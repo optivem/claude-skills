@@ -77,14 +77,23 @@ added=()
 [ "${#added[@]}" -eq 0 ] || check_public_text "$repo" . "${added[@]}" || exit 1
 
 # The repo's own names for `## Decisions` (the `headings` setting, optivem/claude-skills#1071), one per line: from the
-# current directory's clone when it is the ticket's repo, else that repo's clone (workspace.sh), else the user settings.
+# current directory's clone when it is the ticket's repo, else that repo's clone (workspace.sh, from any folder). With no
+# clone found only the user settings count, said as a `note:` line (answers.sh passes those on), never silently.
 decision_names=""
 if [ -n "$decision" ]; then
-  cl=""
+  cl="" why=""
   if git rev-parse --git-dir >/dev/null 2>&1; then
-    if [ "$(repo_of . 2>/dev/null || true)" = "$repo" ]; then cl=.
-    else cl="$(bash "$here/workspace.sh" . 2>/dev/null | awk -v r="$repo" '$1 == r { print $2; exit }' || true)"; fi
+    if here_repo="$(repo_of . 2>"$tmp/repo-err")"; then
+      if [ "${here_repo,,}" = "${repo,,}" ]; then cl=.; fi
+    else why="the repo of $PWD could not be read: $(tail -n1 "$tmp/repo-err"); "; fi
   fi
+  if [ -z "$cl" ]; then
+    if list="$(bash "$here/workspace.sh" . 2>"$tmp/ws-err")"; then
+      cl="$(awk -v r="${repo,,}" 'tolower($1) == r { sub(/^[^ ]+ /, ""); print; exit }' <<<"$list")"
+      [ -n "$cl" ] || why+="the workspace has no clone of it"
+    else why+="workspace.sh failed: $(tail -n1 "$tmp/ws-err")"; fi
+  fi
+  [ -n "$cl" ] || echo "note: no clone of $repo found ($why), so its own settings were not read: headings.decisions is from the user settings only; check $ref for a second Decisions heading" >&2
   th="$(ticket_headings "${cl:-$tmp}")" || die "could not read the headings setting"
   decision_names="$(jqr '.decisions // [] | .[] | select(test("[^[:space:]]"))' <<<"$th")"
 fi
@@ -142,7 +151,8 @@ apply() {
     if grep -qxF -- "$decision" "$tmp/new"; then skipped="$decision"
     elif [ -n "$skipped" ]; then :   # its question was settled elsewhere: don't add a second answer
     else
-      DECISION_NAMES="$decision_names" awk -v line="$decision" '
+      # C.UTF-8: under LC_ALL=C tolower leaves capitals outside ASCII unchanged.
+      LC_ALL=C.UTF-8 DECISION_NAMES="$decision_names" awk -v line="$decision" '
         function decisions(s) {
           if (s ~ /^## +Decisions[[:space:]]*$/) return 1
           if (s !~ /^## /) return 0

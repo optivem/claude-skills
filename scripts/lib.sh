@@ -152,7 +152,8 @@ ignore_select() { printf 'select(([.labels[] | (.name? // .) | ascii_downcase] |
 # `Decisions` and `Steps`, for tickets written in another language. `ticket_headings [dir]` prints the effective setting of
 # <dir>'s repo as JSON (`{}` when unset; a config read error is fatal). Prepend "$headings_jq" to a jq program:
 # `english_headings($h)` rewrites the body lines that start with one of those names (a `##` heading or a bold line) to
-# the English name, so every reader below sees English; with no names the lines pass unchanged.
+# the English name, so every reader below sees English; with no names the lines pass unchanged. `english_body($h)` does
+# the same on a whole body (a string or null), e.g. before `no_longer_decision`.
 ticket_headings() {
   local v
   v="$(bash "$(dirname "${BASH_SOURCE[0]}")/config.sh" --get headings "${1:-.}")" || { echo "optivem: could not read the headings setting of ${1:-.} (config.sh failed)" >&2; return 1; }
@@ -168,7 +169,8 @@ headings_jq='def english_headings($h):
    | {en: $en, len: length, re: ("^(?<p>#{2,}[[:space:]]*|[*][*][[:space:]]*)" + gsub("(?<c>[\\\\^$.|?*+(){}\\[\\]])"; "\\\(.c)"))}]
   | sort_by(-.len)) as $names
   | if $names == [] then . else map(. as $x | (first($names[] | . as $n | select($x | test($n.re; "i"))
-      | $x | sub($n.re; "\(.p)" + $n.en; "i")) // $x)) end; '
+      | $x | sub($n.re; "\(.p)" + $n.en; "i")) // $x)) end;
+  def english_body($h): (. // "") | gsub("\r"; "") | split("\n") | english_headings($h) | join("\n"); '
 # ticket_commit <clone> <sha> <owner/repo>#<N> <own shas>: whose commit <sha> is, the one rule of stuck-branch.sh
 # drop-commit and sync.sh --release (optivem/claude-skills#1002). Prints `own` (its subject names the ref and no other
 # ticket, or it is the exact revert of one of <own shas>, space-separated full SHAs), `multi` (its subject names the ref
