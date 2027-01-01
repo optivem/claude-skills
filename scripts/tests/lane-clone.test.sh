@@ -25,8 +25,10 @@ mkdir -p "$m/web/node_modules/dep" "$m/vendor/other"; echo dep > "$m/web/node_mo
 echo open > "$m/open.txt"
 mk() { lc make -C "$m" --dir "$tmp/sp" --run "o/home#311" --lane "$@"; }
 
+find "$m/.git/objects" -type f -exec touch -t 202601010000 {} +   # an old main clone (#1117)
 mk 1; c="$tmp/sp/shop-1"
 ok "make: exit 0" "$rc"
+old="$(find "$c/.git" -type f -mtime +0)"; ok "make: no git file keeps an old date: $old" "$([ -z "$old" ]; echo $?)"
 has "make: prints the clone" '^clone: .*/sp/shop-1$'; has "make: prints the branch" '^branch: o-home-311-1$'
 has "make: prints the worker's commit command, without a push" '^commit: gh optivem commit --yes --no-push --repo .*/sp/shop-1 '
 has "make: a dependency folder with a lock file is copied, one without is not" '^deps: web/node_modules$'

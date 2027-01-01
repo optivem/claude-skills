@@ -12,6 +12,9 @@
 #          folder with absolute links, a lock file with uncommitted changes. --skip-deps copies none: install them yourself.
 #          The clone's marker records what was copied (the folders, the settings file), for `delete`, and the session and
 #          the heartbeat that `make` and `pick` write, for lane-cleanup.sh.
+#          The clone's git files get the current date: they are hard links to the main clone's, with its old dates, and
+#          Windows Storage Sense deletes files in the Temp folder whose dates are all over 7 days old when disk space is
+#          low (#1110, #1117). The main clone's get that date too, since they are the same files on disk.
 #          Checks the free disk space first: the clone and the copies must leave 2 GB free.
 #          Prints `clone: <path>`, `branch: <name>`, `deps: <folders copied, or none>`, a `note:` line per lock file with
 #          nothing installed beside it and per requirements.txt with an environment beside it, then the lines of
@@ -166,6 +169,8 @@ make_clone() {
   git -C "$path" remote set-url origin "$url"
   git -C "$path" remote set-url --push origin "DISABLED-lane-clone"
   pushed_origin "$main" "$path"
+  # Only the objects are hard links; the other git files were just written.
+  find "$path/.git/objects" -type f -exec touch -c {} + || die "cannot give the git files in $path/.git/objects the current date (see above), so a cleanup of old temp files could delete them during the run"
   git -C "$path" switch -q -c "$branch" "$head"
   # A settings file the main clone does not track would silently change the commit command: take it along, out of git's sight.
   if [ -f "$main/.claude/optivem.json" ] && [ ! -e "$path/.claude/optivem.json" ]; then
