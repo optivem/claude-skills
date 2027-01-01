@@ -341,6 +341,12 @@ body_defs="$headings_jq"'
             | (.n | capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
             | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)));
     def unanswered($l): unanswered_items($l) | map(.n);'
+# nfi_jq (optivem/claude-skills#1077): `not_for_implement` takes a ticket body and gives what its `Not for implement:
+# <what it waits for>` line names (refine writes it: a ticket whose work implement must not code), or null. A line in a
+# code fence doesn't count.
+nfi_jq='def not_for_implement: [(. // "") | gsub("\r"; "") | split("\n")
+    | reduce .[] as $x ({f: false, o: []}; if ($x | test("^ {0,3}(```|~~~)")) then .f |= not elif .f then . else .o += [$x] end)
+    | .o[] | capture("^([*][*])?Not for implement:([*][*])?[[:space:]]*(?<t>.*[^[:space:]])"; "i") | .t] | .[0]; '
 # ticket_commit <clone> <sha> <owner/repo>#<N> <own shas>: whose commit <sha> is, the one rule of stuck-branch.sh
 # drop-commit and sync.sh --release (optivem/claude-skills#1002). Prints `own` (its subject names the ref and no other
 # ticket, or it is the exact revert of one of <own shas>, space-separated full SHAs), `multi` (its subject names the ref

@@ -361,7 +361,24 @@ echo '{"number":41,"questions":[{"s":"later","t":"Which scope?"}]}' > "$STUB_DIR
 run --with-skipped --skip-unchanged; want "waiting, not unchanged" "$rest\n$w41"
 run --postponed --with-skipped --skip-unchanged; rc_is 0 "--postponed"
 want "--postponed: a candidate again, never unchanged" "o/r#41${tab}P0${tab}asks\n$rest"
-rm -f "$STUB_DIR/unchanged.jsonl"
+# Not for implement (optivem/claude-skills#1077): the line and a fingerprint nobody changed since: waiting.
+cat > "$STUB_DIR/open-list.jsonl" <<'J'
+{"number":41,"body":"Not for implement: run by /optivem:learn-design\n\n## Done when\n- x"}
+{"number":42,"body":"**Not for implement:** coded in o/r#9; reply after the release\n\n## Open questions\n- [ ] Which colour?\n"}
+{"number":43,"body":"```\nNot for implement: an example\n```\n\n## Done when\n- x"}
+J
+printf '{"number":41,"questions":[]}\n{"number":42,"questions":[]}\n{"number":43,"questions":[]}\n' > "$STUB_DIR/unchanged.jsonl"
+n41="o/r#41${tab}P0${tab}asks${tab}waiting${tab}[{\"s\":\"not-for-implement\",\"t\":\"run by /optivem:learn-design\"}]"
+n42="o/r#42${tab}P1${tab}answered${tab}waiting${tab}[{\"s\":\"not-for-implement\",\"t\":\"coded in o/r#9; reply after the release\"}]"
+run; rc_is 0 "not for implement"; want "unchanged and not for implement: no candidate" "$rest"
+run --with-skipped --skip-unchanged; want "listed as waiting with what it waits for; a fenced line is none" "$rest\n$n41\n$n42"
+run --postponed --with-skipped; want "--postponed does not take it back" "$rest\n$n41\n$n42"
+echo '{"number":43,"questions":[]}' > "$STUB_DIR/unchanged.jsonl"
+run --with-skipped; want "changed since refine stored it: a candidate again; an open question still waits" "o/r#41${tab}P0${tab}asks\n$rest"
+touch "$STUB_DIR/fp-fail"; run; rc_is 0 "not for implement, fingerprints unreadable"
+want "unreadable fingerprints: a candidate" "o/r#41${tab}P0${tab}asks\n$rest"
+grep -q "could not read the stored fingerprints" "$tmp/err" && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: unreadable fingerprints say so on stderr (not for implement)"; }
+rm -f "$STUB_DIR/fp-fail" "$STUB_DIR/unchanged.jsonl"
 mv "$STUB_DIR/open-list.keep" "$STUB_DIR/open-list.jsonl"
 
 # --started (optivem/claude-skills#808): only the candidates started.sh lists as `refine`; a failing started.sh is an error.

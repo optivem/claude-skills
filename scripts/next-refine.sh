@@ -34,6 +34,10 @@
 #               per-candidate reads and the cut, and are printed last with a 4th column `unchanged` and a 5th, the
 #               questions stored for them (a JSON array of {"s": "later|deferred|open", "t": text}). A list or
 #               fingerprint read that fails sets nothing aside (stderr says so).
+# A ticket with a `Not for implement: <what it waits for>` line (optivem/claude-skills#1077) is no candidate while its
+# fingerprint is the one refine stored (with or without --skip-unchanged or --postponed); --with-skipped lists it as
+# `waiting` (5th column: [{"s": "not-for-implement", "t": <what it waits for>}]). Changed, or none stored, or the
+# fingerprints unreadable (stderr says so): a candidate like any other.
 # A ticket that waits for the user to accept a mockup or decisions page (optivem/claude-skills#1051: an unticked, unanswered
 # `## Open questions` line `Accept the mockup page? ...` / `Accept the decisions page? ...`, or a stored pending question
 # that names such a page) stays a candidate: never dropped or set aside. Not with --to-target (nobody there to accept).
@@ -43,7 +47,7 @@
 # native status); when it exits 5 (repo not attached), `priority.sh open-list` instead, which has no status, so tickets
 # already refined are not dropped here. A ticket with unticked `## Open questions` items that no `## Decisions` line
 # answers waits for the sitting's topics (topics.sh, /optivem:refine) and is dropped here (optivem/claude-skills#565); one
-# whose questions were all put off is listed as `waiting` instead (--postponed, above).
+# whose questions were all put off, or with a `Not for implement:` line, is listed as `waiting` instead (above).
 # Output, tab-separated, one line per ticket: <owner/repo#N>  <priority>  <title> (an unchanged one: + `unchanged` + its questions). None: no output, exit 0. Reasons:
 # "split parent (N open sub-issues)", "blocked by <owner/repo#M>" (an open issue outside the run), "blocked by <ref>,
 # itself skipped" (a dropped candidate), "deferred" (labelled `deferred` or the old `parked`: never a candidate, never
@@ -55,7 +59,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bk_defs="$(bash "$here/blocker-kind.sh" jq)"  # the shared blocker-kind rule (optivem/claude-skills#812)
-usage() { sed -n '14,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '14,46p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 gho_sh="${OPTIVEM_GHO_SH:-$here/gh-optivem.sh}"          # stubs in scripts/tests/next-refine.test.sh
@@ -143,38 +147,53 @@ wait "$lpid" && haslist=true
 # The repo's own heading names (the `headings` setting, optivem/claude-skills#1071) are read as the English ones.
 th="$(ticket_headings "$dir")" || die "could not read the headings setting"
 
+# The stored fingerprints, read once: for --skip-unchanged, and for the `Not for implement:` tickets, which wait until
+# they change (optivem/claude-skills#1077).
+fpall="" fpok=false
+if $haslist && { $skipunch || grep -qi 'not for implement:' "$lst"; }; then
+  if fpall="$(bash "$fingerprints_sh" unchanged --skill refine -C "$dir" --list "$lst" 2>/dev/null | tr -d '\r')"; then fpok=true; fi
+fi
+$fpok || { ! $skipunch && ! grep -qi 'not for implement:' "$lst"; } \
+  || echo "optivem: could not read the stored fingerprints: no candidate is set aside as unchanged or not for implement" >&2
+same="$(jq -r .number <<<"$fpall" | tr -d '\r')" || die "could not read the fingerprints (jq failed)"
+
 # Tickets whose questions wait for the sitting's topics (optivem/claude-skills#565): refine --unattended wrote unticked
 # `## Open questions` items that no `## Decisions` line answers; every pass would re-read them, so they are dropped here.
 # The rule is prework.sh's open_questions. A list that can't be read drops nothing.
 # A page wait is not dropped (optivem/claude-skills#1051): its page is built and accepted with the candidate.
 pages="" waitq="" asked=""
 if $haslist; then
-  unanswered="$(jq -r -s --argjson th "$th" "$body_defs"'
-    .[] | select(.body != null) | lines as $l
-    | unanswered_items($l) as $items | ($items | map(.n)) as $q
+  unanswered="$(jq -r -s --argjson th "$th" --arg same "$same" "$body_defs$nfi_jq"'
+    ($same | split("\n")) as $same
+    | .[] | select(.body != null) | lines as $l
+    | (.body | not_for_implement) as $nfi | (.number | tostring) as $num
+    | if $nfi != null and any($same[]; . == $num) then "\(.number) nfi \([{s: "not-for-implement", t: $nfi}] | tojson)"
+      else unanswered_items($l) as $items | ($items | map(.n)) as $q
     | select($q | length > 0)
     | (section($l; "mockup") | map(norm | select(. != ""))) as $m
     | "\(.number) \(if any($q[]; test("^accept the (mockup|decisions) page")) then "page"
         elif all($items[]; .later) then "later \($items | map({s: "later", t}) | tojson)"
         elif (($m[0] // "") | test("^mockup status:[[:space:]]*draft")) and (any($m[]; test("^not built:")) | not) then "build"
-        else "wait" end)"' "$lst" | tr -d '\r')" \
+        else "wait" end)" end' "$lst" | tr -d '\r')" \
     || die "could not read the ticket bodies (jq failed)"
   $totarget || pages="$(awk '$2 == "page" { print $1 }' <<<"$unanswered")"
   # "page": the user is asked (a plain run). "build": only an unattended run can prepare it (--to-target).
   # "later": every question was put off; listed as waiting, or a candidate with --postponed (optivem/claude-skills#1073).
-  if $postponed; then asked="$(awk '$2 == "later" { print $1 }' <<<"$unanswered")"
-  elif $skipped; then
+  # "nfi": a `Not for implement:` ticket nobody changed since; listed as waiting, also with --postponed.
+  ! $postponed || asked="$(awk '$2 == "later" { print $1 }' <<<"$unanswered")"
+  if $skipped; then
     # The lines go to jq as a file, never as an argument (Windows' command-line limit, optivem/claude-skills#845).
     uf="$(mktemp)"; if command -v cygpath >/dev/null 2>&1; then uf="$(cygpath -m "$uf")"; fi
     printf '%s\n' "$unanswered" >"$uf"
-    waitq="$(jq -r -s --arg r "$repo" --rawfile u "$uf" '
-      ($u | split("\n") | map(capture("^(?<n>[0-9]+) later (?<q>.*)$") | {key: .n, value: .q}) | from_entries) as $w
+    waitq="$(jq -r -s --arg r "$repo" --arg pp "$postponed" --rawfile u "$uf" '
+      ($u | split("\n") | map(capture("^(?<n>[0-9]+) (?<k>later|nfi) (?<q>.*)$") | select(.k == "nfi" or $pp != "true")
+        | {key: .n, value: .q}) | from_entries) as $w
       | .[] | select((.ref | sub("#.*"; "")) == $r) | $w[.ref | sub(".*#"; "")] as $q | select($q != null)
       | [.ref, .priority, .title, "waiting", $q] | @tsv' <<<"$cands" | tr -d '\r')" \
       || { rm -f "$uf"; die "could not read the ticket list (jq failed)"; }
     rm -f "$uf"
   fi
-  waiting="$(awk -v tt="$totarget" -v pp="$postponed" 'NF && ($2 == "wait" || ($2 == "later" && pp != "true") || ($2 == "page" && tt == "true") || ($2 == "build" && tt != "true")) { print $1 }' <<<"$unanswered")"
+  waiting="$(awk -v tt="$totarget" -v pp="$postponed" 'NF && ($2 == "wait" || $2 == "nfi" || ($2 == "later" && pp != "true") || ($2 == "page" && tt == "true") || ($2 == "build" && tt != "true")) { print $1 }' <<<"$unanswered")"
   if [ -n "$waiting" ]; then
     cands="$(jq -c -s --arg r "$repo" --arg w "$waiting" '($w | split("\n") | map(select(. != "") | tonumber)) as $n
       | .[] | select(((.ref | sub("#.*"; "")) == $r and (.ref | sub(".*#"; "") | tonumber | IN($n[]))) | not)' <<<"$cands" | tr -d '\r')" \
@@ -188,7 +207,8 @@ rest_lines() { local x; for x in "$deferred" "$waitq" "$unch"; do [ -z "$x" ] ||
 
 # --skip-unchanged: set aside what refine already checked and nobody changed since (no call per ticket).
 if $skipunch; then
-  if $haslist && fp="$(bash "$fingerprints_sh" unchanged --skill refine -C "$dir" --list "$lst" 2>/dev/null | tr -d '\r')"; then
+  if $fpok; then
+    fp="$fpall"
     # Asked for (--postponed): a postponed ticket is checked again, never `unchanged`.
     if [ -n "$fp" ] && [ -n "$asked" ]; then
       fp="$(jq -c --arg a "$asked" '($a | split("\n") | map(select(. != "") | tonumber)) as $an
@@ -230,8 +250,6 @@ if $skipunch; then
       cands="$(jq -c '.rest[]' <<<"$split" | tr -d '\r')"
       unch="$(jq -r '.unch[]' <<<"$split" | tr -d '\r')"
     fi
-  else
-    echo "optivem: could not read the stored fingerprints: no candidate is set aside as unchanged" >&2
   fi
 fi
 [ -n "$cands" ] || { rest_lines; exit 0; }

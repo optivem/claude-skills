@@ -43,11 +43,11 @@ case "$*" in
   "api --paginate user/repos?visibility=private&per_page=100 "*) cat "$STUB_DIR/private-repos" ;;   # the public-text check's list
   *"repos/o/r/issues/20/dependencies/blocking --jq "*) jq -r "$f" "$STUB_DIR/blocking.json" ;;
   "api repos/o/other/releases/latest "*) echo v1.4.0 ;;
-  *"repos/o/r/issues/"@(2[1-9]|34|37|38|7[0-5])"/dependencies/blocked_by --jq "*) n="$(sed -E 's#.*issues/([0-9]+)/dependencies.*#\1#' <<<"$*")"; jq -r "$f" "$STUB_DIR/blocked-$n.json" ;;
-  "api repos/o/r/issues/"@(2[1-9]|34|37|38|7[0-5])) n="${2##*/}"; jq -nc --arg a "$(cat "$STUB_DIR/assignees-$n" 2>/dev/null)" --rawfile b "$STUB_DIR/body-$n" --arg l "$(cat "$STUB_DIR/labels-$n" 2>/dev/null)" '{body: $b, labels: ($l | split(",") | map(select(. != "") | {name: .})), assignees: ($a | split(",") | map(select(. != "") | {login: .}))}' ;;
+  *"repos/o/r/issues/"@(2[1-9]|34|37|38|7[0-6])"/dependencies/blocked_by --jq "*) n="$(sed -E 's#.*issues/([0-9]+)/dependencies.*#\1#' <<<"$*")"; jq -r "$f" "$STUB_DIR/blocked-$n.json" ;;
+  "api repos/o/r/issues/"@(2[1-9]|34|37|38|7[0-6])) n="${2##*/}"; jq -nc --arg a "$(cat "$STUB_DIR/assignees-$n" 2>/dev/null)" --rawfile b "$STUB_DIR/body-$n" --arg l "$(cat "$STUB_DIR/labels-$n" 2>/dev/null)" '{body: $b, labels: ($l | split(",") | map(select(. != "") | {name: .})), assignees: ($a | split(",") | map(select(. != "") | {login: .}))}' ;;
   "api user "*) echo me ;;
-  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(2[1-9]|34|37|38|7[0-5])" --jq .status.name // \"\"") n="$(sed -E 's#.*issues/([0-9]+) .*#\1#' <<<"$*")"; cat "$STUB_DIR/status-$n" ;;
-  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(2[1-9]|34|37|38|7[0-5])" -f status=Todo") echo "{}" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 repos/o/r/issues/"@(2[1-9]|34|37|38|7[0-6])" --jq .status.name // \"\"") n="$(sed -E 's#.*issues/([0-9]+) .*#\1#' <<<"$*")"; cat "$STUB_DIR/status-$n" ;;
+  "api -H X-GitHub-Api-Version: 2026-03-10 -X PATCH repos/o/r/issues/"@(2[1-9]|34|37|38|7[0-6])" -f status=Todo") echo "{}" ;;
   "api repos/o/r/issues/5/parent --jq "*) echo '{"number":6,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/8/parent --jq "*) echo '{"number":9,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' | jq -r "$f" ;;
   "api repos/o/r/issues/11/parent --jq "*) echo 'gh: Server Error (HTTP 500)' >&2; exit 1 ;;
@@ -219,7 +219,7 @@ case="--ready-dependents: refined, now-free dependents move to Ready (optivem/cl
 mk() { echo "$2" > "$STUB_DIR/status-$1"; printf '%b' "$3" > "$STUB_DIR/body-$1"; printf '%s' "$4" > "$STUB_DIR/blocked-$1.json"; }
 dep() { printf '{"number":%s,"state":"open","repository_url":"https://api.github.com/repos/%s","status":{"name":"%s"},"labels":[%s]}' "$1" "$2" "$3" "$4"; }
 ref='## Why\nx\n\n## Done when\n- it works\n\n## Open questions\n- [x] a? - Recommended: b\n'
-printf '[%s]' "$(for n in 21 22 23 24 25 26 27 28 29 34 37 38 70 71 72 73 74 75; do printf '%s{"number":%s,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' "$([ "$n" = 21 ] || echo ,)" "$n"; done)" > "$STUB_DIR/blocking.json"
+printf '[%s]' "$(for n in 21 22 23 24 25 26 27 28 29 34 37 38 70 71 72 73 74 75 76; do printf '%s{"number":%s,"state":"open","repository_url":"https://api.github.com/repos/o/r"}' "$([ "$n" = 21 ] || echo ,)" "$n"; done)" > "$STUB_DIR/blocking.json"
 mk 21 Backlog "$ref" '[]'
 mk 22 Backlog "$ref" "[$(dep 30 o/r Backlog '')]"
 mk 23 Backlog '## Why\nx\n\n## Open questions\n- [ ] which?\n' '[]'
@@ -240,6 +240,7 @@ mk 72 Backlog "$ref"'\n## Design\n\nDesign status: approved (2027-01-01)\n\n## M
 mk 73 Backlog "$ref" '[]'; echo "me,bob" > "$STUB_DIR/assignees-73"
 mk 74 Backlog "$ref" '[]'; echo "me" > "$STUB_DIR/assignees-74"
 mk 75 Backlog "$ref" '[]'; echo "human" > "$STUB_DIR/labels-75"
+mk 76 Backlog "$ref"'\nNot for implement: coded in o/r#20; reply after the release\n' '[]'
 run o/r#20 "$tmp/c.md" --ready-dependents
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "free and refined: ready" "$(grep -qx 'ready o/r#21' <<<"$out"; echo $?)"
@@ -260,6 +261,7 @@ ok "an approved design and mockup: ready" "$(grep -qx 'ready o/r#72' <<<"$out"; 
 ok "assigned to another person: left (optivem/claude-skills#1103)" "$(grep -qx 'left o/r#73 - assigned to bob' <<<"$out"; echo $?)"
 ok "assigned to you: ready" "$(grep -qx 'ready o/r#74' <<<"$out"; echo $?)"
 ok "a human dependent: left, labelled" "$(grep -qx 'left o/r#75 - labelled human' <<<"$out"; echo $?)"
+ok "not for implement: left, and says what it waits for (optivem/claude-skills#1077)" "$(grep -qx 'left o/r#76 - not for implement: coded in o/r#20; reply after the release' <<<"$out"; echo $?)"
 ok "only the freed ones are moved" "$([ "$(grep -c 'status=Todo' "$STUB_DIR/calls")" = 6 ] && ! grep -q 'issues/34 -f status=Todo' "$STUB_DIR/calls"; echo $?)"
 run o/r#20 "$tmp/c.md" --ready-dependents --scope o/other
 ok "--scope o/other: its Ready blocker chains" "$(grep -qx 'ready o/r#27' <<<"$out"; echo $?)"
