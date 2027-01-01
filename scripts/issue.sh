@@ -24,16 +24,20 @@
 #                                            `optivem-claim: run <other>` comment (plugin 2.66.0) still holds it. A lock
 #                                            of this <id> counts as this run's and is renewed; the assignment and the
 #                                            2.66.0 comment check still run before it says claimed, so a retry finishes
-#                                            a claim that stopped half way.
+#                                            a claim that stopped half way. Once the claim holds, it sets the status to
+#                                            In progress itself (optivem/claude-skills#1052); a move that fails keeps
+#                                            the claim and exits 1, naming the command that retries it.
 #                                            <id>: --run, else OPTIVEM_RUN_ID, else <host>-<pid>-<epoch>
 #        issue.sh claim <ref> --run <id> --verify [-C <clone>]
 #                                            re-check right before the ticket's work starts (optivem/claude-skills#832),
-#                                            exit 0 `holds <ref> (run <id>)`, renewing the lock (the only write), only
+#                                            exit 0 `holds <ref> (run <id>)`, renewing the lock, only
 #                                            when this run's claim holds the ticket live: the lock is <id>'s, no other
 #                                            run's claim comment is live, no other login is assigned, no later `In run <ref>` comment names another run, and (with -C)
 #                                            `claimed.sh` finds no uncommitted diff in <clone> naming it, unless the
 #                                            clone's owner marker is this run's (`implement run <id>` or OPTIVEM_OWNER:
-#                                            its own lane workers' diff, #858); else exit 4
+#                                            its own lane workers' diff, #858). A held ticket that is not In progress is set
+#                                            so, said on stderr, the only other write (exit 1 when that fails,
+#                                            #1052). Else exit 4
 #                                            `claimed by <who> at <time>` (skip it, never stuck), releasing the lock
 #                                            when this run holds it
 #        issue.sh unclaim <ref> [--run <id>]   remove the logged-in user from the assignees and release the ticket's
@@ -96,7 +100,7 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,95p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,100p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 . "$here/claim-rule.sh"
 . "$here/public-text.sh"
@@ -131,11 +135,18 @@ own_marker() {
     || die "could not read the comments of $repo#$num"
   [ -n "$last" ] && [ "$last" = "In run $1" ]
 }
+# Set the ticket this run's claim holds to In progress (optivem/claude-skills#1052). $1: run id, $2: the retry's arguments.
+set_in_progress() {
+  local rc=0
+  bash "$gho_sh" tickets -R "$repo" move "$repo#$num" inProgress >/dev/null || rc=$?
+  [ "$rc" -ne 5 ] || exit 5
+  [ "$rc" -eq 0 ] || die "could not set $repo#$num to In progress (tickets exit $rc); the claim of run $1 is kept; retry: bash \"$here/issue.sh\" claim $repo#$num --run $1$2"
+}
 # A verify that makes this run skip the ticket gives back the lock this run holds (verify's `mine` and `run`).
 skip() { [ "$mine" != 1 ] || release_lock "$run"; taken "$1"; }
 # claim --verify: see the usage above. Exit 0 when this run's claim holds the ticket, else 4 (taken).
 verify() {
-  local run="$1" clone="$2" login j lock legacy mine=0 ct cl cr others marker mt mr loc own
+  local run="$1" clone="$2" login j lock legacy mine=0 ct cl cr others marker mt mr loc own st
   [ -n "$run" ] || { echo "optivem: claim --verify needs --run <id> (or OPTIVEM_RUN_ID)" >&2; exit 2; }
   login="$(ghs api user --jq .login)" || die "could not read the logged-in user"
   lock="$(lock_claim "$repo" "$num" "${clone:-.}" "$run")" || exit $?
@@ -152,8 +163,8 @@ verify() {
     [ "$mine" = 1 ] || ct="$mt"
   fi
   [ "$mine" = 1 ] || [ -n "$legacy" ] || taken "never claimed by this run, or handed back: no live claim by run $run"
-  j="$(ghs api "repos/$repo/issues/$num" --jq '[.assignees[].login]')" || die "could not read $repo#$num"
-  others="$(jq -r --arg l "$login" '[.[] | select(. != $l)] | join(", ")' <<<"$j")"
+  j="$(ghs api "${status_api[@]}" "repos/$repo/issues/$num" --jq '{assignees: [.assignees[].login], status: (.status.name // "")}')" || die "could not read $repo#$num"
+  others="$(jq -r --arg l "$login" '[.assignees[] | select(. != $l)] | join(", ")' <<<"$j")"
   [ -z "$others" ] || skip "claimed by $others (assigned) at $ct or later"
   # The latest `In run <ref>` marker posted after this run's claim and naming another run.
   marker="$(ghs api --paginate "repos/$repo/issues/$num/comments" \
@@ -176,6 +187,11 @@ verify() {
   fi
   # Renew the lock (a claim by comment only, made before this version, gets one now).
   bash "$ticket_lock_sh" "$([ "$mine" = 1 ] && echo renew || echo take)" "$repo#$num" --run "$run" -C "${clone:-.}" >/dev/null || exit $?
+  st="$(jqr '.status' <<<"$j")"
+  if [ "${st,,}" != "in progress" ]; then
+    set_in_progress "$run" " --verify${clone:+ -C \"$clone\"}"
+    echo "optivem: $repo#$num was not In progress (status: ${st:-none}): set it now" >&2
+  fi
   echo "holds $repo#$num (run $run)"
 }
 # Take the ticket's lock for run $1; a ticket another run holds exits 4 with the lock's message.
@@ -243,6 +259,7 @@ claim() {
       taken "claimed by another run ($wr, $wl) a moment earlier"
     fi
   fi
+  [ "$st" = "in progress" ] || set_in_progress "$run" ""
   [ -z "$ours" ] || ours=": already this run's"
   echo "claim $repo#$num ($login, run $run$ours)"
 }

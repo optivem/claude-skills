@@ -5,7 +5,8 @@
 # a stale claim comment (older than the last unassignment) that never wins,
 # the lock held, taken over, released or unreadable, a re-claim by the same run, and a
 # pipeline Bug assigned only by its filer, which counts as unclaimed (optivem/claude-skills#636), and an In progress
-# ticket marked only by this run's own `In run` comment, which a retry takes (optivem/claude-skills#658).
+# ticket marked only by this run's own `In run` comment, which a retry takes (optivem/claude-skills#658). Also: the
+# claim sets In progress itself and `--verify` repairs it (optivem/claude-skills#1052).
 # No network. Run: bash scripts/tests/issue-claim.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -49,6 +50,14 @@ esac
 SH
 chmod +x "$tmp/bin/gh"
 
+# gh-optivem.sh, stubbed: `tickets -R o/r move o/r#1 inProgress` sets the status the gh stub reads; STUB_MOVE_FAIL: it fails.
+export OPTIVEM_GHO_SH="$tmp/gho.sh"
+cat > "$OPTIVEM_GHO_SH" <<'SH'
+printf '%s\n' "$*" >> "$STUB_DIR/gho.log"
+[ -z "${STUB_MOVE_FAIL:-}" ] || { echo "board down" >&2; exit 1; }
+echo 'In progress' > "$STUB_DIR/status"
+SH
+
 reset() { rm -rf "$STUB_DIR"/* "$LOCK_GIT"; echo '[]' > "$STUB_DIR/assignees"; echo '[]' > "$STUB_DIR/labels"; echo '[]' > "$STUB_DIR/comments"
   echo '[]' > "$STUB_DIR/events"; echo 100 > "$STUB_DIR/next"; : > "$STUB_DIR/status"; }
 run() { out="$(bash "$scripts/issue.sh" claim o/r#1 "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
@@ -57,6 +66,28 @@ claims() { jq '[.[] | select(.body | startswith("optivem-claim: run "))] | lengt
 holder() { bash "$scripts/ticket-lock.sh" read o/r#1 | awk '$1 == "held" { sub(/^([^ ]+ ){6}/, ""); print }'; }
 no_writes() { ! grep -q -- "-X\|-f " "$STUB_DIR/calls"; }
 mine() { reset; echo '["me"]' > "$STUB_DIR/assignees"; }
+ready() { : > "$STUB_DIR/status"; }   # the hand-back's move to Ready
+moved() { grep -qx "tickets -R o/r move o/r#1 inProgress" "$STUB_DIR/gho.log" 2>/dev/null; }
+not_moved() { [ ! -s "$STUB_DIR/gho.log" ]; }
+
+# The claim sets In progress itself, and --verify repairs a ticket that is not (optivem/claude-skills#1052).
+case="claim sets In progress"; reset; run --run r1
+ok "moved to In progress (got $rc: $err)" "$([ "$rc" = 0 ] && moved; echo $?)"
+case="a refused claim moves nothing"; reset; echo '["other"]' > "$STUB_DIR/assignees"; run --run r1
+ok "exit 4, not moved (got $rc: $err)" "$([ "$rc" = 4 ] && not_moved; echo $?)"
+case="the move fails"; reset; STUB_MOVE_FAIL=1 run --run r1
+ok "exit 1, never reported as claimed (got $rc: $out)" "$([ "$rc" = 1 ] && [ -z "$out" ]; echo $?)"
+ok "says what failed and the retry (got $err)" "$([[ "$err" == *"could not set o/r#1 to In progress"*"claim o/r#1 --run r1"* ]]; echo $?)"
+run --run r1; ok "the retry finishes the claim (got $rc: $err)" "$([ "$rc" = 0 ] && moved && grep -q "In progress" "$STUB_DIR/status"; echo $?)"
+case="verify: held but not In progress"; reset; run --run r1; ready; : > "$STUB_DIR/gho.log"; verify --run r1
+ok "exit 0, repaired (got $rc: $out)" "$([ "$rc" = 0 ] && [ "$out" = "holds o/r#1 (run r1)" ] && moved; echo $?)"
+ok "says so (got $err)" "$([[ "$err" == *"was not In progress"*"set it now"* ]]; echo $?)"
+case="verify: held and In progress"; : > "$STUB_DIR/gho.log"; verify --run r1
+ok "exit 0, nothing moved (got $rc: $err)" "$([ "$rc" = 0 ] && not_moved && [ -z "$err" ]; echo $?)"
+case="verify: the repair fails"; ready; STUB_MOVE_FAIL=1 verify --run r1
+ok "exit 1, never holds (got $rc: $out $err)" "$([ "$rc" = 1 ] && [ -z "$out" ] && [[ "$err" == *"could not set o/r#1 to In progress"* ]]; echo $?)"
+case="verify: not held moves nothing"; reset; verify --run r1
+ok "exit 4, not moved (got $rc: $err)" "$([ "$rc" = 4 ] && not_moved; echo $?)"
 
 case="free ticket"; reset; run --run r1
 ok "exit 0 (got $rc: $err)" "$rc"; ok "assigned" "$(jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; echo $?)"
@@ -93,7 +124,7 @@ case="the lock of a closed run is taken over"; reset; bash "$scripts/ticket-lock
 ok "exit 0 (got $rc: $err)" "$rc"; ok "the lock is this run's" "$([ "$(holder)" = r1 ]; echo $?)"
 case="unclaim releases the lock"; reset; run --run r1; out="$(bash "$scripts/issue.sh" unclaim o/r#1 2>"$tmp/err")"; rc=$?
 ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"; ok "lock free" "$([ -z "$(holder)" ]; echo $?)"
-run --run r2; ok "another run claims it then (got $rc: $err)" "$rc"
+ready; run --run r2; ok "another run claims it then (got $rc: $err)" "$rc"
 # Another computer of this account took the stale lock over: the old run's hand-back leaves it (--run or OPTIVEM_RUN_ID).
 unclaim() { out="$(bash "$scripts/issue.sh" unclaim o/r#1 "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
 assigned_me() { jq -e 'index("me")' "$STUB_DIR/assignees" >/dev/null; }
@@ -259,7 +290,7 @@ case="verify: another session's uncommitted diff names it"; reset; run --run r1
 git init -q "$tmp/clone" && git -C "$tmp/clone" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 echo "work on o/r#1" > "$tmp/clone/notes.md"; git -C "$tmp/clone" -c core.autocrlf=false add notes.md
 verify --run r1 -C "$tmp/clone"; ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another session at "* ]]; echo $?)"
-ok "lock released" "$([ -z "$(holder)" ]; echo $?)"; run --run r1
+ok "lock released" "$([ -z "$(holder)" ]; echo $?)"; ready; run --run r1
 # optivem/claude-skills#858: the diff of this run's own lane workers (the clone's owner marker is this run's) is no claim.
 case="verify: this run's own uncommitted diff"
 bash "$scripts/claimed.sh" --own "implement run r1" -C "$tmp/clone" >/dev/null
