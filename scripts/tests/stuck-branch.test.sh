@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Tests for scripts/stuck-branch.sh (optivem/claude-skills#715): save pushes a stuck ticket's unpushed commits and
 # uncommitted files to origin as stuck/<repo>-<N> without touching the working tree, resume replays it onto the
-# clone as uncommitted changes (or reports a conflict and keeps the branch), drop deletes it, a refused push writes
-# a patch. Local bare repos only, no network. Run: bash scripts/tests/stuck-branch.test.sh
+# clone as uncommitted changes (or reports a conflict and keeps the branch), drop deletes it, a refused push prints
+# git's reason and writes a patch split into comments, which resume applies from the ticket's comments
+# (optivem/claude-skills#1057). Local bare repos and a stub gh, no network. Run: bash scripts/tests/stuck-branch.test.sh
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 sb="$root/scripts/stuck-branch.sh"
@@ -15,6 +16,21 @@ eq() {  # $1 expected, $2 got, $3 what
   if [ "$1" = "$2" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s: expected [%s], got [%s]\n' "$3" "$1" "$2"; fi
 }
 run() { out="$(bash "$sb" "$@" 2>"$tmp/err" | tr -d '\r')"; rc=$?; }
+# A stub gh: the comments of issue <n> are $GH_COMMENTS/<n>.json (no file: no comments); a file `fail` there: gh fails.
+mkdir -p "$tmp/bin" "$tmp/comments" "$tmp/failing" && : > "$tmp/failing/fail"
+cat > "$tmp/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+[ ! -e "$GH_COMMENTS/fail" ] || { echo "HTTP 502" >&2; exit 1; }
+path="" expr=""
+while [ $# -gt 0 ]; do
+  case "$1" in repos/*/comments) path="${1%/comments}" ;; --jq) expr="$2"; shift ;; esac
+  shift
+done
+f="$GH_COMMENTS/${path##*/}.json"
+[ ! -f "$f" ] || jq -c "$expr" "$f"
+EOF
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH" GH_COMMENTS="$tmp/comments"
 
 git init -q --bare "$tmp/origin.git"
 git clone -q "$tmp/origin.git" "$tmp/a" 2>/dev/null
@@ -75,13 +91,70 @@ c fetch -q origin
 run save -C "$tmp/a" "acme/tools#43" --commit "$bad"
 eq "6 conflict $bad" "$rc $out" "save conflict"
 
-# Refused push: a patch file instead.
-git -C "$tmp/origin.git" config receive.denyCurrentBranch refuse
-printf '#!/bin/sh\nexit 1\n' > "$tmp/origin.git/hooks/pre-receive"; chmod +x "$tmp/origin.git/hooks/pre-receive"
+# Refused push: git's reason, and the patch as comment files (optivem/claude-skills#1057).
+printf '#!/bin/sh\necho "trunk only (no branches besides the default) https://x-access-token:SECRET123@github.com/acme/tools"\nexit 1\n' \
+  > "$tmp/origin.git/hooks/pre-receive"; chmod +x "$tmp/origin.git/hooks/pre-receive"
 c reset -q --hard "$own"; printf 'x\ny\n' > "$tmp/a/g.txt"
 run save -C "$tmp/a" "acme/tools#44" --paths "g.txt" --patch-dir "$tmp/patches"
-eq "3 patch $tmp/patches/tools-44.patch" "$rc $out" "refused push writes a patch"
-grep -q '^+y$' "$tmp/patches/tools-44.patch"; eq 0 $? "patch holds the uncommitted change"
+eq "3 patch $tmp/patches/tools-44.part-001.md" "$rc $(head -n1 <<<"$out")" "refused push writes a patch"
+grep -q 'trunk only (no branches besides the default)' "$tmp/err"; eq 0 $? "a refused push prints git's reason"
+grep -q 'SECRET123' "$tmp/err"; eq 1 $? "the reason holds no credential"
+grep -q '^+y$' "$tmp/patches/tools-44.part-001.md"; eq 0 $? "patch holds the uncommitted change"
+
+# A large patch: parts that fit a comment. Its content has a code fence and a CRLF line.
+fresh() { git clone -q "$tmp/origin.git" "$tmp/$1" 2>/dev/null; }
+fresh big
+{ printf '```\n'; for ((i = 0; i < 3000; i++)); do printf 'line %s of a large file that no comment holds alone\n' "$i"; done
+  printf 'crlf\r\n````\n'; } > "$tmp/big/big.txt"
+printf 'x\nchanged\n' > "$tmp/big/g.txt"
+run save -C "$tmp/big" "acme/tools#45" --paths "big.txt g.txt" --patch-dir "$tmp/patches"
+parts=(); while read -r word file; do [ "$word" != patch ] || parts+=("$file"); done <<<"$out"
+eq "3 yes" "$rc $([ ${#parts[@]} -ge 3 ] && echo yes)" "a large patch is split"
+over=0; for f in "${parts[@]}"; do [ "$(wc -c < "$f")" -le 65536 ] || over=$((over + 1)); done
+eq 0 "$over" "every part fits a comment"
+
+# comments <n> <association> <jq filter for the body> <file>...: the ticket's comments.
+comments() {
+  local n="$1" a="$2" filter="$3" f; shift 3
+  # through base64: jq on Windows reads a file's CRLF as LF
+  for f in "$@"; do base64 -w0 "$f" | jq -R --arg a "$a" "{user:{login:\"u\"},author_association:\$a,body:(@base64d | $filter)}"; done \
+    | jq -s . > "$tmp/comments/$n.json"
+}
+untouched() { eq "" "$(git -C "$tmp/$1" status --porcelain | tr -d '\r')" "$2: nothing applied"; }
+fresh r1
+comments 45 NONE . "${parts[@]}"
+run resume -C "$tmp/r1" "acme/tools#45"; eq "0 none" "$rc $out" "an outside account's patch is never taken"
+untouched r1 "outside account"
+comments 45 MEMBER . "${parts[@]:1}"
+run resume -C "$tmp/r1" "acme/tools#45"; eq 1 "$rc" "a missing part fails"
+grep -q 'missing' "$tmp/err"; eq 0 $? "the failure names the missing part"
+untouched r1 "missing part"
+comments 45 MEMBER 'gsub("line 7 of"; "line 7 OF")' "${parts[@]}"
+run resume -C "$tmp/r1" "acme/tools#45"; eq 1 "$rc" "a changed part fails"
+untouched r1 "changed part"
+comments 45 MEMBER . "${parts[@]}"
+run resume -C "$tmp/r1" "acme/tools#45"
+eq "0 applied patch big.txt g.txt" "$rc $out" "resume from the comments"
+cmp -s "$tmp/big/big.txt" "$tmp/r1/big.txt"; eq 0 $? "resume gives the saved file, byte for byte"
+eq "x changed" "$(tr '\n' ' ' < "$tmp/r1/g.txt" | sed 's/ $//')" "resume applied the change"
+eq "$(git -C "$tmp/origin.git" rev-parse main)" "$(git -C "$tmp/r1" rev-parse HEAD)" "resume from comments makes no commit"
+fresh r2; printf 'local\n' >> "$tmp/r2/g.txt"
+run resume -C "$tmp/r2" "acme/tools#45"; eq "6 conflict patch big.txt g.txt" "$rc $out" "comment patch conflict"
+# A comment pasted in the browser has CRLF line ends.
+fresh r3; comments 44 OWNER 'gsub("\n"; "\r\n")' "$tmp/patches/tools-44.part-001.md"
+run resume -C "$tmp/r3" "acme/tools#44"; eq "0 applied patch g.txt" "$rc $out" "a part with CRLF line ends"
+# A patch that writes into .git or outside the clone is refused, whatever its id says.
+fresh r4; base="$(git -C "$tmp/r4" rev-parse HEAD)"
+for bad in .git/hooks/evil ../evil sub/.GIT/evil; do
+  printf 'diff --git a/%s b/%s\nnew file mode 100755\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1 @@\n+evil\n' "$bad" "$bad" "$bad" > "$tmp/bad.diff"
+  { printf 'optivem-stuck-patch %s part 1/1 of acme/tools#46\nbase %s tree %s\n\n```diff\n' \
+      "$(git -C "$tmp/r4" hash-object --no-filters "$tmp/bad.diff")" "$base" "$base"; cat "$tmp/bad.diff"; printf '```\n'; } > "$tmp/bad.md"
+  comments 46 MEMBER . "$tmp/bad.md"
+  run resume -C "$tmp/r4" "acme/tools#46"; eq 1 "$rc" "a patch writing $bad is refused"
+  eq no "$([ -e "$tmp/r4/$bad" ] && echo yes || echo no)" "$bad is not written"
+done
+untouched r4 "refused paths"
+GH_COMMENTS="$tmp/failing" run resume -C "$tmp/r4" "acme/tools#47"; eq 1 "$rc" "comments that can't be read fail, never none"
 rm -f "$tmp/origin.git/hooks/pre-receive"
 
 run drop -C "$tmp/b" "$ref"; eq "0 dropped stuck/tools-42" "$rc $out" "drop"

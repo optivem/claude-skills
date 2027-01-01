@@ -10,15 +10,22 @@
 #          yourself). Pushes it (replacing an older stuck branch of the ticket). Prints:
 #            branch <name> <sha>              pushed
 #            apply <command>                  how to resume it
-#          A refused push writes the work as a patch to <patch-dir>/<repo>-<N>.patch (default: a temp dir), prints
-#            patch <file>                     attach it to the ticket as a comment and say so in the report
-#          and exits 3. Nothing to save (no commit, no change): prints `none`, exit 0. A commit that does not replay
+#          A refused push prints git's reason (credentials removed) and writes the work as a patch to <patch-dir>
+#          (default: a temp dir): one diff with little context, checked to rebuild the saved work on its base, split
+#          into comment-sized files. Prints
+#            patch <file>                     one per part: post each to the ticket as a comment, unchanged
+#            apply <command>
+#          and exits 3. A patch no comment can hold (not UTF-8, a line too long) prints `diff <file>` instead, the
+#          reason on stderr. Nothing to save (no commit, no change): prints `none`, exit 0. A commit that does not replay
 #          onto the upstream: prints `conflict <sha>`, exit 6.
 #        stuck-branch.sh resume -C <clone> <owner/repo>#<N>
-#          When origin has the ticket's stuck branch: fetches it and replays its work onto the clone's HEAD as
+#          When origin has the ticket's stuck branch, else when its comments hold a patch of `save` (comments.sh: the
+#          repo's own people only; the latest one, <branch> is then `patch`): replays that work onto the clone's HEAD as
 #          uncommitted changes (gate and commit them as usual). Prints `applied <branch> <file>...`; `none` when there
-#          is no branch (exit 0); `conflict <branch> <file>...` when it does not rebase cleanly or a file it touches has
-#          local changes: nothing is applied, the branch is kept, exit 6 (mark the ticket stuck again).
+#          is neither (exit 0); `conflict <branch> <file>...` when it does not rebase cleanly or a file it touches has
+#          local changes: nothing is applied, the branch is kept, exit 6 (mark the ticket stuck again). A patch with a
+#          missing or changed part, or that writes outside the clone, into .git, a link or a submodule: exit 1, nothing
+#          applied.
 #        stuck-branch.sh drop   -C <clone> <owner/repo>#<N>
 #          Deletes the ticket's stuck branch on origin once its work is committed and pushed. Prints `dropped <branch>`
 #          or `none`.
@@ -38,7 +45,7 @@
 set -uo pipefail
 # Before die below, which replaces lib.sh's.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
-usage() { sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//' >&2; exit "${1:-2}"; }
+usage() { sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//' >&2; exit "${1:-2}"; }
 die() { echo "stuck-branch.sh: $*" >&2; exit "${2:-1}"; }
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
@@ -65,7 +72,100 @@ branch="stuck/$repo-$num"
 g() { git -C "$clone" "$@"; }
 g rev-parse --git-dir >/dev/null 2>&1 || die "not a git clone: $clone" 2
 
-remote_has() { g ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; }
+# git's output without the credentials a remote URL, token or header may hold.
+redact() {
+  sed -E -e "s#(://)[^/[:space:]'\"]*@#\1#g" -e 's#(gh[pousr]_|github_pat_)[A-Za-z0-9_]+#***#g' \
+    -e "s#((access_token|private_token|token|password)=)[^&[:space:]'\"]+#\1***#g" -e 's#([Aa]uthorization:).*#\1 ***#'
+}
+# push <args>: git push; a refused one prints git's own reason (optivem/claude-skills#1057).
+push() {
+  local err
+  err="$(g push -q "$@" 2>&1)" && return 0
+  printf 'stuck-branch.sh: push of %s failed, git says:\n%s\n' "$branch" "$(redact <<<"$err")" >&2
+  return 1
+}
+# Only git's exit 2 means there is no such branch.
+remote_has() {
+  local err rc=0
+  err="$(g ls-remote --exit-code --heads origin "refs/heads/$branch" 2>&1)" || rc=$?
+  case "$rc" in 0) return 0 ;; 2) return 1 ;; *) die "could not read origin's branches: $(redact <<<"$err")" ;; esac
+}
+
+# patch_tree <base> <patch file>: the tree of <base> with the patch applied, built in a temporary index, so nothing in
+# the clone changes; all of the patch applies or none of it.
+patch_tree() {
+  local idx top rc=0
+  top="$(g rev-parse --show-toplevel)" || return 1
+  idx="$(mktemp)" || return 1
+  rm -f "$idx"
+  (export GIT_INDEX_FILE="$idx"
+    git -C "$top" read-tree "$1" && git -C "$top" apply --cached --whitespace=nowarn - && git -C "$top" write-tree
+  ) < "$2" || rc=1
+  rm -f "$idx"
+  return "$rc"
+}
+
+# The patch parts in the ticket's comments, one line each: <id> <i> <n> <base> <tree> <base64> <base64 without CR>.
+# The first CR form is the file's own bytes, the second undoes the line ends of a comment edited in the browser.
+comment_parts() {
+  local out
+  out="$(bash "$(dirname "${BASH_SOURCE[0]}")/comments.sh" "$ref")" \
+    || die "could not read the comments of $ref, so whether they hold a patch is unknown"
+  { grep '^{' <<<"$out" || true; } | jq -r --arg ref "$ref" '
+    (.body | split("\n")) as $l
+    | (($l[0] // "") | rtrimstr("\r")
+        | capture("^optivem-stuck-patch (?<id>[0-9a-f]{40,64}) part (?<i>[0-9]{1,3})/(?<n>[0-9]{1,3}) of (?<ref>[^ ]+)$")) as $m
+    | select(($m.ref | ascii_downcase) == ($ref | ascii_downcase))
+    | (($l[1] // "") | rtrimstr("\r") | capture("^base (?<base>[0-9a-f]{40,64}) tree (?<tree>[0-9a-f]{40,64})$")) as $b
+    | [range($l | length) | select($l[.] | startswith("```"))] as $f
+    | select(($f | length) >= 2)
+    | $l[$f[0] + 1:$f[-1]] as $p
+    | select(($p | length) > 0)
+    | "\($m.id) \($m.i | tonumber) \($m.n | tonumber) \($b.base) \($b.tree) \($p | map(. + "\n") | add | @base64) \($p | map(rtrimstr("\r") + "\n") | add | @base64)"
+  ' | tr -d '\r'
+}
+
+# Sets tip to a commit holding the latest patch in the ticket's comments, on its recorded base. Returns 1 when the
+# comments hold none; dies, with the clone untouched, on a patch that is incomplete, changed or unsafe.
+comment_tip() {
+  local rows id rid i n base="" tree="" total=0 b t p q work top names f built
+  local -A exact=() plain=()
+  rows="$(comment_parts)" || exit 1
+  [ -n "$rows" ] || return 1
+  id="$(tail -n1 <<<"$rows" | cut -d' ' -f1)"
+  while read -r rid i n b t p q; do
+    [ "$rid" = "$id" ] || continue
+    total="$n" base="$b" tree="$t" exact[$i]="$p" plain[$i]="$q"
+  done <<<"$rows"
+  names=""
+  for ((i = 1; i <= total; i++)); do [ -n "${exact[$i]:-}" ] || names+=" $i"; done
+  [ "$total" -gt 0 ] && [ -z "$names" ] || die "the patch in the comments of $ref is incomplete, missing part(s)$names of $total; nothing applied"
+  work="$(mktemp)" || die "no temporary file"
+  for ((i = 1; i <= total; i++)); do base64 -d <<<"${exact[$i]}"; done > "$work"
+  if [ "$(g hash-object --no-filters --stdin < "$work")" != "$id" ]; then
+    for ((i = 1; i <= total; i++)); do base64 -d <<<"${plain[$i]}"; done > "$work"
+    [ "$(g hash-object --no-filters --stdin < "$work")" = "$id" ] \
+      || die "the patch in the comments of $ref does not match its id (a part was changed); nothing applied"
+  fi
+  g cat-file -e "$base^{commit}" 2>/dev/null || g fetch -q origin >/dev/null 2>&1 || die "could not fetch origin"
+  g cat-file -e "$base^{commit}" 2>/dev/null || die "the patch's base commit $base is not in $clone or on origin; nothing applied"
+  top="$(g rev-parse --show-toplevel)" || die "no working tree in $clone"
+  names="$(git -C "$top" apply --numstat -z - < "$work" | tr '\0' '\n' | cut -f3-)" \
+    || die "git refuses the patch in the comments of $ref (above); nothing applied"
+  while IFS= read -r f; do
+    case "/${f,,}/" in
+      *//?*|*/../*|*/.git/*|*/git~1/*|*\\*) die "refused, nothing applied: the patch writes outside the clone or into .git: $f" ;;
+    esac
+  done <<<"$names"
+  built="$(patch_tree "$base" "$work")" || die "the patch does not apply to its base $base (above); nothing applied"
+  [ "$built" = "$tree" ] || die "the patch applied to its base $base does not give the saved work; nothing applied"
+  names="$(g diff-tree -r --no-renames "$base" "$built")" || die "can't read the patch's files"
+  ! grep -qE '^:[0-7]{6} (120000|160000) ' <<<"$names" \
+    || die "refused, nothing applied: the patch in the comments of $ref writes a link or a submodule; apply it by hand"
+  rm -f "$work"
+  tip="$(printf 'Saved work of %s, from its comments\n' "$ref" | g commit-tree "$built" -p "$base")" \
+    || die "could not build the saved work"
+}
 
 # replay <sha> <onto>: <sha>'s change on <onto> with its author and message; prints the new commit. Plumbing only.
 # Returns 6 when it does not replay, 1 when the commit can't be written.
@@ -139,14 +239,18 @@ fi
 
 if [ "$cmd" = drop ]; then
   remote_has || { echo none; exit 0; }
-  g push -q origin --delete "$branch" >/dev/null 2>&1 || die "could not delete $branch on origin"
+  push origin --delete "$branch" || die "could not delete $branch on origin"
   echo "dropped $branch"; exit 0
 fi
 
 if [ "$cmd" = resume ]; then
-  remote_has || { echo none; exit 0; }
-  g fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || die "could not fetch $branch"
-  tip="$(g rev-parse "refs/remotes/origin/$branch")"
+  if remote_has; then
+    g fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || die "could not fetch $branch"
+    tip="$(g rev-parse "refs/remotes/origin/$branch")"
+  else
+    comment_tip || { echo none; exit 0; }
+    branch=patch
+  fi
   base="$(g merge-base HEAD "$tip")" || die "no common history with $branch"
   mapfile -t files < <(g diff --name-only "$base" "$tip")
   if tree="$(g merge-tree --write-tree --merge-base "$base" HEAD "$tip" 2>/dev/null | head -n1)" \
@@ -182,14 +286,70 @@ if [ ${#plist[@]} -gt 0 ] && [ -n "$(g status --porcelain -- "${plist[@]}")" ]; 
     || die "could not save the uncommitted work"
 fi
 [ "$tip" = "$up" ] && { echo none; exit 0; }
-if g push -q origin "+$tip:refs/heads/$branch" >/dev/null 2>&1; then
+if push origin "+$tip:refs/heads/$branch"; then
   echo "branch $branch $tip"
   echo "apply bash \"\$S/stuck-branch.sh\" resume -C <clone> $ref   (plain git: git fetch origin $branch && git cherry-pick ..FETCH_HEAD)"
   exit 0
 fi
+
+# Refused: the same work as a patch, in files a comment holds (65536 characters).
 [ -n "$patch_dir" ] || patch_dir="$(mktemp -d)"
 mkdir -p "$patch_dir" || die "could not create $patch_dir"
 out="$patch_dir/$repo-$num.patch"
-g format-patch --stdout --binary "$up..$tip" > "$out" || die "could not write $out"
-echo "patch $out"
+saved="$(g rev-parse --verify -q "$tip^{tree}")" || die "can't read $tip"
+# Little context keeps it small; whatever the context, it must rebuild exactly the saved tree on its base.
+made=""
+for context in 1 3; do
+  g diff-tree -p -r --binary --full-index "-U$context" "$up" "$tip" > "$out" || die "could not write $out"
+  built="$(patch_tree "$up" "$out")" && [ "$built" = "$saved" ] && { made=yes; break; }
+done
+[ -n "$made" ] || die "the patch $out does not rebuild the saved work on $up; the clone's commits and files are untouched"
+
+limit=60000 why=""
+if command -v iconv >/dev/null 2>&1 && ! iconv -f UTF-8 -t UTF-8 "$out" >/dev/null 2>&1; then
+  why="it is not valid UTF-8, which a comment would change"
+elif ! LC_ALL=C awk -v max="$limit" 'length >= max { exit 1 }' "$out"; then
+  why="one of its lines is too long for a comment"
+fi
+if [ -n "$why" ]; then
+  echo "stuck-branch.sh: the patch can't be posted as comments: $why; keep the file and say so in the report" >&2
+  echo "diff $out"; exit 3
+fi
+
+# Whole lines per part, counted in bytes.
+split_patch() {
+  local LC_ALL=C line size=0
+  n=1
+  exec 3>"$out.1"
+  while IFS= read -r line; do
+    if [ "$size" -gt 0 ] && [ $((size + ${#line} + 1)) -gt "$limit" ]; then
+      n=$((n + 1)) size=0
+      exec 3>"$out.$n"
+    fi
+    printf '%s\n' "$line" >&3
+    size=$((size + ${#line} + 1))
+  done < "$out"
+  exec 3>&-
+}
+split_patch
+# A code fence longer than any in the patch.
+ticks="$(grep -o '```*' "$out" | awk '{ if (length > m) m = length } END { print (m < 2 ? 3 : m + 1) }')"
+printf -v fence '%*s' "$ticks" ''; fence="${fence// /\`}"
+id="$(g hash-object --no-filters --stdin < "$out")" || die "could not hash $out"
+for ((i = 1; i <= n; i++)); do
+  printf -v part '%s/%s-%s.part-%03d.md' "$patch_dir" "$repo" "$num" "$i"
+  {
+    printf 'optivem-stuck-patch %s part %s/%s of %s\nbase %s tree %s\n\n' "$id" "$i" "$n" "$ref" "$up" "$saved"
+    printf 'Work of a stuck ticket, kept here because its push was refused. `stuck-branch.sh resume` applies all parts.\n\n'
+    printf '%sdiff\n' "$fence"
+    cat "$out.$i"
+    printf '%s\n' "$fence"
+  } > "$part" || die "could not write $part"
+  rm -f "$out.$i"
+  echo "patch $part"
+done
+echo "apply bash \"\$S/stuck-branch.sh\" resume -C <clone> $ref   (once every part is a comment on the ticket)"
+if g ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
+  echo "stuck-branch.sh: origin still has an older $branch, which resume takes before a patch: delete it with \`stuck-branch.sh drop\` once the parts are posted" >&2
+fi
 exit 3
