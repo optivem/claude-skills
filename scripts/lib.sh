@@ -196,3 +196,20 @@ ticket_commit() {
   fi
   echo none
 }
+# Reads done several at a time (optivem/claude-skills#1123): `par_read <dir> <function> <item>...` runs `<function>
+# <item>` for each item, 8 at once, each in its own subshell with its own gh stderr file; `par_out <dir> <n>` prints
+# what the nth (from 0) printed, and stops the caller with its message and exit code when it failed.
+par_read() {
+  local dir="$1" fn="$2" x n=0; shift 2
+  for x in "$@"; do
+    ( errf="$dir/$n.gh" rc=0; ( "$fn" "$x" ) >"$dir/$n.out" 2>"$dir/$n.err" || rc=$?; echo "$rc" >"$dir/$n.rc" ) &
+    n=$((n + 1)); [ $((n % 8)) -ne 0 ] || wait
+  done
+  wait
+}
+par_out() {
+  local rc; rc="$(cat "$1/$2.rc")" || exit 1
+  cat "$1/$2.err" >&2
+  [ "$rc" = 0 ] || exit "$rc"
+  cat "$1/$2.out"
+}

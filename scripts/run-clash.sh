@@ -22,7 +22,11 @@
 # parents apart, that another live run holds: the latest run marker names a run other than --run that `run-ticket.sh
 # alive` calls live (or paused); no marker, a dead or a closed run holds nothing. A run that is no issue ref (homeRepo
 # none) holds while the marker comment is younger than the runStaleHours setting. Held too: a ticket another run has
-# locked (ticket-lock.sh, claim-rule.sh lock_holds), still in Ready included (optivem/claude-skills#1085). Files that
+# locked (ticket-lock.sh, claim-rule.sh lock_holds), still in Ready included (optivem/claude-skills#1085), a refine
+# run's lock apart: refining changes ticket texts, not code, so a ticket only a refine run locked is never held and its
+# text and commits are not read (optivem/claude-skills#1123). The run's kind is the `Run kind:` line of its run ticket,
+# else the start of its id (`refine-<session id>`); a ticket In progress or In review, and a run whose kind cannot be
+# read, still count. Files that
 # match the implement.overlapIgnorePaths setting never count as overlap. A held ticket's files: its `Touches:`
 # line, plus the files of the commits on the upstream default branch (fetched here) that name it, its full ref.
 # Prints first one tab-separated line per held ticket (none when nothing is held), its files `-` when none are known:
@@ -176,6 +180,18 @@ run_of() {
   tr -d '\r' <<<"$out" | tail -n 1 | sed -E 's/\t(In run |optivem-claim: run )/\t/; s/[[:space:]]+$//'
 }
 
+work="$(mktemp -d)"; trap 'rm -rf "$errf" "$work"' EXIT
+# The kind of run $1 (implement, refine, ...), empty when it cannot be read: such a run's locks count.
+kind_of() {
+  local body
+  if ! is_ref "$1"; then echo "${1%%-*}"; return 0; fi
+  if body="$(ghs api "repos/${1%%#*}/issues/${1#*#}" --jq '.body // ""')"; then
+    tr -d '\r' <<<"$body" | sed -n 's/^Run kind: //p' | head -n 1
+  else echo "optivem: could not read the kind of run $1: its locks count" >&2
+  fi
+}
+declare -A kinds=() states=()
+
 # `<clone index><TAB><ref><TAB><run>` per ticket another live run holds, in the repos of the candidates. Each run's
 # liveness is read once.
 held="" stale="" live=" " gone=" "
@@ -190,8 +206,13 @@ for i in "${!clones[@]}"; do
       || die "could not read the $status tickets of ${repos[$i]} (not JSON)"
     refs+="$(tr -d '\r' <<<"$out")"$'\n'
   done
-  for ref in $(awk 'NF && !seen[$0]++' <<<"$refs"); do
-    mark="$(run_of "$ref")" || die "could not read the comments of $ref"
+  mapfile -t open_refs < <(awk 'NF && !seen[$0]++' <<<"$refs")
+  statused=" $(lower "${open_refs[*]-}") "
+  rm -rf "$work/marks" && mkdir "$work/marks"
+  par_read "$work/marks" run_of ${open_refs[@]+"${open_refs[@]}"}
+  for n in ${open_refs[@]+"${!open_refs[@]}"}; do
+    ref="${open_refs[$n]}"
+    mark="$(par_out "$work/marks" "$n")" || die "could not read the comments of $ref"
     theirs="${mark#*$'\t'}"
     [ -n "$theirs" ] && [ "$theirs" != "$run" ] && [[ "$gone" != *" $theirs "* ]] || continue
     if ! is_ref "$theirs"; then
@@ -199,6 +220,7 @@ for i in "${!clones[@]}"; do
       [ "$fresh" = yes ] || { stale+="stale"$'\t'"$ref"$'\t'"$theirs"$'\t'"${mark%%$'\t'*}"$'\n'; continue; }
     elif [[ "$live" != *" $theirs "* ]]; then
       state="$(bash "$run_ticket_sh" -C "${clones[$i]}" alive "$theirs")" || die "could not read whether the run $theirs, which holds $ref, is alive"
+      states[$theirs]="$state"
       case "$state" in
         live\ *|paused\ *) live+="$theirs " ;;
         dead\ *|closed\ *) gone+="$theirs "; continue ;;
@@ -214,8 +236,16 @@ for i in "${!clones[@]}"; do
   while read -r ref _ renewed _ _ theirs; do
     [ -n "$ref" ] && [ "${ref##*#}" != choose ] && [ "$theirs" != "$run" ] || continue
     [[ "${held,,}" != *$'\t'"${ref,,}"$'\t'* ]] || continue
+    if [[ "$statused" != *" $(lower "$ref") "* ]]; then
+      [ -n "${kinds[$theirs]+set}" ] || kinds[$theirs]="$(kind_of "$theirs")"
+      [ "${kinds[$theirs]}" != refine ] || continue
+    fi
     if [[ "$live" != *" $theirs "* ]]; then
-      holds="$(lock_holds "$ref" "$theirs" "$renewed" "${clones[$i]}")" || die "could not read whether the lock of $ref still holds"
+      if is_ref "$theirs" && [ -z "${states[$theirs]:-}" ]; then
+        states[$theirs]="$(bash "$run_ticket_sh" -C "${clones[$i]}" alive "$theirs" </dev/null)" \
+          || die "could not read whether the run $theirs, which locks $ref, is alive"
+      fi
+      holds="$(lock_holds "$ref" "$theirs" "$renewed" "${clones[$i]}" "${states[$theirs]:-}")" || die "could not read whether the lock of $ref still holds"
       [ "$holds" = yes ] || continue
     fi
     held+="$i"$'\t'"$ref"$'\t'"$theirs"$'\n'
@@ -237,18 +267,43 @@ touches() {
   fi
   touches_words "$line"
 }
-# The files of the pushed commits that name ticket $2 in clone $1, `Bump to` commits apart.
-commit_files() {
-  local c="$1" ref="$2" up pat out="" log found=""
-  pat="(^|[^0-9A-Za-z/_.-])${ref%%#*}#${ref#*#}([^0-9]|\$)"
+# The held tickets' and candidates' files, read several at a time.
+mapfile -t read_refs < <({ cut -f2 <<<"$held"; printf '%s\n' "${cands[@]}"; } | awk 'NF && !seen[$0]++')
+mkdir "$work/touches"
+par_read "$work/touches" touches "${read_refs[@]}"
+declare -A at=()
+for n in "${!read_refs[@]}"; do at[${read_refs[$n]}]=$n; done
+# REPLY: the files of ticket $1, without a process per ticket; a failed read stops here.
+files_of() {
+  local n="${at[$1]}" rc=""
+  read -r rc <"$work/touches/$n.rc" || true
+  [ "$rc" = 0 ] || par_out "$work/touches" "$n"
+  REPLY=""; read -r REPLY <"$work/touches/$n.out" || true
+}
+# The files of the pushed commits that name each ticket in clone $1, `Bump to` commits apart, into cfiles[<ref>]: one
+# `git log` for all of them. $2..: the refs, of that clone's repo.
+declare -A cfiles=()
+read_commits() {
+  local c="$1" up log out ref files ups=() greps=()
+  shift
   for up in "$(git -C "$c" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master; do
     [ -n "$up" ] && git -C "$c" rev-parse -q --verify "$up^{commit}" >/dev/null 2>&1 || continue
-    found=1
-    log="$(git -C "$c" -c core.quotepath=false log "$up" -E --grep="$pat" --name-only --format='%x01%s')" || die "could not read the log of $up in $c"
-    out+="$(tr -d '\r' <<<"$log" | awk '/^\001/ { skip = /^\001Bump to /; next } NF && !skip')"$'\n'
+    ups+=("$up")
   done
-  [ -n "$found" ] || die "$c has no origin/HEAD, origin/main or origin/master to read the pushed commits from"
-  awk 'NF && !seen[$0]++' <<<"$out" | paste -sd ' ' -
+  [ ${#ups[@]} -gt 0 ] || die "$c has no origin/HEAD, origin/main or origin/master to read the pushed commits from"
+  for ref in "$@"; do greps+=(--grep="${ref%%#*}#${ref#*#}"); done
+  log="$(git -C "$c" -c core.quotepath=false log "${ups[@]}" "${greps[@]}" --name-only --format='%x01%s%x02%B%x02')" || die "could not read the log of ${ups[*]} in $c"
+  out="$(tr -d '\r' <<<"$log" | awk -v refs="$*" '
+    BEGIN { RS = "\001"; FS = "\002"; n = split(refs, r, " ") }
+    $1 !~ /^Bump to / && NF >= 3 {
+      m = split($3, f, "\n")
+      for (i = 1; i <= n; i++) {
+        if ($2 !~ ("(^|[^0-9A-Za-z/_.-])" r[i] "([^0-9]|$)")) continue
+        for (k = 1; k <= m; k++) if (f[k] != "" && !((i, f[k]) in seen)) { seen[i, f[k]] = 1; files[i] = files[i] " " f[k] }
+      }
+    }
+    END { for (i = 1; i <= n; i++) print r[i] "\t" substr(files[i], 2) }')" || die "could not read the commits of $c"
+  while IFS=$'\t' read -r ref files; do cfiles[$ref]="$files"; done <<<"$out"
 }
 
 # `<clone index><TAB><ref><TAB><known: 1 or 0><TAB><files>` per held ticket, and its `held` line.
@@ -258,14 +313,17 @@ while IFS=$'\t' read -r i ref theirs; do
   if [[ "$fetched" != *" $i "* ]]; then
     git -C "${clones[$i]}" fetch --quiet origin || die "git fetch failed in ${clones[$i]}"
     fetched+="$i "
+    mapfile -t of_repo < <({ awk -F'\t' -v i="$i" '$1 == i { print $2 }' <<<"$held"
+      for c in "${cands[@]}"; do [ "$(lower "${c%%#*}")" != "${repos[$i]}" ] || echo "$c"; done; } | awk '!seen[$0]++')
+    read_commits "${clones[$i]}" "${of_repo[@]}"
   fi
-  t="$(touches "$ref")" || die "could not read the files of $ref"
-  log="$(commit_files "${clones[$i]}" "$ref")" || die "could not read the commits of $ref"
+  files_of "$ref"; t="$REPLY"
   # A committed file that Touches names, with or without a part, adds nothing: the part stays.
-  files="$(awk -v t="$t" -v c="$log" 'BEGIN {
-    n = split(t, a, " "); for (i = 1; i <= n; i++) { out = out " " a[i]; f = a[i]; sub(/::.*$/, "", f); in_t[f] = 1 }
-    n = split(c, b, " "); for (i = 1; i <= n; i++) if (!(b[i] in in_t)) out = out " " b[i]
-    print substr(out, 2) }')"
+  read -ra words <<<"$t"; read -ra more <<<"${cfiles[$ref]-}"
+  files="" in_t=" "
+  for f in ${words[@]+"${words[@]}"}; do files+=" $f"; in_t+="${f%%::*} "; done
+  for f in ${more[@]+"${more[@]}"}; do [[ "$in_t" == *" $f "* ]] || files+=" $f"; done
+  files="${files# }"
   known=0; [ -z "$t" ] || known=1
   rows+="$i"$'\t'"$ref"$'\t'"$known"$'\t'"$files"$'\n'
   list="${files// /,}"
@@ -280,10 +338,10 @@ for c in "${cands[@]}"; do
     [ "${repos[$i]}" != "$(lower "${c%%#*}")" ] || break
   done
   if [ -n "$others" ]; then
-    mine="$(touches "$c")" || die "could not read the files of $c"
+    files_of "$c"; mine="$REPLY"
     if [ -z "$mine" ]; then
       unk="$c"
-      mine="$(commit_files "${clones[$i]}" "$c")" || die "could not read the commits of $c"
+      mine="${cfiles[$c]-}"
     fi
     ci=$i
     while IFS=$'\t' read -r ref known theirs; do

@@ -48,7 +48,8 @@ lock_holds() {
     return 0
   fi
   if is_ref "$2"; then
-    state="$(bash "$run_ticket_sh" -C "$4" alive "$2" </dev/null)" || die "could not read whether the run $2, which locks $1, is alive"
+    state="${5:-}"   # $5: what `alive` already answered for this run, so it is not asked again
+    [ -n "$state" ] || state="$(bash "$run_ticket_sh" -C "$4" alive "$2" </dev/null)" || die "could not read whether the run $2, which locks $1, is alive"
     case "$state" in
       live\ *|paused\ *) echo yes; return 0 ;;
       closed\ *) echo no; return 0 ;;

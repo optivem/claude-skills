@@ -57,6 +57,9 @@ while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; api|--paginate
 echo "$path" >> "$STUB/gh.calls"
 n="${path#repos/o/r/issues/}"
 case "$n" in
+  repos/o/h/issues/*) n="${n##*/}"   # a run ticket: $STUB/run-<N> its body; $STUB/norun-<N>: the read fails
+     [ ! -f "$STUB/norun-$n" ] || { echo "HTTP 502" >&2; exit 1; }
+     cat "$STUB/run-$n" 2>/dev/null; exit 0 ;;
   */comments) data="$(cat "$STUB/comments-${n%/comments}" 2>/dev/null || echo '[]')" ;;
   *) [ ! -f "$STUB/nobody-$n" ] || { echo "HTTP 502" >&2; exit 1; }
      cat "$STUB/body-$n" 2>/dev/null; exit 0 ;;
@@ -181,6 +184,33 @@ ok "an ignored path never counts as overlap" "$(is 0 "clear${T}o/r#2")"
 rm "$HOME/.claude/optivem.json"; touch "$STUB/nolocks"
 clash o/r#2
 ok "locks that can't be listed: exit 1, no line" "$([ "$rc" -eq 1 ] && [ -z "$out$held" ]; echo $?)"
+
+# A lock of a refine run is never held: refining changes ticket texts, not code (optivem/claude-skills#1123).
+reset; kind() { printf 'Run kind: %s\nSession: x\n' "$2" > "$STUB/run-$1"; }
+kind 5 refine; body 2 "scripts/b.sh"
+for n in $(seq 101 160); do lock "$n" o/h#5; done
+clash o/r#2
+ok "60 tickets locked by a refine run: clear, none held" "$([ "$(is 0 "clear${T}o/r#2")" -eq 0 ] && [ -z "$held" ]; echo $?)"
+ok "their texts are not read, the run's kind once, alive not asked" "$([ "$(grep -c 'issues/1[0-9][0-9]' "$STUB/gh.calls")" -eq 0 ] && [ "$(grep -c '^repos/o/h/issues/5$' "$STUB/gh.calls")" -eq 1 ] && [ ! -f "$STUB/alive.calls" ]; echo $?)"
+kind 9 implement; lock 20 o/h#9; body 20 "scripts/b.sh"; lock 21 o/h#9; body 21 "scripts/z.sh"
+clash o/r#2
+ok "an implement run's locked tickets beside them still count" "$([ "$(is 0 "clash${T}o/r#2${T}o/r#20${T}scripts/b.sh")" -eq 0 ] && [ "$held" = "held${T}o/r#20${T}o/h#9${T}scripts/b.sh"$'\n'"held${T}o/r#21${T}o/h#9${T}scripts/z.sh" ] && [ "$(cat "$STUB/alive.calls")" = "o/h#9" ]; echo $?)"
+reset; kind 5 refine; body 2 "scripts/b.sh"; lock 101 o/h#5; body 101 "scripts/b.sh"; t 101 > "$STUB/inProgress"
+echo '[]' > "$STUB/comments-101"
+clash o/r#2
+ok "a ticket In progress that a refine run locked still counts" "$(is 0 "clash${T}o/r#2${T}o/r#101${T}scripts/b.sh")"
+reset; body 2 "scripts/b.sh"; lock 10 o/h#5; body 10 "scripts/b.sh"; touch "$STUB/norun-5"
+clash o/r#2
+ok "a run whose ticket can't be read counts, and is said" "$([ "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")" -eq 0 ] && grep -q 'kind of run o/h#5' "$tmp/err"; echo $?)"
+rm "$STUB/norun-5"; echo 'Session: x' > "$STUB/run-5"
+clash o/r#2
+ok "a run ticket without a kind counts" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")"
+reset; body 2 "scripts/b.sh"; lock 10 refine-abc; body 10 "scripts/b.sh"
+clash o/r#2
+ok "a refine run without a run ticket is known by its id" "$(is 0 "clear${T}o/r#2")"
+reset; body 2 "scripts/b.sh"; lock 10 2026-x1; body 10 "scripts/b.sh"
+clash o/r#2
+ok "an id that names no kind counts" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")"
 
 # This run's own tickets.
 reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh"; body 2 "scripts/b.sh"

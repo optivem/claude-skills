@@ -169,13 +169,19 @@ case "$cmd" in
     if [ "$state" = free ]; then echo "free $target"; else echo "held $target $l_taken $l_renewed $l_login $l_computer $l_run"; fi ;;
   list)
     out="$(refs "")" || die "could not list the locks of $repo"
-    while read -r name sha; do
-      [ -n "$name" ] && [ "$sha" != "$released_sha" ] || continue
+    mapfile -t rows < <(awk -v free="$released_sha" '{ n = split($1, p, "/"); name = p[n - 1]; if (p[n] + 0 > top[name]) { top[name] = p[n] + 0; sha[name] = $2 } }
+      END { for (name in top) if (name != "" && sha[name] != free) print name, sha[name] }' <<<"$out" | sort -V)
+    # One call per lock, several at a time: a refine run holds many.
+    lock_line() {
+      local name sha t
+      read -r name sha <<<"$1"
       t="$repo#${name##ticket-}"
       parse_lock "$sha" "$t"
       echo "$t $l_taken $l_renewed $l_login $l_computer $l_run"
-    done < <(awk '{ n = split($1, p, "/"); name = p[n - 1]; if (p[n] + 0 > top[name]) { top[name] = p[n] + 0; sha[name] = $2 } }
-      END { for (name in top) print name, sha[name] }' <<<"$out" | sort -V) ;;
+    }
+    work="$(mktemp -d)"; trap 'rm -rf "$errf" "$derr" "$work"' EXIT
+    par_read "$work" lock_line ${rows[@]+"${rows[@]}"}
+    for ((i = 0; i < ${#rows[@]}; i++)); do par_out "$work" "$i"; done ;;
   take|renew)
     [ -n "$run" ] || { echo "optivem: ticket-lock.sh $cmd needs --run <id>" >&2; exit 2; }
     [ -n "$computer" ] || computer="${COMPUTERNAME:-$(hostname)}"
