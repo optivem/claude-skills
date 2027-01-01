@@ -21,6 +21,8 @@ cat >"$tmp/bin/find" <<STUB
 #!/usr/bin/env bash
 if [ "\${3:-}" = -type ] && [ "\${4:-}" = l ]; then case "\$2" in */linked*) echo "\$2/alink"; exit 0 ;; esac; fi
 # FIND_FAIL: the transcript search fails; the search for clones finds them and fails
+# WALK_FAIL: the walk over a clone's own files fails
+if [ -n "\${WALK_FAIL:-}" ]; then case " \$* " in *" -exec stat "*) exit 1 ;; esac; fi
 if [ -n "\${FIND_FAIL:-}" ]; then case " \$* " in *" -mmin "*) exit 1 ;; *" -maxdepth 4 "*) "$(command -v find)" "\$@"; exit 1 ;; esac; fi
 exec "$(command -v find)" "\$@"
 STUB
@@ -125,6 +127,48 @@ lc run -C "$m"; has "no origin: branches not checked" '^branches: not checked'
 lc delete -C "$m" --unsaved-ok "$e/stashed"; ok "no origin: kept even on a yes" "$([ "$rc" -eq 3 ] && [ -d "$e/stashed" ]; echo $?)"
 mv "$tmp/o/gone.git" "$tmp/o/shop.git"
 
+# a session whose transcript is gone (optivem/claude-skills#1070): only the user's yes deletes, and not while anything
+# says the clone may be in use
+export OPTIVEM_SCRATCH_ROOT="$tmp/gone"
+ll() { lc list -C "$m"; }
+g="$tmp/gone/s/9/scratchpad/g"; mkdir -p "${g%/g}"; clone "$g"
+printf 'session\tghost\nheartbeat\t1000\n' >"$g/.git/optivem-lane"
+age_g() { find "$g" -exec touch -h -d '3 days ago' {} +; }
+since="$(date -d '3 days ago' +%Y-%m-%d)"
+refused() { lc delete -C "$m" --unsaved-ok "$g"; ok "$1: refused" "$([ "$rc" -eq 3 ] && [ -d "$g/.git" ]; echo $?)"; has "$1: said" "$2"; }
+age_g; ll
+says "gone: said, and since when nothing changed" /scratchpad/g "session: ghost, transcript gone, nothing in it changed since $since"
+says "gone: only a yes deletes it" /scratchpad/g 'kept: .*only the user.s yes deletes it'
+ok "gone: never would delete" "$(! block x /scratchpad/g | grep -q 'would delete'; echo $?)"
+# objects are hardlinked to the main clone's, whose own git touches them
+find "$g/.git/objects" -type f -exec touch {} +
+ll; says "gone: a touched object file is no change of the clone" /scratchpad/g 'transcript gone'
+lc run -C "$m"; ok "gone: run keeps a clean one" "$([ -d "$g/.git" ]; echo $?)"
+
+touch "$g/a.txt"; refused "gone, a file changed recently" 'a file in it changed recently'
+age_g; touch "$g/.git"; refused "gone, its .git changed recently" 'a file in it changed recently'
+age_g; echo '{"pid":2,"sessionId":"ghost"}' >"$tmp/cfg/sessions/3.json"; refused "gone, its session open" 'open on this computer'
+rm "$tmp/cfg/sessions/3.json"
+printf 'session\topen3\n' >>"$g/.git/optivem-lane"; age_g; refused "gone, its other session open" 'open on this computer'
+sed -i '/open3/d' "$g/.git/optivem-lane"
+mkdir "$tmp/cfg/sessions/2.json"; age_g; refused "gone, the open sessions unreadable" 'open sessions cannot be read'
+rmdir "$tmp/cfg/sessions/2.json"
+FIND_FAIL=1 lc delete -C "$m" --unsaved-ok "$g"
+ok "gone, the transcripts unsearchable: refused" "$([ "$rc" -eq 3 ] && [ -d "$g/.git" ]; echo $?)"
+export WALK_FAIL=1; refused "gone, the clone's files unreadable" 'its files cannot be read'; unset WALK_FAIL
+git -C "$g" rev-parse HEAD >"$g/.git/MERGE_HEAD"; age_g
+refused "gone, an operation in progress" 'a git operation is in progress, so it is not deleted'
+rm "$g/.git/MERGE_HEAD"
+sed -i 's/^heartbeat	.*/heartbeat	'"$(date +%s)"'/' "$g/.git/optivem-lane"; age_g; refused "gone, a fresh heartbeat" 'its heartbeat is recent'
+sed -i 's/^heartbeat	.*/heartbeat	1000/' "$g/.git/optivem-lane"
+
+echo x >"$g/scrap.txt"; age_g
+lc delete -C "$m" "$g"; ok "gone, no yes: bad arguments" "$([ "$rc" -eq 2 ] && [ -d "$g/.git" ]; echo $?)"
+lc delete -C "$m" --unsaved-ok "$g"; ok "gone, yes: deleted" "$([ "$rc" -eq 0 ] && [ ! -e "$g" ]; echo $?)"
+has "gone, yes: names what went" 'uncommitted: scrap.txt'
+has "gone, yes: says so" "transcript gone, nothing in it changed since $since"
+export OPTIVEM_SCRATCH_ROOT="$tmp/claude"
+
 # branches (only the running session's clone stays: the clone cases are done)
 rm -rf "$tmp/claude/s/1" "$tmp/claude/s/3" "$tmp/claude/s/4" "$tmp/claude/proj"
 # $1 = branch, $2 = file, $3 = subject: one old commit on top of main, pushed
@@ -188,13 +232,9 @@ has "refused: kept, the command printed" '^branch remote refused: kept: .*push o
 # A check that fails or is unclear keeps: one clean clone of an ended session, one thing wrong at a time; `list` only.
 export OPTIVEM_SCRATCH_ROOT="$tmp/probe"
 p="$tmp/probe/s/1/scratchpad/p"; mkdir -p "${p%/p}"; clone "$p"
-ll() { lc list -C "$m"; }
 kept_p() { ok "$1" "$(block x /scratchpad/p | grep -qE -- "$2" && ! block x /scratchpad/p | grep -q 'would delete'; echo $?)"; }
 ll; says "probe: the clone as it is would be deleted" /scratchpad/p 'would delete'
 
-printf 'session\tghost\nheartbeat\t1000\n' >"$p/.git/optivem-lane"
-ll; kept_p "an old heartbeat, no transcript of its session: running" 'no transcript of its session'
-rm "$p/.git/optivem-lane"
 
 mkdir "$tmp/cfg/sessions/2.json"
 ll; kept_p "the open sessions cannot be read: running" 'open sessions cannot be read'

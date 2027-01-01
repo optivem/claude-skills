@@ -12,6 +12,9 @@
 #   heartbeat is older too, it is not this one nor open (~/.claude/sessions), and every one of these checks worked.
 #   Everything else counts as running, and a running session's clone is never deleted. A clone with a git operation in
 #   progress counts as possibly unsaved. The main clone's own unpushed commits are listed.
+#   Claude Code removes old transcripts (optivem/claude-skills#1070): with every other check passed, and nothing in the
+#   clone changed within runStaleHours, such a clone is reported as `transcript gone`. `run` keeps it; only `delete` on
+#   the user's yes deletes it, and not while a git operation is in progress.
 #   An ended session's clone is deleted when it has nothing unsaved (the checks of lane-clone.sh delete), marker or not.
 #   A known tool cache (lane-clone.sh) is not unsaved work: it is named as discarded.
 #   Links are never unlinked or followed: a clone with a link pointing out of it (on Windows: with any junction or
@@ -88,9 +91,20 @@ load_owners() {
   done <<<"$out"
 }
 key_of() { local p="${1%/}" c b a; c="${p##*/}"; p="${p%/*}"; b="${p##*/}"; p="${p%/*}"; a="${p##*/}"; printf '%s/%s/%s' "$a" "$b" "$c"; }
-# $1 = a clone, $2 = its scratchpad. Sets ids (its sessions), state (running|ended) and why.
+# $1 = a clone: the epoch of the latest change of it or anything in it, links not followed. Fails when it cannot tell.
+# .git/objects is left out: a local clone shares those files with the main clone, whose git touches them, and a change
+# in the clone also shows in its index, refs or logs.
+changed_last() {
+  local out
+  out="$(find -P "$1" -path "$1/.git/objects" -prune -o -exec stat -c %Y {} + 2>/dev/null)" ||
+    out="$(find -P "$1" -path "$1/.git/objects" -prune -o -exec stat -f %m {} + 2>/dev/null)" || return 1
+  out="$(sort -n <<<"$out" | tail -n 1)"
+  [[ "$out" =~ ^[0-9]+$ ]] && echo "$out"
+}
+# $1 = a clone, $2 = its scratchpad. Sets ids (its sessions), state (running|ended|gone: its transcript is) and why;
+# for gone, since (the time of the clone's latest change).
 session_of() {
-  local marker="$1/.git/optivem-lane" key hb id parent out rc f files
+  local marker="$1/.git/optivem-lane" key hb id parent out rc f files gone_id=false t
   key="$(key_of "$2")"; parent="${2%/*}"; parent="${parent##*/}"
   ids="$( { field "$marker" session
             K="$key" awk '$1 == ENVIRON["K"] { print $2 }' <<<"$owners"
@@ -117,9 +131,15 @@ session_of() {
     if [ -n "$out" ]; then why="its transcript was written recently"; return; fi
     out="$(find "$cfg_dir/projects" \( -path "*/$id.jsonl" -o -path "*/$id/*" \) -type f -print 2>/dev/null)" ||
       { why="the transcripts cannot be searched, so it is treated as running"; return; }
-    if [ -z "$out" ]; then why="no transcript of its session, so it is treated as running"; return; fi
+    # not returned at once: another session of the clone may still be open
+    if [ -z "$out" ]; then gone_id=true; fi
   done
-  state=ended; why="ended"
+  if ! $gone_id; then state=ended; why="ended"; return; fi
+  t="$(changed_last "$1")" || { why="no transcript of its session and its files cannot be read, so it is treated as running"; return; }
+  if [ $(($(date +%s) - t)) -lt $((quiet * 60)) ]; then why="no transcript of its session, but a file in it changed recently"; return; fi
+  since="$(date -d "@$t" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$t" '+%Y-%m-%d %H:%M' 2>/dev/null)"
+  [ -n "$since" ] || { why="no transcript of its session and its last change cannot be dated, so it is treated as running"; return; }
+  state=gone; why="transcript gone"
 }
 # Reads lane. Prints `block<TAB>...` for each link pointing out of the clone and for worktrees: not deleted, yes or not.
 find_blocks() {
@@ -202,7 +222,7 @@ inspect() {
   for sha in $unpushed; do
     s="$(git -C "$main" log -1 --format='%h %s' "$sha")" || die "cannot read $sha"
     t="$(ticket_in "$s" | paste -sd ' ' -)"
-    printf 'item\tcommit not pushed: %s (ticket %s, session %s)\n' "$s" "${t:-none}" "$state"
+    printf 'item\tcommit not pushed: %s (ticket %s, session %s)\n' "$s" "${t:-none}" "${state/gone/transcript gone}"
     compared="$(missing_lines "$sha")" || die "$s could not be compared with $default"
     sed 's/^/item\t/' <<<"$compared"
   done
@@ -225,12 +245,17 @@ remove_clone() {
 }
 # $1 = index, $2 = list|run|delete
 do_clone() {
-  local lane="${clones[$1]}" pad="${pads[$1]}" ids state why out rc age blocks items cache
+  local lane="${clones[$1]}" pad="${pads[$1]}" ids state why since out rc age blocks items cache ops
   session_of "$lane" "$pad"
   age=$((($(date +%s) - $(mtime "$lane/.git/config" || mtime "$lane/.git")) / 3600))
   if [ "$age" -ge 48 ]; then age="$((age / 24)) days"; else age="$age hours"; fi
   echo "clone $lane"
-  echo "  session: $(paste -sd ' ' - <<<"${ids:-unknown}"), $([ "$state" = ended ] && echo ended || echo "running ($why)")"
+  case "$state" in
+    ended) out=ended ;;
+    gone) out="transcript gone, nothing in it changed since $since" ;;
+    *) out="running ($why)" ;;
+  esac
+  echo "  session: $(paste -sd ' ' - <<<"${ids:-unknown}"), $out"
   echo "  age: $age"
   if [ ! -d "$lane/.git" ]; then echo "  kept: a worktree of the main clone, not a clone"; [ "$2" != delete ] || return 3; return 0; fi
   # the links apart, so that a check that fails elsewhere never skips them
@@ -243,9 +268,13 @@ do_clone() {
   cache="$(sed -n 's/^cache\t//p' <<<"$out")"
   [ -z "$blocks" ] || sed 's/^/  /' <<<"$blocks"
   if [ "$rc" -ne 0 ]; then echo "  check failed: $(grep -vE '^(item|cache)	' <<<"$out" | paste -sd ' ' -)"; fi
-  if [ "$state" != ended ]; then echo "  kept: its session is running"
+  ops=""; [ "$state" != gone ] || find_operation
+  if [ "$state" = running ]; then echo "  kept: its session is running"
   elif [ -n "$blocks" ]; then echo "  kept: deleting could reach outside it; remove what is named above first"
   elif [ "$rc" -ne 0 ]; then echo "  kept: a check failed"
+  # no transcript says nothing about the session's end: never without the user's yes
+  elif [ -n "$ops" ]; then echo "  kept: its session's transcript is gone and a git operation is in progress, so it is not deleted, yes or not"
+  elif [ "$state" = gone ] && [ "$2" != delete ]; then echo "  kept: its session's transcript is gone; only the user's yes deletes it"
   elif [ "$2" != delete ] && [ -n "$items" ]; then echo "  kept: possibly unsaved work"
   elif [ "$2" = list ]; then
     [ -z "$cache" ] || sed 's/^/  would discard cache: /' <<<"$cache"
@@ -357,7 +386,7 @@ do_branches() {
   for i in ${clones[@]+"${!clones[@]}"}; do
     lane="${clones[$i]}"; pad="${pads[$i]}"
     session_of "$lane" "$pad"
-    [ "$state" != ended ] || continue
+    [ "$state" != ended ] || continue   # a clone whose transcript is gone keeps its branches too
     out="$(git -C "$lane" for-each-ref --format='%(refname:lstrip=2)' refs/heads)" || branch_fail="the branches of a running session's clone cannot be read ($lane)"
     running_branches="$running_branches"$'\n'"$out"
   done
