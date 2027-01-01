@@ -45,6 +45,12 @@ g checkout -q -- a.txt
 
 # The clone's owner marker (optivem/claude-skills#587): --own, --owner, --release, and a stale marker (gh-optivem prints the note).
 export HOME="$tmp/home"; mkdir -p "$HOME"   # runStaleHours from the plugin defaults (2), not the real settings
+# run-ticket.sh stub: ALIVE names the run's state (default live), `unreadable` fails like a GitHub error.
+cat >"$tmp/alive.sh" <<'EOS'
+[ "${ALIVE:-live}" != unreadable ] || { echo "optivem: could not read the run ticket o/hq#1" >&2; exit 1; }
+echo "${ALIVE:-live} o/hq#1 2026-01-01T00:00:00Z"
+EOS
+export OPTIVEM_RUN_TICKET_SH="$tmp/alive.sh"
 own() { bash "$scripts/claimed.sh" "$@" -C "$tmp/r" 2>&1; }
 out="$(own --owner)"; check "no marker is free" '[ "$out" = free ]'
 out="$(own --own "implement run o/hq#1")"; rc=$?
@@ -55,25 +61,44 @@ check "another run can't take a live marker (exit 3, names the owner)" '[ "$rc" 
 out="$(own --release "implement run o/hq#2")"; rc=$?
 check "another run can't release it" '[ "$rc" -eq 3 ] && [ -f "$tmp/r/.git/optivem-owner" ]'
 out="$(own --release "implement run o/hq#1")"; check "the owner releases it" '[ "$out" = released ] && [ ! -f "$tmp/r/.git/optivem-owner" ]'
-printf 'implement run o/hq#1\n%s\n' "$(( $(date +%s) - 7 * 3600 ))" > "$tmp/r/.git/optivem-owner"
-out="$(own --owner)"; check "a marker older than runStaleHours is stale" '[[ "$out" == "stale implement run o/hq#1"* ]]'
+old_mark() { printf '%s\n%s\n' "$1" "$(( $(date +%s) - 7 * 3600 ))" > "$tmp/r/.git/optivem-owner"; }
+old_mark "session on the laptop"
+out="$(own --owner)"; check "a marker of no run ticket older than runStaleHours is stale" '[[ "$out" == "stale session on the laptop"* ]]'
 out="$(own --own "implement run o/hq#2")"; rc=$?
-check "a stale marker is taken over" '[ "$rc" -eq 0 ] && [[ "$out" == *"took over a stale marker of implement run o/hq#1"* ]]'
+check "a stale marker is taken over" '[ "$rc" -eq 0 ] && [[ "$out" == *"took over a stale marker of session on the laptop"* ]]'
+# A run's marker is judged by whether the run is alive, not by its age (optivem/claude-skills#1067).
+for state in live paused; do
+  old_mark "implement run o/hq#1"
+  out="$(ALIVE=$state own --owner)"; check "the old marker of a $state run is not stale" '[[ "$out" == "owner implement run o/hq#1 ("* ]]'
+  out="$(ALIVE=$state own --own "implement run o/hq#2")"; rc=$?
+  check "the old marker of a $state run is not taken over" '[ "$rc" -eq 3 ] && [[ "$out" == "taken implement run o/hq#1"* ]]'
+done
+for state in dead closed; do
+  old_mark "implement run o/hq#1"
+  out="$(ALIVE=$state own --owner)"; check "the marker of a $state run is stale" '[[ "$out" == "stale implement run o/hq#1"* ]]'
+  out="$(ALIVE=$state own --own "implement run o/hq#2")"; rc=$?
+  check "the marker of a $state run is taken over" '[ "$rc" -eq 0 ] && [[ "$out" == *"took over a stale marker of implement run o/hq#1"* ]]'
+done
+printf 'implement run o/hq#1\n%s\n' "$(date +%s)" > "$tmp/r/.git/optivem-owner"
+out="$(ALIVE=closed own --owner)"; check "a closed run's young marker is stale too" '[[ "$out" == "stale implement run o/hq#1"* ]]'
+old_mark "implement run o/hq#1"
+out="$(ALIVE=unreadable own --owner)"
+check "an unreadable run state is never stale, and is named" '[[ "$out" == *"could not read whether the run o/hq#1 is alive"* && "$out" == *$'\''\n'\''"owner implement run o/hq#1 ("* ]]'
+out="$(ALIVE=unreadable own --own "implement run o/hq#2")"; rc=$?
+check "an unreadable run state: the marker is not taken over" '[ "$rc" -eq 3 ] && [[ "$out" == *"taken implement run o/hq#1"* ]] && [ "$(sed -n 1p "$tmp/r/.git/optivem-owner")" = "implement run o/hq#1" ]'
+rm -f "$tmp/r/.git/optivem-owner"
 out="$(own --own)"; rc=$?; check "--own without who is a usage error" '[ "$rc" -eq 2 ]'
 out="$(own --owner o/r#1)"; rc=$?; check "--owner with a ref is a usage error" '[ "$rc" -eq 2 ]'
 
 # --wait-owner (optivem/claude-skills#979): held then free, stale or dead holder, failed checks, the time limit.
 marker="$tmp/r/.git/optivem-owner" hold="$tmp/r/.git/optivem-push-hold"
 mark() { printf '%s\n%s\n' "$1" "$(( $(date +%s) - ${2:-0} * 3600 ))" > "$marker"; }
-cat >"$tmp/alive.sh" <<'EOS'
-echo "${ALIVE:-live} o/hq#1 2026-01-01T00:00:00Z"
-EOS
 cat >"$tmp/flaky.sh" <<'EOS'
 n=$(( $(cat "$FLAKY_COUNT" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$FLAKY_COUNT"
 [ "$n" -gt "$FLAKY_FAILS" ] || { echo "fork: Resource temporarily unavailable" >&2; exit 254; }
 echo "$FLAKY_THEN"
 EOS
-export OPTIVEM_RUN_TICKET_SH="$tmp/alive.sh" OPTIVEM_WAIT_POLL=1 OPTIVEM_WAIT_MAX_SECONDS=20
+export OPTIVEM_WAIT_POLL=1 OPTIVEM_WAIT_MAX_SECONDS=20
 wait_() { own --wait-owner "implement run o/hq#2" "$@"; }
 
 rm -f "$marker"; out="$(wait_)"; rc=$?

@@ -14,12 +14,12 @@
 # works elsewhere. The marker is <git dir>/optivem-owner (next to optivem.lock): line 1 who, line 2 when (epoch).
 #        claimed.sh --own "<who>" [-C <clone>]       mark the clone owned by <who> (e.g. "implement run optivem/hq#110");
 #                                                    prints `owned <who>`; exit 3 `taken <other> (N min ago)` while another
-#                                                    owner's marker is younger than the runStaleHours setting (an older one
-#                                                    is taken over: `owned <who> (took over a stale marker of <other>)`)
+#                                                    owner's marker is not stale (a stale one is taken over:
+#                                                    `owned <who> (took over a stale marker of <other>)`)
 #        claimed.sh --release "<who>" [-C <clone>]   remove the marker if <who> holds it; prints `released` or `free`;
 #                                                    exit 3 `taken <other>` when another owner holds it (left as it is)
-#        claimed.sh --owner [-C <clone>]             prints `owner <who> (N min ago)`, `stale <who> (N min ago)` (older than
-#                                                    runStaleHours: a run that ended without releasing it) or `free`
+#        claimed.sh --owner [-C <clone>]             prints `owner <who> (N min ago)`, `stale <who> (N min ago)` (a run that
+#                                                    ended without releasing it) or `free`
 #        claimed.sh --wait-owner "<who>" [--max-hours <N>] [-C <clone>]
 #                                                    wait (in the background) until neither the owner marker nor the push
 #                                                    hold (sync.sh --hold) of anyone but <who> is left, at most <N> hours
@@ -29,11 +29,14 @@
 #                                                    holder is dead, paused or stale, seen twice in a row) or `failed ...` (6:
 #                                                    several checks in a row failed). OPTIVEM_WAIT_POLL (seconds, 120),
 #                                                    OPTIVEM_WAIT_FAILS (5) and OPTIVEM_WAIT_MAX_SECONDS override the defaults.
+# Stale (optivem/claude-skills#1067): a marker that names a run ticket when `run-ticket.sh alive` says dead or closed,
+# whatever its age (live, paused or unreadable, named on stderr: never stale); any other when older than runStaleHours.
 # Exit codes: 0 ok, 2 bad arguments, 1 not a git clone, 3 (--own, --release) another owner holds the clone.
 set -euo pipefail
-usage() { sed -n '3,4p;15,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,4p;15,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ref="" dir="." mode="" who="" max_hours=""
+run_ref='[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
@@ -51,7 +54,8 @@ done
 # never read as free. Every step checks its own result: `set -e` is off inside `||`.
 wait_look() {
   local out owner="" hold="" stale=0 gd f holder run state
-  out="$(bash "${OPTIVEM_CLAIMED_OWNER_SH:-${BASH_SOURCE[0]}}" --owner -C "$dir")" || { echo "$out"; return 1; }
+  # By age only: this look asks `alive` itself below, for the state and not only stale or not.
+  out="$(OPTIVEM_CLAIMED_AGE_ONLY=1 bash "${OPTIVEM_CLAIMED_OWNER_SH:-${BASH_SOURCE[0]}}" --owner -C "$dir")" || { echo "$out"; return 1; }
   case "$out" in
     free) ;;
     "owner "*" min ago)") owner="${out#owner }"; owner="${owner% (*}" ;;
@@ -65,7 +69,7 @@ wait_look() {
   [ "$hold" != "$who" ] || hold=""
   holder="${owner:-$hold}"
   if [ -z "$holder" ]; then echo free; return 0; fi
-  if [[ "$holder" =~ [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+ ]]; then
+  if [[ "$holder" =~ $run_ref ]]; then
     # A run's heartbeats say more than the marker's age: the marker is written once, at the run's start.
     run="${BASH_REMATCH[0]}"
     state="$(bash "${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}" -C "$dir" alive "$run")" || { echo "$state"; return 1; }
@@ -98,7 +102,7 @@ if [ "$mode" = wait ]; then
           holder="${look#*|}" why="${look#gone }"; why="${why%%|*}"; gone=$(( gone + 1 ))
           # Twice in a row: a run that is just ending, or just setting its hold, is not reported as dead.
           if [ "$gone" -ge 2 ]; then
-            if [[ "$holder" =~ [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+ ]]; then
+            if [[ "$holder" =~ $run_ref ]]; then
               fix="finish it with \`/optivem:implement --finish ${BASH_REMATCH[0]}\` or drop it with \`/optivem:implement --abandon ${BASH_REMATCH[0]}\`"
             else
               fix="if that run is gone, lift its hold with \`bash $here/sync.sh --release --no-push $dir\` and its marker with \`bash $here/claimed.sh --release \"$holder\" -C $dir\`"
@@ -132,7 +136,19 @@ if [ -n "$mode" ]; then
     [[ "$since" =~ ^[0-9]+$ ]] || since=0
     age=$(( (now - since) / 60 ))
   fi
-  stale=false; [ -n "$cur" ] && [ "$age" -ge $(( hours * 60 )) ] && stale=true
+  # Staleness is asked for only by --owner, and by --own over another owner's marker.
+  stale=false
+  if [ -n "$cur" ] && { [ "$mode" = owner ] || { [ "$mode" = own ] && [ "$cur" != "$who" ]; }; }; then
+    if [[ "$cur" =~ $run_ref ]] && [ "${OPTIVEM_CLAIMED_AGE_ONLY:-}" != 1 ]; then
+      run="${BASH_REMATCH[0]}"
+      state="$(bash "${OPTIVEM_RUN_TICKET_SH:-$here/run-ticket.sh}" -C "$dir" alive "$run")" || state=""
+      case "$state" in
+        "live "*|"paused "*) ;;
+        "dead "*|"closed "*) stale=true ;;
+        *) echo "optivem: could not read whether the run $run is alive, so its owner marker is held, not stale" >&2 ;;
+      esac
+    elif [ "$age" -ge $(( hours * 60 )) ]; then stale=true; fi
+  fi
   case "$mode" in
     owner)
       if [ -z "$cur" ]; then echo free; elif $stale; then echo "stale $cur ($age min ago)"; else echo "owner $cur ($age min ago)"; fi ;;
