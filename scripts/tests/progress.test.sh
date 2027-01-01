@@ -242,6 +242,7 @@ check "--run-log: the main causes and the tracking ref" 'grep -q "^- Main causes
 check "--run-log: the offer is under Needs your attention, once" '[ "$(sed -n "/^Needs your attention:/,/^Now/p" <<<"$out" | grep -c "^- Token usage is high: a ticket to investigate")" -eq 1 ] && [ "$(grep -c "a ticket to investigate" <<<"$out")" -eq 1 ]'
 mkdir "$tmp/run924"; cp "$tmp/s924" "$tmp/run924/state"; cp "$tmp/log924" "$tmp/run924/run-log.tsv"
 check "the run log beside the state file is found" 'bash "$scripts/progress.sh" "$tmp/run924/state" --now 2100 | grep -q "^- Tokens by kind: "'
+check "the state file is passed on, so its tickets are counted (optivem/claude-skills#1020)" '! bash "$scripts/progress.sh" "$tmp/run924/state" --now 2100 | grep -q "Tickets: counted from the run log"'
 echo "garbage" >"$tmp/bad924"; out="$(bash "$scripts/progress.sh" "$tmp/s924" --now 2100 --run-log "$tmp/bad924")"
 check "a malformed run log is said in the report, with its line" 'grep -q "^- Tokens by kind: could not be read (.*bad924 line 1" <<<"$out"'
 check "--summary stays one line with a run log" '[ "$(bash "$scripts/progress.sh" "$tmp/run924/state" --now 2100 --summary | nodue | wc -l)" -eq 1 ]'

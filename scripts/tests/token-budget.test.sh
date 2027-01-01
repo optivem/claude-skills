@@ -223,4 +223,24 @@ sess $((t0 + 400)) m1 10000 > "$OPTIVEM_TRANSCRIPTS/p/M.jsonl"
 { cat "$s"; printf '%s\tsession\t-\t-\tM\t\n' $((t0 + 400)); printf '%s\tend\t-\tpush\tok\t\n' $((t0 + 400)); } > "$tmp/two.tsv"
 run --split "$tmp/two.tsv"; ok "two sessions: both counted ($out)" "$(grep -q '^Leading session: orchestrator 740k (2 sessions wrote this log' <<<"$out"; echo $?)"
 
+# --state (optivem/claude-skills#1020): every ticket the run worked is counted, also the later ones of a lane.
+st="$tmp/state.tsv"
+row() { printf 'a\to/r#%s\tT\tsonnet\tsmall\t%s\t-\t-\t-\t-\n' "$1" "$2"; }   # <number> <status>
+{ echo '# lane ref title model size status start end tokens sha'; row 1 done; row 2 committed; row 3 reviewing; } > "$st"
+line o/r#1 worker 240000 w1 > "$s"
+run --split "$s" --state "$st"
+ok "a lane of three tickets, one worker: 3 counted, within budget ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"~80k per ticket for 3 ticket(s) against a budget of ~300k"* ]]; echo $?)"
+{ row 1 done; row 2 blocked; row 3 stuck; row 4 rerun; row 5 done; row 6 done; row 7 blocked; row 8 queued; row 9 running; } > "$st"
+run --split "$s" --state "$st" --skipped "o/r#7" --already-done "o/r#5, o/r#6"
+ok "skipped, already done, queued and running are not counted ($out)" "$([[ "$out" == *"for 4 ticket(s) against"* ]]; echo $?)"
+{ row 1 queued; row 2 done; } > "$st"
+run --split "$s" --state "$st" --already-done "o/r#2"
+ok "nothing worked: no ticket to budget against, never the log's count ($out)" "$(grep -qxF 'Token verdict: no ticket to budget against' <<<"$out"; echo $?)"
+run --split "$s"; has "no --state: said" "Tickets: counted from the run log's rows only (no --state), where a lane's later tickets are missing"
+echo 'o/r#1 done' > "$st"
+run --split "$s" --state "$st"; ok "a malformed state file: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run --split "$s" --state "$tmp/no-state"; ok "no state file: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run --split "$s" --skipped o/r#1; ok "--skipped without --state: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run --split "$s" --tickets 1 --state "$st"; ok "--tickets with --state: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+
 printf 'token-budget.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

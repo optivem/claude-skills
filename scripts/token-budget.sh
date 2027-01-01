@@ -2,7 +2,8 @@
 # Compare a stage's measured tokens with its budget (optivem/claude-skills#403), for the hand-back.
 # Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>] [--bare <N>] [--mockups <N>] [--human <N>] [--in-session-repos <N>]
 #        token-budget.sh --run-tokens <run log>   the run's measured tokens so far (optivem/claude-skills#566)
-#        token-budget.sh --split <run log> [--tickets <N>]   an implement run's tokens per kind, checked (#924)
+#        token-budget.sh --split <run log> [--state <state file> [--skipped <refs>] [--already-done <refs>] | --tickets <N>]
+#                                                 an implement run's tokens per kind, checked (#924)
 #   <tokens>: the measured tokens (an `Agent` result's count, a cycle log; `45k` and `45000` both work);
 #   <units>: tickets handled; `--subagent`: the work ran in a helper subagent, whose start-up cost is budgeted too;
 #   `--subagents <N>`: it ran in N subagents, each start-up budgeted (optivem/claude-skills#610; --subagent is N=1).
@@ -44,13 +45,16 @@
 #   Main causes: ... and Offer: ...   only over the budget, or with reviews above the `reviewSharePercent` setting
 #     (default 30) of the recorded tokens; the caller creates the ticket only on the user's yes
 #   workers: steps worker, work and inline (optivem/claude-skills#949); reviews: step review; pre-work: every other step with a count and the subagent
-#   steps. Tickets: --tickets, else the tickets the log's worker, work, inline and review steps name.
+#   steps. Tickets (optivem/claude-skills#1020): with --state, the progress state file's (progress.sh's header) tickets the
+#   run worked, every status but queued and running, less the refs of --skipped and --already-done (separated by commas
+#   or spaces); the skills always pass it. Else --tickets, else the tickets the log's worker, work, inline and review
+#   steps name, said on a `Tickets:` line: a lane's worker row names only its first ticket.
 #   Exit codes: 0 nothing to offer, 1 a ticket to offer, 2 bad arguments, a bad setting, or a log that is
 #   missing, unreadable or malformed (its line is named; --run-tokens too, except that it exits 1 on a missing log).
 # Without --split or --run-tokens, prints one plain-terms line ending in `within budget`, `over budget` (up to 2x) or `OVER 2x: file a plugin gap`.
 # Exit codes: 0 within 2x, 1 over 2x (the caller proposes or files a plugin-gap ticket), 2 bad arguments.
 set -euo pipefail
-usage() { sed -n '3,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 # The rows of a run log, CR and blank lines dropped, in the format run-log.sh writes: <epoch> TAB start|end TAB <ticket>
 # TAB <step> TAB <result> TAB <tokens or empty>[ TAB <agent id>]; or <epoch> TAB session TAB - TAB - TAB <session id> TAB
 # (which session writes the rows that follow). An unreadable log or any other row: exit 2, never skipped.
@@ -185,16 +189,43 @@ setting() {  # a whole-number setting, read in the current repo
   echo "$v"
 }
 if [ "${1:-}" = --split ]; then
-  [ $# -eq 2 ] || { [ $# -eq 4 ] && [ "$3" = --tickets ] && [[ "$4" =~ ^[1-9][0-9]*$ ]]; } || usage
-  [ -f "$2" ] || { echo "optivem: no run log at $2" >&2; exit 2; }
-  log="$(rows "$2")" || exit 2
+  [ $# -ge 2 ] || usage
+  runlog="$2"; shift 2
+  tickets=0 state="" left=""
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case "$1" in
+      --tickets) [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage; tickets="$2" ;;
+      --state) [ -n "$2" ] || usage; state="$2" ;;
+      --skipped|--already-done) left="$left $2" ;;
+      *) usage ;;
+    esac
+    shift 2
+  done
+  [ -z "$state" ] || [ "$tickets" -eq 0 ] || usage
+  # the lists are refs: a bare count (as progress.sh --counts takes) can't say which tickets to leave out
+  [ -z "${left//[ ,]/}" ] || { [ -n "$state" ] && ! tr ', ' '\n\n' <<<"$left" | grep -v '#' | grep -q .; } || usage
+  [ -f "$runlog" ] || { echo "optivem: no run log at $runlog" >&2; exit 2; }
+  log="$(rows "$runlog")" || exit 2
+  if [ -n "$state" ]; then
+    [ -f "$state" ] || { echo "optivem: no state file at $state" >&2; exit 2; }
+    tickets="$(tr -d '\r' < "$state" | STATE_FILE="$state" LEFT="$left" awk -F'\t' '
+      BEGIN { n = split(ENVIRON["LEFT"], l, /[ ,]+/); for (i = 1; i <= n; i++) out[l[i]] = 1 }
+      /^#/ || /^[ \t]*$/ { next }
+      NF < 10 || $6 !~ /^(queued|running|reviewing|committed|done|rerun|blocked|stuck)$/ {
+        print "optivem: " ENVIRON["STATE_FILE"] " line " NR " is not a state-file row (progress.sh header); fix it: " substr($0, 1, 120) > "/dev/stderr"
+        bad = 1; exit 2
+      }
+      $6 != "queued" && $6 != "running" && !($2 in out) && !($2 in seen) { seen[$2] = 1; c++ }
+      END { if (!bad) print c + 0 }')" || exit 2
+  fi
   per="$(setting tokenBudgets.implement)"; limit="$(setting reviewSharePercent)"
   [ "$per" -ge 1 ] || { echo "optivem: the tokenBudgets.implement setting must be 1 or more" >&2; exit 2; }
   [ "$limit" -le 100 ] || { echo "optivem: the reviewSharePercent setting '$limit' is over 100" >&2; exit 2; }
   proc="$(processed <<<"$log")" || exit 2
   command -v jq >/dev/null 2>&1 || { echo "optivem: jq is needed to read the transcripts" >&2; exit 2; }
   leading "$log"
-  PROC="$proc" ORCH="$orch" INLINE="$inline" awk -F'\t' -v per="$per" -v limit="$limit" -v tickets="${4:-0}" '
+  PROC="$proc" ORCH="$orch" INLINE="$inline" awk -F'\t' -v per="$per" -v limit="$limit" -v tickets="$tickets" -v state="$state" '
     function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t + 0 }
     function pct(t) { return sprintf("%.0f%%", t * 100 / sum) }
     function part(c, label) { return label " " k(t[c]) " (" pct(t[c]) ", " n[c] + 0 " agent" (n[c] == 1 ? "" : "s") ")" }
@@ -225,7 +256,8 @@ if [ "${1:-}" = --split ]; then
         if (id in tot) { t[kind[id]] += tot[id]; n[kind[id]]++; sum += tot[id] }
         else { miss++; missing = missing (missing == "" ? "" : ", ") name[id] }
       }
-      if (!tickets) tickets = worked + 0
+      from_log = !tickets && state == ""
+      if (from_log) tickets = worked + 0
       nofig = miss ? "No figure for " miss " step" (miss == 1 ? "" : "s") ": " missing : ""
       if (!sum) {
         print "Tokens by kind: none recorded"
@@ -238,6 +270,7 @@ if [ "${1:-}" = --split ]; then
       part_only = miss || inl != ""
       if (tickets) line = line (part_only ? "" : ", ~" k(int(sum / tickets)) " per ticket") " for " tickets " ticket(s) against a budget of ~" k(tickets * per)
       print line "; processed tokens, weighted by price, from the agents\047 transcripts"
+      if (from_log) print "Tickets: counted from the run log\047s rows only (no --state), where a lane\047s later tickets are missing"
       if (miss) print nofig "; the total is at least this, so no average per ticket"
       session()
       miss = part_only

@@ -177,7 +177,7 @@ split=""
 if [ "$summary$workers$schedule" = 000 ]; then
   [ -n "$runlog" ] || [ ! -f "$(dirname "$f")/run-log.tsv" ] || runlog="$(dirname "$f")/run-log.tsv"
   if [ -n "$runlog" ]; then
-    src=0; split="$(bash "$(dirname "${BASH_SOURCE[0]}")/token-budget.sh" --split "$runlog" 2>&1)" || src=$?
+    src=0; split="$(bash "$(dirname "${BASH_SOURCE[0]}")/token-budget.sh" --split "$runlog" --state "$f" 2>&1)" || src=$?
     [ "$src" -le 1 ] || split="Tokens by kind: could not be read (${split//$'\n'/ })"
   fi
 fi
