@@ -84,6 +84,10 @@ sp="$tmp/spaced clone"; mkdir -p "$sp/.claude"; git -C "$sp" init -q; git -C "$s
 mv "$tmp/clone/.claude/optivem.json" "$sp/.claude/"
 run o/spaced#300
 ok "headings: another repo's clone, with a space in its path (got $(facts 1), $(cat "$tmp/err"))" "$([ "$(facts 1)" = 'true|1|true' ]; echo $?)"
+mkdir "$tmp/zz-no-origin"; git -C "$tmp/zz-no-origin" init -q   # workspace.sh fails here, after it listed the clone
+run o/spaced#300
+ok "headings: a later folder workspace.sh cannot name does not hide the clone (got $(facts 1), $(cat "$tmp/err"))" "$([ "$(facts 1)" = 'true|1|true' ] && grep -q 'workspace.sh failed' "$tmp/err"; echo $?)"
+rm -r "${tmp:?}/zz-no-origin"
 mv "$sp/.claude/optivem.json" "$tmp/clone/.claude/"
 run o/gone#300
 ok "headings: no clone of its repo: said, and not read from -C's repo (got $(facts 1), $(cat "$tmp/err"))" "$([ "$(facts 1)" = 'false|0|false' ] && grep -q 'no clone of o/gone found' "$tmp/err"; echo $?)"

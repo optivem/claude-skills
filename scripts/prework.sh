@@ -287,9 +287,9 @@ clone_of() {
   # -C outside a GitHub clone is not the ticket's repo: said, and looked up like any other repo, never a failed ticket.
   c="$(cur_repo 2>"$e")" || { c=""; echo "note: $(tail -n1 "$e")" >&2; }
   if [ "${c,,}" = "${1,,}" ]; then rm -f "$e"; echo "$dir"; return; fi
-  if list="$(bash "$here/workspace.sh" "$dir" 2>"$e")"; then
-    awk -v r="${1,,}" 'tolower($1) == r { sub(/^[^ ]+ /, ""); print; exit }' <<<"$list"   # the path may hold a space
-  else echo "note: no clone of $1 looked up, workspace.sh failed: $(tail -n1 "$e")" >&2; fi
+  # workspace.sh stops at the first folder it cannot name: the repos it listed before that still count. A path may hold a space.
+  list="$(bash "$here/workspace.sh" "$dir" 2>"$e")" || echo "note: the workspace's clones were not all listed, workspace.sh failed: $(tail -n1 "$e")" >&2
+  awk -v r="${1,,}" 'tolower($1) == r { sub(/^[^ ]+ /, ""); print; exit }' <<<"$list"
   rm -f "$e"
 }
 

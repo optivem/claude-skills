@@ -158,6 +158,8 @@ case=settings-workspace; body '## Odluke\n- prva: da\n\n## Koraci\n- x\n'
 jq -nc --arg r "$tmp/w s" '{workspaceRoot: $r}' > "$tmp/home2/.claude/optivem.json"
 from "$tmp/plain" o/r#5 --decision "- q: a (d)"; under
 ok "no note" "$(! grep -q '^note:' "$tmp/err"; echo $?)"
+case=settings-workspace-stops; body '## Odluke\n- prva: da\n\n## Koraci\n- x\n'   # workspace.sh fails at a later folder
+git init -q "$tmp/w s/zz-no-origin"; from "$tmp/plain" o/r#5 --decision "- q: a (d)"; under; rm -r "${tmp:?}/w s/zz-no-origin"
 case=settings-no-clone; body '## Why\nx\n'
 echo '{}' > "$tmp/home2/.claude/optivem.json"
 from "$tmp/plain" o/r#5 --decision "- q: a (d)"

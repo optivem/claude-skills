@@ -88,10 +88,10 @@ if [ -n "$decision" ]; then
     else why="the repo of $PWD could not be read: $(tail -n1 "$tmp/repo-err"); "; fi
   fi
   if [ -z "$cl" ]; then
-    if list="$(bash "$here/workspace.sh" . 2>"$tmp/ws-err")"; then
-      cl="$(awk -v r="${repo,,}" 'tolower($1) == r { sub(/^[^ ]+ /, ""); print; exit }' <<<"$list")"
-      [ -n "$cl" ] || why+="the workspace has no clone of it"
+    # workspace.sh stops at the first folder it cannot name: the repos it listed before that still count.
+    if list="$(bash "$here/workspace.sh" . 2>"$tmp/ws-err")"; then why+="the workspace has no clone of it"
     else why+="workspace.sh failed: $(tail -n1 "$tmp/ws-err")"; fi
+    cl="$(awk -v r="${repo,,}" 'tolower($1) == r { sub(/^[^ ]+ /, ""); print; exit }' <<<"$list")"
   fi
   [ -n "$cl" ] || echo "note: no clone of $repo found ($why), so its own settings were not read: headings.decisions is from the user settings only; check $ref for a second Decisions heading" >&2
   th="$(ticket_headings "${cl:-$tmp}")" || die "could not read the headings setting"
