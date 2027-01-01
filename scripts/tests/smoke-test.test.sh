@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/smoke-test.sh (optivem/claude-skills#1114) with a stub command: green, red, stopped halfway or
 # otherwise not run, none named; and the rules that call it. No network. Run: bash scripts/tests/smoke-test.test.sh
-# Covers: scripts/smoke-test.sh config/defaults.json config/schema.json skills/issues/implement/end-of-run.md skills/issues/implement/schedule.md skills/maintenance/setup/SKILL.md agents/implementer.md
+# Covers: scripts/smoke-test.sh config/defaults.json config/schema.json skills/issues/implement/end-of-run.md skills/issues/implement/schedule.md skills/issues/fix-pipelines/SKILL.md skills/maintenance/setup/SKILL.md agents/implementer.md
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -62,6 +62,7 @@ has "deploy rule: only green or none deploys" 'Deploy only on `green` or `none`'
 has "mid-run workflow runs point to the deploy rule" '**Smoke test before every deploy**' skills/issues/implement/schedule.md
 has "workers run it before a deploy" 'smoke-test.sh" -C <repo>' agents/implementer.md
 has "setup offers a smoke test" '**Smoke test** (`smokeTest`' skills/maintenance/setup/SKILL.md
+has "fix-pipelines points to the deploy rule" "**Smoke test before every deploy**" skills/issues/fix-pipelines/SKILL.md
 
 echo "smoke-test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
