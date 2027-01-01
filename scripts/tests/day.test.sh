@@ -168,6 +168,9 @@ for job in triage implement; do
   ok "$job: one repo fails, the other goes on" '[ "$rc" = 1 ] && grep -q "o/alpha: .* failed.*skipped until its next turn" <<<"$out" && grep -qx -- "$p --repo o/beta" "$STUB_DIR/rounds" && [ "$(grep -c "repo o/alpha" "$STUB_DIR/rounds")" -ge 2 ] && grep -q "still failing at the end: o/alpha" <<<"$out"'
   ok "$job: the failure is pushed once" '[ "$(grep -c "o/alpha" "$STUB_DIR/push")" = 1 ]'
 done
+rm -f "$ws"/*/.git/optivem-announced-questions
+reset; STUB_SLEEPS=1 multi --jobs prepare
+ok "prepare: each repo remembers its own announced questions" '[ "$rc" = 0 ] && [ -s "$ws/alpha/.git/optivem-announced-questions" ] && [ -s "$ws/beta/.git/optivem-announced-questions" ]'
 ok "no lock left in any repo" '[ -z "$(ls "$ws"/*/.git/optivem-loop-*.pid 2>/dev/null)" ] && [ ! -f "$HOME/.claude/optivem-day/window.repos" ]'
 reset; echo '{"dailyBudgetUsd": 2, "watchWaitMinutes": 1, "remoteControl": false}' > "$ws/home/.claude/optivem.json"
 multi --jobs triage

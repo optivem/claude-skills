@@ -27,7 +27,7 @@
 #                        scope.json, else the clone's repo; it says which and from where at its start. Each job takes
 #                        them in turn, each round in one repo (`--repo <owner/repo>` added to its command); a failed
 #                        repo is named and skipped until its next turn, and the daily cap counts all repos together
-#   --repo <x>           with --jobs or --job (repeatable): a repo of the window; without them it is passed to implement
+#   --repo <x>           with --jobs or --job (repeatable): a repo of the window (--job: a clone path); without them it is passed to implement
 #   --job <job>          with --watch: one job's loop. It asks gate.sh before every round, the first too, so an empty
 #                        queue costs no tokens, and re-checks every watchWaitMinutes. triage and prepare run
 #                        `/optivem:triage --unattended` and `/optivem:refine --unattended`; a ticket the last round did
@@ -606,11 +606,13 @@ still_failing() {
 
 # After a prepare round: announce the questions that wait for the user, once, when there are new ones.
 announce_questions() {
-  local topics_sh="${OPTIVEM_TOPICS_SH:-$here/topics.sh}" out trc=0 now seen fresh total msg
+  local topics_sh="${OPTIVEM_TOPICS_SH:-$here/topics.sh}" out trc=0 now seen fresh total msg own_gd
   out="$(bash "$topics_sh" -C . 2>>"$log")" || trc=$?
   [ "$trc" -eq 0 ] || { echo "optivem: could not count the waiting questions (topics.sh exit $trc, see $log)"; return 0; }
   now="$(awk -F'\t' '$2 ~ /questions/ && $4 > 0 { print $1 "\t" $4 }' <<<"$(tr -d '\r' <<<"$out")")"
-  seen="$gd/optivem-announced-questions"
+  # The round's own repo, not $gd (the last one locked): each repo remembers its own announced questions.
+  own_gd="$(git rev-parse --git-common-dir 2>/dev/null)" || { echo "optivem: $(pwd) is not a git clone: waiting questions not announced"; return 0; }
+  seen="$own_gd/optivem-announced-questions"
   fresh="$(awk -F'\t' 'FILENAME == ARGV[1] { old[$1] = $2; next } $1 != "" && $2 > old[$1] + 0' <(cat "$seen" 2>/dev/null) <(printf '%s\n' "$now"))"
   printf '%s\n' "$now" >"$seen"
   [ -n "$fresh" ] || return 0
