@@ -514,6 +514,7 @@ has "general remarks: the section" "## General remarks" "$gr"
 has "general remarks: asked whatever the setting" '**whatever `improvementFiling` says**' "$gr"
 has "general remarks: never mid-review" "**never in the middle of a review**" "$gr"
 has "general remarks: one repo only stays there" "A remark about one repo only goes into" "$gr"
+has "general remarks: the session summary asks about a correction too" "except the one that says the user corrected Claude" "$src/skills/issues/implement/improvements.md"
 for s in triage refine implement unblock create; do has "general remarks: $s points to the rule" "**General remarks**" "$src/skills/issues/$s/SKILL.md"; done
 
 # optivem/claude-skills#1015: a repo's glossary is read before writing, and a corrected word gets a proposed line.
