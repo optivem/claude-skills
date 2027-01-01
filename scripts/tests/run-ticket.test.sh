@@ -73,6 +73,20 @@ run open refine --computer pc-1
 unset CLAUDE_CODE_SESSION_ID
 ok "the body names it (got $rc: $(cat "$tmp/err"))" "$(bodyhas 'Session: real-1' lastbody)"
 
+case="open: CLAUDE_SESSION_ID is the fallback, CLAUDE_CODE_SESSION_ID wins (optivem/claude-skills#1024)"
+export CLAUDE_SESSION_ID=old-1
+run open refine --computer pc-1
+ok "the fallback: the body names it (got $rc: $(cat "$tmp/err"))" "$(bodyhas 'Session: old-1' lastbody)"
+export CLAUDE_CODE_SESSION_ID=real-1
+run open refine --computer pc-1
+unset CLAUDE_CODE_SESSION_ID CLAUDE_SESSION_ID
+ok "both set: CLAUDE_CODE_SESSION_ID (got $rc: $(cat "$tmp/err"))" "$(bodyhas 'Session: real-1' lastbody)"
+
+case="open: neither session variable (optivem/claude-skills#1024)"
+run open refine --computer pc-1
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "session says not known" "$(bodyhas 'Session: not known' lastbody)"
+
 case="open: label missing, created"
 printf 'bug\nP1\n' > "$STUB_DIR/labels"
 run open refine --session s-1 --computer pc-1 --item "o/r#5 Export retry" --item "o/r#6 Import"
@@ -310,6 +324,22 @@ ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "a quiet run of this computer is listed; a live run of another session is not (got $out)" "$([ "$out" = 'orphan o/hq#93 implement not_known 2026-12-09T08:00:00Z stale' ]; echo $?)"
 run orphans --repo o/hq --computer pc-1 --session s-now --lineage
 ok "--lineage (a cleared session): the live run is listed too, marked live" "$([ "$(has 'orphan o/hq#90 implement s-old 2026-12-09T11:50:00Z live')" = 0 ] && [ "$(has 'orphan o/hq#93 implement not_known 2026-12-09T08:00:00Z stale')" = 0 ]; echo $?)"
+# This session's own run (o/hq#91, s-now) is left out; with --lineage every other run of this computer is listed.
+names() { local r got; got="$(awk '{print $2}' <<<"$out" | sort | tr '\n' ' ')"; r="$(printf 'o/hq#%s ' "$@")"; [ "$rc" -eq 0 ] && [ "$got" = "$r" ]; echo $?; }
+case="orphans: this session from the environment (optivem/claude-skills#1024)"
+export CLAUDE_CODE_SESSION_ID=s-now
+run orphans --repo o/hq --computer pc-1 --lineage
+ok "CLAUDE_CODE_SESSION_ID: own run left out (got $rc '$out': $(cat "$tmp/err"))" "$(names 90 93 94 95)"
+export CLAUDE_SESSION_ID=s-old
+run orphans --repo o/hq --computer pc-1 --lineage
+ok "both set: CLAUDE_CODE_SESSION_ID (got $rc '$out': $(cat "$tmp/err"))" "$(names 90 93 94 95)"
+unset CLAUDE_CODE_SESSION_ID
+export CLAUDE_SESSION_ID=s-now
+run orphans --repo o/hq --computer pc-1 --lineage
+ok "CLAUDE_SESSION_ID, the fallback: own run left out (got $rc '$out': $(cat "$tmp/err"))" "$(names 90 93 94 95)"
+unset CLAUDE_SESSION_ID
+run orphans --repo o/hq --computer pc-1 --lineage
+ok "neither: no run is taken for this session's (got $rc '$out': $(cat "$tmp/err"))" "$(names 90 91 93 94 95)"
 # The hooks as the CLI runs them: one Claude process (CLAUDE_PID) keeps its id over /clear while the session id changes.
 # hook <pid> <event> <session> <source or reason> [computer]
 hook() { local f=source RUN_TICKET_HOOK_TIMEOUT=120; export RUN_TICKET_HOOK_TIMEOUT; [ "$2" != SessionEnd ] || f=reason
