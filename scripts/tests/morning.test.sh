@@ -161,6 +161,7 @@ cat > "$tmp/bin/gate" <<'SH'
 echo "$*" >> "$STUB_DIR/gate-calls"
 code="$(head -n1 "$STUB_DIR/gate" 2>/dev/null)"; sed -i '1d' "$STUB_DIR/gate" 2>/dev/null
 [ -n "$code" ] || code=1
+if [ "$code" = over ]; then echo "no work: o/r: no new ticket, 3 tickets wait for you, more than implement.waitingLimit 2: in review 3 (#1, #2, #3)"; exit 1; fi
 [ "$code" -eq 0 ] && echo "work: o/r#9" || echo "no ready ticket"
 exit "$code"
 SH
@@ -177,6 +178,12 @@ ok "a queue it can't read is not read as empty or ready" "$(grep -q 'could not r
 ok "stops on the cap" "$(grep -q 'optivem: stopped: it reached the daily cap (spent 50.00 of 50 USD' <<<"$out"; echo $?)"
 ok "stop notice posted with the reason" "$(grep -q 'daily cap' "$STUB_DIR/comment-40"; echo $?)"
 ok "maxCycles (2) does not stop it" "$(! grep -q 'maxCycles' <<<"$out"; echo $?)"
+
+case="--watch: over implement.waitingLimit it says why once, and goes on by itself (optivem/claude-skills#1112)"
+settings '"dailyBudgetUsd": 50, "watchWaitMinutes": 3'; watch_reset over over 0; STUB_RAW=1 run done --watch
+ok "the count is said once" "$(grep -c '3 tickets wait for you, more than implement.waitingLimit 2' <<<"$out" | grep -qx 1; echo $?)"
+ok "the queue is not called empty" "$(! grep -q 'queue is empty' <<<"$out"; echo $?)"
+ok "the next round starts when fewer wait" "$(grep -q 'cycle 2 (watch) finished' <<<"$out"; echo $?)"
 
 case="--watch --until: stops at the end time"
 settings; watch_reset; OPTIVEM_MORNING_NOW=07:00:00 run done --watch --until 07:00

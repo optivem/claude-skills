@@ -530,14 +530,15 @@ pause() {
 }
 # Asks gate.sh (no model tokens) whether the current repo has work for this loop. A job's triage or prepare round starts
 # at once when a ticket waits that the last round did not see (gate.sh --refs); tickets that round left are not repeated
-# for six waits (one it cannot settle would otherwise start a round at every check).
-lrefs=() lat=() errs=()
+# for six waits (one it cannot settle would otherwise start a round at every check). A repo over implement.waitingLimit
+# is said once, with the gate's count and what frees it, until it is below it again (optivem/claude-skills#1112).
+lrefs=() lat=() errs=() limited=()
 has_work() {
   local g=0 gout refs r new=false extra=(--refs)
   [ "$gate_loop" != implement ] || extra=(--round)
   gout="$(bash "$gate_sh" "$gate_loop" -C . "${extra[@]}" 2>&1)" || g=$?
   case "$g" in
-    0) errs[cur]=0
+    0) errs[cur]=0 limited[cur]=""
        [ "$gate_loop" != implement ] || return 0
        refs="$(sed -n 's/^refs: //p' <<<"$gout" | tr -d '\r')" gout="$(grep -v '^refs:' <<<"$gout")"
        for r in $refs; do [[ " ${lrefs[cur]:-} " == *" $r "* ]] || new=true; done
@@ -545,7 +546,10 @@ has_work() {
          echo "optivem: ${tag}waiting: the last round left the same work ($gout); checking again in $wait_min min"; return 1
        fi
        lrefs[cur]="$refs"; return 0 ;;
-    1) errs[cur]=0 lrefs[cur]="" lat[cur]=0; [ "$gate_loop" = implement ] || echo "optivem: ${tag}waiting: $gout; checking again in $wait_min min" ;;
+    1) errs[cur]=0 lrefs[cur]="" lat[cur]=0
+       if [ "$gate_loop" != implement ]; then echo "optivem: ${tag}waiting: $gout; checking again in $wait_min min"
+       elif [[ "$gout" != *"implement.waitingLimit"* ]]; then limited[cur]=""
+       elif [ -z "${limited[cur]:-}" ]; then limited[cur]=1; echo "optivem: ${tag}waiting: $gout; it goes on by itself when fewer wait"; fi ;;
     *) echo "optivem: ${tag}could not read the ready queue (exit $g: $(tail -n1 <<<"$gout")); checking again later"
        errs[cur]=$((${errs[cur]:-0} + 1))
        [ "${errs[cur]}" -ne 3 ] || push "optivem $rc_name loop: ${tag}the queue check failed 3 times (exit $g)." ;;
@@ -560,7 +564,7 @@ wait_for_work() {
     stop="$(watch_stop)"; [ -z "$stop" ] || return 1
     if [ "$first" = now ]; then first=later
     else
-      [ "$gate_loop" != implement ] || echo "optivem: the ready queue is empty; checking it again in $wait_min min"
+      [ "$gate_loop" != implement ] || echo "optivem: no ticket to start now; checking the ready queue again in $wait_min min"
       pause $((wait_min * 60))
       stop="$(watch_stop)"; [ -z "$stop" ] || return 1
     fi
