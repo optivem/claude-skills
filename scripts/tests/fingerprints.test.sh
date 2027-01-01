@@ -109,6 +109,28 @@ ok "empty --numbers: the triage section stays as it was" "$([ "$(jq -cS .triage 
 out="$(fp record --skill refine --list "$tmp/list1.jsonl")"
 ok "no --numbers: the whole list is stored ($out)" "$([ "$out" = recorded=3 ]; echo $?)"
 
+# --numbers, --keep and --read take numbers separated by commas or spaces; any other entry is named and exits 2, and a
+# number the list does not have is said, never a silent recorded=0 (optivem/claude-skills#1056).
+export STUB_VAR=""
+for sep in "1,2,3" "1 2 3" "#1, #2  3" $'1\n2\r\n3'; do
+  : > "$tmp/writes"; out="$(fp record --skill refine --list "$tmp/list1.jsonl" --numbers "$sep")"
+  ok "--numbers $(printf %q "$sep"): all three stored ($out)" "$([ "$out" = recorded=3 ]; echo $?)"
+done
+: > "$tmp/writes"; out="$(fp record --skill triage --list "$tmp/list1.jsonl" --read "1 2 3")"
+ok "--read with spaces: all three stored ($out)" "$([ "$out" = recorded=3 ]; echo $?)"
+for flag in --numbers --read --keep; do
+  : > "$tmp/writes"; fp record --skill refine --list "$tmp/list1.jsonl" "$flag" "1 two 3" >/dev/null; rc=$?
+  ok "$flag with an invalid entry: exit 2 naming it, nothing written ($rc)" "$([ "$rc" -eq 2 ] && [ ! -s "$tmp/writes" ] && grep -q -- "$flag: not a ticket number: two" "$tmp/err"; echo $?)"
+done
+: > "$tmp/writes"; fp record --skill refine --list "$tmp/list1.jsonl" --numbers "1;2" >/dev/null; rc=$?
+ok "--numbers with another separator: exit 2 naming it ($rc)" "$([ "$rc" -eq 2 ] && grep -q -- 'not a ticket number: 1;2' "$tmp/err"; echo $?)"
+: > "$tmp/writes"; out="$(fp record --skill refine --list "$tmp/list1.jsonl" --numbers "7 8")"; rc=$?
+ok "numbers not in the list: exit 0, recorded=0 and they are named ($out, $rc)" "$([ "$rc" -eq 0 ] && [ "$out" = recorded=0 ] && grep -q -- '--numbers: not in the list, so not stored: 7 8$' "$tmp/err"; echo $?)"
+: > "$tmp/writes"; out="$(fp record --skill triage --list "$tmp/list1.jsonl" --read "1,9")"
+ok "a --read number not in the list is named ($out)" "$(grep -q -- '--read: not in the list, so not stored: 9$' "$tmp/err"; echo $?)"
+: > "$tmp/writes"; out="$(fp record --skill refine --list "$tmp/list1.jsonl" --numbers "" )"
+ok "empty --numbers: nothing stored, nothing said ($out)" "$([ "$out" = recorded=0 ] && [ ! -s "$tmp/err" ]; echo $?)"
+
 # over the 48 KB limit: not written
 : > "$tmp/writes"; export STUB_VAR=""
 for i in $(seq 1 2500); do printf '{"number":%d,"title":"t%d","body":"b","comments":0}\n' "$i" "$i"; done > "$tmp/big.jsonl"

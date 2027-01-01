@@ -7,6 +7,7 @@
 #          store the fingerprints of the list's issues (only --numbers when given: refine stores the candidates left in
 #          the backlog; an empty value stores none, optivem/claude-skills#943) and the skill's record time; --questions: a JSON object {"<number>": [{"s":"later|deferred|open","t":"<question>"}]}
 #          kept next to the fingerprint (refine's pending questions)
+#          --numbers, --keep, --read: numbers separated by commas or spaces (optivem/claude-skills#1056)
 #          --keep (with --numbers, optivem/claude-skills#1008): these issues, when still in the list, keep what is stored
 #          for them, neither refreshed nor dropped (refine's topics this run did not check again); --numbers wins
 #          --read (required with --skill triage, optivem/claude-skills#950): the tickets the pass read ("" for none);
@@ -39,7 +40,7 @@
 # Exit codes: 0 ok, 1 failure (the variable could not be written), 2 bad arguments, 5 repo not attached to this session.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,15p;/^# Usage: fingerprints.sh note/,/^#        fingerprints.sh forget/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,16p;/^# Usage: fingerprints.sh note/,/^#        fingerprints.sh forget/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
 
 seen="${OPTIVEM_SEEN_DIR:-$HOME/.claude/optivem-seen}"
@@ -156,8 +157,17 @@ while [ $# -gt 0 ]; do
 done
 case "$skill" in triage|refine) ;; *) usage ;; esac
 [ -n "$list" ] && [ -f "$list" ] || usage
-[[ "$read_nums" =~ ^[0-9,#[:space:]]*$ ]] || usage
-[[ "$keep_nums" =~ ^[0-9,#[:space:]]*$ ]] || usage
+# Every entry of the three number lists is a number (a leading # is fine); any other is named (optivem/claude-skills#1056).
+check_nums() { # <option> <value>
+  local e; local -a entries=()
+  IFS=$', \t\r\n' read -r -d '' -a entries <<<"$2" || true   # read -d '' always ends on end of input, with status 1
+  for e in ${entries[@]+"${entries[@]}"}; do
+    [[ "$e" =~ ^#?[0-9]+$ ]] || { echo "fingerprints.sh: $1: not a ticket number: $e" >&2; exit 2; }
+  done
+}
+check_nums --numbers "$numbers"
+check_nums --keep "$keep_nums"
+check_nums --read "$read_nums"
 [ "$cmd $skill $have_read" != "record triage false" ] || usage
 [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 repo="$(repo_of "$dir")"
@@ -186,6 +196,13 @@ jq -r '[.number, ([.title, (.body // ""), ((.comments // 0) | tostring)] | join(
 # one sha1sum call for all of them (a process per ticket is slow)
 hashes="$(cd "$hdir" && { ls | grep . >/dev/null && sha1sum -- * || true; } | awk '{ sub(/^[*]/, "", $2); print $2 "\t" substr($1, 1, 10) }')"
 
+# A number the list does not have is never stored: say it, rather than a bare recorded=0 (optivem/claude-skills#1056).
+say_missing() { # <option> <value>
+  local missing
+  missing="$(tr -c '0-9' '\n' <<<"$2" | awk 'NR == FNR { open[$1] = 1; next } length && !($0 in open) { printf "%s%s", sep, $0; sep = " " }' <(printf '%s\n' "$hashes") -)"
+  [ -z "$missing" ] || echo "fingerprints.sh: $1: not in the list, so not stored: $missing" >&2
+}
+
 case "$cmd" in
 unchanged)
   [ -n "$hashes" ] || exit 0
@@ -197,11 +214,13 @@ unchanged)
     | {number: (.[0] | tonumber), questions: ($f[.[0]].q // [])}' <<<"$hashes" | tr -d '\r'
   ;;
 record)
+  say_missing --numbers "$numbers"
+  say_missing --read "$read_nums"
   q="{}"; [ -z "$qfile" ] || q="$(tr -d '\r' <"$qfile")"
   printf '%s\n' "$q" >"$qf"
   new="$(jq -c -R -s --arg s "$skill" --arg at "$now" --arg nums "$numbers" --argjson only "$only" --arg read "$read_nums" --arg kept "$keep_nums" --argjson haveread "$have_read" --slurpfile qq "$qf" --slurpfile st "$sfile" '
     $qq[0] as $q | $st[0] as $store
-    | ($nums | split(",") | map(select(length > 0))) as $keep
+    | ([$nums | splits("[^0-9]+")] | map(select(length > 0))) as $keep
     | ([$read | splits("[^0-9]+")] | map(select(length > 0))) as $seen
     | ($store[$s].f // {}) as $old
     | ([$kept | splits("[^0-9]+")] | map(select(length > 0))) as $held
