@@ -132,8 +132,10 @@ haslist=false
 bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null 2>&1 && haslist=true
 
 # How a ticket body is read: its lines, a section under a heading, and the bullet forms.
-body_defs='
-    def lines: (.body // "") | gsub("\r"; "") | split("\n");
+# The repo's own heading names (the `headings` setting, optivem/claude-skills#1071) are read as the English ones.
+th="$(ticket_headings "$dir")" || die "could not read the headings setting"
+body_defs="$headings_jq"'
+    def lines: (.body // "") | gsub("\r"; "") | split("\n") | english_headings($th);
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     def section($l; t): ([$l | to_entries[] | select(.value | heading(t)) | .key] | .[0]) as $i
       | if $i == null then []
@@ -149,7 +151,7 @@ body_defs='
 # A page wait is not dropped (optivem/claude-skills#1051): its page is built and accepted with the candidate.
 pages=""
 if $haslist; then
-  unanswered="$(jq -r -s "$body_defs"'
+  unanswered="$(jq -r -s --argjson th "$th" "$body_defs"'
     .[] | select(.body != null) | lines as $l
     | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
     | (section($l; "open questions")
@@ -189,7 +191,7 @@ if $skipunch; then
       # A checked ticket that waits for nobody is a candidate again (optivem/claude-skills#962): no stored question, a
       # Done when, no draft design and no `Not before:` line (open questions were dropped above; open blockers and
       # sub-issues are known only after the first pass). Else one stored by mistake stays in the backlog for good.
-      complete="$(jq -r -s "$body_defs"'
+      complete="$(jq -r -s --argjson th "$th" "$body_defs"'
         .[] | select(.body != null) | lines as $l
         | select((section($l; "done when") | any(test("[^[:space:]]")))
             or ([$l[] | select(heading("done when"))

@@ -12,7 +12,7 @@
 #                        current leaning is written as `--draft <q> --decision "- (draft) <q>: <leaning>"` and replaced
 #                        the same way by the next leaning or the final answer (optivem/claude-skills#529)
 #   --decision "<line>"  append the line (a `- ...` bullet) at the end of the `## Decisions` section (added at the end of
-#                        the body when there is none)
+#                        the body when there is none). A heading named in the repo's `headings.decisions` setting counts too
 #   --tick "<text>"      tick the one open `- [ ]` item whose line contains <text> (repeatable)
 #   --append-section <file>  add the section in <file> (its first line a `## <Heading>`, e.g. `## Diagnosis`) at the end
 #                        of the body, or replace the section with that heading when the body has one. The body is read
@@ -76,6 +76,19 @@ added=()
 [ -z "$section" ] || added+=("section" "$(cat "$tmp/section")")
 [ "${#added[@]}" -eq 0 ] || check_public_text "$repo" . "${added[@]}" || exit 1
 
+# The repo's own names for `## Decisions` (the `headings` setting, optivem/claude-skills#1071), one per line: from the
+# current directory's clone when it is the ticket's repo, else that repo's clone (workspace.sh), else the user settings.
+decision_names=""
+if [ -n "$decision" ]; then
+  cl=""
+  if git rev-parse --git-dir >/dev/null 2>&1; then
+    if [ "$(repo_of . 2>/dev/null || true)" = "$repo" ]; then cl=.
+    else cl="$(bash "$here/workspace.sh" . 2>/dev/null | awk -v r="$repo" '$1 == r { print $2; exit }' || true)"; fi
+  fi
+  th="$(ticket_headings "${cl:-$tmp}")" || die "could not read the headings setting"
+  decision_names="$(jqr '.decisions // [] | .[] | select(test("[^[:space:]]"))' <<<"$th")"
+fi
+
 read_body() { gh api "repos/$repo/issues/$num" --jq '.body // ""' | tr -d '\r' > "$tmp/body" || die "could not read $ref; check gh auth and the ref"; }
 
 drafts_out() { awk -v t="$draft" '!($0 ~ /^[[:space:]]*- \(draft\) / && index($0, t))'; }
@@ -129,11 +142,18 @@ apply() {
     if grep -qxF -- "$decision" "$tmp/new"; then skipped="$decision"
     elif [ -n "$skipped" ]; then :   # its question was settled elsewhere: don't add a second answer
     else
-      awk -v line="$decision" '
+      DECISION_NAMES="$decision_names" awk -v line="$decision" '
+        function decisions(s) {
+          if (s ~ /^## +Decisions[[:space:]]*$/) return 1
+          if (s !~ /^## /) return 0
+          sub(/^## +/, "", s); sub(/[[:space:]]+$/, "", s)
+          return tolower(s) in own
+        }
+        BEGIN { n = split(ENVIRON["DECISION_NAMES"], w, "\n"); for (i = 1; i <= n; i++) if (w[i] != "") own[tolower(w[i])] = 1 }
         { a[NR] = $0 }
         END {
           h = 0
-          for (i = 1; i <= NR; i++) if (a[i] ~ /^## +Decisions[[:space:]]*$/) { h = i; break }
+          for (i = 1; i <= NR; i++) if (decisions(a[i])) { h = i; break }
           if (!h) { for (i = 1; i <= NR; i++) print a[i]; if (NR && a[NR] != "") print ""; print "## Decisions"; print line; exit }
           e = NR + 1
           for (i = h + 1; i <= NR; i++) if (a[i] ~ /^## /) { e = i; break }

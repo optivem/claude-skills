@@ -33,6 +33,7 @@
   "acceptanceTestPaths": [],
   "productCodePaths": ["src/**", "system/**", "system-test/**"],
   "protectedPaths": [],
+  "headings": { "doneWhen": [], "openQuestions": [], "decisions": [], "steps": [] },
   "glossaryFile": "docs/glossary.md",
   "gateUnits": [],
   "ignoreLabels": [],

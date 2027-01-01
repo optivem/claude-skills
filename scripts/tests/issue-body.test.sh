@@ -137,6 +137,13 @@ case=append-section-bad; body "$PB"; printf 'no heading\n' > "$tmp/nohead.md"
 run o/r#5 --append-section "$tmp/nohead.md"
 ok "a section without a ## heading: exit 1, no write" "$([ "$rc" -eq 1 ] && [ ! -e "$STUB_DIR/patches" ]; echo $?)"
 
+# A translated Decisions heading (optivem/claude-skills#1071): the line goes under it, no second section.
+case=translated-decisions; body '## Odluke\n- prva: da\n\n## Koraci\n- x\n'
+mkdir -p "$tmp/home/.claude"; echo '{"headings":{"decisions":["Odluke"]}}' > "$tmp/home/.claude/optivem.json"
+HOME="$tmp/home" run o/r#5 --decision "- q: a (d)"
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"; lacks "## Decisions"
+ok "appended inside the section" "$([ "$(sed -n 3p "$STUB_DIR/body")" = '- q: a (d)' ]; echo $?)"
+
 case=bad-args
 run o/r#5; ok "usage names the flags" "$(grep -q -- "--decision" "$tmp/err"; echo $?)"; ok "no change given: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 run notaref --decision x; ok "bad ref: exit 1" "$([ "$rc" -eq 1 ]; echo $?)"

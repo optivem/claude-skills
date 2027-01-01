@@ -111,6 +111,8 @@
 #    for a spike ticket itself and an outside account's ticket)
 #    "autonomous":null|"handled by gh optivem orchestrate (ATDD repo): a story/bug" (optivem/claude-skills#839: the repo's `atdd`
 #    setting is true and the kind is Feature or Bug: skip it with that reason; a Task and a non-ATDD repo: null)
+# The headings `Done when`, `Open questions` and `Decisions` may also carry the repo's own names (the `headings` setting,
+# optivem/claude-skills#1071).
 # A ticket with open_questions > 0 and decisions true needs the judgment of whether its Decisions answer them in other words.
 # What stays judgment (the caller's): already done, size, lanes, whether the Done when is testable. Comments are read here only for
 # `restuck`/`unstuck` (own people, one call, only for a ticket with comments), events for `unstuck`/`removed_labels` (one call); anything else is comments.sh. A ticket that can't be read prints {"ref","error":"..."} and the script goes on (exit 1 at the end).
@@ -345,6 +347,14 @@ one() {
   blockers="$(jq -c 'map(.ref)' <<<"$bobjs")" || blockers='[]'
 
   restuck=false; unstuck=false; own='[]'; removed='[]'; il='[]'
+  # The repo's own heading names (optivem/claude-skills#1071): the --blockers line reads `## Decisions` too.
+  local cl th
+  cl="$(clone_of "$repo")"; [ -n "$cl" ] || cl="$dir"
+  if ! th="$(ticket_headings "$cl" 2>"$errf")"; then
+    jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the headings setting: " + $e)}'
+    return 1
+  fi
+
   if ! $blockers_only; then  # history, labels and settings: not part of the --blockers line
 
   # restuck (optivem/claude-skills#384, #624): the latest comment by the repo's own people is a "Stuck"/"Not refined" comment
@@ -399,15 +409,14 @@ one() {
               | any($mig[]; .who == $a and ((.t - $t) | fabs) <= 600)) | not)
           | .label) | sort' <<<"$events")"
 
-  cl="$(clone_of "$repo")"; [ -n "$cl" ] || cl="$dir"
   if ! il="$(ignore_labels "$cl" 2>"$errf")"; then
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the ignoreLabels setting: " + $e)}'
     return 1
   fi
   fi
   printf '%s' "$removed" >"$td/removed"; printf '%s' "$blockers" >"$td/blockers"; printf '%s' "$bobjs" >"$td/bobjs"
-  line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson spiked "$spiked" --slurpfile removedf "$td/removed" --slurpfile blockersf "$td/blockers" --slurpfile bobjsf "$td/bobjs" "$bk_defs$nb_jq$pipeline_bug_jq"'
-    def lines: (.body // "") | gsub("\r"; "") | split("\n");
+  line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson spiked "$spiked" --slurpfile removedf "$td/removed" --slurpfile blockersf "$td/blockers" --slurpfile bobjsf "$td/bobjs" --argjson th "$th" "$bk_defs$nb_jq$pipeline_bug_jq$headings_jq"'
+    def lines: (.body // "") | gsub("\r"; "") | split("\n") | english_headings($th);
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     # The lines under heading t, up to the next heading.
     def section($l; t): ([$l | to_entries[] | select(.value | heading(t)) | .key] | .[0]) as $i

@@ -229,6 +229,14 @@ for n in 1 2 4 5 6; do echo "{\"number\":$n,\"body\":\"## Done when\n\n- a test 
 for n in 1 2 4 5 6; do echo "{\"number\":$n,\"questions\":[]}"; done > "$STUB_DIR/unchanged.jsonl"
 run --skip-unchanged; rc_is 0 "complete unchanged tickets"; want "complete and waiting for nobody: candidates again" "$all"
 run --skip-unchanged --top 2; want "they count for the cut" "o/r#4${tab}P0${tab}four\no/r#2${tab}P0${tab}two"
+# Translated headings (optivem/claude-skills#1071): read with the `headings` setting.
+for n in 1 2 4 5 6; do echo "{\"number\":$n,\"body\":\"## Fertig wenn\n\n- a test passes\"}"; done > "$STUB_DIR/open-list.jsonl"
+echo '{"headings":{"doneWhen":["Fertig wenn"],"openQuestions":["Offene Fragen"]}}' > "$repo/.claude/optivem.json"
+run --skip-unchanged; want "headings: a translated Done when counts" "$all"
+echo '{"number":4,"body":"## Offene Fragen\n- [ ] Which scope?"}' > "$STUB_DIR/open-list.jsonl"; : > "$STUB_DIR/unchanged.jsonl"
+run; want "headings: a translated open question waits" "o/r#2${tab}P0${tab}two\no/r#6${tab}P1${tab}six\no/r#1${tab}P2${tab}one\no/r#5${tab}P2${tab}five"
+rm "$repo/.claude/optivem.json"
+for n in 1 2 4 5 6; do echo "{\"number\":$n,\"questions\":[]}"; done > "$STUB_DIR/unchanged.jsonl"
 cat > "$STUB_DIR/open-list.jsonl" <<'J'
 {"number":1,"body":"## Done when\n\n- x\n\nNot before: o/x 2.0.0"}
 {"number":2,"body":"## Why\n\nno criteria"}

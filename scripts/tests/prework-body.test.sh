@@ -67,4 +67,15 @@ ok "#24 a backticked mention of the mechanism stays none" "$([ "$(field 2 '.not_
 run $'o/r#60\r'
 ok "a ref with a trailing CR is accepted (rc $rc: $(cat "$tmp/err"))" "$([ "$rc" -eq 0 ] && [ "$(field 1 .ref)" = o/r#60 ]; echo $?)"
 
+# Translated headings (optivem/claude-skills#1071): unread without the `headings` setting, read like English with it.
+facts() { field "$1" '[.done_when,.open_questions,.decisions]|join("|")'; }
+run 300 301
+ok "no headings setting: the translated headings are not read (got $(facts 1), $(facts 2))" "$([ "$(facts 1) $(facts 2)" = 'false|0|false false|0|false' ]; echo $?)"
+mkdir -p "$tmp/clone/.claude"
+echo '{"headings":{"doneWhen":["završeno kada","Fertig, wenn (DoD)"],"openQuestions":["Otvorena pitanja"],"decisions":["Odluke"]}}' > "$tmp/clone/.claude/optivem.json"
+run 300 301
+ok "headings: Done when, the unanswered question and Decisions are read (got $(facts 1), $(cat "$tmp/err"))" "$([ "$(facts 1)" = 'true|1|true' ]; echo $?)"
+ok "headings: a bold line with its text on it, regex characters in the name (got $(field 2 .done_when))" "$([ "$(field 2 .done_when)" = true ]; echo $?)"
+rm "$tmp/clone/.claude/optivem.json"
+
 finish

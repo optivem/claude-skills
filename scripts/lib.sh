@@ -148,6 +148,27 @@ ignore_labels() {
   jq -c 'map(ascii_downcase)' <<<"$v" | tr -d '\r'
 }
 ignore_select() { printf 'select(([.labels[] | (.name? // .) | ascii_downcase] | any(IN(%s[]))) | not)' "$1"; }
+# headings (optivem/claude-skills#1071): the repo's own names for the ticket headings `Done when`, `Open questions`,
+# `Decisions` and `Steps`, for tickets written in another language. `ticket_headings [dir]` prints the effective setting of
+# <dir>'s repo as JSON (`{}` when unset; a config read error is fatal). Prepend "$headings_jq" to a jq program:
+# `english_headings($h)` rewrites the body lines that start with one of those names (a `##` heading or a bold line) to
+# the English name, so every reader below sees English; with no names the lines pass unchanged.
+ticket_headings() {
+  local v
+  v="$(bash "$(dirname "${BASH_SOURCE[0]}")/config.sh" --get headings "${1:-.}")" || { echo "optivem: could not read the headings setting of ${1:-.} (config.sh failed)" >&2; return 1; }
+  [ -n "$v" ] || v='{}'
+  jq -e 'type == "object" and all(.[]; type == "array" and all(.[]; type == "string"))' <<<"$v" >/dev/null 2>&1 \
+    || { echo "optivem: the headings setting of ${1:-.} is not an object of heading lists: $v" >&2; return 1; }
+  jq -c . <<<"$v" | tr -d '\r'
+}
+headings_jq='def english_headings($h):
+  ([{key: "doneWhen", en: "Done when"}, {key: "openQuestions", en: "Open questions"}, {key: "decisions", en: "Decisions"},
+   {key: "steps", en: "Steps"}
+   | .en as $en | ($h[.key] // [])[] | select(test("[^[:space:]]"))
+   | {en: $en, len: length, re: ("^(?<p>#{2,}[[:space:]]*|[*][*][[:space:]]*)" + gsub("(?<c>[\\\\^$.|?*+(){}\\[\\]])"; "\\\(.c)"))}]
+  | sort_by(-.len)) as $names
+  | if $names == [] then . else map(. as $x | (first($names[] | . as $n | select($x | test($n.re; "i"))
+      | $x | sub($n.re; "\(.p)" + $n.en; "i")) // $x)) end; '
 # ticket_commit <clone> <sha> <owner/repo>#<N> <own shas>: whose commit <sha> is, the one rule of stuck-branch.sh
 # drop-commit and sync.sh --release (optivem/claude-skills#1002). Prints `own` (its subject names the ref and no other
 # ticket, or it is the exact revert of one of <own shas>, space-separated full SHAs), `multi` (its subject names the ref

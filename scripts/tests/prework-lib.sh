@@ -76,6 +76,8 @@ case "$path" in
       271) b=$'## Mockup\n\nMockup status: cleared (2026-12-31)\na wording fix\n' ;;
       272) b=$'## Mockup\n\nMockup status: accepted\n' ;;
     esac; issue "$n" "$dw$b" open "" '[]' '[]' ;;
+  repos/o/r/issues/300) issue 300 $'## Završeno kada\n- radi\n\n## Otvorena pitanja\n- [ ] Koje ime? - Recommended: x\n- [ ] Koja boja?\n\n## Odluke\n- Koje ime: x\n' open "" '[]' '[]' ;;
+  repos/o/r/issues/301) issue 301 $'**Fertig, wenn (DoD):** der Test passt\n' open "" '[]' '[]' ;;
   repos/o/r/issues/251) issue 251 '' open "" '[]' '[]' ;;
   repos/o/r/issues/252) issue 252 $'https://github.com/user-attachments/assets/ab-12\nThe total is wrong here.' open "" '[]' '[]' ;;
   repos/o/r/issues/280) echo '{"number":280,"title":"T280","state":"open","comments":1,"body":"## Done when\n- ok\n","assignees":[],"labels":[],"created_at":"2026-01-01T00:00:00Z","author_association":"OWNER"}' ;;
