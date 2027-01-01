@@ -371,6 +371,12 @@ if [ -z "$skips" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL
 has "SKILL.md names the schedule table before the workers start" 'run `bash "$S/progress.sh" <state file> --schedule' "$impl/SKILL.md"
 has "SKILL.md: the table is in the message, only then the workers" "put its output in the message text, and only then start the workers" "$impl/SKILL.md"
 
+# optivem/claude-skills#1108: the list alone drops tickets before any read, and the first passing ticket starts at once.
+has "the list drops tickets before any body is read" 'before `prework.sh` or any body or comment is read' "$impl/prework.md"
+has "the first ticket starts while the rest is checked" "**Check the rest while it runs**" "$impl/prework.md"
+has "one line says how many are workable and what starts" '`<N> of <M> ready tickets are workable; starting <ref> <title>`' "$impl/prework.md"
+has "SKILL.md points to the first-ticket rule" '[prework.md](prework.md) → **First ticket first**' "$impl/SKILL.md"
+
 # optivem/claude-skills#945: a running run adds newly refined tickets by itself whenever a worker returns.
 has "SKILL.md points to the look at each worker return" "**Newly refined tickets**: its \`start\` now, its \`look\` at each return" "$impl/SKILL.md"
 has "schedule: the look runs whenever a worker returns" "**Look** each time a worker returns" "$impl/schedule.md"
