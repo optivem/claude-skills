@@ -85,18 +85,26 @@ if [ "$cmd" = fresh ]; then
   git -C "$dir" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1 || die "no ref $ref in $dir (run commit-map.sh first, it fetches)"
   files="$(mktemp)"; trap 'rm -f "$files"' EXIT
   git -C "$dir" ls-tree -r --name-only "$ref" | tr -d '\r' > "$files"
-  jq -r 'select((.outside // false) | not) | [.number, .created_at, ((.body // "") | @base64)] | @tsv' "$list" | tr -d '\r' |
-  while IFS=$'\t' read -r num created body64; do
+  # One jq pass for the path-like words of every body and one awk pass to keep those that name a file or folder of
+  # <ref> (optivem/claude-skills#1136): no program start per ticket or word, only the git log below.
+  jq -r 'select((.outside // false) | not) | "T\t\(.number)\t\(.created_at)",
+      ((.body // "") | gsub("https?://[^[:space:])>]+"; "") | [scan("[A-Za-z0-9_.*-]+(?:/[A-Za-z0-9_.*-]+)+")] | unique[] | "P\t\(.)")' "$list" |
+  tr -d '\r' | awk -F'\t' '
+    FNR == NR { p = $0; while (p != "") { have[p] = 1; if (!sub(/\/[^\/]*$/, "", p)) break } next }
+    $1 == "T" { if (row != "") print row; row = $2 "\t" $3; next }
+    { tok = $2; sub(/[.]+$/, "", tok); if (tok == "") next
+      hit = (tok in have)
+      if (!hit && index(tok, "*")) {
+        re = tok; gsub(/[.]/, "[.]", re); gsub(/[*]/, "[^/]*", re); re = "^" re "$"
+        for (p in have) if (p ~ re) { hit = 1; break }
+      }
+      if (hit) row = row "\t" tok }
+    END { if (row != "") print row }' "$files" - |
+  while IFS=$'\t' read -r -a f; do
+    num="${f[0]}" created="${f[1]}"
     [ -z "$only" ] || [[ "$only" == *" $num "* ]] || continue
-    body="$(printf '%s' "$body64" | base64 -d 2>/dev/null || true)"
     paths=()
-    while IFS= read -r tok; do
-      while [[ "$tok" == *. ]]; do tok="${tok%.}"; done
-      [ -n "$tok" ] || continue
-      re="$(sed -e 's/[.]/[.]/g' -e 's|[*]|[^/]*|g' <<<"$tok")"
-      grep -qE "^$re(/|\$)" "$files" || continue
-      paths+=(":(glob)$tok" ":(glob)$tok/**")
-    done < <(sed -E 's#https?://[^[:space:])>]+##g' <<<"$body" | grep -oE '[A-Za-z0-9_.*-]+(/[A-Za-z0-9_.*-]+)+' | sort -u)
+    for tok in "${f[@]:2}"; do paths+=(":(glob)$tok" ":(glob)$tok/**"); done
     if [ "${#paths[@]}" -gt 0 ]; then
       hit="$(git -C "$dir" log -1 --format=%h --since="$created" "$ref" -- "${paths[@]}" 2>/dev/null | tr -d '\r')"
       [ -n "$hit" ] || echo "fresh #$num no commit on $ref since its filing ($created) touches the files it names"
