@@ -8,7 +8,7 @@ Note each gap with one line and carry on as usual. A gap is:
 
 - a fallback path (`gh-optivem.sh tickets` exit 5 and the like), a script error, a refused command, an instruction you found unclear;
 - a step the user had to do by hand that the skill could have done;
-- the user had to **correct** the skill or **add an instruction** it should have known ("no, the other repo", "don't ask me that", "you forgot X"): quote the gist and say what the skill should do instead;
+- the user had to **correct** the skill or **add an instruction** it should have known ("no, the other repo", "don't ask me that", "you forgot X"): quote the gist and say what the skill should do instead (what the user said is asked before it is filed: [General remarks](../shared-rules.md));
 - **avoidable token waste**: a large file re-read, a worker started cold for a tiny change, a big report kept in context. Name the step, the rough cost (the reported tokens, when there are any) and the cheaper way;
 - an **improvement idea** for the running skill, noticed while running it even though nothing failed: a step that could be a script, a missing mode, a clearer order, a cheaper way.
 
@@ -16,17 +16,17 @@ A run with none of these files nothing.
 
 ## Lessons go in the plugin or the repo, never in memory
 
-Never save to Claude Code memory (no `memory_write`, `memory_append`, `memory_str_replace`), not even on top of a ticket, and don't read it: memory stays on one computer and surface, while the user works on several and the plugin is installed on all of them (optivem/claude-skills#152). The plugin's `PreToolUse` hook (`scripts/guard-memory.sh`) denies memory writes and reads. A correction, preference or new instruction from the user becomes an improvement ticket (below); when the session works in the plugin's own repo (`improvementRepo`), also change the skill in the same run, and a rule for one repo goes into that repo's `CLAUDE.md`.
+Never save to Claude Code memory (no `memory_write`, `memory_append`, `memory_str_replace`), not even on top of a ticket, and don't read it: memory stays on one computer and surface, while the user works on several and the plugin is installed on all of them (optivem/claude-skills#152). The plugin's `PreToolUse` hook (`scripts/guard-memory.sh`) denies memory writes and reads. A correction, preference or new instruction from the user becomes an improvement ticket (below) on their yes ([General remarks](../shared-rules.md)); when the session works in the plugin's own repo (`improvementRepo`), also change the skill in the same run, and a rule for one repo goes into that repo's `CLAUDE.md`.
 
 ## Propose, file on yes
 
 The `improvementFiling` setting (`bash "$S/config.sh" --get improvementFiling`, default `auto`) decides when a draft (below) is filed:
 
 - **`ask`**: draft each gap as it is noted and carry on; propose the drafts known by then inside the run's one sitting of questions, and the ones found after its last question under **Needs your attention** in the hand-back (one line each: title, one line of why, recommended yes), never in a second dialog; file each only on the user's yes. In an `--unattended` run (nobody answers) they stay under **Needs your attention** (and in the tracking issue) for the user's yes; none is filed. The user opts in to `ask` in their settings or with `/optivem:setup` (docs/settings.md).
-- **`auto`** (the default): file each gap as soon as it is noted, without asking, and carry on.
-- **`off`**: nothing is drafted, proposed or filed.
+- **`auto`** (the default): file each gap the tool hits by itself as soon as it is noted, without asking, and carry on.
+- **`off`**: nothing is drafted, proposed or filed, except what the user said ([General remarks](../shared-rules.md)).
 
-**Always asked, whatever the setting**: an improvement that needs the user's decision (a design fork, a behaviour change they may not want) or an action only they can do joins the next question batch with a recommended answer, and is filed or done only after their yes. The hand-back lists the filed tickets under FYI. Workers, read-only subagents and skills called with `--defer-questions` return their drafts to the caller, which proposes or files them.
+**Always asked, whatever the setting**: anything the user said ([General remarks](../shared-rules.md)), and an improvement that needs the user's decision (a design fork, a behaviour change they may not want) or an action only they can do joins the next question batch with a recommended answer, and is filed or done only after their yes. The hand-back lists the filed tickets under FYI. Workers, read-only subagents and skills called with `--defer-questions` return their drafts to the caller, which proposes or files them.
 
 Errors from Claude's own ad-hoc commands (an `ls` glob that matches nothing, a typo) are not plugin gaps.
 

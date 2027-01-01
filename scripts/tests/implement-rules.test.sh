@@ -508,5 +508,13 @@ has "lanes.md: a fresh worker takes over" "Start a fresh worker for those ticket
 has "work.md: a handover result points to lanes.md" "**A \`handover\` result**" "$impl/work.md"
 has "context-size.sh: the limit" "limit=200000" "$src/scripts/context-size.sh"
 
+# optivem/claude-skills#1014: a remark of the user that helps every repo is noted by every issue skill and asked once.
+gr="$src/skills/issues/shared-rules.md"
+has "general remarks: the section" "## General remarks" "$gr"
+has "general remarks: asked whatever the setting" '**whatever `improvementFiling` says**' "$gr"
+has "general remarks: never mid-review" "**never in the middle of a review**" "$gr"
+has "general remarks: one repo only stays there" "A remark about one repo only goes into" "$gr"
+for s in triage refine implement unblock create; do has "general remarks: $s points to the rule" "**General remarks**" "$src/skills/issues/$s/SKILL.md"; done
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

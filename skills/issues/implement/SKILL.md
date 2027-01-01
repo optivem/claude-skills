@@ -19,7 +19,7 @@ This skill asks nothing. A red pipeline is not worked here: it stops the run, wh
 
 ## Shared rules
 
-**Report format**, **Stage prefix and Next line**, **Defaults, not questions** (with **Decision tickets** and **Human tickets**) and **Plugin gaps** are in [../shared-rules.md](../shared-rules.md); they apply here as written there, and `implement` follows them like every other skill.
+**Report format**, **Stage prefix and Next line**, **Defaults, not questions** (with **Decision tickets** and **Human tickets**) **Plugin gaps** and **General remarks** (ask once) are in [../shared-rules.md](../shared-rules.md); they apply as written there.
 
 ## Input
 
