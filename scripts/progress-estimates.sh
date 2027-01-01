@@ -6,11 +6,13 @@
 #   get     prints `<small>,<medium>,<big>` minutes for `progress.sh --estimates`: the progressEstimates setting when
 #           set; else, per size, the median of its last 20 kept durations when there are at least 3; a size with
 #           fewer: 10/30/90 times the median measured/estimated ratio of all kept durations (kept between 0.1 and 3);
-#           no history: 10,30,90. On stderr, `source: setting|history (<n> tickets)|default` says which.
+#           no history: 10,30,90. A saved duration under 60 s is not real and is ignored
+#           (optivem/claude-skills#1025). On stderr, `source: setting|history (<n> tickets)|default` says which.
 #   record  appends each finished ticket of a progress state file (done, committed or reviewing, with a start and an
 #           end) to the history as `<ref>\t<size>\t<seconds>\t<end>`, the elapsed time measured as progress.sh does
 #           (from its own start, or the end of the ticket before it in its lane when later); a ref already kept is
-#           replaced; the newest 300 lines are kept. Run once when a run hands back.
+#           replaced; the newest 300 lines are kept. A duration under 60 s (a ticket stamped after it was finished) is left
+#           out. Prints `recorded=<n>`, with ` left_out=<n>` when any was left out. Run once when a run hands back.
 #   --file  the history file (default: $OPTIVEM_DURATIONS, else ~/.claude/optivem-runs/durations.tsv)
 # Exit codes: 0 ok, 1 the setting or the state file is malformed or the settings can't be read, 2 bad arguments.
 set -euo pipefail
@@ -45,11 +47,14 @@ if [ "$cmd" = record ]; then
       if (($6 == "done" || $6 == "committed" || $6 == "reviewing") && s0 != "" && t1 != "" && t1 >= s0)
         printf "%s\t%s\t%d\t%d\n", $2, sz, t1 - s0, t1
     }')"
-  [ -n "$new" ] || { echo "recorded=0"; exit 0; }
+  left="$(awk -F'\t' '$3 != "" && $3 + 0 < 60 { n++ } END { print n + 0 }' <<<"$new")"
+  new="$(awk -F'\t' '$3 + 0 >= 60' <<<"$new")"
+  note=""; [ "$left" -eq 0 ] || note=" left_out=$left"
+  [ -n "$new" ] || { echo "recorded=0$note"; exit 0; }
   tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
   { awk -F'\t' 'NR == FNR { keep[$1] = 1; next } !($1 in keep)' <(printf '%s\n' "$new") <(tr -d '\r' <"$hist"); printf '%s\n' "$new"; } | tail -n 300 >"$tmp"
   cat "$tmp" >"$hist"
-  echo "recorded=$(printf '%s\n' "$new" | grep -c .)"
+  echo "recorded=$(printf '%s\n' "$new" | grep -c .)$note"
   exit 0
 fi
 
@@ -66,8 +71,9 @@ tr -d '\r' <"$hist" | awk -F'\t' '
     return m % 2 ? a[(m + 1) / 2] : (a[m / 2] + a[m / 2 + 1]) / 2
   }
   BEGIN { def["small"] = 10; def["medium"] = 30; def["big"] = 90 }
-  $3 ~ /^[0-9]+$/ && ($2 in def) { n++; sz[n] = $2; sec[n] = $3 }
+  $3 ~ /^[0-9]+$/ && $3 >= 60 && ($2 in def) { n++; sz[n] = $2; sec[n] = $3 }
   END {
+    if (!n) { print "10,30,90"; print "source: default" > "/dev/stderr"; exit }
     for (i = n; i >= 1; i--) {
       s = sz[i]; if (c[s] < 20) { c[s]++; v[s, c[s]] = sec[i] / 60 }
       if (rn < 20) { rn++; r[rn] = sec[i] / 60 / def[s] }

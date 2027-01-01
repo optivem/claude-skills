@@ -48,4 +48,23 @@ ok "the setting is in the schema" "$(echo '{"progressEstimates": "5,15,45"}' > "
 out="$(bash "$scripts/progress-estimates.sh" bogus 2>&1)"; rc=$?
 ok "unknown command: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 
+# A duration under 60 s is not real (optivem/claude-skills#1025): `get` ignores it where already saved, `record`
+# leaves it out and says how many.
+rm -f "$tmp/clone/.claude/optivem.json"; h="$tmp/zero.tsv"
+for i in 1 2 3; do printf 'o/s#%d\tsmall\t300\t1\no/m#%d\tmedium\t900\t1\no/b#%d\tbig\t2400\t1\n' $i $i $i; done > "$h"
+for i in $(seq 4 18); do printf 'o/s#%d\tsmall\t0\t1\no/m#%d\tmedium\t12\t1\no/b#%d\tbig\t59\t1\n' $i $i $i; done >> "$h"
+get; ok "many near-zero entries are ignored ($out)" "$([ "$out" = 5,15,40 ] && grep -q 'source: history (9 tickets)' "$tmp/err"; echo $?)"
+grep -P '\t(0|12|59)\t' "$h" > "$tmp/only"; h="$tmp/only.tsv"; cp "$tmp/only" "$h"
+get; ok "only near-zero entries: the default ($out)" "$([ "$out" = 10,30,90 ] && grep -q 'source: default' "$tmp/err"; echo $?)"
+
+h="$tmp/rec.tsv"
+printf 'a\to/r#1\tone\tsonnet\tmedium\tdone\t%d\t%d\t-\tabc\n' $t $t > "$tmp/state"
+printf 'b\to/r#2\ttwo\tsonnet\tsmall\tcommitted\t%d\t%d\t-\tdef\n' $t $((t + 59)) >> "$tmp/state"
+printf 'c\to/r#3\tthree\tsonnet\tsmall\tdone\t%d\t%d\t-\tghi\n' $t $((t + 60)) >> "$tmp/state"
+out="$(bash "$scripts/progress-estimates.sh" record "$tmp/state" --file "$h" 2>&1)"
+ok "record: under 60 s left out and counted ($out)" "$([ "$out" = 'recorded=1 left_out=2' ] && [ "$(wc -l <"$h")" -eq 1 ] && grep -qP '^o/r#3\tsmall\t60\t' "$h"; echo $?)"
+sed -i '/o\/r#3/d' "$tmp/state"; rm -f "$h"
+out="$(bash "$scripts/progress-estimates.sh" record "$tmp/state" --file "$h" 2>&1)"
+ok "record: nothing real to keep ($out)" "$([ "$out" = 'recorded=0 left_out=2' ] && [ ! -s "$h" ]; echo $?)"
+
 printf 'progress-estimates.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
