@@ -199,8 +199,8 @@ has "refine asks every ticket question" "refine is the one place that asks them"
 has "refine moves an answered ticket on" "**Answered open questions**" "$refine/decisions.md"
 has "refine --started stops only with no candidates and no topics" "Stop only when there are no candidates **and** no topics" "$refine/SKILL.md"
 
-# optivem/claude-skills#558: one session's run is bounded (implement.maxTickets, default 30): it stops at the next clean boundary and hands off.
-has "implement: the session bound is a setting" '**Session bound** (`implement.maxTickets`, default 30; optivem/claude-skills#558)' "$impl/rare-paths.md"
+# optivem/claude-skills#558: a set implement.maxTickets bounds one session's run: it stops at the next clean boundary and hands off.
+has "implement: the session bound is a setting" '**Session bound** (`implement.maxTickets`, off by default; optivem/claude-skills#558)' "$impl/rare-paths.md"
 has "session bound: stops between tickets, never mid-ticket" "never mid-ticket" "$impl/rare-paths.md"
 # optivem/claude-skills#751: only worked tickets count; below largeContextTokens the run keeps going; a stop continues as a background run.
 has "session bound: an already-shipped close doesn't count" "A ticket closed as already shipped (**shipped, not verified**, and pre-work check 3: no worker, no new commit) and a skipped one don't count" "$impl/rare-paths.md"
@@ -212,10 +212,14 @@ has "session bound: the hand-back names the log and tracking issue" "continued a
 has "end of run: Next names the background-run hand-off line at the session bound" "the background-run hand-off line instead (*\"continued as a background run, log" "$impl/end-of-run.md"
 has "settings doc: maxTickets counts worked tickets only" "closing an already-shipped ticket and a skipped one don't count" "$src/docs/settings.md"
 has "session bound: a script-started run ends its cycle with continue" "\`optivem-cycle: continue\`" "$impl/rare-paths.md"
-has "settings doc names implement.maxTickets" '"maxTickets": 30' "$src/docs/settings.md"
+has "settings doc names implement.maxTickets" '"maxTickets": null, "tokenBudget": 20000000' "$src/docs/settings.md"
+has "the budget is checked before each new ticket" "before each new ticket's claim and start" "$impl/work.md"
+has "the budget stop: the rest stays in Ready" "goes back to **ready**, unassigned" "$impl/rare-paths.md"
+has "the budget stop: the hand-back names the command" "Next: \`/optivem:implement\`" "$impl/rare-paths.md"
+has "a worker checks the budget between its tickets" "**Budget** (a \`Budget: <command>\` line" "$src/agents/implementer.md"
 tmpc="$(mktemp -d)"; git -C "$tmpc" init -q; mkdir -p "$tmpc/.claude" "$tmpc/home"
 got="$(HOME="$tmpc/home" bash "$src/scripts/config.sh" --get implement.maxTickets "$tmpc" | tr -d '\r')"
-if [ "$got" = 30 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: implement.maxTickets defaults to 30 (got '$got')"; fi
+if [ -z "$got" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: implement.maxTickets is off by default (got '$got')"; fi
 echo '{"implement":{"maxTickets":12}}' > "$tmpc/.claude/optivem.json"
 got="$(HOME="$tmpc/home" bash "$src/scripts/config.sh" --get implement.maxTickets "$tmpc" | tr -d '\r')"; kept="$(HOME="$tmpc/home" bash "$src/scripts/config.sh" --get implement.maxRetries "$tmpc" | tr -d '\r')"
 if [ "$got" = 12 ] && [ "$kept" = 2 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: the repo setting changes maxTickets (got '$got') and keeps the other implement keys (maxRetries '$kept')"; fi

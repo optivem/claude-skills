@@ -88,21 +88,17 @@ ok "nothing left over is not no-progress" "$([ "$rc" -eq 0 ]; echo $?)"
 STUB_WORK_AT=1 run --closed 1 --left 3
 ok "a round that closed one is progress" "$([ "$rc" -eq 0 ]; echo $?)"
 
-# Budget: over the run's token budget (token-budget.sh implement, over 2x) stops.
-STUB_WORK_AT=1 run --tokens 2800k --tickets 2
-ok "budget used up: stop budget, exit 1" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop budget:"* ]] && [ "$(calls)" -eq 0 ]; echo $?)"
-STUB_WORK_AT=1 run --tokens 150k --tickets 2
+# Budget: once the run's tokens reach implement.tokenBudget (token-budget.sh --run-budget) the loop stops.
+export OPTIVEM_TRANSCRIPTS="$tmp/transcripts"; mkdir -p "$OPTIVEM_TRANSCRIPTS/p"
+used() { printf '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":%s}}}\n' "$1" > "$OPTIVEM_TRANSCRIPTS/p/S.jsonl"; }
+printf '1\tsession\t-\t-\tS\t\n' > "$tmp/run-log.tsv"
+used 20000000; STUB_WORK_AT=1 run --run-log "$tmp/run-log.tsv"
+ok "budget used up: stop budget, exit 1" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop budget:"*"20M of 20M"* ]] && [ "$(calls)" -eq 0 ]; echo $?)"
+used 1000; STUB_WORK_AT=1 run --run-log "$tmp/run-log.tsv"
 ok "within budget: goes on" "$([ "$rc" -eq 0 ]; echo $?)"
-# By ticket size, from the state file (optivem/claude-skills#1021): two big tickets allow what two medium ones don't.
-printf 'a\to/r#1\tT\tsonnet\tbig\tdone\t-\t-\t-\t-\na\to/r#2\tT\tsonnet\tbig\tdone\t-\t-\t-\t-\n' > "$tmp/state.tsv"
-STUB_WORK_AT=1 run --tokens 2800k --state "$tmp/state.tsv" --skipped "7"
-ok "two big tickets: within budget, goes on" "$([ "$rc" -eq 0 ]; echo $?)"
-STUB_WORK_AT=1 run --tokens 5300k --state "$tmp/state.tsv" --skipped o/r#2
-ok "a skipped ticket leaves the budget: 5300k over 2x of one big, stop" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop budget:"* ]]; echo $?)"
-STUB_WORK_AT=1 run --tokens 11000k --state "$tmp/state.tsv"
-ok "over 2x of two big tickets: stop budget" "$([ "$rc" -eq 1 ] && [[ "$out" == "stop budget:"* ]]; echo $?)"
-STUB_WORK_AT=1 run --tokens 150k --tickets 2 --state "$tmp/state.tsv"; ok "--tickets with --state: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
-STUB_WORK_AT=1 run --closed 0 --left 1 --tokens 5000k --tickets 1
+STUB_WORK_AT=1 run --run-log "$tmp/no-log.tsv"
+ok "unreadable usage: goes on, never stop budget" "$([ "$rc" -eq 0 ] && [[ "$out" != "stop budget:"* ]]; echo $?)"
+used 20000000; STUB_WORK_AT=1 run --closed 0 --left 1 --run-log "$tmp/run-log.tsv"
 ok "no progress is checked before budget" "$([[ "$out" == "stop no-progress:"* ]]; echo $?)"
 
 # Left-out tickets (optivem/claude-skills#1049): compared again at every read; a clear one is work.
@@ -139,8 +135,8 @@ STUB_GATE_RC=3 run
 ok "gate error: exit 3, never no work" "$([ "$rc" -eq 3 ] && [ -z "$out" ]; echo $?)"
 run --closed 1
 ok "--closed without --left: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
-run --tokens 5k
-ok "--tokens without --tickets: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
+run --run-log
+ok "--run-log without a file: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 run --interval 0
 ok "interval 0: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 run --interval x

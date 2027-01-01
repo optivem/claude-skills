@@ -9,7 +9,7 @@
 #                                         launcher with a stable path for cron or Task Scheduler
 #   -C <clone-dir>       the repo to run in (default: the current directory)
 #   --once               run one cycle; without it, cycles repeat until a cycle's last line is
-#                        `optivem-cycle: done` or `no-progress` (or is missing), or the maxCycles setting (default 5)
+#                        `optivem-cycle: done`, `no-progress` or `budget` (or is missing), or the maxCycles setting (default 5)
 #   --watch              all day (optivem/claude-skills#417): no maxCycles; when the ready queue is empty (`done`) it
 #                        waits (watchWaitMinutes setting, default 10), checks the queue with gate.sh implement (a
 #                        script, no model tokens) and starts a cycle once a ticket is ready. Stops at --until, at the
@@ -263,7 +263,7 @@ if $dry && $watch; then
 fi
 if $dry; then
   ! $after_release || echo "# first: wait until the Not before: release of each ticket ref is out (not-before.sh --wait)"
-  echo "# up to $cycles cycle(s), each a fresh session, until optivem-cycle: done or no-progress:"
+  echo "# up to $cycles cycle(s), each a fresh session, until optivem-cycle: done, no-progress or budget:"
   printf '%q ' "${cmd[@]}"; echo
   echo "# stopped at maxCycles or no-progress with work left: comment on ${tracking:-the optivem-tracking issue of the cycle, else the newest open Implement run issue} and send a push"
   exit 0
@@ -389,7 +389,7 @@ resume() (
   set +e
   prev="$(ls -1 "$logdir"/implement-*.log 2>/dev/null | sort | tail -n1)"
   [ -n "$prev" ] || exit 0
-  ! grep -qE 'optivem-cycle: *(continue|done|no-progress)' "$prev" || exit 0
+  ! grep -qE 'optivem-cycle: *(continue|done|no-progress|budget)' "$prev" || exit 0
   echo "optivem: the last cycle ($prev) ended with no outcome (cut off or crashed): resuming what it left behind"
   up="$(git log --oneline '@{u}..HEAD' 2>/dev/null)"
   if [ -z "$up" ]; then
@@ -551,7 +551,7 @@ while $watch || [ "$n" -lt "$cycles" ]; do
   rc=0
   "${cmd[@]}" </dev/null >"$res" 2>>"$log" || rc=$?
   read_result "$res" "$log"
-  outcome="$(grep -oE 'optivem-cycle: *(continue|done|no-progress)' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
+  outcome="$(grep -oE 'optivem-cycle: *(continue|done|no-progress|budget)' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
   # The run names its tracking issue (optivem/claude-skills#156); an explicit --tracking wins.
   seen="$(grep -oE 'optivem-tracking: *[^/[:space:]]+/[^#[:space:]]+#[0-9]+' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
   if [ -n "$seen" ] && ! $tracking_given; then tracking="$seen"; fi
@@ -569,7 +569,8 @@ while $watch || [ "$n" -lt "$cycles" ]; do
       && gh api -X POST "repos/${tracking%#*}/issues/${tracking##*#}/comments" -f body="$note" >/dev/null 2>>"$log"; } \
       || echo "optivem: could not post cycle $n's cost on $tracking (see $log)"
   fi
-  if $watch && [ "$rc" -eq 0 ] && [ "$outcome" = done ]; then
+  # a watch goes on after a run that stopped at its token budget: the next round is a new run (optivem/claude-skills#1101)
+  if $watch && [ "$rc" -eq 0 ] && { [ "$outcome" = done ] || [ "$outcome" = budget ]; }; then
     # The ready queue is empty: re-check it with a script (no model tokens) until a ticket is ready.
     update_plugin
     wait_for_work later || break
@@ -590,6 +591,9 @@ elif [ -z "$outcome" ] && [ "$n" -gt 0 ]; then
   left="$(leftovers)"
   echo "optivem: cycle $n ended with no outcome (no optivem-cycle line: cut off or crashed, exit $rc); $left" | tee -a "$log"
   notify "cycle $n $of ended with no outcome (no optivem-cycle line: cut off or crashed, exit $rc)" "$log" "$left"
+elif [ "$outcome" = budget ]; then
+  echo "optivem: stopped at the run's token budget (implement.tokenBudget); work is left for the next run"
+  notify "cycle $n $of stopped at the run's token budget (optivem-cycle: budget)" "$log"
 elif [ "$outcome" = no-progress ]; then
   echo "optivem: stopped on no-progress; work is left for the next run"
   notify "cycle $n $of closed nothing (optivem-cycle: no-progress)" "$log"

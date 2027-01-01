@@ -78,6 +78,7 @@ Detect, then turn each finding into one recommendation. Keys and defaults are in
 - **Cloud environment** (not a setting), in a cloud session only (`CLAUDE_CODE_REMOTE=true`): read [cloud.md](cloud.md) for the detection (plugin lines, toolchains, image registries) and list its proposal in the confirm message; step 5 applies it.
 - **Repo cloud setup script** (not a setting, repo-level, on a computer too; optivem/claude-skills#712): for each repo in scope without a `.claude/cloud-setup.sh`, offer the one `bash "$S/cloud-setup.sh" draft "<repo-dir>"` drafts from its build files, so a cloud session in that repo starts with its toolchain; read [cloud.md](cloud.md) (**The repo's own `.claude/cloud-setup.sh`**) for the detection and how the environment's setup script calls it. An existing one is never replaced.
 - **All-day rounds** (`implement.roundTickets`, default 3; `implement.overlapIgnorePaths`, default `[]`, repo-level): the tickets one all-day round takes, leaving the rest to other computers, and the path globs that never count as overlap between tickets. Show the effective values; don't ask unless the user wants them changed.
+- **Run token budget** (`implement.tokenBudget`, default 20000000; `null`: no limit): show the effective value (the processed tokens one whole `implement` run may use before it starts no new ticket). Don't ask unless the user wants another.
 - **Morning cycles** (`maxCycles`, default 5): show the effective value (most `implement` cycles one `morning.sh` run starts). Don't ask unless the user wants more or fewer.
 
 ## 4. Confirm

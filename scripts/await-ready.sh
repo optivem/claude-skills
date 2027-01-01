@@ -2,16 +2,15 @@
 # Between two rounds of a looping /optivem:implement (optivem/claude-skills#407): stop, or wait until the ready queue
 # has a workable ticket again (moved there by /optivem:refine in another session). Read-only: gate.sh, gh-optivem.sh, prework.sh and gh only.
 #
-# Usage: await-ready.sh [-C <clone>] [--closed N --left M] [--tokens T (--tickets K | --state <file>)] [--idle-seconds S] [--interval S]
+# Usage: await-ready.sh [-C <clone>] [--closed N --left M] [--run-log <file>] [--idle-seconds S] [--interval S]
 #                       [--skipped <refs>] [--left-out <refs>] [--rule-left <ref>=<held refs>]... [--run <id>]
 #                       [--clone <dir>]... [--files <ref>=<files>]...
 #   -C <clone>            the clone whose ready queue is read (default: the current directory)
 #   --closed N --left M   the round just finished closed N tickets and left M of its tickets unfinished (failed,
 #                         blocked): N 0 with M above 0 is no progress, so the loop stops rather than retry them
-#   --tokens T --tickets K  this run's measured tokens so far (the Agent results' sum; 45k works) over K tickets:
-#                         over the run's token budget (token-budget.sh implement exits 1, over 2x) stops the loop
-#   --state <file>        in place of --tickets: the run's progress state file, whose worked tickets (less --skipped) are
-#                         budgeted by size (optivem/claude-skills#1021)
+#   --run-log <file>      the run log: once the run's tokens reach the `implement.tokenBudget` setting the loop stops
+#                         (token-budget.sh --run-budget exits 1, optivem/claude-skills#1101), the same rule as before
+#                         every ticket; tokens that can't all be read are said on stderr and the loop goes on
 #   --skipped <refs>      the refs the round's pre-work skipped (blocked, waiting on a release, outside input, ...), space or
 #                         comma separated: they never count as work, so a queue holding only them waits (stop idle)
 #                         instead of starting another round (optivem/claude-skills#601); ending the loop is this script's call
@@ -40,7 +39,7 @@ prework_sh="${OPTIVEM_PREWORK_SH:-$here/prework.sh}"
 clash_sh="${OPTIVEM_CLASH_SH:-$here/run-clash.sh}"
 sleep_cmd="${OPTIVEM_SLEEP:-sleep}"
 
-dir=. skipped="" closed="" left="" tokens="" tickets="" state="" idle=1800 interval=60
+dir=. skipped="" closed="" left="" runlog="" idle=1800 interval=60
 left_out="" rule_left="" clash_args=() ready_dirs=()
 num() { [[ "${1:-}" =~ ^[0-9]+$ ]] || usage; }
 while [ $# -gt 0 ]; do
@@ -48,9 +47,7 @@ while [ $# -gt 0 ]; do
     -C) [ -n "${2:-}" ] || usage; dir="$2"; shift 2 ;;
     --closed) num "${2:-}"; closed="$2"; shift 2 ;;
     --left) num "${2:-}"; left="$2"; shift 2 ;;
-    --tokens) [[ "${2:-}" =~ ^[0-9]+[kK]?$ ]] || usage; tokens="$2"; shift 2 ;;
-    --tickets) num "${2:-}"; tickets="$2"; shift 2 ;;
-    --state) [ -n "${2:-}" ] || usage; state="$2"; shift 2 ;;
+    --run-log) [ -n "${2:-}" ] || usage; runlog="$2"; shift 2 ;;
     --skipped) skipped="${skipped} ${2:-}"; shift 2 ;;
     --left-out) left_out="${left_out} ${2:-}"; shift 2 ;;
     --rule-left) [[ "${2:-}" == ?*=?* ]] || usage; rule_left+="${2%%=*}"$'\t'"${2#*=}"$'\n'; shift 2 ;;
@@ -63,23 +60,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 { [ -n "$closed" ] && [ -z "$left" ]; } || { [ -z "$closed" ] && [ -n "$left" ]; } && usage
-[ -z "$tickets" ] || [ -z "$state" ] || usage
-{ [ -n "$tokens" ] && [ -z "$tickets$state" ]; } || { [ -z "$tokens" ] && [ -n "$tickets$state" ]; } && usage
-
 if [ -n "$closed" ] && [ "$closed" -eq 0 ] && [ "$left" -gt 0 ]; then
   echo "stop no-progress: the last round closed nothing and left $left tickets unfinished; they are not retried"; exit 1
 fi
-if [ -n "$tokens" ] && [ "${tickets:-1}" -gt 0 ]; then
-  if [ -n "$state" ]; then
-    # only a ref can name a state-file row; a bare number in --skipped matches none
-    refs="$(tr ', ' '\n\n' <<<"$skipped" | grep '#' | tr '\n' ' ')"
-    line="$(bash "$here/token-budget.sh" implement "$tokens" --state "$state" --skipped "$refs")"; brc=$?
-  else
-    line="$(bash "$here/token-budget.sh" implement "$tokens" "$tickets")"; brc=$?
-  fi
+if [ -n "$runlog" ]; then
+  line="$(bash "$here/token-budget.sh" --run-budget "$runlog" -C "$dir")"; brc=$?
   case "$brc" in
     0) ;;
     1) echo "stop budget: the run's token budget is used up ($line)"; exit 1 ;;
+    3) echo "optivem: $line" >&2 ;;
     *) echo "optivem: token-budget.sh failed (exit $brc)" >&2; exit 3 ;;
   esac
 fi

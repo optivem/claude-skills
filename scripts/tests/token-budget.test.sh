@@ -266,4 +266,38 @@ run refine 10k --state "$st"; ok "--state is implement only: exit 2" "$([ $rc -e
 run implement 100k 2 --skipped o/r#1; ok "--skipped without --state in the stage form: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 rm "$tmp/repo/.claude/optivem.json"
 
+# --run-budget (optivem/claude-skills#1101): the whole run's tokens, the leading session's included, against
+# implement.tokenBudget, before each new ticket.
+export OPTIVEM_TRANSCRIPTS="$tmp/budget-transcripts"; agents="$OPTIVEM_TRANSCRIPTS/p/B/subagents"; mkdir -p "$agents"
+req() { printf '{"type":"assistant","timestamp":"%s.500Z","message":{"id":"%s","usage":{"input_tokens":%s}}}\n' "$(jq -nr "$1 | todate[0:19]" | tr -d '\r')" "$2" "$3"; }
+lead() { { req $((t0 - 10)) old 900000000; req $((t0 + 10)) q1 "$1"; req $((t0 + 10)) q1 "$1"; } > "$OPTIVEM_TRANSCRIPTS/p/B.jsonl"; }
+cfg() { echo "{\"implement\":{\"tokenBudget\":$1}}" > "$tmp/repo/.claude/optivem.json"; }
+printf '%s\tsession\t-\t-\tB\t\n%s\tstart\to/r#1\tworker\t\t\n' $t0 $t0 > "$tmp/budget.tsv"
+lead 3000000; rm -f "$tmp/repo/.claude/optivem.json"
+run --run-budget "$tmp/budget.tsv"; ok "under the default 20M: exit 0 ($rc, $out)" "$([ $rc -eq 0 ] && [ "$out" = "run budget: 3M of 20M tokens used" ]; echo $?)"
+# a worker still running (no end row, no agent id in the log) counts: its transcript is under the session
+req $((t0 + 20)) a1 17000000 > "$agents/agent-run1.jsonl"
+run --run-budget "$tmp/budget.tsv"; ok "reached while a ticket is in progress: exit 1 ($rc, $out)" "$([ $rc -eq 1 ] && [ "$out" = "run budget reached: 20M of 20M tokens used" ]; echo $?)"
+# between tickets: the worker ended; its logged id is not counted a second time
+printf '%s\tend\to/r#1\tworker\tdone\t100\trun1\n' $((t0 + 30)) >> "$tmp/budget.tsv"
+cfg 25000000
+run --run-budget "$tmp/budget.tsv"; ok "between tickets under a setting of 25M: once, 20M ($out)" "$([ $rc -eq 0 ] && [ "$out" = "run budget: 20M of 25M tokens used" ]; echo $?)"
+cfg 19000000
+run --run-budget "$tmp/budget.tsv" -C "$tmp/repo"; ok "reached between tickets: exit 1 ($out)" "$([ $rc -eq 1 ] && [ "$out" = "run budget reached: 20M of 19M tokens used" ]; echo $?)"
+cfg null
+run --run-budget "$tmp/budget.tsv"; ok "null: no limit ($out)" "$([ $rc -eq 0 ] && [ "$out" = "run budget: no limit (implement.tokenBudget is null)" ]; echo $?)"
+cfg 0
+run --run-budget "$tmp/budget.tsv"; ok "a budget of 0: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+cfg 25000000
+# unreadable usage: said, exit 3, never zero
+printf '%s\tsession\t-\t-\tgone\t\n' $t0 > "$tmp/lost.tsv"
+run --run-budget "$tmp/lost.tsv"; ok "no transcript: not read, exit 3, never 0 ($rc, $out)" "$([ $rc -eq 3 ] && [ "$out" = "run budget: tokens used could not be read: no transcript for session gone on this computer (budget 25M)" ]; echo $?)"
+run --run-budget "$tmp/none.tsv"; ok "no run log: not read, exit 3 ($out)" "$([ $rc -eq 3 ] && [[ "$out" == *"could not be read: no run log"* ]]; echo $?)"
+printf '%s\tend\to/r#2\tworker\tdone\t100\tmissing\n' $((t0 + 40)) >> "$tmp/budget.tsv"
+run --run-budget "$tmp/budget.tsv"; ok "one agent unread: at least, exit 3 ($rc, $out)" "$([ $rc -eq 3 ] && [ "$out" = "run budget: tokens used could not all be read: at least 20M of 25M (no transcript for 1 agent(s) the log names)" ]; echo $?)"
+cfg 15000000
+run --run-budget "$tmp/budget.tsv"; ok "the read part alone reaches it: exit 1 ($out)" "$([ $rc -eq 1 ] && [[ "$out" == "run budget reached: at least 20M of 15M"* ]]; echo $?)"
+run --run-budget; ok "--run-budget without a log: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+rm "$tmp/repo/.claude/optivem.json"
+
 printf 'token-budget.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

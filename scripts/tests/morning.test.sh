@@ -93,6 +93,11 @@ ok "push names o/r#55" "$(grep -q 'o/r#55' "$STUB_DIR/push"; echo $?)"
 settings; STUB_TRACKING=o/r#55 run no-progress --tracking o/r#77
 ok "an explicit --tracking wins" "$([ -f "$STUB_DIR/comment-77" ] && [ ! -f "$STUB_DIR/comment-55" ]; echo $?)"
 
+case="token budget (optivem/claude-skills#1101)"
+settings; run budget
+ok "no further cycle" "$(grep -q 'cycle 1 of up to 2 finished' <<<"$out" && ! grep -q 'cycle 2' <<<"$out"; echo $?)"
+ok "said, on the tracking issue too" "$(grep -q "stopped at the run's token budget" <<<"$out" && grep -q 'optivem-cycle: budget' "$STUB_DIR/comment-40"; echo $?)"
+
 case="done"
 settings; run done
 ok "no comment" "$(! ls "$STUB_DIR"/comment-* >/dev/null 2>&1; echo $?)"

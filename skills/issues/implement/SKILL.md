@@ -99,7 +99,7 @@ Read [work.md](work.md) before the first ticket's work starts and follow it: cla
 
 ## Keep looping
 
-By default the run ends after the ready queue; only with `--loop` (not with refs, `--label` or a script-started run) it waits for the next ready ticket: read [end-of-run.md](end-of-run.md) → **Keep looping** after the first round; its budget stop reads the run log's token sum (`token-budget.sh --run-tokens`).
+By default the run ends after the ready queue; only with `--loop` (not with refs, `--label` or a script-started run) it waits for the next ready ticket: read [end-of-run.md](end-of-run.md) → **Keep looping** after the first round; its budget stop is the run's token budget (work.md).
 
 ## Hand back
 

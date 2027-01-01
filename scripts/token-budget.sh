@@ -3,6 +3,7 @@
 # Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>] [--bare <N>] [--mockups <N>] [--human <N>] [--in-session-repos <N>]
 #        token-budget.sh implement <tokens> --state <state file> [--skipped <refs>] [--already-done <refs>]
 #        token-budget.sh --run-tokens <run log>   the run's measured tokens so far (optivem/claude-skills#566)
+#        token-budget.sh --run-budget <run log> [-C <clone>]   may a new ticket start? (optivem/claude-skills#1101)
 #        token-budget.sh --split <run log> [--state <state file> [--skipped <refs>] [--already-done <refs>] | --tickets <N>]
 #                                                 an implement run's tokens per kind, checked (#924)
 #   <tokens>: the measured tokens (an `Agent` result's count, a cycle log; `45k` and `45000` both work);
@@ -60,10 +61,17 @@
 #   steps name, said on a `Tickets:` line: a lane's worker row names only its first ticket.
 #   Exit codes: 0 nothing to offer, 1 a ticket to offer, 2 bad arguments, a bad setting, or a log that is
 #   missing, unreadable or malformed (its line is named; --run-tokens too, except that it exits 1 on a missing log).
+# --run-budget (optivem/claude-skills#1101) compares the whole run's processed tokens so far with the
+#   `implement.tokenBudget` setting (default 20000000; null: no limit), read in <clone> (default: the current
+#   directory). Counted from the log's first line on: each session the log names (`session` rows), its own requests and
+#   those of every agent it started (`<session id>/subagents/`, the ones still running included), plus any other agent
+#   the log names. Prints one line. Exit 0: under the budget, or no limit; 1: reached, start no new ticket; 3: the
+#   tokens could not all be read and the read part (said as `at least`) is under the budget: a missing figure is named,
+#   never counted as zero; 2: bad arguments, a bad setting or a malformed log.
 # Without --split or --run-tokens, prints one plain-terms line ending in `within budget`, `over budget` (up to 2x) or `OVER 2x: file a plugin gap`.
 # Exit codes: 0 within 2x, 1 over 2x (the caller proposes or files a plugin-gap ticket), 2 bad arguments.
 set -euo pipefail
-usage() { sed -n '3,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 # The rows of a run log, CR and blank lines dropped, in the format run-log.sh writes: <epoch> TAB start|end TAB <ticket>
 # TAB <step> TAB <result> TAB <tokens or empty>[ TAB <agent id>]; or <epoch> TAB session TAB - TAB - TAB <session id> TAB
 # (which session writes the rows that follow). An unreadable log or any other row: exit 2, never skipped.
@@ -192,6 +200,75 @@ if [ "${1:-}" = --run-tokens ]; then
     }' <<<"$log"; exit 0
 fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# 950k, 12.3M, 20M
+human_tokens() { awk -v t="$1" 'BEGIN { if (t >= 999500) { s = sprintf("%.1f", t / 1000000); sub(/\.0$/, "", s); print s "M" } else printf "%.0fk\n", t / 1000 }'; }
+if [ "${1:-}" = --run-budget ]; then
+  [ $# -eq 2 ] || { [ $# -eq 4 ] && [ "$3" = -C ] && [ -n "$4" ]; } || usage
+  runlog="$2" clone="${4:-.}"
+  [ -d "$clone" ] || { echo "optivem: no clone at $clone" >&2; exit 2; }
+  budget="$(bash "$here/config.sh" --get implement.tokenBudget "$clone" | tr -d '\r')" \
+    || { echo "optivem: could not read the implement.tokenBudget setting" >&2; exit 2; }
+  [ -n "$budget" ] || { echo "run budget: no limit (implement.tokenBudget is null)"; exit 0; }
+  [[ "$budget" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: the implement.tokenBudget setting '$budget' is not a whole number above 0" >&2; exit 2; }
+  shown="$(human_tokens "$budget")"
+  [ -f "$runlog" ] || { echo "run budget: tokens used could not be read: no run log at $runlog (budget $shown)"; exit 3; }
+  log="$(rows "$runlog")" || exit 2
+  command -v jq >/dev/null 2>&1 || { echo "optivem: jq is needed to read the transcripts" >&2; exit 2; }
+  logs="${OPTIVEM_TRANSCRIPTS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}"
+  from="$(awk -F'\t' 'min == "" || $1 + 0 < min { min = $1 + 0 } END { print min + 0 }' <<<"$log")"
+  files=() gaps="" inside=" " sessions=0
+  shopt -s nullglob
+  for id in $(awk -F'\t' '$2 == "session" && !seen[$5]++ { print $5 }' <<<"$log"); do
+    sessions=$((sessions + 1))
+    [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { gaps="$gaps; '$id' is not a session id"; continue; }
+    main=("$logs"/*/"$id".jsonl)
+    [ ${#main[@]} -gt 0 ] || { gaps="$gaps; no transcript for session $id on this computer"; continue; }
+    files+=("${main[@]}")
+    for f in "$logs"/*/"$id"/subagents/agent-*.jsonl; do
+      files+=("$f"); a="${f##*/agent-}"; inside="$inside${a%.jsonl} "
+    done
+  done
+  shopt -u nullglob
+  [ "$sessions" -gt 0 ] || gaps="$gaps; no session id in the run log, so the leading session is not measured"
+  total=0 requests=0
+  if [ ${#files[@]} -gt 0 ]; then
+    # one awk and one jq whatever the number of files; a request counts once per file, by its largest figure. In a
+    # session's own transcript a sidechain line repeats an agent's and is left out.
+    sums="$(awk 'index($0, "\"usage\"") { print FILENAME "\t" $0 }' "${files[@]}" \
+      | FROM="$from" jq -nrR "$weighted_jq"'
+        (env.FROM | tonumber) as $from
+        | reduce (inputs | index("\t") as $i | .[0:$i] as $f | .[$i + 1:] | fromjson? | objects | [$f, .]) as [$f, $o] ({};
+            if $o.type == "assistant" and ($o.message.usage? != null) and $o.message.model != "<synthetic>"
+              and ($o.isSidechain != true or ($f | test("/subagents/agent-")))
+              and ($o.timestamp == null or ($o.timestamp[0:19] + "Z" | fromdateiso8601) >= $from)
+            then ($o.message.id // $o.requestId // $o.uuid) as $r
+              | .["\($f)\t\($r)"] = ([.["\($f)\t\($r)"] // 0, ($o.message.usage | weighted)] | max)
+            else . end)
+        | "\([.[]] | add // 0 | round) \(length)"' | tr -d '\r')" \
+      || { echo "optivem: could not read the transcripts" >&2; exit 2; }
+    read -r total requests <<<"$sums"
+  fi
+  # the agents the log names that are in no session folder read above
+  others="$(awk -F'\t' -v inside="$inside" 'NF == 7 && $7 != "" && !index(inside, " " $7 " ")' <<<"$log")"
+  if [ -n "$others" ]; then
+    proc="$(processed <<<"$others")" || exit 2
+    while IFS=$'\t' read -r a n; do
+      [ -z "$a" ] || { total=$((total + n)); requests=$((requests + 1)); }
+    done <<<"$proc"
+    lost="$(PROC="$proc" awk -F'\t' '
+      BEGIN { m = split(ENVIRON["PROC"], l, "\n"); for (i = 1; i <= m; i++) if (split(l[i], f, "\t") == 2) got[f[1]] = 1 }
+      !($7 in got) && !seen[$7]++ { n++ } END { print n + 0 }' <<<"$others")"
+    [ "$lost" -eq 0 ] || gaps="$gaps; no transcript for $lost agent(s) the log names"
+  fi
+  gaps="${gaps#; }"
+  [ "$requests" -gt 0 ] || { echo "run budget: tokens used could not be read: ${gaps:-no request in the transcripts since the run log\047s first line} (budget $shown)"; exit 3; }
+  used="$(human_tokens "$total")"
+  [ -z "$gaps" ] || used="at least $used"
+  note="${gaps:+ ($gaps)}"
+  [ "$total" -lt "$budget" ] || { echo "run budget reached: $used of $shown tokens used$note"; exit 1; }
+  [ -z "$gaps" ] || { echo "run budget: tokens used could not all be read: $used of $shown$note"; exit 3; }
+  echo "run budget: $used of $shown tokens used"; exit 0
+fi
 setting() {  # a whole-number setting, read in the current repo
   local v; v="$(bash "$here/config.sh" --get "$1" | tr -d '\r')" || { echo "optivem: could not read the $1 setting" >&2; exit 2; }
   [[ "$v" =~ ^[0-9]+$ ]] || { echo "optivem: the $1 setting '$v' is not a whole number" >&2; exit 2; }

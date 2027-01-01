@@ -387,9 +387,14 @@
           "description": "Fixes of a confirmed review finding (retries) before the ticket is deferred"
         },
         "maxTickets": {
-          "type": "integer",
+          "type": ["integer", "null"],
           "minimum": 1,
-          "description": "Most tickets one session's run finishes (closed or deferred) before it hands off to a fresh session at the next clean boundary"
+          "description": "Worked tickets (closed or stuck) after which one session's run, with a large or unknown context, hands off to a background run at the next clean boundary; null: no ticket count"
+        },
+        "tokenBudget": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "description": "Processed tokens (weighted by price) of one whole implement run, the leading session's included; once reached no new ticket starts; null: no limit"
         },
         "workerTickets": {
           "type": ["integer", "null"],
