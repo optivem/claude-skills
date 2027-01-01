@@ -53,7 +53,9 @@
 #   Token verdict: within budget | over budget (<x>x)[; reviews <share>, above the <limit>% limit]   (nothing recorded:
 #     not measured)
 #   Main causes: ... and Offer: ...   only over the budget, or with reviews above the `reviewSharePercent` setting
-#     (default 30) of the recorded tokens; the caller creates the ticket only on the user's yes
+#     (default 30) of the recorded tokens; the caller creates the ticket only on the user's yes. A run of fewer than 3
+#     tickets that is not over its budget is not judged on that share (optivem/claude-skills#1125): the verdict still
+#     prints it, says `not counted` and why, and nothing is offered
 #   workers: steps worker, work and inline (optivem/claude-skills#949); reviews: step review; pre-work: every other step with a count and the subagent
 #   steps. Tickets (optivem/claude-skills#1020): with --state, the progress state file's (progress.sh's header) tickets the
 #   run worked, every status but queued and running, less the refs of --skipped and --already-done (separated by commas
@@ -379,9 +381,13 @@ if [ "${1:-}" = --split ]; then
       miss = part_only
       over = tickets && sum > budget
       high = t["r"] * 100 > limit * sum
+      # a review has a fixed cost (the diff and the Done when), which one or two tickets do not average out
+      few = high && !over && tickets && tickets < 3
+      if (few) high = 0
       ratio = tickets ? sprintf("%.1fx", int(sum * 10 / budget) / 10) : ""
       v = !tickets ? "no ticket to budget against" : over ? "over budget (" ratio ")" : miss ? "within budget on the recorded figures only" : "within budget"
       if (high) v = v "; reviews " pct(t["r"]) (miss ? " of the recorded tokens" : "") ", above the " limit "% limit"
+      if (few) v = v "; reviews " pct(t["r"]) (miss ? " of the recorded tokens" : "") ", above the " limit "% limit, not counted: fewer than 3 tickets and not over budget, and the fixed cost of a review does not average out over so few"
       print "Token verdict: " v
       if (!over && !high) exit 0
       cause = "workers " pct(t["w"]) ", reviews " pct(t["r"]) ", pre-work " pct(t["p"])

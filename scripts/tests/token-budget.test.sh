@@ -128,7 +128,15 @@ run --split "$s" --tickets 1; ok "over budget: exit 1" "$([ $rc -eq 1 ]; echo $?
 has "over: the verdict" "Token verdict: over budget (1.6x)"
 has "over: the main causes" "Main causes: workers 81%, reviews 12%, pre-work 6%; 1 review agent for 1 ticket(s); the most tokens: worker o/r#2 70k, worker o/r#1 60k, review o/r#1 20k"
 has "over: the offer, with the figure" 'Offer: a ticket to investigate the token usage, "Token usage: implement run at 1.6x its budget", with these figures (created only on your yes)'
+# a run of fewer than 3 tickets within its budget is not judged on the review share (optivem/claude-skills#1125)
 { line o/r#1 worker 59000 w1; line o/r#1 review 41000 r1; line o/r#2 worker 0 w2; } > "$s"
+run --split "$s"; ok "2 tickets within budget, high reviews: exit 0" "$rc"
+has "2 tickets within budget: the share, and why not counted" "Token verdict: within budget; reviews 41%, above the 30% limit, not counted: fewer than 3 tickets and not over budget, and the fixed cost of a review does not average out over so few"
+hasnt "2 tickets within budget: nothing offered" "Offer:"
+{ line o/r#1 worker 177000 w1; line o/r#1 review 123000 r1; line o/r#2 worker 0 w2; } > "$s"
+run --split "$s"; ok "2 tickets over budget, high reviews: exit 1" "$([ $rc -eq 1 ]; echo $?)"
+has "2 tickets over budget: judged" "Token verdict: over budget (1.5x); reviews 41%, above the 30% limit"
+{ line o/r#1 worker 59000 w1; line o/r#1 review 41000 r1; line o/r#2 worker 0 w2; line o/r#3 worker 0 w3; } > "$s"
 run --split "$s"; ok "a high review share within budget: exit 1" "$([ $rc -eq 1 ]; echo $?)"
 has "high reviews: the verdict" "Token verdict: within budget; reviews 41%, above the 30% limit"
 has "high reviews: the offer" 'Offer: a ticket to investigate the token usage, "Token usage: implement run within budget, reviews 41% of it", with these figures (created only on your yes)'
@@ -181,7 +189,7 @@ else
   run --run-tokens "$s"; ok "an unreadable log: --run-tokens exits 2" "$([ $rc -eq 2 ]; echo $?)"
 fi
 chmod 600 "$s"
-{ line o/r#1 worker 59000 w1; line o/r#1 review 41000 r1; line o/r#2 worker "" w2; } > "$s"
+{ line o/r#1 worker 59000 w1; line o/r#1 review 41000 r1; line o/r#2 worker "" w2; line o/r#3 worker 0 w3; } > "$s"
 run --split "$s"; ok "missing figures and high reviews: exit 1" "$([ $rc -eq 1 ]; echo $?)"
 has "the offer's title claims only the recorded figures" 'Offer: a ticket to investigate the token usage, "Token usage: implement run within budget on the recorded figures only, reviews 41% of the recorded tokens", with these figures (created only on your yes)'
 

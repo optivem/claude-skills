@@ -247,10 +247,11 @@ rerun() { { row "docs" o/r#1 "First" sonnet small done 1000 1600 5000 abc1234; r
 rerun 4000; check "a rerun ticket with a figure: the average stays, over the other finished tickets" 'grep -qx "FYI: 9k tokens so far, ~5k per ticket." <<<"$out"'
 rerun -; check "a rerun ticket with no figure is counted as missing" 'grep -qx "FYI: 5k tokens so far, no average per ticket: 1 of 2 finished ticket(s) have no figure." <<<"$out"'
 export OPTIVEM_TRANSCRIPTS="$tmp/transcripts"; mkdir -p "$OPTIVEM_TRANSCRIPTS/p/s/subagents"
-for a in w1 r1; do echo '{"type":"assistant","message":{"id":"m","usage":{"input_tokens":50000}}}' >"$OPTIVEM_TRANSCRIPTS/p/s/subagents/agent-$a.jsonl"; done
+# over budget: a run of 2 tickets within it is not judged on its review share (optivem/claude-skills#1125)
+for a in w1 r1; do echo '{"type":"assistant","message":{"id":"m","usage":{"input_tokens":500000}}}' >"$OPTIVEM_TRANSCRIPTS/p/s/subagents/agent-$a.jsonl"; done
 printf '1\tend\to/r#1\tworker\tdone\t50000\tw1\n1\tend\to/r#1\treview\tok\t50000\tr1\n1\tend\to/r#2\tworker\tdone\t\tw2\n' >"$tmp/log924"
 out="$(bash "$scripts/progress.sh" "$tmp/s924" --now 2100 --tracking o/h#9 --run-log "$tmp/log924")"
-check "--run-log: the tokens per kind with their share" 'grep -q "^- Tokens by kind: workers 50k (50%, 1 agent), reviews 50k (50%, 1 agent), pre-work 0 (0%, 0 agents); 100k in all for 2 ticket(s)" <<<"$out"'
+check "--run-log: the tokens per kind with their share" 'grep -q "^- Tokens by kind: workers 500k (50%, 1 agent), reviews 500k (50%, 1 agent), pre-work 0 (0%, 0 agents); 1000k in all for 2 ticket(s)" <<<"$out"'
 check "--run-log: the missing figure is named" 'grep -q "^- No figure for 1 step: worker o/r#2 (no transcript);" <<<"$out"'
 check "--run-log: the main causes and the tracking ref" 'grep -q "^- Main causes: " <<<"$out" && grep -qx -- "- Tracking: o/h#9" <<<"$out"'
 check "--run-log: the offer is under Needs your attention, once" '[ "$(sed -n "/^Needs your attention:/,/^Now/p" <<<"$out" | grep -c "^- Token usage is high: a ticket to investigate")" -eq 1 ] && [ "$(grep -c "a ticket to investigate" <<<"$out")" -eq 1 ]'
