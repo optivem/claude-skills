@@ -40,6 +40,10 @@ Every pass, full or incremental, `--unattended` too, closes dead runs first, bef
 
 **Stale runs**: `bash "$S/run-ticket.sh" -C <clone> dead` (read-only; one call for the whole scope, not one per repo: run tickets live in the `homeRepo` repo; exit 3: run tickets are off, skip this step). A `dead <run> <last write>` line is an open run ticket with no write of its own for the `runStaleHours` setting (default 2 hours), followed by its unticked tickets (`return`, `shipped`, `left`). Each one is **closed, not resumed**, a default: a resumed run keeps a context that may be outdated, and its tickets go back to the queue for the next run. List each under FYI with its recommendation: *close: nothing was done* when no item is ticked, else *close: its N unticked tickets go back, the ticked ones stay done*. Then `bash "$S/run-ticket.sh" -C <clone> dead --apply`: it returns each `return` ticket to ready (its body has a Done when) or the backlog, comments and closes the run as not completed (`returned`, `closed` lines under FYI); a `shipped` ticket is left for `/optivem:implement` to verify; a `failed` line goes under Needs your attention (that run stays open for the next pass).
 
+## Missed checks (once a month)
+
+Which check let the most Bugs through (optivem/claude-skills#1111): every pass except a **Named refs** one runs `bash "$S/triage-set.sh" missed -C <clone> --repo <owner/repo>...` (every repo in scope) before **Ask**. `done=<month>`: nothing to do. Otherwise follow [missed-checks.md](missed-checks.md): its FYI line, and one proposed ticket.
+
 ## Ticket locks (every pass)
 
 A refine or triage run never works a ticket another holds (optivem/claude-skills#1032); `RT="$S/run-ticket.sh"`, run with `-C <clone>`.

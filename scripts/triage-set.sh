@@ -3,6 +3,7 @@
 # implement run never moves it (optivem/claude-skills#950). A full pass is due when the last full pass is over `triage.fullPassDays` (default 7) days old (optivem/claude-skills#420, #548).
 # Usage: triage-set.sh anchor -C <dir> [--now <iso>]                             print the listing time, mode and anchor
 #        triage-set.sh record -C <dir> --full|--pass --listed <iso>              record that a pass ran
+#        triage-set.sh missed -C <dir> [--repo <o/r>...] [--now <iso>] | --record <month>  monthly missed checks
 #        triage-set.sh fresh -C <dir> --list <file> [--ref <ref>] [--only "<N>..."]  tickets nothing changed since filing
 #        triage-set.sh cost -C <dir> --in-review <file> --checked <file> [--only "<N>..."]  what many In review tickets will cost
 # The last pass is the repo variable OPTIVEM_LAST_TRIAGE (`<last pass>,<last full pass>`, ISO UTC), so every
@@ -23,15 +24,22 @@
 # ticket, measured on 78 tickets on 2026-12-22), and `close-step: <files>` when a workflow or shell script of the repo itself
 # moves or closes tickets (at most 5): running that step may close them without a triage. Fewer: no output.
 #
+# `missed` (optivem/claude-skills#1111): counts the `Missed check:` line of the `## Diagnosis` section over the Bugs
+# closed in the previous calendar month (UTC), one list call per `--repo` (default: <dir>'s repo). Prints `done=<month>`
+# and lists nothing when the repo variable OPTIVEM_MISSED_CHECKS of <dir> already holds that month; else `month=`,
+# `bugs=`, `unknown=` (no line, or a name not on the list), `none=`, `not_planned=` (not counted in bugs), a
+# `missed <count> <check>: <refs>` line per check, most first, and `weakest=<check>[, <check>]`. Only names on the list
+# are ever printed, never other body text. `--record <month>` writes the variable.
+#
 # Exit codes: 0 ok, 1 failure (the variable could not be written), 2 bad arguments, 5 repo not attached to this session.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '4,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 
 cmd="${1:-}"; [ -n "$cmd" ] || usage; shift
-case "$cmd" in anchor|record|fresh|cost) ;; *) usage ;; esac
-dir=.; now=""; kind=""; listed=""; list=""; ref=""; only=""; inreview=""; checked=""
+case "$cmd" in anchor|record|fresh|cost|missed) ;; *) usage ;; esac
+dir=.; now=""; kind=""; listed=""; list=""; ref=""; only=""; inreview=""; checked=""; repos=(); month=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ $# -ge 2 ] || usage; dir="$2"; shift 2 ;;
@@ -42,6 +50,8 @@ while [ $# -gt 0 ]; do
     --in-review) [ $# -ge 2 ] || usage; inreview="$2"; shift 2 ;;
     --checked) [ $# -ge 2 ] || usage; checked="$2"; shift 2 ;;
     --ref) [ $# -ge 2 ] || usage; ref="$2"; shift 2 ;;
+    --repo) [ $# -ge 2 ] || usage; repos+=("$2"); shift 2 ;;
+    --record) [ $# -ge 2 ] || usage; month="$2"; shift 2 ;;
     --only) [ $# -ge 2 ] || usage; only=" $(tr ',#' '  ' <<<"$2") "; shift 2 ;;
     *) usage ;;
   esac
@@ -100,6 +110,51 @@ fi
 [ -n "$now" ] || now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 epoch() { date -u -d "$1" +%s 2>/dev/null; }
 repo="$(repo_of "$dir")"
+if [ "$cmd" = missed ]; then
+  mark=""; rc=0
+  mark="$(gh api "repos/$repo/actions/variables/OPTIVEM_MISSED_CHECKS" --jq .value 2>"$errf")" || rc=$?
+  mark="${mark%$'\r'}"; had=1
+  if [ "$rc" -ne 0 ]; then
+    ! grep -q "$unattached" "$errf" || { echo "optivem: $repo isn't attached to this session; attach it and retry" >&2; exit 5; }
+    grep -q 'HTTP 404' "$errf" && had=0 || echo "note=OPTIVEM_MISSED_CHECKS on $repo unreadable: counted again"
+    mark=""
+  fi
+  if [ -n "$month" ]; then
+    [[ "$month" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || { echo "optivem: --record needs a month, YYYY-MM" >&2; exit 2; }
+    if [ "$had" -eq 1 ]; then a=(-X PATCH "repos/$repo/actions/variables/OPTIVEM_MISSED_CHECKS"); else a=(-X POST "repos/$repo/actions/variables"); fi
+    gh api "${a[@]}" -f name=OPTIVEM_MISSED_CHECKS -f value="$month" >/dev/null 2>"$errf" || { cat "$errf" >&2; die "could not write OPTIVEM_MISSED_CHECKS on $repo (needs repo admin)"; }
+    echo "recorded=$month"; exit 0
+  fi
+  today="$(date -u -d "$now" +%Y-%m-%d 2>/dev/null)" || die "--now '$now' is not a date"
+  prev="$(date -u -d "${today%-*}-01 -1 day" +%Y-%m)"
+  if [[ "$mark" =~ ^[0-9]{4}-[0-9]{2}$ ]] && ! [[ "$mark" < "$prev" ]]; then echo "done=$mark"; exit 0; fi
+  [ "${#repos[@]}" -gt 0 ] || repos=("$repo")
+  rows="$(mktemp)"; trap 'rm -f "$errf" "$rows"' EXIT
+  # One row per closed Bug of the month: <ref> TAB <check | none | unknown | not_planned>
+  prog='.[] | select(.pull_request == null and ((.closed_at // "") | startswith($month)))
+    | select((.type.name // "") as $t | if $t != "" then $t == "Bug" else any(.labels[]?.name; ascii_downcase == "bug") end)
+    | (reduce ((.body // "") | gsub("\r"; "") | split("\n")[]) as $l ({in: false, v: null};
+        if ($l | test("^##[ \t]+Diagnosis"; "i")) then .in = true
+        elif ($l | test("^##?[ \t]")) then .in = false
+        elif .in and ($l | test("^[ \t]*(- )?[*]*Missed check[*]*:"; "i"))
+        then .v = ($l | sub("^[^:]*:[*` \t]*"; "") | ascii_downcase) else . end) | .v // "") as $v
+    | ($v | [capture("^(?<c>unit test|integration test|contract test|acceptance test|e2e test|lint|build|pipeline|code review|refine|monitoring|none)($|[^a-z0-9])").c] | .[0] // "unknown") as $c
+    | [$repo + "#" + (.number | tostring), if .state_reason == "not_planned" then "not_planned" else $c end] | @tsv'
+  for r in "${repos[@]}"; do
+    json="$(ghs api --paginate "repos/$r/issues?state=closed&since=$prev-01T00:00:00Z&per_page=100")" || die "could not list the closed issues of $r"
+    jq -r --arg month "$prev" --arg repo "$r" "$prog" <<<"$json" | tr -d '\r' >>"$rows" || die "could not read the issue list of $r"
+  done
+  n() { awk -F'\t' -v c="$1" '$2 == c' "$rows" | wc -l | tr -d ' '; }
+  echo "month=$prev"
+  echo "bugs=$(awk -F'\t' '$2 != "not_planned"' "$rows" | wc -l | tr -d ' ')"
+  echo "unknown=$(n unknown)"; echo "none=$(n none)"; echo "not_planned=$(n not_planned)"
+  missed="$(awk -F'\t' '$2 != "unknown" && $2 != "none" && $2 != "not_planned" { k[$2]++; r[$2] = r[$2] " " $1 } END { for (c in k) printf "missed %d %s:%s\n", k[c], c, r[c] }' "$rows" | LC_ALL=C sort -k2,2nr -k3)"
+  if [ -n "$missed" ]; then
+    echo "$missed"
+    awk 'NR == 1 { top = $2 } $2 == top { s = $0; sub(/^missed [0-9]+ /, "", s); sub(/:.*/, "", s); w = w (w == "" ? "" : ", ") s } END { print "weakest=" w }' <<<"$missed"
+  fi
+  exit 0
+fi
 full_days="$(bash "$here/config.sh" --get triage.fullPassDays "$dir" | tr -d '\r')" || die "could not read the triage.fullPassDays setting (config.sh failed)"
 [[ "$full_days" =~ ^[1-9][0-9]*$ ]] || die "the triage.fullPassDays setting '$full_days' is not a count of days (a whole number, 1 or more)"
 

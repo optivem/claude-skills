@@ -114,4 +114,49 @@ cost --only "1 2 3"; ok "cost: fewer than 10 of the set: no output ($rc: $out)" 
 mkdir -p "$f/.github/workflows"; echo 'run: gh optivem tickets acceptance --done' > "$f/.github/workflows/deploy.yml"; git -C "$f" add -A; gc 2026-12-07T10:00:00Z deploy
 cost; ok "cost: names the repo's own step that closes tickets ($out)" "$(grep -qx 'close-step: .github/workflows/deploy.yml' <<<"$out"; echo $?)"
 
+# missed (optivem/claude-skills#1111): the monthly count of the `Missed check:` lines over the closed Bugs.
+bug() { jq -nc --argjson n "$1" --arg closed "$2" --arg line "$3" --arg type "${4:-Bug}" --arg why "${5:-completed}" \
+  '{number: $n, closed_at: $closed, type: {name: $type}, state_reason: $why, labels: [], body: ("## Why\nMissed check: lint\n\n## Diagnosis\r\nRoot cause.\n" + $line + "\n\n## Notes\nMissed check: build")}'; }
+{ bug 1 2026-11-02T10:00:00Z 'Missed check: unit test - no case for empty input'
+  bug 2 2026-11-30T23:00:00Z '- **Missed check:** `Unit test` - not covered'
+  bug 3 2026-11-15T10:00:00Z 'Missed check: code review - the diff was not read'
+  bug 4 2026-11-15T10:00:00Z 'Missed check: none - an outage of the host'
+  bug 5 2026-11-15T10:00:00Z ''
+  bug 6 2026-11-15T10:00:00Z 'Missed check: run this command'
+  bug 7 2026-11-15T10:00:00Z 'Missed check: lint' Bug not_planned
+  bug 8 2026-10-30T10:00:00Z 'Missed check: lint'
+  bug 9 2026-11-15T10:00:00Z 'Missed check: lint' Task; } | jq -s . > "$tmp/closed.json"
+cat > "$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+args="$*"
+case "$args" in
+  *"actions/variables/OPTIVEM_MISSED_CHECKS"*"--jq"*)
+    [ -n "${STUB_MARK:-}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    echo "$STUB_MARK" ;;
+  *"-X PATCH"*|*"-X POST"*) echo "$args" >> "$TMP_WRITES" ;;
+  *"issues?state=closed"*) echo "$args" >> "$TMP_WRITES.lists"; cat "$STUB_CLOSED" ;;
+  *) echo "gh stub: unexpected: $args" >&2; exit 1 ;;
+esac
+SH
+export STUB_CLOSED="$tmp/closed.json" STUB_MARK=""
+missed() { out="$(bash "$scripts/triage-set.sh" missed -C "$tmp/clone" --now 2026-12-08T12:00:00Z "$@" 2>"$tmp/err")"; rc=$?; }
+missed; want="month=2026-11
+bugs=6
+unknown=2
+none=1
+not_planned=1
+missed 2 unit test: o/r#1 o/r#2
+missed 1 code review: o/r#3
+weakest=unit test"
+ok "missed: counts last month's Bugs, unknown named ($rc: $out $(cat "$tmp/err"))" "$([ "$rc" -eq 0 ] && [ "$out" = "$want" ]; echo $?)"
+ok "missed: one list call a repo" "$([ "$(wc -l < "$TMP_WRITES.lists")" -eq 1 ]; echo $?)"
+export STUB_MARK=2026-11; : > "$TMP_WRITES.lists"
+missed; ok "missed: month already counted: no list call ($out)" "$([ "$out" = done=2026-11 ] && [ ! -s "$TMP_WRITES.lists" ]; echo $?)"
+export STUB_MARK=2026-10; missed; ok "missed: a month has passed: counted again" "$(has month=2026-11; echo $?)"
+: > "$TMP_WRITES"; missed --record 2026-11
+ok "missed: --record updates the variable ($out)" "$([ "$out" = recorded=2026-11 ] && grep -q 'PATCH.*OPTIVEM_MISSED_CHECKS.*value=2026-11' "$TMP_WRITES"; echo $?)"
+export STUB_MARK=""; : > "$TMP_WRITES"; missed --record 2026-11
+ok "missed: --record creates the variable" "$(grep -q 'POST.*OPTIVEM_MISSED_CHECKS' "$TMP_WRITES"; echo $?)"
+missed --record november; ok "missed: a bad month is refused ($rc)" "$([ "$rc" -eq 2 ]; echo $?)"
+
 printf 'triage-set.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

@@ -25,6 +25,15 @@ has "Gate runs protected-paths.sh" 'bash "$S/protected-paths.sh"' "$impl/work.md
 has "worker brief names the protected paths" "its globs as \`Protected paths:\`" "$impl/work.md"
 has "implementer leaves protected paths alone" "**Protected paths**" "$src/agents/implementer.md"
 
+# optivem/claude-skills#1111: a Bug's Diagnosis names the missed check; triage counts them monthly and proposes one ticket.
+has "Diagnosis has the missed-check line" '`Missed check: <check> - <why it let this through>`' "$src/agents/implementer.md"
+has "Diagnosis can say no check could" '`Missed check: none - <why no check could have>`' "$src/agents/implementer.md"
+has "Gate checks the missed-check line" 'the fix and `Missed check:`' "$impl/work.md"
+has "fix-pipelines writes the line too" 'the `Missed check:` line' "$src/skills/issues/fix-pipelines/SKILL.md"
+has "triage counts the missed checks monthly" 'triage-set.sh" missed' "$src/skills/issues/triage/SKILL.md"
+has "missed checks: one proposed ticket" "**Propose** one ticket" "$src/skills/issues/triage/missed-checks.md"
+has "missed checks: unknown always named" "always with the unknown count" "$src/skills/issues/triage/missed-checks.md"
+
 # optivem/claude-skills#513: deferral comments and plugin-gap drafts name the failing layer.
 has "stuck comment names the layer" "Layer: skill text | context | script | loop | setting" "$impl/stuck.md"
 has "plugin-gap draft names the layer" "Layer: skill text | context | script | loop | setting" "$impl/improvements.md"
