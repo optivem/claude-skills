@@ -146,6 +146,11 @@ issues "$(issue 80 'Not before: 2026-12-01')" "$(issue 81 'Not before: 2027-02-0
 run --width 200
 ok "a passed date is no wait, an unreadable one is said" "$(has 'Not given to a computer: #80   Waiting: #81 (not before 2027-02-01), #82 (not before 2026-12-01 10:00 CET, could not check)')"
 
+case="not before: a release that cannot be read is said (optivem/claude-skills#1096)"
+reset; laptop; ready 83 T '{not_before: "3.0.0"}'; issues "$(issue 83 'Not before: 3.0.0')"
+run --width 200
+ok "could not check, never not released" "$(has 'Waiting: #83 (not before 3.0.0, could not check)')"
+
 case="an ignored path is no wait (optivem/claude-skills#1085)"
 reset; laptop; ready 87; ready 88
 issues "$(issue 87 'Touches: gen/list.md, own.sh')" "$(issue 88 'Touches: a.sh')" "$(issue 33 'Touches: gen/list.md, a.sh')"

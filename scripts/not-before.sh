@@ -14,6 +14,10 @@
 # is written) is compared with the current time instead (optivem/claude-skills#851): `released <date> (now <now>)` once it
 # has passed, else `waiting until <date> (now <now>)`, exit 1; --wait sleeps until it passes. NOT_BEFORE_NOW (an epoch
 # second) fixes the clock for tests.
+# Only a 404 for the latest release means the repo has none. Any other failed or unreadable read (401, 403, 5xx, rate
+# limit, timeout, a 404 for its tags or runs, a broken version file) is never an answer: `optivem: could not check: ...`
+# naming the repo and the likely fix, exit 6 (optivem/claude-skills#1096). --wait repeats a failed read at the next
+# interval and exits 6 after three in a row, so a lasting error such as a 403 ends the wait after two intervals.
 # Prints one line: nothing (no marker), `released <version> (latest <current>)` or
 # `waiting on release <version> (latest <current|none>)`.
 #
@@ -27,7 +31,8 @@
 # exit 1 still waiting.
 #
 # Exit codes: 0 no marker or released, 1 waiting on the release, 2 bad arguments, 3 the release failed or will not
-# come (--wait), 4 the latest release's tag has no readable version, or only tags of several prefixes, 5 the repo isn't attached to this session (cloud session): attach it.
+# come (--wait), 4 the latest release's tag has no readable version, or only tags of several prefixes, 5 the repo isn't attached to this session (cloud session): attach it,
+# 6 could not check (a read failed or can't be understood).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -116,13 +121,38 @@ own="$(repo_of "$dir" 2>/dev/null || true)"
 if [ -n "$other" ]; then repo="$other"
 else repo="$own"; [ -n "$repo" ] || die "could not resolve the repo of '$dir' from its origin remote"; fi
 gherr="$(mktemp)"; trap 'rm -f "$errf" "$gherr"' EXIT
-# ghs, quiet on a miss (no release: 404), but a repo not attached to the session still exits 5 with its message.
-gh_or_5() {
-  local out rc=0
-  out="$(ghs "$@" 2>"$gherr")" || rc=$?
-  [ "$rc" -ne 5 ] || { cat "$gherr" >&2; exit 5; }
-  [ "$rc" -eq 0 ] || return 1
-  printf '%s\n' "$out"
+could_not_check() { echo "optivem: could not check: $1" >&2; exit 6; }
+# One REST read through ghs. $1: what is read (for the message), then ghs's arguments. Returns 44 on a 404 for the
+# latest release (the repo has none); exits 5 (repo not attached) or 6 (any other failure; under --wait on the third
+# in a row).
+lookup() {
+  local what="$1" out rc tries=1 n=1 why fix; shift
+  ! $wait || tries=3
+  while :; do
+    rc=0; out="$(ghs "$@" 2>"$gherr")" || rc=$?
+    [ "$rc" -ne 5 ] || { cat "$gherr" >&2; exit 5; }
+    if [ "$rc" -eq 0 ]; then
+      [ ! -s "$gherr" ] || cat "$gherr" >&2
+      [ -z "$out" ] || printf '%s\n' "$out"
+      return 0
+    fi
+    [ "$what" != "the latest release" ] || ! grep -q 'HTTP 404' "$gherr" || return 44
+    [ "$n" -lt "$tries" ] || break
+    n=$((n + 1)); ${OPTIVEM_SLEEP:-sleep} "$interval"
+  done
+  why="$(tr -d '\r' <"$gherr" | grep . | tail -n1)" || why="gh exit $rc"
+  why="${why#optivem: }"; why="${why%; retry, or raise*}"
+  if [ -n "$(gh_limit_kind "$gherr")" ]; then fix="wait for the rate limit to reset and retry"
+  else
+    case "$why" in
+      *"timed out"*) fix="retry, or raise OPTIVEM_GH_TIMEOUT" ;;
+      *"HTTP 401"*) fix="sign in again (gh auth login)" ;;
+      *"HTTP 403"*) fix="check that the gh account or token may read $repo" ;;
+      *"HTTP 404"*) fix="check the repo name and that the gh account may read it" ;;
+      *) fix="retry later; check the network and githubstatus.com" ;;
+    esac
+  fi
+  could_not_check "$what of $repo could not be read ($why); $fix"
 }
 
 # The version a release tag carries, without a leading v or prefix (empty: none readable). A prefixed version needs
@@ -134,14 +164,21 @@ tag_version() {
 
 # The repo's released version, without a leading v (empty: none found).
 latest_version() {
-current="$(gh_or_5 api "repos/$repo/releases/latest" --jq .tag_name || true)"
-if [ -n "$current" ]; then
-  local tag="$current"
+local tag="" tags rc=0
+tag="$(lookup "the latest release" api "repos/$repo/releases/latest" --jq .tag_name)" || rc=$?
+current=""
+case "$rc" in
+  0) [ -n "$tag" ] && [ "$tag" != null ] || could_not_check "the latest release of $repo came back empty; retry" ;;
+  44) tag="" ;;
+  *) exit "$rc" ;;
+esac
+if [ -n "$tag" ]; then
   current="$(tag_version "$tag")"
   [ -n "$current" ] || { echo "optivem: the latest release of $repo has the tag '$tag', which has no readable version" >&2; exit 4; }
 fi
 if [ -z "$current" ]; then
   best=""
+  tags="$(lookup "the tags" api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name')" || exit $?
   local t v p
   local -A top=() top_tag=()   # per prefix of a prefixed tag: its highest version and that version's tag
   while IFS= read -r t; do
@@ -153,7 +190,7 @@ if [ -z "$current" ]; then
       p="${t%"$v"}"; p="${p%v}"
       if [ -z "${top[$p]:-}" ] || [ "$(cmp "$v" "${top[$p]}")" = 1 ]; then top[$p]="$v"; top_tag[$p]="$t"; fi
     fi
-  done < <(gh_or_5 api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' || true)
+  done <<<"$tags"
   # No unprefixed version tag: the one prefix there is; several are several components, and the marker names none.
   if [ -z "$best" ] && [ "${#top[@]}" -gt 1 ]; then
     echo "optivem: $repo has no release and version tags of several prefixes, which can't be compared: $(printf "'%s'\n" "${top_tag[@]}" | sort | paste -sd' ' -)" >&2
@@ -165,7 +202,8 @@ fi
 if [ -z "$current" ] && [ "$repo" = "$own" ]; then
   for f in .claude-plugin/plugin.json package.json; do
     [ -f "$dir/$f" ] || continue
-    current="$(jqr '.version // empty' "$dir/$f" 2>/dev/null || true)"; [ -z "$current" ] || break
+    current="$(jqr '.version // empty' "$dir/$f")" || could_not_check "the version file $dir/$f of $repo is not readable JSON; fix it"
+    [ -z "$current" ] || break
   done
   [ -n "$current" ] || [ ! -f "$dir/VERSION" ] || current="$(head -n1 "$dir/VERSION" | tr -d '\r[:space:]')"
 fi
@@ -177,11 +215,11 @@ is_released() { [ -n "$current" ] && [[ "$current" =~ ^${semver_re}$ ]] && [ "$(
 release_stopped() {
   local rc_at runs
   # The version's newest RC: a pre-release tagged v<want>-rc.N.
-  rc_at="$(gh_or_5 api "repos/$repo/releases?per_page=50" \
-    --jq "[.[] | select(.prerelease and (.tag_name | test(\"(^|[-_/@])v?${want//./[.]}-rc\")))] | map(.created_at) | max // empty" || true)"
-  runs="$(gh_or_5 api "repos/$repo/actions/runs?per_page=50" \
-    --jq '[.workflow_runs[] | {name: (.name // ""), status, conclusion, created_at, updated_at, html_url}]' || true)"
-  [ -n "$runs" ] || runs="[]"
+  rc_at="$(lookup "the releases" api "repos/$repo/releases?per_page=50" \
+    --jq "[.[] | select(.prerelease and (.tag_name | test(\"(^|[-_/@])v?${want//./[.]}-rc\")))] | map(.created_at) | max // empty")" || exit $?
+  runs="$(lookup "the workflow runs" api "repos/$repo/actions/runs?per_page=50" \
+    --jq '[.workflow_runs[] | {name: (.name // ""), status, conclusion, created_at, updated_at, html_url}]')" || exit $?
+  [ -n "$runs" ] || could_not_check "the workflow runs of $repo came back empty; retry"
   if [ -n "$rc_at" ]; then
     jqr --arg rc "$rc_at" '[.[] | select((.name | test("release-stage"; "i")) and (.name | test("post-release"; "i") | not) and .created_at >= $rc)]
       | sort_by(.created_at) | last // empty | select(.status == "completed" and .conclusion == "failure")

@@ -25,7 +25,7 @@
 # The checks run in that order: no progress, budget, then the ready queue (read at once, then every interval).
 # A ready ticket counts as work only when pre-work would take it (optivem/claude-skills#616): once gate.sh finds workable
 # tickets, their refs (gh-optivem.sh tickets list ready --json, or priority.sh open-list without a board) go through prework.sh, and a
-# ticket with an open blocked-by link or a `Not before:` release still waiting is held: not work, and added to the
+# ticket with an open blocked-by link or a `Not before:` release still waiting (or not checkable) is held: not work, and added to the
 # skipped refs for the rest of the wait. A ticket prework.sh can't read counts as work (the round's pre-work reports it).
 # Prints one line: `work: <why>` (exit 0: start the next round), or `stop no-progress: <why>`, `stop budget: <why>`,
 # `stop idle: <why>` (exit 1: hand back, naming that stop). Exit 2: bad arguments; 3: the ready queue could not be
@@ -99,8 +99,8 @@ takeable() {
   lines="$(bash "$prework_sh" -C "$dir" $refs)"; rc=$?
   case "$rc" in 0|1) ;; *) return 3 ;; esac
   lines="$(tr -d '\r' <<<"$lines" | grep '^{')" || lines=""
-  n="$(jq -s '[.[] | select(has("error") or (((.blockers // []) | length) == 0 and (.not_before.verdict // "none") != "waiting"))] | length' <<<"$lines" | tr -d '\r')" || return 3
-  held="$(jq -rs '[.[] | select((has("error") | not) and ((((.blockers // []) | length) > 0) or (.not_before.verdict // "none") == "waiting")) | .ref] | join(" ")' <<<"$lines" | tr -d '\r')" || return 3
+  n="$(jq -s '[.[] | select(has("error") or (((.blockers // []) | length) == 0 and (((.not_before.verdict // "none") == "waiting" or ((.not_before.verdict // "none") == "unknown" and .not_before.version != null)) | not)))] | length' <<<"$lines" | tr -d '\r')" || return 3
+  held="$(jq -rs '[.[] | select((has("error") | not) and ((((.blockers // []) | length) > 0) or ((.not_before.verdict // "none") == "waiting" or ((.not_before.verdict // "none") == "unknown" and .not_before.version != null)))) | .ref] | join(" ")' <<<"$lines" | tr -d '\r')" || return 3
   if [ "$n" -gt 0 ]; then echo "work: $n workable tickets in the ready queue${held:+ (held: $held)}"; return 0; fi
   skipped="$skipped $held"
   msg="no work: the ready queue holds only blocked or release-waiting tickets (${held:-none})"; return 1

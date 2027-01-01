@@ -31,10 +31,11 @@ cat > "$OPTIVEM_PREWORK_SH" <<'SH'
 #!/usr/bin/env bash
 shift 2; echo "$*" > "$STUB_DIR/prework.args"
 for r in "$@"; do
-  b='[]'; v=none
+  b='[]'; v=none; ver=null
   case " ${STUB_BLOCKED:-} " in *" $r "*) b='["o/r#99"]' ;; esac
   case " ${STUB_WAITING:-} " in *" $r "*) v=waiting ;; esac
-  echo "{\"ref\":\"$r\",\"blockers\":$b,\"not_before\":{\"version\":null,\"repo\":null,\"verdict\":\"$v\"}}"
+  case " ${STUB_UNKNOWN:-} " in *" $r "*) v=unknown; ver='"9.0.0"' ;; esac
+  echo "{\"ref\":\"$r\",\"blockers\":$b,\"not_before\":{\"version\":$ver,\"repo\":null,\"verdict\":\"$v\"}}"
 done
 SH
 chmod +x "$OPTIVEM_GATE_SH" "$OPTIVEM_SLEEP" "$OPTIVEM_GHO_SH" "$OPTIVEM_PREWORK_SH"
@@ -76,6 +77,8 @@ ok "only blocked tickets: both checked through prework.sh" "$([ "$(cat "$tmp/pre
 ok "only blocked tickets: the held refs are skipped on the next read" "$([[ "$(cat "$tmp/gate.args")" == *"--skip"*"o/r#5"*"o/r#6"* ]]; echo $?)"
 STUB_WORK_AT=1 STUB_QUEUE="o/r#5 o/r#7" STUB_BLOCKED="o/r#5" run
 ok "one blocked, one free: work counts only the free one" "$([ "$rc" -eq 0 ] && [[ "$out" == "work: 1 workable tickets"*"held: o/r#5"* ]]; echo $?)"
+STUB_WORK_AT=1 STUB_QUEUE="o/r#5 o/r#7" STUB_UNKNOWN="o/r#5" run
+ok "a release that could not be checked holds the ticket (optivem/claude-skills#1096)" "$([ "$rc" -eq 0 ] && [[ "$out" == "work: 1 workable tickets"*"held: o/r#5"* ]]; echo $?)"
 STUB_WORK_AT=1 STUB_QUEUE="o/r#1 o/r#7" run --skipped "o/r#1"
 ok "a ticket the round skipped is not checked again" "$([ "$rc" -eq 0 ] && [ "$(cat "$tmp/prework.args")" = "o/r#7" ]; echo $?)"
 

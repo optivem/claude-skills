@@ -16,7 +16,8 @@ git -C "$tmp/clone" init -q && git -C "$tmp/clone" remote add origin https://git
 # gh stub: $STUB_RELEASE is the latest release's tag (empty: 404), $STUB_TAGS the tags (one per line),
 # $STUB_UNATTACHED=1 answers like a cloud session the repo isn't attached to; $STUB_RELEASES the releases list and
 # $STUB_RUNS the workflow runs (JSON arrays); a file $STUB_DIR/released makes x/y's latest release its content. Every
-# call is logged to $STUB_DIR/calls.
+# call is logged to $STUB_DIR/calls. A path holding $STUB_FAIL answers with the stderr line $STUB_ERR and exit code
+# $STUB_CODE (default 1; 124: a timed-out call), only the first $STUB_TIMES calls when that is set.
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >> "$STUB_DIR/calls"
@@ -24,6 +25,12 @@ echo "$*" >> "$STUB_DIR/calls"
 if [ "${STUB_UNATTACHED:-}" = 1 ]; then echo "access to this repository is not enabled for this session" >&2; exit 1; fi
 filter=""; path=""
 while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; repos/*) path="$1"; shift ;; *) shift ;; esac; done
+if [ -n "${STUB_FAIL:-}" ] && [[ "$path" == *"$STUB_FAIL"* ]]; then
+  echo x >> "$STUB_DIR/failed"
+  if [ -z "${STUB_TIMES:-}" ] || [ "$(grep -c x "$STUB_DIR/failed")" -le "$STUB_TIMES" ]; then
+    echo "${STUB_ERR:-}" >&2; exit "${STUB_CODE:-1}"
+  fi
+fi
 case "$path" in
   repos/o/r/releases/latest)
     [ -n "${STUB_RELEASE:-}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -186,6 +193,50 @@ export STUB_RUNS='[{"name":"gh-acceptance-stage","status":"completed","conclusio
 rm -f "$STUB_DIR/publish" "$STUB_DIR/released"
 run --wait --interval 1 --timeout 0 x/y 1.11.0
 ok "wait, prefixed RC: still waiting, not stopped (got $rc: $out)" "$([ "$rc" -eq 1 ] && [ "$out" = 'waiting on release 1.11.0 (latest 1.10.0)' ]; echo $?)"
+
+# A lookup that fails is "could not check" (exit 6), never an answer; only a 404 for the latest release goes on to the
+# tags and the version file (optivem/claude-skills#1096).
+export STUB_RELEASE="" STUB_TAGS="" STUB_OTHER_RELEASE="" OPTIVEM_GH_WAIT=0 OPTIVEM_GH_WAIT_LOG="$tmp/waits.log"
+mkdir -p "$tmp/clone/.claude-plugin" && echo '{"name":"x","version":"2.1.1"}' > "$tmp/clone/.claude-plugin/plugin.json"
+failed() {  # $1 description, $2 the words the message must hold
+  ok "$1: exit 6, no answer, a message naming o/r (got $rc: $out $(cat "$tmp/err"))" \
+    "$([ "$rc" -eq 6 ] && [ -z "$out" ] && grep -q 'could not check' "$tmp/err" && grep -q 'o/r' "$tmp/err" && grep -q -- "$2" "$tmp/err"; echo $?)"
+}
+STUB_FAIL=releases/latest STUB_ERR="gh: Not Found (HTTP 404)" run 2.0.0
+ok "a 404 for the latest release goes on to the tags and the version file (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$out" = 'released 2.0.0 (latest 2.1.1)' ]; echo $?)"
+rm -f "$STUB_DIR/calls"
+STUB_FAIL=releases/latest STUB_ERR="gh: Bad Gateway (HTTP 502)" run 2.0.0
+failed "a 5xx on the latest release" 'HTTP 502'
+ok "a 5xx: the tags are not read" "$(! grep -q '/tags' "$STUB_DIR/calls"; echo $?)"
+STUB_FAIL=releases/latest STUB_CODE=124 OPTIVEM_GH_TIMEOUT=7 run 2.0.0
+failed "a timeout" 'timed out after 7s'
+STUB_FAIL=releases/latest STUB_ERR="gh: Forbidden (HTTP 403)" run 2.0.0
+failed "a 403" 'may read'
+STUB_FAIL=releases/latest STUB_ERR="gh: API rate limit exceeded (HTTP 403)" run 2.0.0
+failed "a rate limit" 'rate limit to reset'
+STUB_FAIL=/tags STUB_ERR="gh: Bad Gateway (HTTP 502)" run 2.0.0
+failed "a 5xx on the tags" 'the tags'
+STUB_FAIL=/tags STUB_ERR="gh: Not Found (HTTP 404)" run 2.0.0
+failed "a 404 on the tags (no such repo, or no access)" 'HTTP 404'
+STUB_FAIL=releases/latest STUB_CODE=0 run 2.0.0
+failed "an empty answer" 'empty'
+echo '{broken' > "$tmp/clone/.claude-plugin/plugin.json"
+run 2.0.0
+failed "an unreadable version file" 'plugin.json'
+rm -rf "$tmp/clone/.claude-plugin"
+
+# --wait: a failed read is repeated at the next interval, and three in a row end the wait.
+export STUB_OTHER_RELEASE=v1.11.0
+rm -f "$STUB_DIR/calls" "$STUB_DIR/failed"
+STUB_FAIL=releases/latest STUB_ERR="gh: Forbidden (HTTP 403)" run --wait --interval 3 --timeout 9 x/y 1.11.0
+ok "wait, a lasting 403: exit 6 after three reads (got $rc: $out)" "$([ "$rc" -eq 6 ] && [ -z "$out" ] && [ "$(grep -c '^sleep 3$' "$STUB_DIR/calls")" -eq 2 ] && [ "$(grep -c releases/latest "$STUB_DIR/calls")" -eq 3 ]; echo $?)"
+rm -f "$STUB_DIR/calls" "$STUB_DIR/failed"
+STUB_TIMES=2 STUB_FAIL=releases/latest STUB_ERR="gh: Bad Gateway (HTTP 502)" run --wait --interval 3 --timeout 9 x/y 1.11.0
+ok "wait, two failed reads then an answer: released (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ "$out" = 'released 1.11.0 (latest 1.11.0)' ]; echo $?)"
+rm -f "$STUB_DIR/calls" "$STUB_DIR/failed"
+STUB_FAIL=actions/runs STUB_ERR="gh: Forbidden (HTTP 403)" run --wait --interval 3 --timeout 9 x/y 1.12.0
+ok "wait, the runs can't be read: exit 6, never waiting on (got $rc: $out)" "$([ "$rc" -eq 6 ] && [ -z "$out" ] && grep -q 'workflow runs' "$tmp/err"; echo $?)"
+export STUB_OTHER_RELEASE=""
 
 echo "not-before: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
