@@ -165,20 +165,23 @@ touches_line() {
     | sed -E 's/^[[:space:]]*(\*\*)?[Tt][Oo][Uu][Cc][Hh][Ee][Ss](\*\*)?[[:space:]]*:(\*\*)?//' || true
 }
 # The files of a `Touches:` text: words that look like a path, and a segment of one word; the build unit is not one.
-touches_words() {
-  awk '{
-    sub(/[Bb]uild [Uu]nit.*$/, ""); gsub(/`/, "")
-    n = split($0, seg, /[,;]/)
+# touches_awk: `words(<line>, <prefix>)` prints each path-like word of one line after <prefix>, for a caller that
+# reads many texts in one awk (similar.sh, optivem/claude-skills#1136).
+touches_awk='function words(line, pre,   seg, w, n, s, m, i, one, t) {
+    sub(/[Bb]uild [Uu]nit.*$/, "", line); gsub(/`/, "", line)
+    n = split(line, seg, /[,;]/)
     for (s = 1; s <= n; s++) {
       m = split(seg[s], w, /[ \t]+/); one = 0
       for (i = 1; i <= m; i++) if (w[i] != "") one++
       for (i = 1; i <= m; i++) {
         t = w[i]; sub(/^\(/, "", t); sub(/[.):]+$/, "", t); sub(/\/$/, "", t)
         if (t == "" || t == "e.g" || t == "i.e") continue
-        if (one == 1 || t ~ /[\/*]/ || t ~ /\.[A-Za-z0-9]+(::.*)?$/ || t ~ /::/) print t
+        if (one == 1 || t ~ /[\/*]/ || t ~ /\.[A-Za-z0-9]+(::.*)?$/ || t ~ /::/) print pre t
       }
     }
-  }' <<<"$1" | paste -sd ' ' -
+  }'
+touches_words() {
+  awk "$touches_awk"' { words($0, "") }' <<<"$1" | paste -sd ' ' -
 }
 # gh, but a session that blocks GraphQL, REST paths outside its repos, or a repo not attached to it exits 5
 # with one line; a call over OPTIVEM_GH_TIMEOUT exits 124 with one line naming the repo and the call, never an empty result.

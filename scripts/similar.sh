@@ -63,13 +63,16 @@ fi
 jq -c --arg repo "$repo" 'select(has("error") | not) | if .ref != null then . elif .number == null then error("a line has neither ref nor number") else .ref = "\($repo)#\(.number)" end' \
   "$tmp/in" >"$tmp/tickets" 2>"$tmp/err" || die "$(tr -d '\r' <"$tmp/err" | head -n1)"
 
-# The files of each ticket, through the readers of lib.sh: `<ref><TAB><files>`.
-while IFS=$'\t' read -r ref kind text; do
-  text="$(base64 -d <<<"$text")" || die "could not read the text of $ref"
-  [ "$kind" = touches ] || text="$(touches_line <<<"$text")"
-  [ -z "$text" ] || printf '%s\t%s\n' "$ref" "$(touches_words "$text")"
-done < <(jqr 'if has("touches") then select(.touches != null) | [.ref, "touches", (.touches | @base64)]
-    else select((.body // "") | test("touches"; "i")) | [.ref, "body", (.body | @base64)] end | @tsv' "$tmp/tickets") >"$tmp/files"
+# The files of each ticket: `<ref><TAB><files>`. One jq picks the text (the `touches` line, else the body's first
+# `Touches:` line, as lib.sh touches_line reads it) and one awk takes its words, no program start per ticket (#1136).
+jqr 'def text: if has("touches") then (.touches // empty) | gsub("\r"; "") | split("\n")[]
+    else (.body // "") | gsub("\r"; "") | first(split("\n")[] | select(test("^[[:space:]]*([*][*])?Touches([*][*])?[[:space:]]*:"; "i")))
+      | sub("^[[:space:]]*([*][*])?[Tt][Oo][Uu][Cc][Hh][Ee][Ss]([*][*])?[[:space:]]*:([*][*])?"; "") end;
+  .ref as $r | text | "\($r)\t\(.)"' "$tmp/tickets" >"$tmp/texts" || die "could not read the Touches: lines of the tickets"
+awk "$touches_awk"' { i = index($0, "\t"); words(substr($0, i + 1), substr($0, 1, i)) }' "$tmp/texts" >"$tmp/words" \
+  || die "could not read the Touches: lines of the tickets"
+awk -F'\t' '!($1 in f) { o[++n] = $1; f[$1] = $2; next } { f[$1] = f[$1] " " $2 } END { for (i = 1; i <= n; i++) print o[i] "\t" f[o[i]] }' \
+  "$tmp/words" >"$tmp/files" || die "could not list the files of the tickets"
 
 want="$(printf '%s\n' ${to[@]+"${to[@]}"} | jq -Rnc --arg repo "$repo" \
   '[inputs | rtrimstr("\r") | select(. != "") | if test("/.*#") then . else "\($repo)#\(ltrimstr("#"))" end]')" || die "could not read the --to refs"
