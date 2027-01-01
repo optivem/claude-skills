@@ -282,8 +282,14 @@ cur=""
 cur_repo() { [ -n "$cur" ] || cur="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its origin remote"; echo "$cur"; }
 # The clone of <owner/repo>: -C when it is that repo, else workspace.sh's path, else empty.
 clone_of() {
-  if [ "$(cur_repo)" = "$1" ]; then echo "$dir"; return; fi
-  bash "$here/workspace.sh" "$dir" 2>/dev/null | awk -v r="$1" '$1 == r { print $2; exit }' || true
+  local c list e
+  c="$(cur_repo)" || return
+  if [ "${c,,}" = "${1,,}" ]; then echo "$dir"; return; fi
+  e="$(mktemp)"
+  if list="$(bash "$here/workspace.sh" "$dir" 2>"$e")"; then
+    awk -v r="${1,,}" 'tolower($1) == r { sub(/^[^ ]+ /, ""); print; exit }' <<<"$list"   # the path may hold a space
+  else echo "note: no clone of $1 looked up, workspace.sh failed: $(tail -n1 "$e")" >&2; fi
+  rm -f "$e"
 }
 
 # Resolve every ref first (a bad one is exit 2 before any call), then read the tickets in parallel (at most $jobs at a time,
@@ -350,9 +356,11 @@ one() {
 
   restuck=false; unstuck=false; own='[]'; removed='[]'; il='[]'
   # The repo's own heading names (optivem/claude-skills#1071): the --blockers line reads `## Decisions` too.
-  local cl th
-  cl="$(clone_of "$repo")"; [ -n "$cl" ] || cl="$dir"
-  if ! th="$(ticket_headings "$cl" 2>"$errf")"; then
+  # Without a clone of that repo only the user settings count, never those of -C's repo.
+  local cl th hd
+  cl="$(clone_of "$repo")"; hd="${cl:-$td}"; [ -n "$cl" ] || cl="$dir"
+  [ "$hd" != "$td" ] || echo "note: no clone of $repo found: its headings setting was not read for $ref" >&2
+  if ! th="$(ticket_headings "$hd" 2>"$errf")"; then
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the headings setting: " + $e)}'
     return 1
   fi

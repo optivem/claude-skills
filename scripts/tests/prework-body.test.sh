@@ -76,6 +76,14 @@ echo '{"headings":{"doneWhen":["završeno kada","Fertig, wenn (DoD)"],"openQuest
 run 300 301
 ok "headings: Done when, the unanswered question and Decisions are read (got $(facts 1), $(cat "$tmp/err"))" "$([ "$(facts 1)" = 'true|1|true' ]; echo $?)"
 ok "headings: a bold line with its text on it, regex characters in the name (got $(field 2 .done_when))" "$([ "$(field 2 .done_when)" = true ]; echo $?)"
+# A ticket of another repo: its own clone's setting, also under a path with a space, never the setting of -C's repo.
+sp="$tmp/spaced clone"; mkdir -p "$sp/.claude"; git -C "$sp" init -q; git -C "$sp" remote add origin https://github.com/o/spaced.git
+mv "$tmp/clone/.claude/optivem.json" "$sp/.claude/"
+run o/spaced#300
+ok "headings: another repo's clone, with a space in its path (got $(facts 1), $(cat "$tmp/err"))" "$([ "$(facts 1)" = 'true|1|true' ]; echo $?)"
+mv "$sp/.claude/optivem.json" "$tmp/clone/.claude/"
+run o/gone#300
+ok "headings: no clone of its repo: said, and not read from -C's repo (got $(facts 1), $(cat "$tmp/err"))" "$([ "$(facts 1)" = 'false|0|false' ] && grep -q 'no clone of o/gone found' "$tmp/err"; echo $?)"
 rm "$tmp/clone/.claude/optivem.json"
 
 # Unticked boxes outside Steps, Done when and Open questions (optivem/claude-skills#1072).
