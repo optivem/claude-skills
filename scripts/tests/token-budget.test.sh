@@ -90,6 +90,16 @@ echo '{"tokenBudgets":{"mockup":100000}}' > "$tmp/repo/.claude/optivem.json"
 run refine 167k 1 --subagent --mockups 1; ok "the mockup setting changes the budget ($out)" "$([[ "$out" == *"budget of ~132k"* ]]; echo $?)"
 rm "$tmp/repo/.claude/optivem.json"
 
+# --errors <N> (optivem/claude-skills#1003): N of the units are error reports with no Done when, at their own 5k allowance.
+run refine 100k 16 --subagent --errors 14; ok "16 tickets, 14 error reports: 2x2k + 14x5k + 30k = 104k, 100k within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"16 ticket(s), 14 of them error report(s) ("*"budget of ~104k"*"within budget" ]]; echo $?)"
+run refine 182k 16 --subagent --errors 14; ok "the measured run that traced every cause: 182k is over budget ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"1.7x: over budget" ]]; echo $?)"
+run refine 10k 5 --bare 3 --errors 3; ok "bare and error reports together more than tickets: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run triage 10k 5 --errors 1; ok "--errors is refine only: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+run refine 10k 5 --errors; ok "--errors without a count: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+echo '{"tokenBudgets":{"errorReport":10000}}' > "$tmp/repo/.claude/optivem.json"
+run refine 100k 16 --subagent --errors 14; ok "the errorReport setting changes the budget ($out)" "$([[ "$out" == *"budget of ~174k"* ]]; echo $?)"
+rm "$tmp/repo/.claude/optivem.json"
+
 # --human <N> (optivem/claude-skills#987): N of the units are human tickets, at their own 2k allowance, named in the line.
 run triage 95k 45 --subagent --human 26; ok "45 tickets, 26 human: 19x3k + 26x2k + 30k = 139k, 95k within ($out)" "$([ $rc -eq 0 ] && [[ "$out" == *"for 45 ticket(s), 26 of them human ("*"budget of ~139k"*"within budget" ]]; echo $?)"
 run triage 350k 45 --subagents 2 --human 26; ok "a wasteful pass is still over 2x ($out)" "$([ $rc -eq 1 ]; echo $?)"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compare a stage's measured tokens with its budget (optivem/claude-skills#403), for the hand-back.
-# Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>] [--bare <N>] [--mockups <N>] [--human <N>] [--in-session-repos <N>]
+# Usage: token-budget.sh <triage|refine|implement> <tokens> <units> [--subagent | --subagents <N>] [--bare <N>] [--errors <N>] [--mockups <N>] [--human <N>] [--in-session-repos <N>]
 #        token-budget.sh implement <tokens> --state <state file> [--skipped <refs>] [--already-done <refs>]
 #        token-budget.sh --run-tokens <run log>   the run's measured tokens so far (optivem/claude-skills#566)
 #        token-budget.sh --run-budget <run log> [-C <clone>]   may a new ticket start? (optivem/claude-skills#1101)
@@ -11,6 +11,8 @@
 #   `--subagents <N>`: it ran in N subagents, each start-up budgeted (optivem/claude-skills#610; --subagent is N=1).
 #   `--bare <N>` (refine only, optivem/claude-skills#891): N of the <units> are bare reports (no text, only an image),
 #   budgeted at the `tokenBudgets.bare` allowance (default 4k) instead of the refine one.
+#   `--errors <N>` (refine only, optivem/claude-skills#1003): N of the <units> are error reports (an error message and no
+#   Done when), budgeted at the `tokenBudgets.errorReport` allowance (default 5k) instead of the refine one.
 #   `--mockups <N>` (refine only, optivem/claude-skills#980): N mockup pages were built by helpers; each adds the
 #   `tokenBudgets.mockup` allowance (default 75k, the page's own work, without the helper's start-up).
 #   `--human <N>` (triage only, optivem/claude-skills#987): N of the <units> are `human` tickets, budgeted at the
@@ -408,12 +410,13 @@ fi
 [ $# -ge 3 ] || usage
 stage="$1"; tok="$2"; units=""
 if [ "$3" = --state ]; then shift 2; else units="$3"; shift 3; [ -n "$units" ] || usage; fi
-sub=0 bare=0 human=0 mocks=0 repos=0 state="" left=""
+sub=0 bare=0 errors=0 human=0 mocks=0 repos=0 state="" left=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --subagent) sub=1; shift ;;
     --subagents) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; sub="$2"; shift 2 ;;
     --bare) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; bare="$2"; shift 2 ;;
+    --errors) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; errors="$2"; shift 2 ;;
     --mockups) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; mocks="$2"; shift 2 ;;
     --human) [ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage; human="$2"; shift 2 ;;
     --in-session-repos) [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage; repos="$2"; shift 2 ;;
@@ -424,6 +427,7 @@ while [ $# -gt 0 ]; do
 done
 case "$stage" in triage|refine|implement) ;; *) usage ;; esac
 [ "$bare" -eq 0 ] || [ "$stage" = refine ] || usage
+[ "$errors" -eq 0 ] || [ "$stage" = refine ] || usage
 [ "$human" -eq 0 ] || [ "$stage" = triage ] || usage
 [ "$mocks" -eq 0 ] || [ "$stage" = refine ] || usage
 [ "$repos" -eq 0 ] || { [ "$stage" = triage ] && [ "$sub" -eq 0 ]; } || usage
@@ -440,8 +444,9 @@ per="$(budget_of "$stage")"; startup="$(budget_of subagent)"
 [ "$per" -ge 1 ] || { echo "optivem: the tokenBudgets.$stage setting must be 1 or more" >&2; exit 2; }
 case "$tok" in *[kK]) tok="${tok%[kK]}"; [[ "$tok" =~ ^[0-9]+$ ]] || usage; tok=$((tok * 1000)) ;; esac
 [[ "$tok" =~ ^[0-9]+$ ]] && [[ "$units" =~ ^[0-9]+$ ]] && [ "$units" -ge 1 ] || usage
-[ "$bare" -le "$units" ] && [ "$human" -le "$units" ] || usage
+[ $((bare + errors)) -le "$units" ] && [ "$human" -le "$units" ] || usage
 bper=0; [ "$bare" -eq 0 ] || bper="$(budget_of bare)"
+eper=0 reports=""; [ "$errors" -eq 0 ] || { eper="$(budget_of errorReport)"; reports=", $errors of them error report(s)"; }
 hper=0 humans=""; [ "$human" -eq 0 ] || { hper="$(budget_of triageHuman)"; humans=", $human of them human"; }
 mper=0 pages=""; [ "$mocks" -eq 0 ] || { mper="$(budget_of mockup)"; pages=", $mocks mockup page(s)"; }
 fixed=0; [ "$repos" -le 1 ] || fixed="$(budget_of triagePass)"
@@ -452,12 +457,12 @@ if [ "$stage" = implement ]; then
   unsized=$((units - small - medium - big))
   [ "$unsized" -eq 0 ] || nosize=", $unsized with no size, at the medium figure"
 fi
-budget=$(((units - bare - human) * per + sizes_extra + bare * bper + human * hper + sub * startup + mocks * mper + fixed))
+budget=$(((units - bare - errors - human) * per + sizes_extra + bare * bper + errors * eper + human * hper + sub * startup + mocks * mper + fixed))
 r=$((tok * 10 / budget))
 x="$((r / 10)).$((r % 10))x"
 if [ "$tok" -gt $((budget * 2)) ]; then v='OVER 2x: file a plugin gap'; rc=1
 elif [ "$tok" -gt "$budget" ]; then v='over budget'; rc=0
 else v='within budget'; rc=0; fi
 printf '%s: ~%dk tokens for %d ticket(s)%s (~%dk per ticket) against a budget of ~%dk, %s: %s\n' \
-  "$stage" $((tok / 1000)) "$units" "$humans$pages$nosize" $((tok / units / 1000)) $((budget / 1000)) "$x" "$v"
+  "$stage" $((tok / 1000)) "$units" "$humans$reports$pages$nosize" $((tok / units / 1000)) $((budget / 1000)) "$x" "$v"
 exit "$rc"

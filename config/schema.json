@@ -497,6 +497,11 @@
           "minimum": 1,
           "description": "Per bare report (only an image) refine handles"
         },
+        "errorReport": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per error report with no Done when refine handles"
+        },
         "refine": {
           "type": "integer",
           "minimum": 1,
