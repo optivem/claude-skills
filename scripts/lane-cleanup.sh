@@ -19,12 +19,15 @@
 #   session can own it: the transcripts and the open sessions were read, and each open one has a known scratchpad.
 #   An ended session's clone is deleted when it has nothing unsaved (the checks of lane-clone.sh delete), marker or not.
 #   A known tool cache (lane-clone.sh) is not unsaved work: it is named as discarded.
+#   A kept clone (possibly unsaved work, or its transcript gone) is remembered under <claude dir>/optivem/lane-cleanup
+#   (optivem/claude-skills#1105): while nothing in it changed, trunk has not moved, its session reads the same and these
+#   scripts are the same, `list` and `run` repeat that answer, marked `remembered:`, and do not examine it again.
 #   Links are never unlinked or followed: a clone with a link pointing out of it (on Windows: with any junction or
 #   symlink) is kept, so no target outside can be deleted.
 # Branches (local, origin's, and origin/ entries gone from origin), the first rule that fits: a running session's or an
 #   open PR's is left alone; the default one and keepBranches are never touched; work all on the default branch: deleted;
 #   tickets closed as completed and over 24 hours old: deleted, its SHA named; else over 24 hours old: kept, one line.
-# Tests override: OPTIVEM_SCRATCH_ROOT (the one root searched), CLAUDE_CONFIG_DIR (projects/ and sessions/).
+# Tests override: OPTIVEM_SCRATCH_ROOT (the one root searched), CLAUDE_CONFIG_DIR (projects/, sessions/, optivem/).
 # Exit codes: 0 ok, 1 a failure, 2 bad arguments, 3 delete refused.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lane-clone.sh
@@ -78,19 +81,24 @@ find_clones() {
   done <<<"$(scratch_roots)"
 }
 # Sets owners: a line `<key> <session>` per transcript that had a scratchpad; the key is its path's last three parts.
+# Parsed by one awk, never a subshell per line: a transcript history holds thousands of them, and on Windows that took
+# minutes (optivem/claude-skills#1105).
 load_owners() {
-  local out rc line file val id
+  local out rc
   owners=""; transcripts_ok=false
   [ -d "$cfg_dir/projects" ] || return 0
   out="$(grep -rHoE '"scratchpadDirectory":"[^"]*"' "$cfg_dir/projects" --include='*.jsonl' 2>/dev/null)"; rc=$?
   [ "$rc" -le 1 ] || return 0
-  transcripts_ok=true
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    file="${line%%:\"scratchpadDirectory\":*}"; val="${line#*:\"scratchpadDirectory\":\"}"; val="${val%\"}"; val="${val//\\\\//}"
-    case "$file" in */subagents/*) id="${file%%/subagents/*}"; id="${id##*/}" ;; *) id="${file##*/}"; id="${id%.jsonl}" ;; esac
-    owners="$owners$(key_of "$val") $id"$'\n'
-  done <<<"$out"
+  out="$(awk '
+    { i = index($0, ":\"scratchpadDirectory\":\""); if (!i) next
+      file = substr($0, 1, i - 1); val = substr($0, i + 24); sub(/"$/, "", val)
+      gsub(/\\\\/, "/", val); sub(/\/$/, "", val)
+      n = split(val, p, "/"); if (n < 3) next
+      j = index(file, "/subagents/")
+      if (j) { id = substr(file, 1, j - 1); sub(/.*\//, "", id) } else { id = file; sub(/.*\//, "", id); sub(/\.jsonl$/, "", id) }
+      line = p[n - 2] "/" p[n - 1] "/" p[n] " " id
+      if (!(line in seen)) { seen[line] = 1; print line } }' <<<"$out")" || return 0
+  owners="$out"; transcripts_ok=true
 }
 key_of() { local p="${1%/}" c b a; c="${p##*/}"; p="${p%/*}"; b="${p##*/}"; p="${p%/*}"; a="${p##*/}"; printf '%s/%s/%s' "$a" "$b" "$c"; }
 # $1 = a clone: the epoch of the latest change of it or anything in it, links not followed. Fails when it cannot tell.
@@ -267,9 +275,40 @@ remove_clone() {
     [ "$1" != "$main_res" ] && [[ "$main_res/" != "$1"/* ]] && [[ "$1/" != "$main_res"/* ]] || return 1
   rm -rf -- "$1" && [ ! -e "$1" ]
 }
+# The memory of a kept clone (optivem/claude-skills#1105), so an unchanged one is not examined again: one file per clone
+# under $state_dir, outside the clone, so that writing it changes nothing in there. It only ever repeats a `kept`: a
+# remembered answer never deletes, and `delete` never reads it. Anything about it that cannot be read: examined again.
+memory_of() { local s; s="$(printf '%s' "$1" | cksum)" && printf '%s/kept-%s' "$state_dir" "${s%% *}"; }
+# What else the answer rests on: the session's state, where trunk is, and the code that judged.
+memory_key() {
+  local t c
+  $origin_ok || return 1
+  t="$(git -C "$main" rev-parse --verify -q "$default_ref")" || return 1
+  c="$(cat "$here/lane-cleanup.sh" "$here/lane-clone.sh" | cksum)" || return 1
+  printf '%s %s %s' "$1" "$t" "${c%% *}"
+}
+# $1 = the clone, $2 = its memory file, $3 = the key. Sets remembered. Fails unless nothing in the clone changed since
+# (.git/objects left out, as in changed_last).
+recall() {
+  local first second rest newer
+  [ -f "$2" ] || return 1
+  { IFS= read -r first && IFS= read -r second && rest="$(cat)"; } 2>/dev/null <"$2" || return 1
+  [ "$first" = "$1" ] && [ "$second" = "$3" ] && grep -q '^  kept: ' <<<"$rest" || return 1
+  newer="$(find -P "$1" -path "$1/.git/objects" -prune -o -newer "$2" -print 2>/dev/null)" || return 1
+  [ -z "$newer" ] || return 1
+  remembered="$rest"
+}
+# $1 = the clone, $2 = its memory file, $3 = the key, $4 = the report lines. The file gets the time of $2.look, made
+# before the look began, so a change made during the look counts as newer.
+remember() {
+  printf '%s\n%s\n%s\n' "$1" "$3" "$4" >"$2.new" && touch -r "$2.look" "$2.new" && mv -f "$2.new" "$2" ||
+    echo "  note: this answer could not be remembered, so the clone is examined again next time"
+  rm -f "$2.look" "$2.new"
+}
 # $1 = index, $2 = list|run|delete
 do_clone() {
   local lane="${clones[$1]}" pad="${pads[$1]}" ids state why since out rc age blocks items cache ops lost
+  local mem="" key="" remembered report verdict
   session_of "$lane" "$pad"
   age=$((($(date +%s) - $(mtime "$lane/.git/config" || mtime "$lane/.git")) / 3600))
   if [ "$age" -ge 48 ]; then age="$((age / 24)) days"; else age="$age hours"; fi
@@ -284,6 +323,14 @@ do_clone() {
   echo "  session: $(paste -sd ' ' - <<<"${ids:-unknown}"), $out"
   echo "  age: $age"
   if [ ! -d "$lane/.git" ]; then echo "  kept: a worktree of the main clone, not a clone"; [ "$2" != delete ] || return 3; return 0; fi
+  if [ "$2" != delete ] && [ "$state" != running ] && key="$(memory_key "$state")" && mem="$(memory_of "$lane")"; then
+    if recall "$lane" "$mem" "$key"; then
+      printf '%s\n' "$remembered"
+      echo "  remembered: nothing in it changed since the last look and trunk has not moved, so it was not examined again"
+      return 0
+    fi
+    { mkdir -p "$state_dir" && : >"$mem.look"; } 2>/dev/null || { echo "  note: $state_dir cannot be written, so nothing is remembered"; mem=""; }
+  else mem=""; fi
   # the links apart, so that a check that fails elsewhere never skips them
   out="$(find_blocks 2>&1)"; rc=$?
   blocks="$(sed -n 's/^block\t//p' <<<"$out")"
@@ -300,17 +347,27 @@ do_clone() {
   elif [ "$rc" -ne 0 ]; then echo "  kept: a check failed"
   # no transcript says nothing about the session's end: never without the user's yes
   elif [ -n "$ops" ]; then echo "  kept: $lost and a git operation is in progress, so it is not deleted, yes or not"
-  elif [ "$state" = gone ] && [ "$2" != delete ]; then
-    [ -z "$cache" ] || sed 's/^/  would discard cache: /' <<<"$cache"
-    echo "  kept: $lost; only the user's yes deletes it"
-  elif [ "$2" != delete ] && [ -n "$items" ]; then echo "  kept: possibly unsaved work"
+  elif { [ "$state" = gone ] || [ -n "$items" ]; } && [ "$2" != delete ]; then
+    if [ "$state" = gone ]; then
+      verdict="  kept: $lost; only the user's yes deletes it"
+      [ -z "$cache" ] || verdict="$(sed 's/^/  would discard cache: /' <<<"$cache")"$'\n'"$verdict"
+    else verdict="  kept: possibly unsaved work"; fi
+    echo "$verdict"
+    if [ -n "$mem" ]; then
+      report="$verdict"
+      [ -z "$items" ] || report="$(sed 's/^/  /' <<<"$items")"$'\n'"$report"
+      remember "$lane" "$mem" "$key" "$report"
+    fi
+    return 0
   elif [ "$2" = list ]; then
     [ -z "$cache" ] || sed 's/^/  would discard cache: /' <<<"$cache"
-    echo "  would delete: nothing unsaved"; return 0
+    echo "  would delete: nothing unsaved"; [ -z "$mem" ] || rm -f "$mem.look"; return 0
   elif remove_clone "$lane" "$pad"; then
     [ -z "$cache" ] || sed 's/^/  discarded cache: /' <<<"$cache"
-    echo "  deleted$([ -z "$items" ] || echo ", with the work named above, on the user's yes")"; deleted=$((deleted + 1)); return 0
+    echo "  deleted$([ -z "$items" ] || echo ", with the work named above, on the user's yes")"; deleted=$((deleted + 1))
+    rm -f "$(memory_of "$lane")" "$(memory_of "$lane").look"; return 0
   else echo "  kept: it could not be deleted completely (is a program still using it?)"; fi
+  [ -z "$mem" ] || rm -f "$mem" "$mem.look"
   [ "$2" != delete ] || return 3
 }
 # Sets origin_ok, default, default_ref, heads (`<sha> <name>` lines of origin's branches) and pushed_refs.
@@ -462,6 +519,7 @@ main="$(top_of "$main")" || exit 1
 main_res="$(resolve "$main")"
 main_url="$(git -C "$main" remote get-url origin)" || die "$main has no origin remote"
 cfg_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+state_dir="$cfg_dir/optivem/lane-cleanup"
 hours="$(bash "$here/config.sh" --get runStaleHours "$main")" || die "the settings cannot be read; run config.sh --validate"
 quiet="$(awk -v h="${hours:-2}" 'BEGIN { m = int(h * 60); print (m < 60 ? 60 : m) }')"
 find_clones
