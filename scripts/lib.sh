@@ -317,6 +317,25 @@ subject_refs() {
   grep -oE '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+' <<<"$subject" || rc=$?
   [ "$rc" -le 1 ]  # 1: the subject names no ticket
 }
+# body_defs (optivem/claude-skills#565, #1112): the sections of a ticket body, and `unanswered($l)`, the unticked
+# `## Open questions` items no `## Decisions` line answers: the one rule of next-refine.sh and waiting-limit.sh for a
+# question that waits on the user. `lines` needs --argjson th (ticket_headings).
+body_defs="$headings_jq"'
+    def lines: (.body // "") | gsub("\r"; "") | split("\n") | english_headings($th);
+    def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
+    def section($l; t): ([$l | to_entries[] | select(.value | heading(t)) | .key] | .[0]) as $i
+      | if $i == null then []
+        else ($l[($i + 1):]) as $rest
+          | ([range(0; $rest | length) | select($rest[.] | test("^(#{1,6}[[:space:]]|[*][*][^*]+[*][*]:?[[:space:]]*$)"))] | .[0]) as $stop
+          | (if $stop == null then $rest else $rest[:$stop] end) end;
+    def bullet: "^[[:space:]]*[-*][[:space:]]+";
+    def norm: ascii_downcase | gsub("[*`]"; "") | gsub("^[[:space:]]+|[[:space:]]+$"; "");
+    def unanswered($l): (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
+      | section($l; "open questions")
+      | map(select(test(bullet + "\\[ \\]"))
+            | sub(bullet + "\\[ \\][[:space:]]*"; "") | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; "") | norm
+            | (capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
+            | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)));'
 # ticket_commit <clone> <sha> <owner/repo>#<N> <own shas>: whose commit <sha> is, the one rule of stuck-branch.sh
 # drop-commit and sync.sh --release (optivem/claude-skills#1002). Prints `own` (its subject names the ref and no other
 # ticket, or it is the exact revert of one of <own shas>, space-separated full SHAs), `multi` (its subject names the ref

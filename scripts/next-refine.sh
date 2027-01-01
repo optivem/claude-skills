@@ -136,16 +136,6 @@ wait "$lpid" && haslist=true
 # How a ticket body is read: its lines, a section under a heading, and the bullet forms.
 # The repo's own heading names (the `headings` setting, optivem/claude-skills#1071) are read as the English ones.
 th="$(ticket_headings "$dir")" || die "could not read the headings setting"
-body_defs="$headings_jq"'
-    def lines: (.body // "") | gsub("\r"; "") | split("\n") | english_headings($th);
-    def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
-    def section($l; t): ([$l | to_entries[] | select(.value | heading(t)) | .key] | .[0]) as $i
-      | if $i == null then []
-        else ($l[($i + 1):]) as $rest
-          | ([range(0; $rest | length) | select($rest[.] | test("^(#{1,6}[[:space:]]|[*][*][^*]+[*][*]:?[[:space:]]*$)"))] | .[0]) as $stop
-          | (if $stop == null then $rest else $rest[:$stop] end) end;
-    def bullet: "^[[:space:]]*[-*][[:space:]]+";
-    def norm: ascii_downcase | gsub("[*`]"; "") | gsub("^[[:space:]]+|[[:space:]]+$"; "");'
 
 # Tickets whose questions wait for the sitting's topics (optivem/claude-skills#565): refine --unattended wrote unticked
 # `## Open questions` items that no `## Decisions` line answers; every pass would re-read them, so they are dropped here.
@@ -155,12 +145,7 @@ pages=""
 if $haslist; then
   unanswered="$(jq -r -s --argjson th "$th" "$body_defs"'
     .[] | select(.body != null) | lines as $l
-    | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
-    | (section($l; "open questions")
-       | map(select(test(bullet + "\\[ \\]"))
-             | sub(bullet + "\\[ \\][[:space:]]*"; "") | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; "") | norm
-             | (capture("^(?<k>[^?:]*)").k | gsub("[[:space:]]+$"; "")) as $k
-             | select(($k | length) < 3 or ([$dec[] | startswith($k)] | any | not)))) as $q
+    | unanswered($l) as $q
     | select($q | length > 0)
     | (section($l; "mockup") | map(norm | select(. != ""))) as $m
     | "\(.number) \(if any($q[]; test("^accept the (mockup|decisions) page")) then "page"

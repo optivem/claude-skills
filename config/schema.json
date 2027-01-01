@@ -435,6 +435,11 @@
           "minimum": 1,
           "description": "Processed tokens (weighted by price) of one whole implement run, the leading session's included; once reached no new ticket starts; null: no limit"
         },
+        "waitingLimit": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "While more tickets than this of the repo wait for the user (In review, or an unanswered open question), implement starts no new ticket; null: no check"
+        },
         "workerTickets": {
           "type": ["integer", "null"],
           "minimum": 1,
