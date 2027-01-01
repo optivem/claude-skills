@@ -113,6 +113,17 @@ Issues in the queue (or in a later status) are classified too, but never moved; 
 
     **Shipped blocker** (optivem/claude-skills#745): an **open** blocker whose work already shipped (`bash "$S/prework.sh" -C <clone dir> <blocker ref>` lists a non-empty `shipped`: commits on the default branch name it) and whose Done when checks out against the code is closed as done with that evidence (the commits, the Done-when items met), through `bash "$S/close.sh" <blocker ref> <file> --ready-dependents`, so its dependents are freed at once; a stale blocked-by link keeps a ticket blocked for nothing. One whose Done when isn't met stays open, named under Needs your attention with what is missing. In a `closeAt: deploy` repo (`bash "$S/config.sh" --get closeAt <clone dir>`) such a blocker is not closed, its commits alone show no deploy: it is In review, or goes there ([auto-close.md](../implement/auto-close.md) → **Coded, not closed**), and its dependents wait. Listed under **Stale blockers** in the report.
 
+    **Only a human step left** (optivem/claude-skills#1036): a ticket that needs only a blocker's code is held for nothing while that blocker waits for a deploy, an import or a check by hand. Save the `issue.sh blockers` output to a file and run `bash "$S/blocker-kind.sh" human-step -C <clone dir> <that file>` once per repo, before **Ready but blocked**. List every blocker it prints whose code is shown on the default branch and that has only a human step left, with the tickets it holds:
+    - `human-step`: listed as it is (`commits`, `left`, `holds`).
+    - `check`: read the blocker's body and comments (`comments.sh --no-run-notes`). Listed only when they show that a human step is all that is left; more code, a test or a PR review is not one.
+    - `unproven`, and a `check` whose comments don't say what is left: under Needs your attention with its `why`, its links kept. Never assume the code is there or that only a human step is left.
+
+    For each held ticket of a listed blocker, read its body (also one outside the triage set) and decide:
+    - It needs the code only (its work can be built and checked without the human step): remove the link (`tickets unlink`, as below) and comment *"Removed the blocked-by link to <blocker>: its code is on the default branch (<commits>) and this ticket needs only the code; left on <blocker>: <the human step>."* (a default, Apply).
+    - It needs the finished human step (the deployed system, the imported data, the person's result): keep the link.
+    - Unclear: ask under Questions, with a recommendation; never remove it on your own reading.
+    A held ticket that is itself a check of the finished result (a check, test or review of what the blocker delivers once live, a `live-check` one included) keeps its link.
+
     **Ready but blocked** (optivem/claude-skills#744): a Ready ticket with an open blocker that breaks the chain rule (shared-rules.md → **What Ready holds**: the blocker is in Backlog or has no status, is a `decision`, `spike` or `human` ticket, or sits in a repo outside the scope; `status.sh` prints it as a `blocked` line with `blocked` in its fifth field) goes back to **Backlog** (`bash "$GHO" tickets -C <clone dir> move <ref> backlog`, a default, Apply), with a comment naming the blocker; a chained one (every blocker Ready or In progress) stays in Ready.
 
     A blocker that is still **open** is stale when the blocked ticket's own `## Decisions` say it no longer waits on it (optivem/claude-skills#613): run `bash "$S/prework.sh" -C <clone dir> <ref>...` once for the kept issues with an open blocker and read `stale_blockers` and `unclear_blockers` (`{blocker, line}` each):
@@ -182,6 +193,7 @@ A single markdown report with these sections:
 - #NN waits on #M (open; its Decisions: "<line>") → link removed | ask: <question>
 - #NN Ready, blocked by #M (<status or label>) → back to Backlog
 - #NN waits on #M (open, shipped in <sha>) → #M closed as done | open: <what is missing>
+- #M (code in <sha>; left: <human step>) holds #NN → link removed (needs the code only) | kept (needs <the step>) | ask: <question>
 
 ## Unclear (need user input)
 - #NN — <title> — <question>

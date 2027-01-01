@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/blocker-kind.sh (optivem/claude-skills#811): one kind per open blocked-by link (needs-refining,
-# needs-you, unknown, parked, queue-wait, live-check), a ticket's kind from its links, and the jq definitions callers embed. No network.
+# needs-you, unknown, parked, queue-wait, live-check), a ticket's kind from its links, the jq definitions callers embed, and the human-step listing. No network.
 # Run: bash scripts/tests/blocker-kind.test.sh
 set -uo pipefail
 bk="$(cd "$(dirname "$0")/.." && pwd)/blocker-kind.sh"
@@ -61,6 +61,50 @@ eq "$(jq -r -n "$defs"' ["needs-you","needs-refining","unknown","parked","outsid
   "true,true,true,true,true,false,false,false" "needs-you, needs-refining, unknown and parked block"
 bash "$bk" link 'not json' >/dev/null 2>&1; eq "$?" 2 "bad JSON exits 2"
 bash "$bk" >/dev/null 2>&1; eq "$?" 2 "no subcommand exits 2"
+
+# human-step (optivem/claude-skills#1036): blockers only a human step keeps open, with the tickets they hold.
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+rec() { # <n> <status|""> <labels json> <blockers json> <shipped json> [<uncertain json>]
+  jq -n -c --arg n "$1" --arg s "$2" --argjson l "$3" --argjson b "$4" --argjson c "$5" --argjson u "${6:-null}" \
+    '{ref: "o/r#\($n)", status: (if $s == "" then null else $s end), labels: $l, blockers: ($b | map("o/r#\(.)")), shipped: $c, shipped_uncertain: $u}' >"$tmp/$1.json"
+}
+cat >"$tmp/prework.sh" <<'STUB'
+#!/usr/bin/env bash
+shift 2; d="$(dirname "$0")"
+for r in "$@"; do cat "$d/${r#*#}.json" 2>/dev/null || echo "optivem: $r could not be read" >&2; done
+STUB
+export OPTIVEM_PREWORK_SH="$tmp/prework.sh"
+rec 2 "In review" '[]' '[20]' '["aaa"]'          # waits only on a human ticket
+rec 20 "Backlog" '["human"]' '[]' '[]'
+rec 3 "In review" '[]' '[]' '["bbb"]'            # In review, nothing open: read what is left
+rec 4 "In review" '[]' '[30]' '["ccc"]'          # waits on a code ticket too
+rec 30 "Todo" '[]' '[]' '[]'
+rec 5 "In review" '[]' '[]' '[]'                 # no commit names it
+rec 6 "In progress" '[]' '[]' '["ddd"]'          # still being coded
+rec 7 "In review" '[]' '[20]' null               # no clone
+rec 8 "In review" '[]' '[]' '["eee"]' '["eee"]'  # only parking commits
+rec 9 "Todo" '["human"]' '[]' '["fff"]'          # itself the human step
+rec 10 "In review" '["live-check"]' '[]' '["ggg"]'
+rec 12 "In review" '["decision"]' '[]' '["hhh"]'
+rec 13 "" '[]' '[20]' '["iii"]'                  # no status
+rec 14 "In review" '[]' '[99]' '["jjj"]'         # its own blocker is unreadable
+links="$tmp/links"
+{ for n in 2 3 4 5 6 7 8 9 10 11 12 13 14; do printf 'o/r#1\to/r#%s\topen\t-\n' "$n"; done
+  printf 'o/r#15\to/r#2\topen\t-\no/r#16\to/r#17\tclosed\tcompleted\n'; } >"$links"
+out="$(bash "$bk" human-step -C "$tmp" "$links" 2>/dev/null | tr -d '\r')"; eq "$?" 0 "human-step exits 0"
+got() { jq -r --arg b "o/r#$1" "select(.blocker == \$b) | $2" <<<"$out" | tr -d '\r'; }
+eq "$(jq -r '.blocker | sub(".*#"; "")' <<<"$out" | tr -d '\r' | sort -n | tr '\n' ' ')" "2 3 7 8 9 11 13 14 " "only blockers a human step holds, or that can't be read"
+eq "$(got 2 '[.verdict, (.commits | join(",")), (.left | join(",")), (.holds | join(","))] | join(" ")')" "human-step aaa o/r#20 o/r#1,o/r#15" "a human ticket left: commits, the step and every held ticket"
+eq "$(got 3 .verdict)" check "In review with no open blocker: read what is left"
+eq "$(got 7 .verdict)" unproven "no clone: unproven, never assumed"
+eq "$(got 8 .verdict)" unproven "only parking commits: unproven"
+eq "$(got 9 '[.verdict, (.left | join(","))] | join(" ")')" "human-step o/r#9" "a human ticket with shipped code is itself the step"
+eq "$(got 11 .why)" "the ticket could not be read" "an unreadable blocker is said"
+eq "$(got 13 .verdict)" unproven "no status: not shown as coded"
+eq "$(got 14 .verdict)" unproven "an unreadable ticket it waits on: unproven"
+eq "$(printf 'o/r#16\to/r#17\tclosed\tcompleted\n' | bash "$bk" human-step | wc -l | tr -d ' ')" 0 "no open blocker: nothing listed"
+printf 'nonsense\n' | bash "$bk" human-step >/dev/null 2>&1; eq "$?" 2 "not blockers output exits 2"
+printf 'o/r#1\to/r#99\topen\t-\n' | bash "$bk" human-step >/dev/null 2>&1; eq "$?" 1 "no ticket read at all exits 1"
 
 echo "blocker-kind: $pass passed, $fail failed"
 [ "$fail" = 0 ]
