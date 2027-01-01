@@ -148,6 +148,8 @@ The status alone says what can be worked (optivem/claude-skills#1103): **Ready =
 
 **A repo with a deploy.** The repo setting `closeAt` ([settings.md](settings.md)) says when a coded ticket is closed: `push` (the default, a repo with no deploy) closes it at the push; `deploy` moves it to In review, with a comment saying what it waits for, and whoever ships it (the repo's after-deploy step) closes it.
 
+**What Done means.** In a repo with a deploy, the change is deployed (pushed but not yet deployed is In review); in a repo without one, it is pushed. In both, the local gate passed and every Done-when item was verified. CI is not awaited: a red pipeline comes back as a Bug.
+
 ```mermaid
 stateDiagram-v2
     direction LR

@@ -246,14 +246,14 @@
     },
     "atdd": {
       "type": "boolean",
-      "description": "true = ATDD repo: /optivem:implement works each Feature or Bug ticket acceptance test first (a red commit), then the implementation (a green commit that may not touch acceptanceTestPaths). false = no acceptance-test-first step."
+      "description": "true = ATDD repo: today /optivem:implement skips its Feature and Bug tickets and still takes its Tasks; /optivem:refine drafts the acceptance criteria of Feature and Bug tickets as Gherkin scenarios. false = implement takes every kind of ticket."
     },
     "acceptanceTestPaths": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "Globs (repo-relative, git pathspec glob syntax) of the acceptance test files, e.g. \"tests/acceptance/**\". With atdd: true, the green commit of a ticket may not change any file they match. [] = none."
+      "description": "Globs (repo-relative, git pathspec glob syntax) of the acceptance test files, e.g. \"tests/acceptance/**\". Meant for a check that an implementation commit leaves them alone, which does not run today: /optivem:implement skips the Feature and Bug tickets of an atdd: true repo. [] = none."
     },
     "productCodePaths": {
       "type": "array",
