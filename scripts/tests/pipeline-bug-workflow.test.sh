@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/pipeline-bug-workflow.sh (no network). Run: bash scripts/tests/pipeline-bug-workflow.test.sh
-# Covers: templates/workflows/pipeline-bug.yml
+# Covers: templates/workflows/pipeline-bug.yml .github/workflows/pipeline-bug.yml
 # The watched names (optivem and reusable workflows left out), the intake (a label alone, no project), --write and --check (optivem/claude-skills#527).
 set -uo pipefail
 src="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -82,6 +82,32 @@ check "check: a .yaml caller counts and --write rewrites it" '[ "$out" = ok ] &&
 rm -f "$w"/*
 out="$(bash "$pbw" --check "$repo" 2>&1)"
 check "check: no pipeline workflow is none" '[ "$out" = none ]'
+
+
+# What a finished run files, in both caller files (optivem/claude-skills#1034): the scope step is run as written, against a
+# stubbed gh; the action then reports only the branches it is told to watch (none given: the default branch alone).
+mkdir -p "$tmp/bin"
+printf '#!/usr/bin/env bash\ncase "$2" in */tags/v1.2.0-rc.1) exit 0 ;; *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+files_bug() { # <workflow> <head branch>: 0 when a Bug is filed for a failed run on it
+  local scope branches
+  scope="$(tr -d '\r' < "$1" | awk '/^        run: \|/ { r=1; next } r && /^      - / { exit } r { sub(/^          /, ""); print }')"
+  : > "$tmp/scope.out"
+  PATH="$tmp/bin:$PATH" HEAD="$2" DEFAULT=main REPO=o/r GITHUB_OUTPUT="$tmp/scope.out" bash -c "$scope" >/dev/null 2>&1 || return 1
+  grep -qx 'file=true' "$tmp/scope.out" || return 1
+  branches="$(tr -d '\r' < "$1" | sed -n 's/^          branches: *//p' | sed 's/ *#.*//')"
+  case "$branches" in
+    '') branches=main ;;
+    '${{ github.event.workflow_run.head_branch }}') branches="$2" ;;
+  esac
+  [ "$branches" = "$2" ]
+}
+for yml in templates/workflows/pipeline-bug.yml .github/workflows/pipeline-bug.yml; do
+  out="$yml"
+  check "a failed run on a pushed tag files a Bug for that tag (#1034): $yml" 'files_bug "$src/$yml" v1.2.0-rc.1'
+  check "a failed run on the default branch still files a Bug: $yml" 'files_bug "$src/$yml" main'
+  check "a failed run on another branch is ignored: $yml" '! files_bug "$src/$yml" feature/x'
+  check "the action runs only when the scope step says so: $yml" 'grep -q "if: steps.scope.outputs.file == .true." "$src/$yml"'
+done
 
 echo "pipeline-bug-workflow.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
