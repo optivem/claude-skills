@@ -17,6 +17,7 @@ cat > "$tmp/bin/gh" <<'SH'
 echo "$*" >> "$STUB_DIR/gh.log"
 case "$*" in
   "api user "*) echo me ;;
+  "api rate_limit "*) echo "4000 9999999999" ;;   # a full allowance (gh_pace, optivem/claude-skills#1106)
   "api repos/o/r/issues/5 --jq .user.login") cat "$STUB_DIR/author" ;;
   "api repos/o/r/issues/5/assignees/"*) [ -z "${STUB_UNASSIGNABLE:-}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   "api -X POST repos/o/r/issues/5/labels "*) ;;
