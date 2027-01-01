@@ -532,6 +532,7 @@ has "glossary: the setting and its default" 'the `glossaryFile` setting names (d
 has "glossary: read before writing" "before writing any user-facing text, a ticket or a mockup" "$gr"
 has "glossary: a corrected word is proposed" "when the user corrects a word, propose the glossary line" "$gr"
 has "glossary: unattended hands the line back" "puts the proposed line in its hand-back" "$gr"
+has "glossary: a worker's proposed line reaches the user" "never only in a ticket comment" "$gr"
 for f in "$refine/SKILL.md" "$impl/work.md" "$src/skills/issues/kickoff/mockups.md"; do has "glossary: ${f#"$src"/} names the rule" "**Glossary**" "$f"; done
 has "glossary: the implementer reads it" "--get glossaryFile <clone>" "$src/agents/implementer.md"
 has "glossary: setup offers a starter" "With no file there, offer to start one" "$src/skills/maintenance/setup/SKILL.md"

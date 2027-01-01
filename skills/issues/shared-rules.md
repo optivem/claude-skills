@@ -119,7 +119,7 @@ Each stage states its expected cost per ticket (the `tokenBudgets` setting; the 
 A repo may keep a glossary of the agreed word per thing (optivem/claude-skills#1015): the file the `glossaryFile` setting names (default `docs/glossary.md`, relative to the repo), a table `| Word | Meaning | Don't use |`.
 
 - **Read it first**: before writing any user-facing text, a ticket or a mockup, read that repo's glossary; use its words, never the ones under **Don't use**.
-- **A corrected word**: when the user corrects a word, propose the glossary line (the table row) in the same run, at a natural stop, with a recommended answer; write it only on their yes, and commit it like any repo file. An `--unattended` run writes nothing and puts the proposed line in its hand-back, under **Needs your attention**.
+- **A corrected word**: when the user corrects a word, propose the glossary line (the table row) in the same run, at a natural stop, with a recommended answer; write it only on their yes, and commit it like any repo file. An `--unattended` run writes nothing and puts the proposed line in its hand-back, under **Needs your attention**. A line a worker proposes (in its result's Notes) goes the same way: the session that started it puts it to the user, or in its hand-back, never only in a ticket comment.
 - **No file**: nothing changes, nothing is proposed; `/optivem:setup` offers to start one.
 
 ## Plugin gaps
