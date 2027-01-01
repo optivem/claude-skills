@@ -151,6 +151,7 @@ Not before: 2.1.0
   repos/o/r/issues/97/dependencies/blocked_by) echo '[14,15,16,17,20,21,22,23,24,25,26,27]' | jq -c '[.[] | {state:"open",number:.,repository_url:"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
   repos/o/r/issues/98) issue 98 $'## Done when\n- ok\n\n## Decisions\n- Maybe together with #14, in one release\n- Ship it maybe with o/r#15 and #16\n- See #17, maybe with #18\n- Maybe with #19; it changes the same file as #19\n' open "" '[]' '[]' ;;
   repos/o/r/issues/98/dependencies/blocked_by) echo '[14,15,16,17,18,19]' | jq -c '[.[] | {state:"open",number:.,repository_url:"https://api.github.com/repos/o/r"}]' | jq -c "$filter" ;;
+  repos/o/r/issues/303) issue 303 $'## Done when\n- d\n\n## Open questions\n- [ ] Push high-risk change bbb222 of this ticket (commit b2)? - Recommended: approve\n\n## Decisions\n- Push high-risk change aaa111 of this ticket (commit a1)?: approve (2027-01-01)\n' open "" '[]' '[]' ;;
   repos/o/r/issues/302) issue 302 $'- [ ] no heading\n\n## Before the work\n- [ ] which host? - Recommended: a\n\n```\n- [ ] in a code block\n```\n- [x] done\n\n## Steps\n- [ ] a\n\n### Part two\n- [ ] b\n\n## Steps to reproduce\n- [ ] c\n\n## Done when\n- [ ] d\n\n## Open questions\n- [ ] e?\n\n**Prerequisites**\n* [ ] get a key\n' open "" '[]' '[]' ;;
   repos/o/r/issues/7[5-9]) n="${path##*/}"; l='[]'
     case "$n" in

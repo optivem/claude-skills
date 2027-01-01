@@ -26,10 +26,10 @@
 #   normal and a hard-to-undo area (--area, the high kinds) is high.
 #   review: high: always, even with `reviewGate: "none"`; normal: the `reviewGate` review, with "none" only a large
 #   change is reviewed; low: none. look: high, until `## Decisions` approves the push of this change id:
-#   `- Push the high-risk change of this ticket? (commit <sha>, change <id>): approve (<date>, ...)`; an answer with
-#   anything more than approve or yes is no approval.
-#   An outside author's ticket body is not read (issue.sh view): its Risk line and approval are unknown, the level is
-#   normal, and a hard-to-undo area or a large change still count.
+#   `- Push high-risk change <id> of this ticket (commit <sha>)?: approve (<date>, ...)`; an answer with anything more
+#   than approve or yes is no approval. The id stands before the `?`, so prework.sh counts each change as its own question.
+#   An outside author's ticket body is not read (issue.sh view): its Risk line and the approval are read from the
+#   comments of the repo's own people instead (comments.sh), where refine posts them.
 # Exit codes: 0 ok, 1 a setting, the ticket or the diff could not be read, 2 bad arguments or an unknown kind.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -141,7 +141,11 @@ if [ -n "$ref" ]; then
   # view, not body: body prints nothing for an outside author's ticket, the same as for an empty one.
   bash "$here/issue.sh" view "$ref" >"$tmp/view" || die "could not read the body of $ref (see above)"
   tail -n +3 "$tmp/view" >"$body" || die "could not read the body of $ref"
-  [ "$(tr -d '\r' <"$body")" != "outside: true" ] || { outside=yes; : >"$body"; }
+  if [ "$(tr -d '\r' <"$body")" = "outside: true" ]; then
+    outside=yes
+    bash "$here/comments.sh" "$ref" >"$tmp/comments" || die "could not read the comments of $ref (see above)"
+    { grep '^{' "$tmp/comments" || true; } | jq -r .body >"$body" || die "could not read the comments of $ref"
+  fi
 fi
 if [ "$staged" = yes ]; then
   rc=0; git -C "$clone" diff --cached --quiet -- || rc=$?
@@ -160,7 +164,7 @@ case "$line_src" in
   unclear) level="$line_level" why="an unclear Risk line on the ticket" ;;
   *) level=normal why="no Risk line on the ticket" ;;
 esac
-[ "$outside" = no ] || why="an outside author's ticket: its body is not read, so its Risk line and approval are unknown"
+[ "$outside" = no ] || why+=" (an outside author's ticket: only the comments of the repo's own people are read)"
 areas=""
 for k in ${kinds[@]+"${kinds[@]}"}; do [ "$(kind_level "$k")" != high ] || areas+="${areas:+, }$k"; done
 if [ "$line_src" != user ]; then
@@ -186,8 +190,8 @@ case "$level" in
     id="${id:0:12}"
     # The user's answer to the run's question for this change, as refine records it under `## Decisions`; the last one
     # counts. Only a plain approve or yes, with refine's date note, is an approval.
-    answer="$(tr -d '\r' < "$body" | grep -E "^[[:space:]]*- +Push the high-risk change of this ticket\? \([^)]*change $id\)" | tail -n1 || true)"
-    if ! grep -qiE "change $id\)[[:space:]]*:[[:space:]]*(approved?|yes)[.!]?[[:space:]]*(\(20[0-9]{2}-[0-9]{2}-[0-9]{2}[^()]*\))?[[:space:]]*$" <<<"$answer"; then look=yes; fi ;;
+    answer="$(tr -d '\r' < "$body" | grep -E "^[[:space:]]*- +Push high-risk change $id of this ticket \([^)]*\)\?" | tail -n1 || true)"
+    if ! grep -qiE "\)\?[[:space:]]*:[[:space:]]*(approved?|yes)[.!]?[[:space:]]*(\(20[0-9]{2}-[0-9]{2}-[0-9]{2}[^()]*\))?[[:space:]]*$" <<<"$answer"; then look=yes; fi ;;
   normal)
     if [ "$gate" != none ]; then review="$gate"
     elif [ "$large" = yes ]; then review=code; fi ;;

@@ -49,21 +49,21 @@ body '**Risk**: Low\n'; run; check "a bold line counts" 'res low none no'
 # an approval holds only for the change it was given for
 body 'Risk: high - deletions (auto)\n'; run
 id="$(sed -n 's/^change: //p' <<<"$out")"; check "high: prints the change's id" '[[ "$id" =~ ^[0-9a-f]{12}$ ]]'
-decided() { body "Risk: high - deletions (auto)\n\n## Decisions\n- Push the high-risk change of this ticket? (commit abc1234, change $id): $1\n"; }
+decided() { body "Risk: high - deletions (auto)\n\n## Decisions\n- Push high-risk change $id of this ticket (commit abc1234)?: $1\n"; }
 decided 'approve (2027-01-01, the user in /optivem:refine)'; run
 check "the user approved this change: no second look" 'res high code no'
 decided 'Yes.'; run; check "a bare yes approves" 'res high code no'
 for a in 'change the text first (2027-01-01)' 'yes, but change the text first (2027-01-01)' 'approve after you change the text' 'approve (but change the text)'; do
   decided "$a"; run; check "no approval: $a" 'res high code yes'
 done
-body "Risk: high - deletions (auto)\n\n## Decisions\n- Push the high-risk change of this ticket? (commit abc, change $id): approve\n- Push the high-risk change of this ticket? (commit abc, change $id): no\n"; run
+body "Risk: high - deletions (auto)\n\n## Decisions\n- Push high-risk change $id of this ticket (commit abc)?: approve\n- Push high-risk change $id of this ticket (commit abc)?: no\n"; run
 check "the last answer for a change counts" 'res high code yes'
 body 'Risk: high - deletions (auto)\n\n## Decisions\n- Push the high-risk change of this ticket?: approve (2027-01-01, the user)\n'; run
 check "an approval that names no change approves nothing" 'res high code yes'
 echo more >>"$tmp/clone/start"; git -C "$tmp/clone" add start
 decided 'approve'; run; check "a changed change needs a new look" 'res high code yes'
 echo x >"$tmp/clone/start"; git -C "$tmp/clone" add start
-body 'Risk: high - deletions (auto)\n\n## Open questions\n- [ ] Push the high-risk change of this ticket? - Recommended: approve\n'; run
+body "Risk: high - deletions (auto)\n\n## Open questions\n- [ ] Push high-risk change $id of this ticket (commit abc)? - Recommended: approve\n"; run
 check "the open question is no approval" 'res high code yes'
 
 # reviewGate none: high still reviewed, normal only when large, low never
@@ -128,13 +128,22 @@ run --since HEAD~1; check "--since with nothing staged: exit 1" '[ $rc -eq 1 ]'
 
 # an outside author's ticket: said so, the floors stay
 mkdir -p "$tmp/bin"
-printf '#!/usr/bin/env bash\ncat "%s"\n' "$tmp/issue.json" >"$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+# gh: the issue, or its comments as comments.sh asks for them (--jq is applied there, so one object a line)
+printf '#!/usr/bin/env bash\ncase "$*" in *"/comments"*) [ ! -e "%s/cfail" ] || { echo boom >&2; exit 1; }; cat "%s/comments" ;; *) cat "%s" ;; esac\n' "$tmp" "$tmp" "$tmp/issue.json" >"$tmp/bin/gh"; : >"$tmp/comments"; chmod +x "$tmp/bin/gh"
 issue() { printf '{"title":"t","body":"%s","author_association":"%s","user":"u"}\n' "$2" "$1" >"$tmp/issue.json"; }
 byref() { out="$(PATH="$tmp/bin:$PATH" bash "$scripts/risk.sh" check -C "$tmp/clone" o/r#1 --staged "$@" 2>&1)"; rc=$?; }
 echo w >"$tmp/clone/d"; git -C "$tmp/clone" add d
 issue OWNER 'Risk: high - mail (auto)'; byref; check "a ref: the body's level is read" 'res high code yes'
 issue NONE 'Risk: low'; byref; check "outside author: said so, normal" 'res normal none no && grep -q "^level: normal - .*outside author" <<<"$out"'
 byref --area deletions; check "outside author: a hard-to-undo area is high" 'res high code yes'
+says() { jq -nc --arg a "$1" --arg b "$2" '{user:"u",assoc:$a,body:$b}' >>"$tmp/comments"; }
+says NONE 'Risk: low'; says OWNER 'Risk: high - deletions (auto)'; byref
+check "outside author: the level comes from our own people's comments only" 'res high code yes'
+oid="$(sed -n 's/^change: //p' <<<"$out")"; says NONE "- Push high-risk change $oid of this ticket (commit abc)?: approve"; byref
+check "outside author: an outside approval is none" 'res high code yes'
+says MEMBER "- Push high-risk change $oid of this ticket (commit abc)?: approve (2027-01-01, the user)"; byref
+check "outside author: our approval counts" 'res high code no'
+touch "$tmp/cfail"; byref; check "outside author: unreadable comments stop" '[ "$rc" = 1 ]'; rm "$tmp/cfail"
 
 # one rule: the skill text has no second review rule left
 out="$(grep -rnE 'Large-change review|Large change:|Large: yes' "$src/skills" "$src/agents" "$src/docs/settings.md" "$src/docs/how-it-works.md")"

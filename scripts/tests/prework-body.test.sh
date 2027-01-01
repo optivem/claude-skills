@@ -101,4 +101,8 @@ ok "unticked_elsewhere: the Open question is still counted once (got $(field 1 .
 got="$(jq -sc 'map([(.unticked_elsewhere // null)[]?.line] )' <<<"$out" | tr -d '\r')"
 ok "unticked_elsewhere: empty with no such box, and never an outside account's text (got: $got)" "$([ "$(field 3 '.unticked_elsewhere | tojson')" = '[]' ] && [ "$(field 4 '.unticked_elsewhere | tojson')" = '[]' ] && [ "$(field 2 '.unticked_elsewhere[0].line')" = secret ]; echo $?)"
 
+# An approval covers only its own high-risk change: another change of the ticket is a new question (optivem/claude-skills#1113).
+run 303
+ok "a new high-risk change is asked although an earlier one was approved (got $(field 1 .open_questions))" "$([ "$(field 1 .open_questions)" = 1 ]; echo $?)"
+
 finish
