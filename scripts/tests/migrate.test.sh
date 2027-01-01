@@ -112,5 +112,12 @@ SH
 out="$(cd "$repo" && OPTIVEM_MIGRATIONS_DIR="$tmp/lim" bash "$scripts/migrate.sh" --hook)"; rc=$?
 ok "said, without waiting, exit 0" "$([ "$rc" -eq 0 ] && jq -e '.systemMessage | test("could not check for pending migrations of o/r: .*rate limit")' <<<"$out" >/dev/null; echo $?)"
 
+case="--hook, the repo itself is asked from GitHub (an SSH host alias): that call never waits either"
+rm -f "$repo/.git/optivem-migrate.stamp"; url="$(git -C "$repo" remote get-url origin)"; git -C "$repo" remote set-url origin git@work-alias:o/r.git
+mkdir -p "$tmp/alias"; printf '#!/usr/bin/env bash\necho "wait=${OPTIVEM_GH_WAIT:-1} $*" >> "%s/alias/calls"\necho o/r\n' "$tmp" > "$tmp/alias/gh"; chmod +x "$tmp/alias/gh"
+out="$(cd "$repo" && PATH="$tmp/alias:$PATH" OPTIVEM_MIGRATIONS_DIR="$tmp/lim" bash "$scripts/migrate.sh" --hook)"; rc=$?
+ok "asked with no waiting (got: $(cat "$tmp/alias/calls" 2>/dev/null))" "$([ "$rc" -eq 0 ] && grep -q '^wait=0 repo view' "$tmp/alias/calls" && ! grep -q '^wait=1' "$tmp/alias/calls"; echo $?)"
+git -C "$repo" remote set-url origin "$url"
+
 echo "migrate.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

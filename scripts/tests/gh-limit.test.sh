@@ -122,7 +122,7 @@ eq "a hook is never slowed down" "" "$(naps)"
 # A per-ticket batch checks the allowance first: par_read, and each script that loops over tickets.
 reset; LEFT=100 RESET=1500 bash -c '. "$0"; f() { :; }; par_read "$1" f a b' "$scripts/lib.sh" "$tmp" >/dev/null 2>&1
 ok "par_read of two items reads the allowance" "$(grep -q '^api rate_limit' "$tmp/calls"; echo $?)"
-for f in prework ticket-progress close run-ticket topics epic-next in-progress lane-cleanup pick morning; do
+for f in prework ticket-progress close run-ticket topics epic-next in-progress lane-cleanup pick morning next-refine review-record issue; do
   ok "$f.sh checks the allowance before its batch" "$(grep -qE '(\|\| |then )gh_pace' "$scripts/$f.sh"; echo $?)"
 done
 

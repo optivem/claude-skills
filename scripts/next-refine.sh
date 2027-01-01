@@ -249,6 +249,7 @@ reads=4  # candidates read at once
 fdir="$(mktemp -d)" || die "could not create a temporary folder"
 trap 'rm -rf "$lst" "$fdir"' EXIT
 mapfile -t cand <<<"$cands"
+[ ${#cand[@]} -le 1 ] || gh_pace   # a per-ticket batch: slowed down when the allowance is low (#1106)
 for ((i = 0; i < ${#cand[@]}; i += reads)); do
   pids=()
   for ((k = i; k < i + reads && k < ${#cand[@]}; k++)); do

@@ -430,6 +430,7 @@ pending_list() {
     || die "could not list the $pl tickets of $repo"
   [ -n "$list" ] || return 0
   me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the logged-in user"
+  [ "$(grep -c . <<<"$list")" -le 1 ] || gh_pace   # a per-ticket batch: slowed down when the allowance is low (#1106)
   while IFS= read -r j; do
     n="$(jqr .number <<<"$j")" title="$(jqr '.title | gsub("[\t\r\n]"; " ")' <<<"$j")"
     since="$(ghs api --paginate "repos/$repo/issues/$n/events?per_page=100" \

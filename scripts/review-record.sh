@@ -329,6 +329,7 @@ bash "$here/commit-map.sh" -C "$dir" --repo "$repo" | tr -d '\r' >"$tmp/map" || 
 current=true; ! head -n1 "$tmp/map" | grep -q 'behind=unknown' || current=false
 jq -r 'select((.outside // false) | not) | [.number, (.comments // 0), ((.body // "") | @base64)] | @tsv' "$list" 2>"$tmp/err" | tr -d '\r' >"$tmp/issues" \
   || die "cannot read the issue list $list: $(head -n1 "$tmp/err")"
+[ "$(grep -c . "$tmp/issues")" -le 1 ] || gh_pace   # a per-ticket batch: slowed down when the allowance is low (#1106)
 rc=0
 while IFS=$'\t' read -r n ncom body64; do
   [ -z "$only" ] || [[ "$only" == *" $n "* ]] || continue

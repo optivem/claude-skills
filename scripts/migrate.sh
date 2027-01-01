@@ -81,6 +81,7 @@ check() {
 }
 
 if [ "$cmd" = --hook ]; then
+  export OPTIVEM_GH_WAIT=0   # a hook: a limited call fails at once and is said, never waited out (#1106)
   git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || exit 0
   [ "${#migrations[@]}" -gt 0 ] || exit 0
   stamp="$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null | tr -d '\r')/optivem-migrate.stamp"
@@ -88,7 +89,6 @@ if [ "$cmd" = --hook ]; then
   list="$(repos 2>/dev/null)" || exit 0
   read -r slug path <<<"$list"
   [ -n "${slug:-}" ] || exit 0
-  export OPTIVEM_GH_WAIT=0   # a hook: a limited call fails at once and is said, never waited out (#1106)
   names=() errors=0 limited=""
   for f in "${migrations[@]}"; do
     check "$f" "$slug" "$path"
