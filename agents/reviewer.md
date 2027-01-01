@@ -47,7 +47,10 @@ then the **review file**'s content: each Done-when line with its evidence, then 
 ```
 Done when:
 - <met | not met | can't tell>: <the line, copied word for word> | evidence: <file:line, the test that covers it, or a command and its output; not met or can't tell: what is missing>
-Findings: none | one per line below it: important|minor <file>:<line> <what is wrong> - <why it matters>
+Findings:
+important|minor <file>:<line> <what is wrong> - <why it matters>
 ```
+
+Each finding is on its own line under `Findings:`, which holds nothing else. With no finding, the line is instead `Findings: none`, with nothing under it.
 
 One line per Done-when line, on one line each, in the ticket's own words: a script records them on the ticket and `/optivem:triage` closes it from them without reading the code again (optivem/claude-skills#946). So **met** needs evidence you saw in this review, never an inference; when you can't show it, it is **can't tell**.

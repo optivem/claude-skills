@@ -8,6 +8,7 @@
 #          <dir>/<owner>-<repo>-<N>.review.md, printed `saved <ref>: <I> important, <M> minor, <file>` (optivem/claude-skills#956).
 #          Free text around the reviews is left out. It exits 1, naming the ticket and the line, and leaves no review file of
 #          the named tickets, when a review does not parse, counts other findings than it lists, or a named ticket has none.
+#          `one per line below it:` copied onto the `Findings:` line is left out when findings follow (optivem/claude-skills#1061).
 #          --agent (optivem/claude-skills#1011): the hand-back is read from the reviewer's own transcript, agent-<id>.jsonl under
 #          $OPTIVEM_TRANSCRIPTS, else ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects: its newest SubagentHandback message, or a
 #          later review it returned as text. This session's ($CLAUDE_CODE_SESSION_ID) is looked up first, then every
@@ -43,7 +44,7 @@
 # comments could not be read, the lines say so, the others hold), 2 bad arguments.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '6,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
@@ -239,6 +240,7 @@ if [ "$cmd" = save ]; then
       if (cur == "") return
       if (state == "head" || state == "done") fail(at, cur, "the review has no Done when: and Findings: lines: ask the reviewer for it in the format of agents/reviewer.md (Return)")
       if (state == "find" && !ni && !nm) fail(at, cur, "the review has an empty Findings: write none or the findings")
+      if (told >= 0 && told != ni + nm) fail(at, cur, "the Findings: line says " told " findings, but " (ni + nm) " are listed under it")
       if (ni != wi || nm != wm) fail(at, cur, "the review line counts " wi " important, " wm " minor, but " ni " important, " nm " minor are listed under Findings:")
       file = outdir "/" name[tolower(cur)]
       printf "%s\nDone when:\n%sFindings:%s\n", head, verdicts, (ni + nm ? "\n" substr(list, 1, length(list) - 1) : " none") > file
@@ -251,7 +253,7 @@ if [ "$cmd" = save ]; then
       if (x ~ /^[ \t]*$/) return
       f = finding(x)
       if (state == "find") {
-        if (!ni && !nm && l ~ /^[ \t]*none[.]?[ \t]*$/) { state = "after"; return }
+        if (!ni && !nm && !lead && l ~ /^[ \t]*none[.]?[ \t]*$/) { state = "after"; return }
         if (f ~ /^(important|minor) [^ \t]/) {
           if (l ~ /[;|,][ \t]*[*_]*(important|minor)[*_:]* [^ \t]+:[0-9]/) fail(NR, cur, "two findings on one line: " x)
           if (f ~ /^important /) ni++; else nm++
@@ -272,7 +274,7 @@ if [ "$cmd" = save ]; then
         if (!(tolower(r) in name)) fail(NR, r, "a review for a ticket that was not named")
         if (tolower(r) in saved) fail(NR, r, "a second review of the same ticket")
         split(h, p, " "); wi = p[3] + 0; wm = p[5] + 0
-        cur = r; at = NR; head = h; state = "head"; verdicts = list = ""; ni = nm = 0
+        cur = r; at = NR; head = h; state = "head"; verdicts = list = ""; ni = nm = lead = 0; told = -1
         next
       }
       if (state == "" || state == "after") {
@@ -288,7 +290,10 @@ if [ "$cmd" = save ]; then
       if (state == "done") {
         if ($0 ~ /^Findings:/) {
           if (verdicts == "") fail(NR, cur, "no Done-when lines between Done when: and Findings:")
-          state = "find"; x = $0; sub(/^Findings:/, "", x); take(x)
+          state = "find"; x = $0; sub(/^Findings:/, "", x)
+          # The words of the format itself, copied by a reviewer, with or without a count (optivem/claude-skills#1061).
+          if (x ~ /^[ \t]*([0-9]+,[ \t]*)?one per line below( it)?[ \t]*:?[ \t]*$/) { lead = 1; if (x ~ /[0-9]/) told = x + 0 }
+          else take(x)
         } else if ($0 ~ /^[ \t]*- (met|not met|can.t tell): /) verdicts = verdicts $0 "\n"
         else if ($0 !~ /^[ \t]*$/) fail(NR, cur, "not a Done-when line (- met|not met|can\047t tell: <line> | evidence: <evidence>): " $0)
         next

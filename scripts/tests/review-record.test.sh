@@ -203,6 +203,21 @@ unsaved "a header without the counts" "o/r#61" "${a}o/r#61 review: fine\\n"
 unsaved "a review for a ticket not named" "o/r#62" "$a${h}Findings: none\\n${h//61/62}Findings: none\\n"
 unsaved "a Done when with no review line above it" "line 1" "Done when:\\n- met: B | evidence: f:2\\nFindings: none\\n$a"
 
+# The format's own words copied onto the Findings line (optivem/claude-skills#1061), as three reviews did.
+h2='o/r#61 review: 0 important, 2 minor, x\nDone when:\n- met: B | evidence: f:2\n'
+two='\nminor f:1 x - y\nminor g:2 z - w\n'
+for lead in 'one per line below it:' 'one per line below' '2, one per line below'; do
+  save "${a}${h2}Findings: $lead$two" o/r#60 o/r#61
+  ok "save: the lead-in '$lead' is left out" "$([ "$rc" -eq 0 ] && [ "$(sed -n '/^Findings:/,$p' "$r/o-r-61.review.md")" = "$(printf 'Findings:\nminor f:1 x - y\nminor g:2 z - w')" ]; echo $?)"
+  rm -f "$r"/*.review.md
+done
+unsaved "the lead-in with no finding" "empty Findings" "$a${h}Findings: one per line below it:\\n"
+unsaved "the lead-in, then none" "not none and not a finding" "$a${h}Findings: one per line below it:\\nnone\\n"
+unsaved "the lead-in with another count" "says 3" "${a}${h2}Findings: 3, one per line below$two"
+unsaved "the lead-in with more words" "o/r#61" "${a}${h2}Findings: one per line below, and see above$two"
+unsaved "other text before findings" "o/r#61" "${a}${h2}Findings: see below:$two"
+unsaved "the lead-in, fewer findings than the review line counts" "o/r#61" "${a}${h2}Findings: one per line below it:\\nminor f:1 x - y\\n"
+
 # save --agent: the hand-back read from the reviewer's own transcript (optivem/claude-skills#1011).
 export OPTIVEM_TRANSCRIPTS="$tmp/logs"; t="$tmp/logs/p/s/subagents"; mkdir -p "$t"; unset CLAUDE_CODE_SESSION_ID
 hb() { jq -nc --arg m "$1" '{type:"assistant",message:{content:[{type:"tool_use",name:"SubagentHandback",input:{message:$m}}]}}'; }
