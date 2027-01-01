@@ -93,5 +93,30 @@ out="$(bash "$sum")"
 check "heavy: grouped and named by skill, when the log has it" \
   '[ "$(jq -r "[.proposals[].title] | sort | join(\"; \")" <<<"$out" | tr -d "\r")" = "Token-heavy Read results (2 times); Token-heavy Read results in /optivem:implement (2 times)" ]'
 
+# A damaged line (optivem/claude-skills#1066): the valid lines are read, the damaged ones counted, never printed.
+: >"$log"; rm -f "$HOME/.claude/optivem-session-summary.last"
+line 1 a retry Bash 'npm test'
+printf '%s\n' 'made-up-private-tail" "kind": "retry"}' >>"$log"
+printf '%s\n' '{"time":"made-up-private-cut' '' >>"$log"
+line 1 b retry Bash 'npm test'
+err="$tmp/err"
+out="$(bash "$sum" 2>"$err")"; rc=$?
+check "damaged lines: the valid ones are read" '[ $rc -eq 0 ] && [ "$(kinds)" = "retry:npm:2" ] && [ "$(jq .entries <<<"$out")" = 2 ]'
+out="$(cat "$err")"
+check "damaged lines: their count and numbers, never their content" 'grep -q "skipped 2 damaged lines (2, 3)" "$err" && ! grep -q made-up-private "$err"'
+out="$(bash "$sum" --count 2>"$err")"
+check "--count: same line on stdout, the skips on stderr" '[ "$out" = "2 1" ] && grep -q "skipped 2 damaged" "$err"'
+out="$(bash "$sum" --due 2>"$err")"
+check "--due: a damaged line does not answer no" '[ "$out" = yes ] && grep -q "skipped 2 damaged" "$err"'
+
+# A real read failure shows jq's own message: a jq that cannot read the log.
+mkdir -p "$tmp/bin"; real="$(command -v jq)"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *optivem-session.log*) echo "jq: error: made-up read failure" >&2; exit 2 ;; esac' "exec \"$real\" \"\$@\"" >"$tmp/bin/jq"
+chmod +x "$tmp/bin/jq"
+for a in "" --count --due; do
+  out="$(PATH="$tmp/bin:$PATH" bash "$sum" $a 2>&1)"; rc=$?
+  check "read failure ${a:-report}: exit 1 with jq's message" '[ $rc -eq 1 ] && grep -q "made-up read failure" <<<"$out" && grep -q "could not read" <<<"$out"'
+done
+
 echo "session-summary: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

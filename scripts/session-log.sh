@@ -35,7 +35,7 @@ case "${1:-}" in
   --log) echo "$log"; exit 0 ;;
   --session)
     [ -n "${2:-}" ] || { echo "session-log.sh: --session needs a session id" >&2; exit 2; }
-    [ -f "$log" ] && jq -c --arg s "$2" 'select(.session == $s)' "$log" 2>/dev/null
+    [ -f "$log" ] && jq -Rc --arg s "$2" 'fromjson? | objects | select(.session == $s)' "$log"
     exit 0 ;;
   --refused) refused_mode=1 ;;
   '') ;;
@@ -94,12 +94,19 @@ cleandefs='
 emit() { # <kind> [<tokens> [<more fields as a JSON object>]]
   mkdir -p "$(dirname "$log")" 2>/dev/null
   local more="${3:-}"; [ -n "$more" ] || more='{}'
-  jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$1" --arg n "${2:-}" --argjson more "$more" --argjson ctx "$(ctx)" "$cleandefs"'
+  local line
+  line="$(jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$1" --arg n "${2:-}" --argjson more "$more" --argjson ctx "$(ctx)" "$cleandefs"'
     (.tool_input // {}) as $in
     | ($in.command // $in.file_path // $in.path // $in.url // $in.pattern // $in.description // .prompt // "") as $s
     | {time: $t, session: (.session_id // "none"), kind: $k, tool: (.tool_name // null),
        summary: ($s | tostring | gsub("\r"; "") | .[0:300] | clean)}
-    + (if $n == "" then {} else {tokens: ($n | tonumber)} end) + $more' <<<"$input" >>"$log" 2>/dev/null
+    + (if $n == "" then {} else {tokens: ($n | tonumber)} end) + $more' <<<"$input" 2>/dev/null)"
+  # Appended in one write, with no lock: a native jq.exe writing to the log itself does not keep append mode, so parallel
+  # hooks overwrote each other (optivem/claude-skills#1066). bash's printf is one write only up to 1024 bytes, so a longer
+  # line goes through cat, which costs one more process. LC_ALL=C: the length counts bytes.
+  line="${line%$'\r'}"; [ -n "$line" ] || return 0
+  local LC_ALL=C
+  if [ "${#line}" -lt 1000 ]; then printf '%s\n' "$line" >>"$log" 2>/dev/null; else cat <<<"$line" >>"$log" 2>/dev/null; fi
 }
 
 warn() { # <record-error.sh --entry fields>: show a serious plugin script failure to the user now (optivem/claude-skills#641)

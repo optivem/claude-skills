@@ -16,6 +16,7 @@
 #                                                        (default 7) and the log has new entries, else "no"
 #        session-summary.sh --done                        mark a summary as done now (after filing or declining)
 # The window is the entries since the last --done (all entries before the first); --since <days> overrides it.
+# A damaged line (not a JSON object) is skipped: their count and line numbers go to stderr, never their content.
 # Reads the log only; never files, sends or deletes anything.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -24,7 +25,7 @@ mark="$dir/optivem-session-summary.last"
 mode=report since="" min=2 days=7
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 0 ;;
     --since) [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "session-summary.sh: --since needs a number of days" >&2; exit 2; }
       since="$2"; shift 2 ;;
     --min) [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "session-summary.sh: --min needs a positive number" >&2; exit 2; }
@@ -43,11 +44,26 @@ ago() { date -u -d "@$(( $(date -u +%s) - $1 * 86400 ))" +%Y-%m-%dT%H:%M:%SZ 2>/
 last="$([ -f "$mark" ] && tr -d '\r\n' <"$mark")"
 if [ -n "$since" ]; then from="$(ago "$since")"; else from="${last:-}"; fi
 
+# The log's entries as {entries, bad}: one JSON object a line, and the numbers of the damaged lines, which are skipped
+# and never printed (they may hold a private command; optivem/claude-skills#1066). A failed read shows jq's message.
+read_log() {
+  local data bad
+  data="$(jq -cRn '[inputs | select(test("\\S")) | {n: input_line_number, o: (try fromjson catch null)}]
+    | {entries: [.[].o | objects], bad: [.[] | select(.o | type != "object") | .n]}' "$log")" \
+    || { echo "session-summary.sh: could not read $log" >&2; return 1; }
+  bad="$(jq -r '.bad | select(length > 0) | "\(length) damaged line\(if length == 1 then "" else "s" end) (\(.[0:10] | map(tostring) | join(", "))\(if length > 10 then ", ..." else "" end))"' <<<"$data" | tr -d '\r')"
+  [ -z "$bad" ] || echo "session-summary.sh: skipped $bad in $log" >&2
+  printf '%s\n' "$data"
+}
+
 case "$mode" in
   done) mkdir -p "$dir" 2>/dev/null; echo "$now" >"$mark"; exit 0 ;;
   due)
     new=0
-    [ -s "$log" ] && new="$(jq -rs --arg f "${last:-}" 'map(select(type == "object" and (.time // "") > $f)) | length' "$log" 2>/dev/null)"
+    if [ -s "$log" ]; then
+      data="$(read_log)" || exit 1
+      new="$(jq -r --arg f "${last:-}" '.entries | map(select((.time // "") > $f)) | length' <<<"$data" | tr -d '\r')"
+    fi
     if [ "${new:-0}" -gt 0 ] && { [ -z "$last" ] || [[ "$last" < "$(ago "$days")" ]]; }; then echo yes; else echo no; fi
     exit 0 ;;
 esac
@@ -100,8 +116,9 @@ summary='
   | {filing: $filing, from: (if $from == "" then null else $from end), entries: ($e | length),
      proposals: (if $filing == "off" then [] else $p end)}'
 
-result="$(if [ -s "$log" ]; then jq -s --arg from "${from:-}" --arg filing "$filing" --argjson min "$min" --arg names "$names" "$summary" "$log" 2>/dev/null
-  else jq -n --arg from "${from:-}" --arg filing "$filing" --argjson min "$min" --arg names "$names" "[] | $summary"; fi)" \
-  || { echo "session-summary.sh: could not read $log" >&2; exit 1; }
+data='{"entries":[]}'
+[ ! -s "$log" ] || data="$(read_log)" || exit 1
+result="$(jq --arg from "${from:-}" --arg filing "$filing" --argjson min "$min" --arg names "$names" ".entries | $summary" <<<"$data")" \
+  || { echo "session-summary.sh: could not summarize $log" >&2; exit 1; }
 if [ "$mode" = count ]; then jq -r '"\(.entries) \(.proposals | length)"' <<<"$result"; else printf '%s\n' "$result"; fi
 exit 0

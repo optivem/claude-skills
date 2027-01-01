@@ -89,5 +89,21 @@ check "bad input: exit 0" '[ $rc -eq 0 ]'
 echo '{"hook_event_name":"PreToolUse","session_id":"sr","tool_name":"Bash","tool_input":{"command":"git push"}}' | bash "$hook" --refused; rc=$?
 check "--refused logs a refused line" '[ $rc -eq 0 ] && jq -e "select(.session == \"sr\" and .kind == \"refused\")" "$log" >/dev/null'
 
+# Parallel appends (optivem/claude-skills#1066): several writers at once lose and mix no line, also lines too long for one
+# write of bash's own printf (about 1024 bytes). Made-up lines in a throwaway config folder.
+par="$tmp/par"; mkdir -p "$par"
+for w in 1 2 3 4 5 6; do
+  long="$(head -c $((w * 40)) /dev/zero | tr '\0' x)"
+  in="$(jq -nc --arg c "$long" --arg e "$(printf '\001%.0s' $(seq 300))" --arg w "w$w" '{hook_event_name: "PermissionDenied", session_id: $w, tool_name: "Bash", tool_input: {command: (if $w == "w3" or $w == "w6" then $e else $c end)}}')"
+  ( for _ in $(seq 8); do CLAUDE_CONFIG_DIR="$par" bash "$hook" <<<"$in"; done ) &
+done
+wait
+got="$(jq -Rc 'fromjson? | objects | 1' "$par/optivem-session.log" | grep -c .)"; lines="$(grep -c . "$par/optivem-session.log")"
+check "parallel appends: 48 whole lines of 48 (got $got valid of $lines)" '[ "$got" = 48 ] && [ "$lines" = 48 ]'
+
+# --session reads past a damaged line.
+printf '%s\n' '{"session":"d","kind":"retry"}' 'made-up damaged {"session' '{"session":"d","kind":"fail"}' >"$par/optivem-session.log"
+check "--session: a damaged line is skipped" '[ "$(CLAUDE_CONFIG_DIR="$par" bash "$hook" --session d | grep -c .)" = 2 ]'
+
 echo "session-log: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
