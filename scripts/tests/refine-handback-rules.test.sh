@@ -36,5 +36,21 @@ has "$refine" '**Already done first** (optivem/claude-skills#1074)' "step 5: ask
 has "$unblock" '**Already done?** (optivem/claude-skills#1074) asked first' "unblock: asked first"
 hasnt "$refine" 'this session is getting long' "Next carries no added sentence"
 
+# Criteria a round later (optivem/claude-skills#1118)
+has "$refine" '**A Feature or Bug with neither: questions first, criteria a round later**' "Pre-flight 4: questions first"
+has "$refine" 'rules, examples, edge cases, conflicts with existing behavior' "Pre-flight 4: what the questions cover"
+has "$refine" 'and **no drafted criteria**' "Pre-flight 4: no draft"
+has "$refine" 'gets no scenarios while its behavior questions are unanswered' "Pre-flight 8: no scenarios"
+has "$refine" 'the questions only, no criteria' "Return: questions only"
+has "$refine" 'ask its behavior questions, then go on to the next ticket' "step 5: order"
+has "$refine" 'the user never waits' "step 5: no waiting for the draft"
+has "$refine" '- [ ] Approve the drafted criteria?' "the line that holds the ticket back"
+has "$refine" '## Draft Done when' "a draft is not a Done when"
+has "$refine" 'waiting for your approval of its criteria' "listed as waiting"
+has "$refine" 'The next sitting starts with these approvals' "next sitting: approval first"
+has "$refine" 'the next preparation run (`--unattended`) writes it from the recorded answers' "session ended: prepare writes it"
+has "$refine" 'A ticket that has a `## Done when` or an `## Acceptance Criteria` section' "with criteria: as before"
+has "$refine" 'never a drafted Done when or scenarios' "unattended: questions only"
+
 echo "refine-handback-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
