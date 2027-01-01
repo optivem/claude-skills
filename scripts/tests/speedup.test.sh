@@ -121,6 +121,15 @@ no "push-now covers the sweep" 'early-sweep'
 act 'review|o/r#1|passed' 'review|o/r#2|started'; run; yes "push-now: an unreviewed commit stays behind" '^speedup push-now o/r: o/r#1 passed review .*pick only their commits'
 act 'review|o/r#1|passed' 'review|o/r#2|fixes'; run; yes "push-now: open review fixes stay behind" '^speedup push-now o/r: o/r#1 passed review '
 act 'review|o/r#1|started' 'review|o/r#2|started'; run; no "push-now: nothing reviewed" 'push-now'
+# A ticket in review or with fixes being made is never pushed, also in a repo with no review gate (a large change is
+# reviewed there too; optivem/claude-skills#1038).
+for v in started fixes fixing; do
+  act 'review|o/r|none' "review|o/r#1|$v" "review|o/r#2|$v"; run; no "push-now: no review gate, review $v" 'push-now'
+done
+{ st a o/r#1 reviewing abc; st '' o/r#2 reviewing def; st '' o/r#3 running; } > "$tmp/state"
+act 'review|o/r|none'; run; no "push-now: no review gate, a reviewing row is not pushed" 'push-now'
+act 'review|o/r#1|passed' 'review|o/r#2|fixing'; run; yes "push-now: a passed reviewing row goes, the one being fixed stays" '^speedup push-now o/r: o/r#1 passed review '
+{ st a o/r#1 committed abc; st '' o/r#2 committed def; st '' o/r#3 running; } > "$tmp/state"
 act 'review|o/r#1|passed' 'review|o/r#2|passed' 'room|no'; run
 yes "no room: the push is held, and said" '^held push-now o/r: .*no room for more jobs'
 no "no room: it is not printed as a move" '^speedup push-now'

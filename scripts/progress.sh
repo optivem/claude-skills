@@ -7,7 +7,7 @@
 #     lane  ref  title  model  size  status  start  end  tokens  sha  [batch  [wait  [push  [clone]]]]
 #   lane: empty means the lane of the row above; size: small|medium|big (~10 / ~30 / ~90 min); status: queued|running|
 #   reviewing|committed|done|rerun|blocked|stuck (reviewing: its commit is in the review gate, finished for the time
-#   left; committed: its local commit passed the gate and waits only for the clone's push;
+#   left but not done: see `in review` below; committed: its local commit passed the gate and waits only for the clone's push;
 #   finished for the time left; rerun: finished with no fix commit, e.g. only a workflow re-run, so the ticket stays
 #   open, optivem/claude-skills#758); start, end: epoch seconds from `date +%s` (empty or `-` until set: a value that is
 #   not a number counts as unset, never as epoch 0, optivem/claude-skills#758), the ticket's own start;
@@ -20,7 +20,10 @@
 #   last part), empty means the row above in its lane, else `main` (the repo's main clone). Clones are counted per repo.
 # Prints, in the Report format (stage prefix `Progress ·`):
 #   Progress · Verdict: running, N of M done (x%), ~<time left> left, <on pace|slower than estimated|stalled>
-#     (nothing queued or running: `Progress · Verdict: finished, N of M done (x%)`)
+#     (nothing queued, running or in review: `Progress · Verdict: finished, N of M done (x%)`)
+#   A ticket in review is not done (optivem/claude-skills#1038): `N of M done (x%), K in review`. In review: a
+#     `reviewing` row, or a `committed` one whose last `review <ref>` line in <state-file>.activity (speedup.sh's header)
+#     is started, fixes or fixing; never one whose last line is passed.
 #   Source: <--source, default: state file> · updated <age> ago     (the newest start or end in the file)
 #   Needs your attention: nothing | one `- <ref> <title>: <status>` line per blocked or stuck ticket, and a stalled line
 #   Speed-up: (optivem/claude-skills#972) before the Parallel line, the last speed-up check: `<result> (checked <age>
@@ -181,14 +184,18 @@ if [ "$summary$workers$schedule" = 000 ]; then
     [ "$src" -le 1 ] || split="Tokens by kind: could not be read (${split//$'\n'/ })"
   fi
 fi
-tr -d '\r' <"$f" | TOKEN_SPLIT="$split" SPEEDUP_DUE="$due" SPEEDUP_AT="$checked_at" SPEEDUP_RESULT="$checked_result" STATE_WRITTEN="$written" awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v schedule="$schedule" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
+activity=""
+[ ! -e "$f.activity" ] || activity="$(tr -d '\r' <"$f.activity")"
+tr -d '\r' <"$f" | ACTIVITY="$activity" TOKEN_SPLIT="$split" SPEEDUP_DUE="$due" SPEEDUP_AT="$checked_at" SPEEDUP_RESULT="$checked_result" STATE_WRITTEN="$written" awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v schedule="$schedule" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
 function dur(s) { s = int(s); if (s < 0) s = 0; return s >= 3600 ? int(s / 3600) "h " int((s % 3600) / 60) "m" : int(s / 60) "m" }
 function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
+BEGIN { na = split(ENVIRON["ACTIVITY"], al, "\n"); for (i = 1; i <= na; i++) if (split(al[i], af, "\t") == 3 && af[1] == "review") review[af[2]] = af[3] }
 /^#/ || /^[ \t]*$/ { next }
 {
   if (NF < 10) { printf "optivem: progress.sh: line %d has %d fields, expected 10 or 11\n", NR, NF > "/dev/stderr"; bad = 1; exit 1 }
   n++; lane[n] = ($1 != "" || n == 1) ? $1 : lane[n - 1]; ref[n] = $2; title[n] = $3; model[n] = $4; st[n] = $6; sha[n] = $10
-  if ($6 == "reviewing") { st[n] = "committed"; rev[n] = 1 }
+  if ($6 == "reviewing") st[n] = "committed"
+  if (review[$2] != "passed" && ($6 == "reviewing" || ($6 == "committed" && review[$2] ~ /^(started|fixes|fixing)$/))) { rev[n] = 1; inrev++ }
   wt[n] = $12; t0s[n] = ($7 ~ /^[0-9]+$/) ? $7 + 0 : ""; t1s[n] = ($8 ~ /^[0-9]+$/) ? $8 + 0 : ""
   bat[n] = ($11 ~ /^[0-9]+$/) ? $11 + 0 : (n == 1 ? 1 : bat[n - 1])
   psh[n] = ($13 ~ /^[1-9][0-9]*$/) ? $13 + 0 : ((lane[n] in lpush) ? lpush[lane[n]] : 1); lpush[lane[n]] = psh[n]; if (psh[n] != psh[1]) pushes = 1
@@ -216,7 +223,7 @@ function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
   if (st[n] == "running") { running++; if (est > maxrun) maxrun = est; if (el[n] != "" && el[n] > est) late = 1 }
   if ($9 ~ /^[0-9]+$/) toks += $9
   else if (st[n] == "done" || st[n] == "committed" || st[n] == "rerun") nofig++   # finished, its own figure missing
-  if (st[n] != "done" && st[n] != "committed" && st[n] != "rerun") notdone[lane[n]] = 1
+  if (rev[n] || (st[n] != "done" && st[n] != "committed" && st[n] != "rerun")) notdone[lane[n]] = 1
   cnt[lane[n]]++
 }
 function ratio(   r) { if (finest <= 0) return 1; r = fin / finest; return r < 0.1 ? 0.1 : r > 3 ? 3 : r }
@@ -350,13 +357,15 @@ END {
   if (schedule) { if (n == 0) print "Progress · Schedule: no run in progress"; else { scheduletable(); duelines("\n") } exit 0 }
   if (workers) { if (n == 0) print "Progress · Workers: no run in progress"; else { workertable(); duelines("\n") } exit 0 }
   if (n == 0) { print "Progress · Verdict: no run in progress"; exit 0 }
-  pct = int(done * 100 / n)
+  shown = done - inrev
+  pct = int(shown * 100 / n)
+  tally = sprintf("%d of %d done (%d%%)", shown, n, pct) (inrev ? ", " inrev " in review" : "")
   stalled = running > 0 && last > 0 && now - last > 2 * maxrun
-  if (left == 0) verdict = sprintf("finished, %d of %d done (%d%%)", done, n, pct)
+  if (left == 0 && !inrev) verdict = "finished, " tally
   else {
     pace = wall(1)
     speed = stalled ? "stalled" : (late || (done > 0 && fin > finest)) ? "slower than estimated" : "on pace"
-    verdict = sprintf("running, %d of %d done (%d%%), ~%s left, %s", done, n, pct, dur(pace), speed)
+    verdict = sprintf("running, %s, ~%s left, %s", tally, dur(pace), speed)
   }
   print "Progress · Verdict: " verdict
   if (summary) { duelines(""); exit 0 }

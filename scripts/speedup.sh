@@ -296,7 +296,8 @@ function pushnow(r,   q, k, c, bl, o, changed, cur, unpushed, ready, next_, go, 
     if (repo(ref[q]) != r) continue
     if ((open[q] || st[q] == "committed" || st[q] == "reviewing") && (!cur || tpush[q] < cur)) cur = tpush[q]
     if (st[q] == "running" || st[q] == "queued" || st[q] == "committed" || st[q] == "reviewing") unpushed++
-    if ((st[q] == "committed" || st[q] == "reviewing") && !fixing(q) && ((r in noreview) || review[ref[q]] == "passed")) ready[q] = 1
+    # never a ticket in review or with fixes being made (optivem/claude-skills#1038): it passed, or needs no review
+    if ((st[q] == "committed" || st[q] == "reviewing") && ((ref[q] in review) ? review[ref[q]] == "passed" : st[q] == "committed" && (r in noreview))) ready[q] = 1
   }
   # a reviewed P0 and what it needs, whatever push it was in
   copy(ready, next_); needmet(next_)

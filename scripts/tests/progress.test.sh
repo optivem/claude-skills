@@ -164,7 +164,21 @@ check "workers: a later wave waits for the earlier batch open tickets" 'grep -qx
 check "workers: the wait field names the blocker" 'grep -qx "| later2 | sonnet | o/r#5 | 1 small | ~5m |  | waiting (after o/r#3 review) |" <<<"$out"'
 check "workers: committed N of M with the stuck count" 'grep -qx "| st | sonnet | o/r#6, o/r#7 | 2 small | ~11m | 1m | committed 1 of 2, 1 stuck |" <<<"$out"'
 check "workers: a finished lane is done" 'grep -qx "| fin | sonnet | o/r#8 | 1 small | ~5m | 5m | done |" <<<"$out"'
-check "workers: a reviewing ticket shows in the full table and counts as finished" 'bash "$scripts/progress.sh" "$tmp/w1" --now 1700 | grep -qx "| code | o/r#3 | Three | reviewing | ~1h 30m | 8m |  | x |"'
+check "workers: a reviewing ticket shows in the full table" 'bash "$scripts/progress.sh" "$tmp/w1" --now 1700 | grep -qx "| code | o/r#3 | Three | reviewing | ~1h 30m | 8m |  | x |"'
+# A ticket in review is not done: counted apart (optivem/claude-skills#1038).
+rv() { { row "a" o/r#1 "One" sonnet small done 1000 1100 - x; row "" o/r#2 "Two" sonnet small "$1" 1100 1200 - y; } >"$tmp/rv"
+  rm -f "$tmp/rv.activity"; [ -z "${2:-}" ] || printf 'review\to/r#2\t%s\r\n' "$2" >"$tmp/rv.activity"
+  bash "$scripts/progress.sh" "$tmp/rv" --now 1200 --tail 0 --summary | nodue; }
+out="$(rv reviewing)"
+check "--summary: a reviewing ticket is not done, shown apart" '[ "$out" = "Progress · Verdict: running, 1 of 2 done (50%), 1 in review, ~0m left, on pace" ]'
+for v in started fixes fixing; do
+  out="$(rv committed "$v")"
+  check "--summary: a committed ticket with review $v is in review" '[[ "$out" == *"1 of 2 done (50%), 1 in review,"* ]]'
+done
+for s in reviewing committed; do
+  out="$(rv "$s" passed)"
+  check "--summary: a $s ticket that passed review is done" '[ "$out" = "Progress · Verdict: finished, 2 of 2 done (100%)" ]'
+done
 out="$(bash "$scripts/progress.sh" "$tmp/empty" --workers | nodue)"
 check "workers: no tickets" '[ "$out" = "Progress · Workers: no run in progress" ]'
 grep -qF 'progress.sh" <state file> --workers' "$skills/implement/SKILL.md" && grep -qF 'progress.sh" <state file> --workers' "$skills/implement/work.md"
