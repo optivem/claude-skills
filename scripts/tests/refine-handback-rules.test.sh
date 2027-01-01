@@ -28,6 +28,12 @@ has "$refine" 'Accept the decisions page?' "the line next-refine.sh reads"
 has "$refine" 'builds only what [mockups.md](../kickoff/mockups.md) → **Prepare** says, writes the line and lists the ticket' "unattended"
 has "$refine" '**one short command** that needs no pasted text and no explanation' "Next is one short command"
 has "$refine" 'When only a new run can finish a waiting mockup or decisions page: `/optivem:refine`' "Next names refine for a waiting page"
+# Already done (optivem/claude-skills#1074): the cheap check, bare tickets included, and asked first for a human ticket.
+unblock="$here/skills/issues/unblock/SKILL.md"
+has "$refine" "but run step 3's **cheap check**" "Pre-flight: a bare ticket gets the check"
+has "$refine" 'never closes on a guess' "Pre-flight 3: no close on a guess"
+has "$refine" '**Already done first** (optivem/claude-skills#1074)' "step 5: asked first"
+has "$unblock" '**Already done?** (optivem/claude-skills#1074) asked first' "unblock: asked first"
 hasnt "$refine" 'this session is getting long' "Next carries no added sentence"
 
 echo "refine-handback-rules: $pass passed, $fail failed"
