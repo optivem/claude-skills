@@ -358,6 +358,7 @@ first_repo="" out_dir="$(mktemp -d)" n=0
 scope_repos="$(awk '{ print $1 }' <<<"$list" | paste -sd, -)"  # the repos read: a blocker outside them is never a chain
 trap 'rm -rf "$out_dir"' EXIT
 pids=()
+[ "$(grep -c . <<<"$list")" -le 1 ] || gh_pace   # a larger batch: slowed down when the allowance is low (#1106)
 while read -r repo path; do
   [ -n "${repo:-}" ] || continue
   [ -n "$first_repo" ] || first_repo="$repo"

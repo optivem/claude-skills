@@ -17,6 +17,7 @@ set -f
 shopt -s extglob
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
+export OPTIVEM_GH_WAIT=0   # a PreToolUse hook: a limited call fails at once and is noted, never waited out (#1106)
 
 notes=""
 say() { notes+="${notes:+$'\n'}optivem: the commit was not compared with a ticket's Touches line: $1"; }

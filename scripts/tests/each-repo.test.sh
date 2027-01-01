@@ -9,6 +9,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
+echo "$*" >>"${RATE_CALLS:-/dev/null}"
 echo "${LEFT:-5000} 2000"
 SH
 chmod +x "$tmp/bin/gh"; export PATH="$tmp/bin:$PATH" OPTIVEM_GH_SLEEP=true OPTIVEM_GH_NOW=1000 OPTIVEM_GH_WAIT_LOG="$tmp/waits.log"
@@ -97,7 +98,9 @@ cat > "$tmp/pace.sh" <<'SH'
 echo "pace ${OPTIVEM_GH_PACE:-none}"
 SH
 : > "$tmp/waits.log"
+export RATE_CALLS="$tmp/rate-calls"
 out="$(LEFT=100 er --no-prefix -- bash "$tmp/pace.sh" 2>/dev/null | tr -d '\r')"
+eq "low allowance: the allowance is read once per batch" "1" "$(: >"$tmp/rate-calls"; LEFT=100 er --no-prefix -- true >/dev/null 2>&1; grep -c . "$tmp/rate-calls")"
 eq "low allowance: every repo's command is paced" "$(printf 'pace 10\npace 10\npace 10')" "$out"
 ok "low allowance: recorded for the hand-back" "$(grep -q 'allowance low (100 calls left)' "$tmp/waits.log"; echo $?)"
 eq "enough allowance: no pacing" "$(printf 'pace none\npace none\npace none')" "$(er --no-prefix -- bash "$tmp/pace.sh" | tr -d '\r')"

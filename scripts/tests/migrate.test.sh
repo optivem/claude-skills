@@ -103,5 +103,14 @@ case="no migrations folder"
 OPTIVEM_MIGRATIONS_DIR="$tmp/none" run list
 ok "exit 0, none pending" "$([ "$rc" -eq 0 ] && [ "$out" = 'pending=0' ]; echo $?)"
 
+case="--hook, rate limit (optivem/claude-skills#1106)"
+mkdir -p "$tmp/lim"; rm -f "$repo/.git/optivem-migrate.stamp"
+cat > "$tmp/lim/001-lim.sh" <<'SH'
+# Migration: reads GitHub
+case "$1" in check) [ "${OPTIVEM_GH_WAIT:-1}" = 0 ] || { echo "would wait"; exit 2; }; echo "gh: API rate limit exceeded (HTTP 403)"; exit 2 ;; esac
+SH
+out="$(cd "$repo" && OPTIVEM_MIGRATIONS_DIR="$tmp/lim" bash "$scripts/migrate.sh" --hook)"; rc=$?
+ok "said, without waiting, exit 0" "$([ "$rc" -eq 0 ] && jq -e '.systemMessage | test("could not check for pending migrations of o/r: .*rate limit")' <<<"$out" >/dev/null; echo $?)"
+
 echo "migrate.test.sh: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

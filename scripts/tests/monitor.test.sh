@@ -19,6 +19,7 @@ if [ "$1" = run ]; then
   f="$D/cur-any.json"; case " $* " in *" --branch "*) f="$D/cur-branch.json" ;; esac
   cat "$f" 2>/dev/null || echo '[]'; exit 0
 fi
+case "$*" in "api rate_limit"*) echo "${LEFT:-5000} 0"; exit 0 ;; esac
 path=""; jqf=""
 while [ $# -gt 0 ]; do case "$1" in api) shift ;; -H) shift 2 ;; --jq) jqf="$2"; shift 2 ;; *) path="$1"; shift ;; esac; done
 echo "$path" >> "$D/calls.log"
@@ -43,7 +44,8 @@ exit "$(cat "$D/bugs.rc" 2>/dev/null || echo 0)"
 SH
 export PATH="$tmp/bin:$PATH" D="$tmp/d" OPTIVEM_SCOPE_SH="$tmp/bin/scope.sh" OPTIVEM_PIPELINE_BUGS_SH="$tmp/bin/bugs.sh"
 export OPTIVEM_MONITOR_INTERVAL=0
-unset CI GITHUB_ACTIONS OPTIVEM_RUN
+unset CI GITHUB_ACTIONS OPTIVEM_RUN OPTIVEM_GH_PACE
+export OPTIVEM_GH_SLEEP=true OPTIVEM_GH_WAIT_LOG="$tmp/waits.log"
 
 run_json() { # <id> <status> [<conclusion>] [<attempt>] [<name>] [<event>]
   local c=null; [ -z "${3:-}" ] || c="\"$3\""
@@ -73,6 +75,9 @@ check "list: an unreadable repo is named, exit 1, never green" '[ $rc -eq 1 ] &&
 reset; runs a; runs b "$(run_json 5 waiting)"
 m list --scope-default --repo o/a
 check "list: --scope-default adds the scope.json repos, a missing clone too" 'grep -q "| o/b |" <<<"$out" && grep -q -- "--scope-default" "$D/bugs.log"'
+reset; runs a; runs b; rm -f "$tmp/waits.log"
+LEFT=100 m list --repo o/a --repo o/b
+check "list: several repos with a low allowance are paced, once" '[ $rc -eq 0 ] && [ "$(grep -c "allowance low (100 calls left)" "$tmp/waits.log")" = 1 ]'
 
 # watch: job failed once, then finished
 reset; runs a "$(run_json 1 in_progress)"

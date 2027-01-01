@@ -10,6 +10,11 @@ export PATH="$tmp/bin:$PATH" HOME="$tmp/home"; mkdir -p "$HOME"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
+# o/l: the protection read is refused by the hourly limit once; the reset is at 1600.
+case "$*" in
+  "api rate_limit"*) echo 1600; exit 0 ;;
+  "api repos/o/l/branches/main/protection "*) [ -f "$STUB_DIR/limited" ] || { : >"$STUB_DIR/limited"; echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; }; echo true; exit 0 ;;
+esac
 case "$*" in
   "api repos/o/r/branches/main/protection "*) echo true ;;
   "api repos/o/n/branches/main/protection "*) echo "gh: Branch not protected (HTTP 404)" >&2; exit 1 ;;
@@ -44,6 +49,8 @@ case="run-log errors"; run run-log o/r 5 --errors; ok "error line" "$(grep -q 'E
 case="run-log bad id"; run run-log o/r abc; ok "exit 2 (got $rc)" "$(is "$rc" 2)"
 case="requires-pr protected"; run requires-pr o/r main; ok "yes (got $out)" "$(is "$out" yes)"
 case="requires-pr unprotected"; run requires-pr o/n main; ok "no (got $out)" "$(is "$out" no)"
+export OPTIVEM_GH_SLEEP=true OPTIVEM_GH_NOW=1000 OPTIVEM_GH_WAIT_LOG="$tmp/waits.log"
+case="requires-pr at the rate limit"; run requires-pr o/l main; ok "waits, then yes (got $out)" "$(is "$out" yes)"
 case="requires-pr forbidden"; run requires-pr o/f main; ok "unknown (got $out)" "$(is "$out" unknown)"
 case="requires-pr plan limit"; run requires-pr o/p main; ok "rc0 (got $rc)" "$rc"; ok "unknown (got $out)" "$(is "$out" unknown)"
 ok "reason on stderr" "$(grep -q 'optivem: .*plan.*unknown' "$tmp/err"; echo $?)"

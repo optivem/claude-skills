@@ -15,6 +15,7 @@ export PATH="$tmp/bin:$PATH"
 cat > "$tmp/bin/claude" <<'SH'
 #!/usr/bin/env bash
 case "${1:-} ${2:-}" in
+  "plugin list") printf '[{"id":"optivem@claude-skills","enabled":true,"installPath":"%s"}]\n' "${STUB_PLUGIN:-}" ;;
   "--help "*) echo "  --permission-prompts <target>"; echo "  --remote-control [name]" ;;
   "-p /optivem:implement"*) printf '%s|%s
 ' "$2" "${OPTIVEM_RUN:-}" > "$STUB_DIR/prompt"
@@ -289,6 +290,15 @@ out="$(STUB_NB_FAIL=1 bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/lo
 ok "a failed release stops it with the error, no cycle" "$([ "$rc" -eq 3 ] && grep -q 'release-stage run for 1.11.0 failed' <<<"$out" && [ ! -f "$STUB_DIR/prompt" ]; echo $?)"
 out="$(bash "$scripts/morning.sh" -C "$tmp/r2" --log-dir "$tmp/logs3" --once --after-release --workspace 2>&1)"; rc=$?
 ok "no ticket ref: exit 2" "$([ "$rc" -eq 2 ] && grep -q 'needs ticket refs' <<<"$out"; echo $?)"
+
+case="the installed launcher is a lone copy of morning.sh (optivem/claude-skills#1106)"
+bash "$scripts/morning.sh" --install "$tmp/lone" >/dev/null 2>&1
+export STUB_PLUGIN="$(cd "$scripts/.." && pwd)"
+out="$(bash "$tmp/lone/optivem-morning" --help 2>&1)"; rc=$?
+ok "it runs the installed plugin's morning.sh (got $rc: $out)" "$([ "$rc" -eq 2 ] && grep -q 'Usage: morning.sh' <<<"$out" && ! grep -q 'lib.sh' <<<"$out"; echo $?)"
+out="$(bash "$tmp/lone/optivem-morning" --install "$tmp/lone2" 2>&1)"; rc=$?
+ok "--install from it installs again (got $rc: $out)" "$([ "$rc" -eq 0 ] && [ -x "$tmp/lone2/optivem-morning" ]; echo $?)"
+unset STUB_PLUGIN
 
 echo "morning: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

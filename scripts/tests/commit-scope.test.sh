@@ -9,6 +9,7 @@ mkdir -p "$tmp/bin" "$tmp/body"
 cat > "$tmp/bin/gh" <<STUB
 #!/usr/bin/env bash
 echo "\$*" >> "$tmp/gh.log"
+[ ! -f "$tmp/limit" ] || { echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; }
 n="\${2##*/}"
 cat "$tmp/body/\$n" 2>/dev/null || { echo "HTTP 404" >&2; exit 1; }
 STUB
@@ -137,6 +138,14 @@ printf 'Touches: sub/deep/*.md\n' > "$tmp/body/1"
 mkdir -p "$tmp/r/sub/deep"; echo x > "$tmp/r/sub/deep/new.md"
 allow "gh optivem commit --yes --repo $tmp/r/sub/deep --paths . \"Fix (o/r#1)\""
 rm -r "$tmp/r/sub"
+
+# optivem/claude-skills#1106: at a rate limit the hook never waits: it allows at once and says why.
+: > "$tmp/limit"
+export OPTIVEM_GH_SLEEP="$tmp/bin/nap" OPTIVEM_GH_WAIT_LOG="$tmp/waits.log"
+printf '#!/usr/bin/env bash\necho "$1" >>"%s"\n' "$tmp/naps" > "$tmp/bin/nap"; chmod +x "$tmp/bin/nap"
+note "GitHub rate limit (hourly): giving up after 0 waits" "$c y.txt \"Fix (o/r#2)\""
+if [ ! -f "$tmp/naps" ]; then ok; else ko "the hook waited at a rate limit: $(cat "$tmp/naps")"; fi
+rm "$tmp/limit"
 
 echo "commit-scope: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

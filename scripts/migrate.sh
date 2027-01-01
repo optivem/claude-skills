@@ -88,14 +88,17 @@ if [ "$cmd" = --hook ]; then
   list="$(repos 2>/dev/null)" || exit 0
   read -r slug path <<<"$list"
   [ -n "${slug:-}" ] || exit 0
-  names=() errors=0
+  export OPTIVEM_GH_WAIT=0   # a hook: a limited call fails at once and is said, never waited out (#1106)
+  names=() errors=0 limited=""
   for f in "${migrations[@]}"; do
     check "$f" "$slug" "$path"
-    case "$state" in pending) names+=("$(basename "$f" .sh)") ;; error) errors=1 ;; esac
+    case "$state" in pending) names+=("$(basename "$f" .sh)") ;; error) errors=1; [[ "$detail" != *"ate limit"* ]] || limited="$detail" ;; esac
   done
   if [ "${#names[@]}" -gt 0 ]; then
     msg="optivem: ${#names[@]} migration(s) pending for $slug ($(IFS=,; echo "${names[*]}" | sed 's/,/, /g')): run /optivem:setup to see and apply them."
     jq -cn --arg m "$msg" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}'
+  elif [ -n "$limited" ]; then
+    jq -cn --arg m "optivem: could not check for pending migrations of $slug: $limited" '{systemMessage: $m}'
   elif [ "$errors" -eq 0 ]; then
     date +%s > "$stamp" 2>/dev/null
   fi

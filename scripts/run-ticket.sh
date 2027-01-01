@@ -618,6 +618,7 @@ case "$cmd" in
       esac
     done
     if [ "$hook" -eq 1 ]; then
+      export OPTIVEM_GH_WAIT=0   # a hook: a limited call fails at once and is said, never waited out (#1106)
       # Indeterminate is never "no orphan": say the check could not be made (optivem/claude-skills#719).
       cant() { local m="optivem: could not check for orphaned implement runs: $1"
         if command -v jq >/dev/null 2>&1; then jq -cn --arg m "$m" '{systemMessage: $m}'
@@ -655,7 +656,8 @@ case "$cmd" in
       to=(); command -v timeout >/dev/null 2>&1 && to=(timeout "${RUN_TICKET_HOOK_TIMEOUT:-15}")
       errh="$(mktemp)"; hrc=0
       found="$("${to[@]}" bash "${BASH_SOURCE[0]}" "${args[@]}" </dev/null 2>"$errh")" || hrc=$?
-      found="$(tr -d '\r' <<<"$found")"; why="$(tr -d '\r' <"$errh" | grep . | tail -n1 || true)"; rm -f "$errh"
+      found="$(tr -d '\r' <<<"$found")"; why="$(tr -d '\r' <"$errh" | grep . | tail -n1 || true)"
+      limited="$(tr -d '\r' <"$errh" | grep -i -m1 'rate limit' || true)"; why="${limited:-$why}"; rm -f "$errh"
       case "$hrc" in
         0) ;;
         3) exit 0 ;;  # run tickets are off (homeRepo: none): nothing to check

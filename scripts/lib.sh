@@ -47,12 +47,19 @@ gh_wait_note() {
     || echo "optivem: could not record that wait in $log; name it in the hand-back yourself" >&2
 }
 # Seconds to wait at a limit: the hourly one until the reset GitHub gives (rate_limit costs no allowance), the
-# short-term one as long as Retry-After says, else a minute; never over an hour.
+# short-term one as long as Retry-After says, else a minute; never over an hour. Prints `<seconds> <note>`: a note only
+# when the reset time could not be read, and then 1200 s, so that the default three waits cover the whole hour.
 gh_limit_seconds() { # <kind> <time limit> <out file> <err file>
-  local s="" reset
+  local s="" reset why=""
   if [ "$1" = hourly ]; then
-    reset="$(gh_once "$2" api rate_limit --jq '[.resources[] | select(.remaining == 0) | .reset] | max // empty' 2>/dev/null </dev/null | tr -d '\r')" || reset=""
-    if [[ "$reset" =~ ^[0-9]+$ ]]; then s=$((reset - $(gh_now) + 1)); [ "$s" -ge 1 ] || s=1; fi
+    reset="$(gh_once "$2" api rate_limit --jq '[.resources[] | select(.remaining == 0) | .reset] | max // empty' 2>"$4.rate" </dev/null | tr -d '\r')" || reset=""
+    if [[ "$reset" =~ ^[0-9]+$ ]]; then s=$((reset - $(gh_now) + 1)); [ "$s" -ge 1 ] || s=1
+    else
+      s=1200
+      why="$(tr -d '\r' <"$4.rate" | grep . | tail -n1)" || why="no exhausted resource listed"
+      why=" (the reset time could not be read from gh api rate_limit: ${why:0:150})"
+    fi
+    rm -f "$4.rate"
   else
     s="$(grep -ihE -m1 '^retry-after:' "$3" "$4" | tr -cd '0-9\n' | head -n1)" || s=""
     # gh prints no headers: ask once more with -i, which a still limited account answers with Retry-After.
@@ -60,13 +67,13 @@ gh_limit_seconds() { # <kind> <time limit> <out file> <err file>
   fi
   [ -n "$s" ] || s=60
   [ "$s" -le 3600 ] || s=3600
-  echo "$s"
+  echo "$s$why"
 }
 # gh under the time limit, which waits at a rate limit and repeats the same call. Any other failure is returned as it
 # is. The output of the last try alone is passed on, so a repeated --paginate call never prints a page twice.
 gh_t() {
   local t="${OPTIVEM_GH_TIMEOUT:-0}" tries="${OPTIVEM_GH_TRIES:-3}" pace="${OPTIVEM_GH_PACE:-0}"
-  local d a prev="" stdin="" rc kind secs hourly=0 short=0 n
+  local d a prev="" stdin="" rc kind secs why hourly=0 short=0 n
   [[ "$t" =~ ^[0-9]+$ ]] || { echo "optivem: OPTIVEM_GH_TIMEOUT '$t' is not a whole number of seconds" >&2; return 2; }
   [[ "$tries" =~ ^[0-9]+$ ]] || { echo "optivem: OPTIVEM_GH_TRIES '$tries' is not a whole number" >&2; return 2; }
   for a in "$@"; do
@@ -89,8 +96,8 @@ gh_t() {
       echo "optivem: GitHub rate limit ($kind): giving up after $((n - 1)) waits: $(gh_call "$@")" >>"$d.err"
       break
     fi
-    secs="$(gh_limit_seconds "$kind" "$t" "$d.out" "$d.err")"
-    gh_wait_note "GitHub rate limit ($kind): waiting $secs s, then repeating: $(gh_call "$@")"
+    read -r secs why <<<"$(gh_limit_seconds "$kind" "$t" "$d.out" "$d.err")"
+    gh_wait_note "GitHub rate limit ($kind): waiting $secs s${why:+ $why}, then repeating: $(gh_call "$@")"
     ${OPTIVEM_GH_SLEEP:-sleep} "$secs"
   done
   [ ! -s "$d.out" ] || cat "$d.out"
@@ -111,6 +118,7 @@ gh_pace() {
   pace=$(( (BASH_REMATCH[2] - $(gh_now)) / (BASH_REMATCH[1] + 1) + 1 ))
   [ "$pace" -ge 1 ] || pace=1
   [ "$pace" -le 10 ] || pace=10
+  [ -z "${OPTIVEM_GH_PACE:-}" ] || { export OPTIVEM_GH_PACE="$pace"; return 0; }
   export OPTIVEM_GH_PACE="$pace"
   gh_wait_note "GitHub allowance low (${BASH_REMATCH[1]} calls left): slowing down, $pace s before each call"
 }

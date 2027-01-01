@@ -9,6 +9,8 @@ tab=$'\t'
 export HOME="$tmp/home"; mkdir -p "$HOME"   # no user settings
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
+export OPTIVEM_GH_SLEEP=true OPTIVEM_GH_WAIT_LOG="$tmp/waits.log"
+unset OPTIVEM_GH_PACE
 export OPTIVEM_RUN_TICKET_SH="$tmp/bin/run-ticket.sh"
 # run-ticket.sh stub (its own tests: scripts/tests/run-ticket.test.sh): `runs` prints one stale run with one item.
 cat > "$tmp/bin/run-ticket.sh" <<'SH'
@@ -24,6 +26,7 @@ if [ "$1" = optivem ]; then
   [ "$2" != --version ] || { echo "gh-optivem ${STUB_GHO_VERSION:-v1.19.0}"; exit; }
   cat "$STUB_DIR/actions.json"; exit "$(jq '.repos[0].errors | if . == [] then 0 else 1 end' "$STUB_DIR/actions.json" | tr -d '\r')"
 fi
+case "$*" in "api rate_limit"*) echo "${LEFT:-5000} 0"; exit 0 ;; esac
 path="" filter=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -340,6 +343,8 @@ ok "[$case] exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
 ok "[$case] the file order is kept (r3 before r2)" "$([ "$(grep -n "^o/r3${tab}" <<<"$out" | head -1 | cut -d: -f1)" -lt "$(grep -n "^o/r2${tab}" <<<"$out" | head -1 | cut -d: -f1)" ]; echo $?)"
 ok "[$case] each repo's lines stay together although the repos are read in parallel (optivem/home#51)" "$([ "$(grep -n "^o/r3${tab}" <<<"$out" | tail -1 | cut -d: -f1)" -lt "$(grep -n "^o/r2${tab}" <<<"$out" | head -1 | cut -d: -f1)" ]; echo $?)"
 ! grep -q "^o/r${tab}" <<<"$out"; ok "[$case] an unlisted repo is left out" $?
+rm -f "$tmp/waits.log"; LEFT=100 bash "$scripts/status.sh" -C "$repo" --scope >/dev/null 2>&1
+ok "[$case] a low allowance is checked before the repo loop (optivem/claude-skills#1106)" "$(grep -q 'allowance low (100 calls left)' "$tmp/waits.log"; echo $?)"
 unset OPTIVEM_REPOS_FILE
 
 # Post-close stability (optivem/claude-skills#504): tickets closed in the last 7 days, reopened since, and pipeline

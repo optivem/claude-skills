@@ -61,8 +61,6 @@ fi
 # Several repos are a larger batch: with little of the GitHub allowance left they run one at a time, paced (#1106).
 if [ ${#names[@]} -gt 1 ]; then gh_pace; [ -z "${OPTIVEM_GH_PACE:-}" ] || jobs=1; fi
 all_repos="$(IFS=,; echo "${names[*]}")"
-# Several repos are a larger batch: with little of the GitHub allowance left they run one at a time, paced (#1106).
-if [ ${#names[@]} -gt 1 ]; then gh_pace; [ -z "${OPTIVEM_GH_PACE:-}" ] || jobs=1; fi
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 run_one() { # <index>
   local i="$1" a cmd=()

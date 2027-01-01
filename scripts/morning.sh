@@ -75,7 +75,6 @@
 # `claude plugin list --json` and runs that copy's morning.sh, so the launcher always runs the current version.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 
 usage() { sed -n '5,48p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
@@ -94,6 +93,8 @@ if [ ! -f "$here/../.claude-plugin/plugin.json" ] && [ -z "${OPTIVEM_MORNING_RES
   [ -f "$plugin/scripts/morning.sh" ] || { echo "optivem: the installed plugin ($plugin) is too old to have morning.sh; update it: claude plugin update optivem@claude-skills" >&2; exit 1; }
   OPTIVEM_MORNING_RESOLVED=1 exec bash "$plugin/scripts/morning.sh" "$@"
 fi
+# Only here: the installed launcher is a lone copy of this file, with no lib.sh beside it.
+OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 
 dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false tracking="" tracking_given=false args=()
 watch=false until= after_release=false job="" jobs="" given=()

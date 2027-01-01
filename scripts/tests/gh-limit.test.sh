@@ -17,7 +17,7 @@ cat > "$tmp/bin/gh" <<'SH'
 echo "$*" >>"$T/calls"
 case "$*" in
   "api rate_limit"*min_by*) echo "${LEFT:-5000} ${RESET:-0}"; exit 0 ;;
-  "api rate_limit"*) [ -z "${RESET:-}" ] || echo "$RESET"; exit 0 ;;
+  "api rate_limit"*) [ -z "${RATE_FAIL:-}" ] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; }; [ -z "${RESET:-}" ] || echo "$RESET"; exit 0 ;;
   "api -i user") printf 'HTTP/2.0 403 Forbidden\r\n'; [ -z "${RETRY:-}" ] || printf 'Retry-After: %s\r\n' "$RETRY"; exit 1 ;;
 esac
 case "$*" in *"--input -"*) cat >>"$T/stdin" ;; esac
@@ -67,6 +67,15 @@ eq "OPTIVEM_GH_WAIT=0: fails at once" "1 1 " "$rc $(tries) $(naps)"
 
 reset; printf body | FAILS=1 MSG="$short" RETRY=5 bash -c 'OPTIVEM_GH_LIB_ONLY=1 . "$0"; gh_t api -X PUT x --input -' "$scripts/lib.sh" >/dev/null 2>&1
 eq "a body from stdin is sent again" "bodybody" "$(cat "$tmp/stdin")"
+
+reset; FAILS=1 MSG="$hourly" RATE_FAIL=1 run gh_t api repos/o/r
+eq "hourly, reset unreadable: a long wait, so three cover the hour" "1200" "$(naps)"
+ok "hourly, reset unreadable: said and recorded, with the cause" "$(grep -q 'waiting 1200 s (the reset time could not be read from gh api rate_limit: HTTP 502' "$tmp/waits.log"; echo $?)"
+
+# Every GitHub call of the scripts goes through gh_t or ghs: a command in `if`, `$( )`, `&&` or `||` position too.
+direct="$(grep -rnE '(^|\$\(|&&|\|\||[;|]|\b(if|elif|while|until|then|else|do))[[:space:]]*(![[:space:]]*)?gh (api|issue|pr|run|repo|label|search|variable|secret|workflow|release) ' \
+  "$scripts" --include='*.sh' --exclude-dir=tests | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#|fix: ')"   # a fix hint printed for a person is no call
+eq "no direct gh call is left in the scripts" "" "$direct"
 
 # ghs: a GraphQL limit is not taken for a blocked session.
 reset; FAILS=99 MSG='gh: API rate limit exceeded (HTTP 403)' OPTIVEM_GH_TRIES=1 RESET=1001 \

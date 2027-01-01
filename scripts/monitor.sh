@@ -163,6 +163,7 @@ dropped=()  # by repo index: given up by the watch, not read any more
 fetch_all() {
   local i
   rm -f "$work"/why.* "$work"/runs.* "$work"/jobs.*
+  [ "${#repos[@]}" -le 1 ] || gh_pace   # each poll is a batch: slowed down when the allowance is low (#1106)
   for i in "${!repos[@]}"; do [ -n "${dropped[$i]:-}" ] || fetch "$i" "${repos[$i]}" "$1" & done
   wait
 }

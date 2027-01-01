@@ -618,7 +618,7 @@ check_repo() { # <dir> <state file>
 
   if $gh_ok && [ -n "$slug" ]; then
     if gh_t api "repos/$slug/labels/deferred" >/dev/null 2>&1; then ok "label $name: deferred"
-    elif gh api "repos/$slug/labels/parked" >/dev/null 2>&1; then
+    elif gh_t api "repos/$slug/labels/parked" >/dev/null 2>&1; then
       warn "label $name: still the old 'parked' label; rename it (its tickets keep it): gh label edit parked --name deferred -R $slug (priority.sh create does it)"
     else info "label $name: no 'deferred' label yet; only you set it on a ticket, priority.sh create adds the label"; fi
     if gh_t api "repos/$slug/labels/stuck" >/dev/null 2>&1; then ok "label $name: stuck"
@@ -634,7 +634,7 @@ check_repo() { # <dir> <state file>
       done <<<"${pv//$'\r'/}"
     else warn "pending-verification $name: could not read the tickets waiting for their reporter; fix: bash scripts/issue.sh pending-list $slug shows why"; fi
     if gh_t api "repos/$slug/labels/decision" >/dev/null 2>&1; then ok "label $name: decision"
-    elif gh api "repos/$slug/labels/discussion" >/dev/null 2>&1; then
+    elif gh_t api "repos/$slug/labels/discussion" >/dev/null 2>&1; then
       warn "label $name: still the old 'discussion' label; rename it (its tickets keep it): gh label edit discussion --name decision -R $slug (priority.sh create does it)"
     fi
   fi
@@ -792,7 +792,8 @@ check_repo() { # <dir> <state file>
 
 # The repos are checked side by side, up to 7 at once, their lines printed in repo order (optivem/claude-skills#883). Each
 # has OPTIVEM_PREFLIGHT_TIMEOUT seconds (default 300): one over it is stopped, with the calls it started, and is a `fail`.
-limit="${OPTIVEM_PREFLIGHT_TIMEOUT:-300}"
+# With the calls paced (a low GitHub allowance, #1106) each repo gets longer.
+limit="${OPTIVEM_PREFLIGHT_TIMEOUT:-${OPTIVEM_GH_PACE:+1800}}"; limit="${limit:-300}"
 [[ "$limit" =~ ^[1-9][0-9]*$ ]] || { echo "preflight.sh: OPTIVEM_PREFLIGHT_TIMEOUT '$limit' is not a positive number of seconds" >&2; exit 2; }
 rtmp="$(mktemp -d)"
 n=${#dirs[@]} i=0

@@ -17,6 +17,7 @@ export OPTIVEM_SCRATCH_ROOT="$tmp/scratch"; mkdir -p "$OPTIVEM_SCRATCH_ROOT"   #
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" | head -n1 >> "$STUB_DIR/calls"
+[ -z "${STUB_LIMIT:-}" ] || { echo 'gh: API rate limit exceeded (HTTP 403)' >&2; exit 1; }
 # STUB_PRIVATE=<owner/repo>: o/r is public and that repo is the account's one private repo.
 case "${STUB_PRIVATE:+$*}" in *"repos/o/r --jq .visibility") echo public; exit 0 ;; *user/repos*) echo "$STUB_PRIVATE"; exit 0 ;; esac
 case "$*" in *" --jq .visibility") echo private; exit 0 ;; esac   # the public-text check: a private target (#973)
@@ -394,6 +395,9 @@ ok "hooks.json runs it at SessionEnd on clear" "$(jq -e '.hooks.SessionEnd[] | s
 echo 'not json' > "$STUB_DIR/runs.json"   # the run list read fails
 hook_out="$(printf '{"session_id":"s-now"}' | bash "$scripts/run-ticket.sh" -C "$tmp/clone" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"; rc=$?
 ok "--hook: a failed read is said, never taken as no orphan, exit 0 (got $rc '$hook_out')" "$([ "$rc" -eq 0 ] && jq -e '.systemMessage | startswith("optivem: could not check for orphaned implement runs: ")' <<<"$hook_out" >/dev/null; echo $?)"
+printf '#!/usr/bin/env bash\necho "$1" >>"%s"\n' "$tmp/naps" > "$tmp/bin/nap"; chmod +x "$tmp/bin/nap"
+hook_out="$(printf '{"session_id":"s-now"}' | STUB_LIMIT=1 OPTIVEM_GH_SLEEP="$tmp/bin/nap" bash "$scripts/run-ticket.sh" -C "$tmp/clone" orphans --hook --repo o/hq --computer pc-1 2>"$tmp/err")"; rc=$?
+ok "--hook at a rate limit: says so at once, never waits (got $rc '$hook_out')" "$([ "$rc" -eq 0 ] && [ ! -f "$tmp/naps" ] && jq -e '.systemMessage | test("rate limit")' <<<"$hook_out" >/dev/null; echo $?)"
 
 case="dead --finish: a live run is refused unless it is this session's lineage (optivem/claude-skills#719)"
 jq -n '[{number:90,body:"Run kind: implement\n\n## Tickets\n"},{number:93,body:"Run kind: implement\n\n## Tickets\n"}]' > "$STUB_DIR/runs.json"

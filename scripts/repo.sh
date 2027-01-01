@@ -35,7 +35,7 @@ case "$cmd" in
       ghs run view "$id" -R "$repo" --log-failed | grep -iE 'error|fail|exception|assert|panic' | head -50 || true
     else ghs run view "$id" -R "$repo" --log-failed || die "could not read the log of run $id of $repo"; fi ;;
   requires-pr) [ $# -eq 1 ] || usage; b="$1"
-    if p="$(gh api "repos/$repo/branches/$b/protection" --jq '.required_pull_request_reviews != null' 2>"$errf")"; then p="$(tr -d '\r' <<<"$p")"
+    if p="$(gh_t api "repos/$repo/branches/$b/protection" --jq '.required_pull_request_reviews != null' 2>"$errf")"; then p="$(tr -d '\r' <<<"$p")"
     elif grep -q 'HTTP 404' "$errf"; then p=false
     elif grep -q "$unattached" "$errf"; then echo "optivem: $repo isn't attached to this session; attach it to the session (add_repo) and retry" >&2; exit 5
     else p=unknown; fi
