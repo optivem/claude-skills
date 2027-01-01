@@ -240,6 +240,18 @@ nb_jq='def not_before_line: [(. // "") | gsub("\r"; "") | split("\n")[]
   | .[0];
   def not_before: not_before_line | if . == null then null else .v end;
   def not_before_repo: not_before_line | if . == null then null else .r end; '
+# jq, the design and mockup gates of prework.sh and close.sh (optivem/claude-skills#909, #1009, #1094): `unfenced` drops
+# the fenced code blocks and trailing spaces from a body's lines; `gate($w)`, on those lines, is the status of the
+# `## <w>` section from its first line: "approved" or "cleared" (`<w> status: approved (YYYY-MM-DD)`), "draft" (any other
+# `<w> status` line), "unmarked" (a section without one), null (no section). Prepend "$gate_jq".
+gate_jq='def unfenced: reduce .[] as $x ({f: false, o: []}; if ($x | test("^ {0,3}(```|~~~)")) then .f |= not elif .f then . else .o += [$x | sub("[[:space:]]+$"; "")] end)
+    | .o;
+  def gate($w): index("## " + $w) as $i
+    | if $i == null then null
+      else ([.[($i + 1):][] | select(. != "")] | .[0] // "")
+        | if test("^" + $w + " status: approved \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\)$") then "approved"
+          elif test("^" + $w + " status: cleared \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\)$") then "cleared"
+          elif test($w + " status"; "i") then "draft" else "unmarked" end end; '
 # jq: `outside` is true for an author association that is not OWNER, MEMBER or COLLABORATOR (null counts as outside),
 # an issue opened by an outside account: untrusted, never workable (optivem/claude-skills#290). Prepend "$outside_jq".
 outside_jq='def outside: ((. // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not); '

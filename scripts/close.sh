@@ -24,8 +24,9 @@
 #
 # --ready-dependents (optivem/claude-skills#737; /optivem:implement passes it): each open ticket the closed one blocked
 # (native blocked-by links) that is in Backlog (or has no status), refined (a `Done when` section, no unticked `- [ ]`
-# under `Open questions`), not itself labelled `stuck`, `deferred` (or `parked`), `human` or `decision` (`left <ref> -
-# labelled <label>`), and whose open blockers none block by the shared blocker-kind rule (blocker-kind.sh,
+# under `Open questions`), with no draft `## Design` or `## Mockup` section (optivem/claude-skills#1094), not itself
+# labelled `stuck`, `deferred` (or `parked`), `human` or `decision` (`left <ref> - labelled <label>`), and whose open
+# blockers none block by the shared blocker-kind rule (blocker-kind.sh,
 # optivem/claude-skills#733, #812: a queue wait in a repo of the run, the closed ticket's repo, the dependent's repo and
 # --scope, or a live check), moves to Ready: `ready <ref>`. Every other one prints `left <ref> - <why>`. A ticket whose
 # body has a `Not before: [<owner/repo>] <version>` line waits until that version is out (not-before.sh,
@@ -165,6 +166,10 @@ for d in $deps; do
   refined=no
   if grep -qE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$body" && [ -z "$(open_questions <<<"$body")" ]; then refined=yes; fi
   if [ "$refined" != yes ]; then echo "left $d - not refined (no Done when, or an open question)"; continue; fi
+  draft="$(jq -r "$gate_jq"'(.body // "") | gsub("\r"; "") | split("\n") | unfenced
+    | [("Design", "Mockup") as $w | select(gate($w) == "draft") | "draft " + ($w | ascii_downcase)] | join(" and ")' <<<"$dj" | tr -d '\r')" \
+    || { echo "left $d - could not read its design status"; continue; }
+  if [ -n "$draft" ]; then echo "left $d - $draft"; continue; fi
   bl="$(ghs api --paginate "${status_api[@]}" "repos/$dr/issues/$dn/dependencies/blocked_by" \
     --jq '.[] | select(.state == "open") | "\(.repository_url | sub(".*/repos/"; ""))#\(.number)\t\(.status.name // "")\t\([.labels[]?.name] | join(","))"')" \
     || { echo "left $d - could not read its blockers"; continue; }

@@ -427,7 +427,7 @@ one() {
   fi
   fi
   printf '%s' "$removed" >"$td/removed"; printf '%s' "$blockers" >"$td/blockers"; printf '%s' "$bobjs" >"$td/bobjs"
-  line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson spiked "$spiked" --slurpfile removedf "$td/removed" --slurpfile blockersf "$td/blockers" --slurpfile bobjsf "$td/bobjs" --argjson th "$th" "$bk_defs$nb_jq$pipeline_bug_jq$headings_jq"'
+  line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson spiked "$spiked" --slurpfile removedf "$td/removed" --slurpfile blockersf "$td/blockers" --slurpfile bobjsf "$td/bobjs" --argjson th "$th" "$bk_defs$nb_jq$pipeline_bug_jq$headings_jq$gate_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n") | english_headings($th);
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     # The lines under heading t, up to the next heading.
@@ -466,16 +466,8 @@ one() {
        | gsub("</?(img|p|div|br|picture|source|a)\\b[^>]*>"; ""; "i")
        | gsub("https://github\\.com/user-attachments/[^[:space:])]+|https?://[^[:space:])]+\\.(png|jpe?g|gif|webp|heic)(\\?[^[:space:])]*)?"; ""; "i")
        | test("[^[:space:]]") | not) as $bare
-    | (reduce $l[] as $x ({f: false, o: []}; if ($x | test("^ {0,3}(```|~~~)")) then .f |= not elif .f then . else .o += [$x | sub("[[:space:]]+$"; "")] end)
-       | .o) as $nocode
-    # The status of the `## <word>` section, from its `<word> status:` line (the design and mockup gates).
-    | def gate($w): ($nocode | index("## " + $w)) as $i
-        | if $i == null then null
-          else ([$nocode[($i + 1):][] | select(. != "")] | .[0] // "")
-            | if test("^" + $w + " status: approved \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\)$") then "approved"
-              elif test("^" + $w + " status: cleared \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\)$") then "cleared"
-              elif test($w + " status"; "i") then "draft" else "unmarked" end end;
-      gate("Design") as $design | gate("Mockup") as $mockup
+    | ($l | unfenced) as $nocode
+    | ($nocode | gate("Design")) as $design | ($nocode | gate("Mockup")) as $mockup
     # Unticked boxes under any other heading (optivem/claude-skills#1072): a deeper heading under Steps or Done when
     # belongs to it; Open questions covers only its own lines, as open_questions counts them.
     | (reduce $nocode[] as $x ({h: "", lv: null, own: false, o: []};
