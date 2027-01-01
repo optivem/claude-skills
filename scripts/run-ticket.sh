@@ -64,6 +64,7 @@
 # --stale-hours (default: runStaleHours) is a run that died without closing. Every run kind runs it at its start.
 # Per dead run `dead <run> <last write>`, then per unticked ticket of it one line:
 #   return <run> <ticket> <ready|backlog>   in progress, nothing shipped: back to ready (its body has a Done when) or backlog
+#                                           (a `stuck` one always: it keeps its label and never comes back to ready, #1095)
 #   shipped <run> <ticket> <sha>            a commit on the upstream default branch names it: left for implement to verify
 #   left <run> <ticket> - <why>             closed, not in progress, or no clone of its repo to check for a shipped commit
 # --apply: each `return` ticket is unassigned from the current account, moved (gh optivem tickets) and commented `Run <run> ended
@@ -786,7 +787,7 @@ case "$cmd" in
       for ref in ${open_refs[@]+"${open_refs[@]}"}; do
         [ -n "$ref" ] || continue
         ir="${ref%%#*}" in="${ref#*#}"
-        if ! issue="$(ghs api "repos/$ir/issues/$in" --jq '{state, body: (.body // ""), assignees: [.assignees[]?.login]}')"; then
+        if ! issue="$(ghs api "repos/$ir/issues/$in" --jq '{state, body: (.body // ""), assignees: [.assignees[]?.login], labels: [.labels[]?.name]}')"; then
           echo "failed $ref could not read it"; err=1; bad=1; continue
         fi
         if [ "$(jqr .state <<<"$issue")" != open ]; then
@@ -808,6 +809,8 @@ case "$cmd" in
           echo "shipped $run $ref $sha"; left_list+="${left_list:+, }$ref (shipped in $sha, for implement to verify)"; continue
         fi
         if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(jqr .body <<<"$issue")"; then to=ready; else to=backlog; fi
+        # implement skips a stuck ticket, so in ready it would be skipped on every run (optivem/claude-skills#1095).
+        if jq -e 'any(.labels[]; ascii_downcase == "stuck")' <<<"$issue" >/dev/null; then to=backlog; fi
         echo "return $run $ref $to${sha:+ $sha}"
         [ "$apply" -eq 1 ] || continue
         if [ "$abandon" -eq 1 ]; then cm="Run $run was abandoned; returned to $to"

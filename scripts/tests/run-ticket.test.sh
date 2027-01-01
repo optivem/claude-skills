@@ -296,6 +296,16 @@ ok "--apply: closed as not completed" "$(field 'state_reason=not_planned')"
 ok "--apply: the live run is not closed" "$(grep -qE 'repos/o/hq/issues/81(/comments)? -f' "$STUB_DIR/calls"; [ $? = 1 ]; echo $?)"
 rm -f "$STUB_DIR/moves"
 
+case="dead: a stuck ticket goes back to backlog, never ready (optivem/claude-skills#1095)"
+cp "$STUB_DIR/issue-11.json" "$tmp/issue-11.bak"
+printf '{"state":"open","body":"## Done when\\n- ok","assignees":[{"login":"me"}],"labels":[{"name":"Stuck"}]}' > "$STUB_DIR/issue-11.json"
+run dead --repo o/hq --apply
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "returned to backlog despite its Done when" "$(has 'return o/hq#80 o/r#11 backlog')"
+ok "moved there" "$([ "$(has 'returned o/r#11 backlog')" = 0 ] && grep -qx 'o/r#11 backlog' "$STUB_DIR/moves" && ! grep -qx 'o/r#11 ready' "$STUB_DIR/moves"; echo $?)"
+ok "the label is not removed" "$([ "$(called 'issues/11/labels')" -ne 0 ]; echo $?)"
+cp "$tmp/issue-11.bak" "$STUB_DIR/issue-11.json"; rm -f "$STUB_DIR/moves"
+
 case="alive (optivem/claude-skills#681)"
 printf '{"state":"open"}' > "$STUB_DIR/issue-80.json"; printf '{"state":"open"}' > "$STUB_DIR/issue-81.json"
 printf '{"state":"closed"}' > "$STUB_DIR/issue-82.json"

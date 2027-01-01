@@ -27,7 +27,7 @@
 #                                             `(partial, o/r#N)`), doesn't count
 #   stale <ref> <ready|backlog> - <reason> - <title>
 #                                             no running run holds it: back to ready (its body has a Done when) or to
-#                                             backlog (not refined, or labelled `deferred`: never ready, #838). A tracking issue with no write of its own (its
+#                                             backlog (not refined, or labelled `deferred` or `stuck`: never ready, #838, #1095). A tracking issue with no write of its own (its
 #                                             creation or a comment, read over REST; never updatedAt, which a transfer,
 #                                             label or cross-reference bumps) for longer than the runStaleHours setting
 #                                             is a dead run: it holds nothing, the reason names it and its last write
@@ -48,7 +48,8 @@
 #                                             ready ticket; an assignment with no run claim is the user's and is not listed.
 #                                             A claim that can't be read is named on stderr and the ticket stays assigned
 # --apply also releases a returned ticket's lock (ticket-lock.sh) when the run judged stale holds it; another run's stays.
-# With --apply each stale-ready line is followed by `unassigned <ref>` (it stays in Ready); each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
+# With --apply each stale-ready line is followed by `unassigned <ref>` (it stays in Ready; a `stuck` one is first moved,
+# `moved <ref> backlog`); each stale line is followed by `moved <ref> <ready|backlog>` (or a `failed <ref> <why>` line, exit 1).
 #
 # Every gh call, and every one of the scripts it runs, has a time limit (optivem/claude-skills#861): OPTIVEM_GH_TIMEOUT
 # seconds per call (default 60, 0: none). A call over it prints `optivem: gh timed out after <N>s (<owner/repo>): gh
@@ -127,6 +128,12 @@ stale_ready() {
     [ -z "$claim" ] || continue
     echo "stale-ready $ref $run - its claim names the run $run, which is ${out%% *}: nothing holds it - $(jqr .title <<<"$j")"
     [ -n "$apply" ] || continue
+    # A stuck ticket never stays in ready (optivem/claude-skills#1095): moved first, so a failed move keeps it assigned
+    # and the next run retries.
+    if jq -e 'any(.labels[]?; (if type == "object" then .name else . end) | ascii_downcase == "stuck")' <<<"$j" >/dev/null; then
+      if mv="$(bash "$gho_sh" tickets -C "$top" move "$ref" backlog 2>&1)"; then echo "moved $ref backlog"
+      else echo "failed $ref $(tr -d '\r' <<<"$mv" | tail -n1)"; err=1; continue; fi
+    fi
     if (ghs api -X DELETE "repos/${ref%%#*}/issues/$n/assignees" -f "assignees[]=$me" >/dev/null 2>"$skip_err"); then echo "unassigned $ref"
       free_lock_of "$ref" "$run" || { echo "failed $ref could not release its lock"; err=1; }
     else timed_out "$?"; echo "failed $ref could not unassign $me"; err=1; fi
@@ -256,6 +263,8 @@ while IFS= read -r j; do
   if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(tr -d '\r' <<<"$body")"; then to=ready; else to=backlog; fi
   # A deferred ticket is parked on purpose: never ready, whatever its body (optivem/claude-skills#838).
   if [[ ",$labels," == *,deferred,* ]]; then to=backlog; reason="$reason; it is deferred"; fi
+  # implement skips a stuck ticket, so in ready it would be skipped on every run (optivem/claude-skills#1095).
+  if [[ ",$labels," == *,stuck,* ]]; then to=backlog; reason="$reason; it is stuck"; fi
   echo "stale $ref $to - $reason - $title"
   [ -n "$apply" ] || continue
   if [ -n "$who" ]; then

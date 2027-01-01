@@ -29,7 +29,7 @@ cat > "$tmp/bin/gho.sh" <<'SH'
 while [ $# -gt 0 ]; do case "$1" in -C) shift 2 ;; *) break ;; esac; done
 case "$1" in
   list) if [ "$2" = ready ]; then cat "$STUB_DIR/ready" 2>/dev/null || true; else cat "$STUB_DIR/list"; fi ;;
-  move) echo "$2 $3" >> "$STUB_DIR/moves" ;;
+  move) [ ! -f "$STUB_DIR/movefail" ] || { echo "HTTP 500: move refused" >&2; exit 1; }; echo "$2 $3" >> "$STUB_DIR/moves" ;;
   *) exit 1 ;;
 esac
 SH
@@ -264,6 +264,24 @@ ok "a deferred epic is still an epic" "$(has 'epic o/r#62 - an epic follows its 
 ok "a stale deferred ticket goes to backlog, never ready" "$(has 'stale o/r#10 backlog - no running implement run holds it; it is deferred - T10')"
 ok "no epic line says stale" "$(! grep -qE '^stale o/r#(60|62) ' <<<"$out"; echo $?)"
 ok "only the deferred ticket moved and unassigned" "$([ "$(cat "$STUB_DIR/moves")" = 'o/r#10 backlog' ] && [ "$(cat "$STUB_DIR/deletes")" = 'repos/o/r/issues/10/assignees' ]; echo $?)"
+
+case="a stuck ticket goes back to backlog, never ready (optivem/claude-skills#1095)"
+printf '{"ref":"o/r#10","title":"T10","assignees":["me"],"updated_at":"%s","labels":["Stuck"]}\n' "$old" > "$STUB_DIR/list"
+printf '{"ref":"o/r#%s","title":"T%s","assignees":["me"],"updated_at":"%s","labels":["stuck"]}\n' 50 50 "$old" 51 51 "$old" > "$STUB_DIR/ready"
+rm -f "$STUB_DIR/moves" "$STUB_DIR/deletes"
+run
+ok "in progress with a Done when: backlog" "$(has 'stale o/r#10 backlog - no running implement run holds it; it is stuck - T10')"
+ok "nothing moved without --apply" "$([ ! -f "$STUB_DIR/moves" ]; echo $?)"
+run --apply
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "in progress and stale ready both moved to backlog, the live run's not (got $(cat "$STUB_DIR/moves"))" "$([ "$(cat "$STUB_DIR/moves")" = "$(printf '%s\n' 'o/r#10 backlog' 'o/r#50 backlog')" ]; echo $?)"
+ok "the ready one says so and is unassigned" "$([ "$(has 'moved o/r#50 backlog')" = 0 ] && [ "$(has 'unassigned o/r#50')" = 0 ]; echo $?)"
+ok "the label is not removed" "$(! grep -q 'labels' "$STUB_DIR/deletes"; echo $?)"
+: > "$STUB_DIR/list"; rm -f "$STUB_DIR/moves" "$STUB_DIR/deletes"; : > "$STUB_DIR/movefail"
+run --apply
+ok "a failed move: reported, exit 1 (got $rc)" "$([ "$rc" = 1 ] && has 'failed o/r#50 HTTP 500: move refused' >/dev/null; echo $?)"
+ok "and it stays assigned, for the next run to retry" "$([ ! -f "$STUB_DIR/deletes" ]; echo $?)"
+rm -f "$STUB_DIR/movefail" "$STUB_DIR/ready"
 
 case="a stalled gh call fails within the limit, never a silent hang (optivem/claude-skills#861)"
 mkdir -p "$tmp/stall"; printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$tmp/stall/gh"; chmod +x "$tmp/stall/gh"
