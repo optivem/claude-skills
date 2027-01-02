@@ -284,6 +284,7 @@ cur_repo() { [ -n "$cur" ] || cur="$(repo_of "$dir")" || die "could not resolve 
 # The clone of <owner/repo>: -C when it is that repo, else workspace.sh's path, else empty.
 clone_of() {
   local c list e
+  [ -z "$cur" ] || [ "${cur,,}" != "${1,,}" ] || { echo "$dir"; return; }
   e="$(mktemp)"
   # -C outside a GitHub clone is not the ticket's repo: said, and looked up like any other repo, never a failed ticket.
   c="$(cur_repo 2>"$e")" || { c=""; echo "note: $(tail -n1 "$e")" >&2; }
@@ -310,25 +311,49 @@ for arg in "${refs[@]}"; do
   repos+=("$repo"); nums+=("$num")
 done
 
-# The commits on <clone>'s upstream default branch naming <ref>, as a JSON array of short SHAs (optivem/claude-skills#637).
+# The commits on <clone>'s upstream default branch naming <ref>, as JSON arrays of short SHAs (optivem/claude-skills#637):
+# SHIPPED, and SHIPPED_UNC, those that only park it (optivem/claude-skills#854). One log per upstream ref, filtered here:
+# a filter pipeline per list costs a dozen programs a ticket (optivem/claude-skills#1135).
 shipped_shas() {
-  local c="$1" ref="$2" mode="${3:-fix}" n="${2#*#}" pat up out="" park
-  # A commit that names the ticket but only parks it (optivem/claude-skills#854): "park", "defer", "comment out", "disable", "until".
-  park='\b(park(ed|ing)?|defer(red|ring)?|comment(ed|ing)? out|disabl(e|ed|ing)|temporar(y|ily)|until)\b'
-
+  local c="$1" ref="$2" n="${2#*#}" pat up head sha subject all=" " unc=" " seen=" " skip part park
+  # A commit that names the ticket but only parks it: "park", "defer", "comment out", "disable", "temporary", "until".
+  park='(^|[^0-9A-Za-z_])(park(ed|ing)?|defer(red|ring)?|comment(ed|ing)? out|disabl(e|ed|ing)|temporar(y|ily)|until)($|[^0-9A-Za-z_])'
+  skip='^(wip|bump to )' part='\([^)]*partial[^)]*\)'
   # Only the full ref counts (optivem/claude-skills#756): a bare #N is often a plan item or another tracker's number.
   pat="(^|[^0-9A-Za-z/_.-])${ref%%#*}#${n}([^0-9]|\$)"
-  for up in "$(git -C "$c" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)" origin/main origin/master; do
-    [ -n "$up" ] && git -C "$c" rev-parse -q --verify "$up^{commit}" >/dev/null 2>&1 || continue
-    if [ "$mode" = parked ]; then
-      out+="$(git -C "$c" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' \
-        | grep -viE '\([^)]*partial[^)]*\)' | grep -iE "^[0-9a-f]+ .*$park" | cut -d' ' -f1 || true)"$'\n'
-      continue
-    fi
-    out+="$(git -C "$c" log "$up" -E --grep="$pat" --format='%h %s' 2>/dev/null | tr -d '\r' | grep -viE '^[0-9a-f]+ (WIP|Bump to )' \
-      | grep -viE '\([^)]*partial[^)]*\)' | cut -d' ' -f1 || true)"$'\n'
+  SHIPPED="" SHIPPED_UNC=""
+  local nu=0 na=0
+  head="$(git -C "$c" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  shopt -s nocasematch
+  for up in "$head" origin/main origin/master; do
+    [ -n "$up" ] && [[ "$seen" != *" $up "* ]] || continue
+    seen+="$up "
+    # A ref that does not exist gives no line; `--` keeps it from being read as a path.
+    while read -r sha subject; do
+      [ -n "$sha" ] || continue
+      subject="${subject%$'\r'}"
+      ! [[ "$subject" =~ $skip || "$subject" =~ $part ]] || continue
+      if [ "$na" -lt 10 ] && [[ "$all" != *" $sha "* ]]; then all+="$sha "; SHIPPED+=",\"$sha\""; na=$((na + 1)); fi
+      if [ "$nu" -lt 10 ] && [[ "$unc" != *" $sha "* && "$subject" =~ $park ]]; then unc+="$sha "; SHIPPED_UNC+=",\"$sha\""; nu=$((nu + 1)); fi
+    done < <(git -C "$c" log "$up" -E --grep="$pat" --format='%h %s' -- 2>/dev/null)
   done
-  awk 'NF && !seen[$0]++' <<<"$out" | head -n 10 | jq -R -s -c 'split("\n") | map(select(length > 0))'
+  shopt -u nocasematch
+  SHIPPED="[${SHIPPED#,}]" SHIPPED_UNC="[${SHIPPED_UNC#,}]"
+}
+
+# The settings of <dir> prework reads, from one config.sh call (ticket_headings, ignore_labels and `config.sh --get atdd` of
+# lib.sh, which cost a call each, optivem/claude-skills#1135): S_TH and S_IL (labels in lower case) with S_THOK / S_ILOK
+# false when the value has the wrong shape, and S_ATDD. Returns 1 when config.sh failed; its message is then in $errf.
+read_settings() {
+  local cfg v
+  cfg="$(bash "$here/config.sh" "$1" 2>"$errf")" || return 1
+  mapfile -t v < <(jq -r '(if .headings == null then {} else .headings end) as $h
+    | (if .ignoreLabels == null then [] else .ignoreLabels end) as $i
+    | ($h | type == "object" and all(.[]; type == "array" and all(.[]; type == "string"))), ($h | if type == "string" then gsub("\n"; " ") else tojson end),
+      (($i | type == "array" and all(type == "string")) as $ok | $ok, (if $ok then $i | map(ascii_downcase) else $i end | if type == "string" then gsub("\n"; " ") else tojson end)),
+      (.atdd | tostring) == "true"' <<<"$cfg")
+  [ "${#v[@]}" -eq 5 ] || return 1
+  S_THOK="${v[0]%$'\r'}" S_TH="${v[1]%$'\r'}" S_ILOK="${v[2]%$'\r'}" S_IL="${v[3]%$'\r'}" S_ATDD="${v[4]%$'\r'}"
 }
 
 # read_bg <name> <gh args>: one GitHub read in the background, its output, stderr and exit code in $td/<name>.{out,err,rc};
@@ -344,7 +369,7 @@ read_ok() { local r=""; [ ! -f "$td/$1.rc" ] || read -r r <"$td/$1.rc"; [ "$r" =
 one() {
   local repo="$1" num="$2" ref="$1#$2"  # errf and td stay global: the EXIT trap reads them after the return
   # $td: unbounded JSON reaches jq as a file, never as an argument (optivem/claude-skills#892).
-  errf="$(mktemp)"; td="$(mktemp -d)"; trap 'wait; rm -f "$errf"; rm -rf "$td"' EXIT  # wait: a background read still writes to $td
+  td="$(mktemp -d)"; errf="$td/errf"; trap 'wait; rm -rf "$td"' EXIT  # wait: a background read still writes to $td
   # The ticket's reads (optivem/claude-skills#1136): side by side for one ticket, one after another in a batch, whose
   # tickets already run side by side. Every exit code is collected below, before anything uses a read.
   read_bg issue api "${status_api[@]}" "repos/$repo/issues/$num"
@@ -363,28 +388,33 @@ one() {
   fi
   issue="$(<"$td/issue.out")"
   # A blocker read that fails is an error, never "no blockers" (an unread blocker must not look workable).
-  if ! read_ok blockers || ! bobjs="$(jq -sc 'add // []' <"$td/blockers.out" 2>>"$td/blockers.err")"; then
+  # A closed spike still counts as linked (optivem/claude-skills#919); everything else reads the open blockers only.
+  local spiked b
+  if ! read_ok blockers || ! b="$(jq -rs '(add // []) as $b | ([$b[] | select(.state == "open") | del(.state)]) as $o
+      | (any($b[]; any((.labels // [])[]; ascii_downcase == "spike")) | tojson), ($o | tojson), ($o | map(.ref) | tojson)' \
+      <"$td/blockers.out" 2>>"$td/blockers.err")"; then
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$td/blockers.err" | tr '\n' ' ')" '{ref: $ref, error: ("could not read its blockers: " + $e)}'
     return 1
   fi
-  [ -n "$bobjs" ] || bobjs='[]'
-  # A closed spike still counts as linked (optivem/claude-skills#919); everything else reads the open blockers only.
-  local spiked
-  spiked="$(jq -c 'any(.[]; any((.labels // [])[]; ascii_downcase == "spike"))' <<<"$bobjs" | tr -d '\r')" || spiked=false
-  bobjs="$(jq -c 'map(select(.state == "open") | del(.state))' <<<"$bobjs" | tr -d '\r')" || bobjs='[]'
-  blockers="$(jq -c 'map(.ref)' <<<"$bobjs")" || blockers='[]'
+  mapfile -t b <<<"${b//$'\r'/}"
+  spiked="${b[0]}" bobjs="${b[1]}" blockers="${b[2]}"
 
   restuck=false; unstuck=false; own='[]'; removed='[]'; il='[]'
   # The repo's own heading names (optivem/claude-skills#1071): the --blockers line reads `## Decisions` too.
   # Without a clone of that repo only the user settings count, never those of -C's repo.
-  local cl th hd
-  cl="$(clone_of "$repo")"; hd="${cl:-$td}"; [ -n "$cl" ] || cl="$dir"
+  local cl sc th hd atdd=false
+  sc="$(clone_of "$repo")"; hd="${sc:-$td}"; cl="${sc:-$dir}"
   [ "$hd" != "$td" ] || echo "note: no clone of $repo found: its headings setting was not read for $ref" >&2
-  if ! th="$(ticket_headings "$hd" 2>"$errf")"; then
+  if ! read_settings "$hd" || [ "$S_THOK" != true ]; then
+    if [ "${S_THOK:-}" = false ]; then echo "optivem: the headings setting of $hd is not an object of heading lists: $S_TH" >>"$errf"
+    else echo "optivem: could not read the headings setting of $hd (config.sh failed)" >>"$errf"; fi
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the headings setting: " + $e)}'
     return 1
   fi
+  th="$S_TH"
+  [ -z "$sc" ] || atdd="$S_ATDD"
 
+  claim_run=""
   if ! $blockers_only; then  # history, labels and settings: not part of the --blockers line
 
   # restuck (optivem/claude-skills#384, #624): the latest comment by the repo's own people is a "Stuck"/"Not refined" comment
@@ -394,63 +424,74 @@ one() {
   # event newer than the latest own-people stuck comment: refine or the user cleared it (the user and Claude may share one
   # account, so the actor tells nothing), and it is not restuck. removed_labels: the labels whose latest label event is `unlabeled` and that are not on it now,
   # never added back. One events call per ticket.
-  if ! read_ok events || ! events="$(jq -sc '.' <"$td/events.out")"; then
-    jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the events"}'; return 1
+  # removed_labels leaves out the migration's deferred removals (optivem/claude-skills#634): the plugin relabelled `deferred`
+  # to `stuck` with a `Relabelled deferred ...` comment; that removal is not the user's decision.
+  # All of it, and the claim's run, in one jq pass (optivem/claude-skills#1135). Lines: unstuck, the time of a last comment
+  # that is a stuck one, the claim's run (assigned tickets only), removed_labels, the comments, the ticket's creation time.
+  if ! read_ok events; then jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the events"}'; return 1; fi
+  local cok=true h
+  read_ok comments || cok=false
+  if ! h="$(jq -r --argjson cok "$cok" --slurpfile events "$td/events.out" --slurpfile cm "$td/comments.out" '
+    (.comments // 0) as $n
+    | if $n > 0 and ($cok | not) then "comments" else
+    (if $n > 0 then $cm else [] end) as $own | "^[[:space:]]*(Stuck|Not refined|Deferred|Parked)" as $re
+    | ([$own[] | select(.body | test($re; "i")) | .at] | max // "") as $lastdefer
+    | ($lastdefer != "" and any($events[]; .event == "unlabeled" and (.label | IN("stuck", "deferred", "parked")) and .at > $lastdefer)) as $unstuck
+    | def epoch: capture("^(?<y>[0-9]+)-(?<m>[0-9]+)-(?<d>[0-9]+)T(?<H>[0-9]+):(?<M>[0-9]+):(?<S>[0-9]+)") | map_values(tonumber)
+        | (if .m <= 2 then .y - 1 else .y end) as $y | (if .m <= 2 then .m + 9 else .m - 3 end) as $mp
+        | (($y / 400) | floor) as $era | ($y - $era * 400) as $yoe
+        | ((((153 * $mp + 2) / 5) | floor) + .d - 1) as $doy
+        | ($yoe * 365 + (($yoe / 4) | floor) - (($yoe / 100) | floor) + $doy) as $doe
+        | ($era * 146097 + $doe - 719468) * 86400 + .H * 3600 + .M * 60 + .S;  # no strptime on every jq (Windows)
+    [.labels[].name] as $cur
+    | [$own[] | select(.body | test("^[[:space:]]*Relabell?ed (deferred|parked)"; "i")) | {who, t: (.at | epoch)}] as $mig
+    | "ok", $unstuck,
+      (if $unstuck | not then ($own | last | if . != null and (.body | test($re; "i")) then .at else "" end) else "" end),
+      (if (.assignees // []) | length > 0 then
+         [$own[] | select(.body | test("^[[:space:]]*In run [^[:space:]/#]+/[^[:space:]/#]+#[0-9]+")) | {at, run: (.body | capture("^[[:space:]]*In run (?<r>[^[:space:]/#]+/[^[:space:]/#]+#[0-9]+)").r)}]
+         | sort_by(.at) | last.run // "" else "" end),
+      ($events | group_by(.label) | map(max_by(.at))
+        | map(select(.event == "unlabeled" and (.label as $l | $cur | index($l) | not))
+              | select((.label | IN("deferred", "parked")) and (.actor as $a | (.at | epoch) as $t
+                  | any($mig[]; .who == $a and ((.t - $t) | fabs) <= 600)) | not)
+              | .label) | sort | tojson),
+      ($own | tojson), (.created_at | tostring)
+    end' <<<"$issue")"; then
+    if ! jq -s . "$td/events.out" >/dev/null 2>&1; then jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the events"}'
+    elif ! jq -s . "$td/comments.out" >/dev/null 2>&1; then jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the comments"}'; fi
+    return 1  # any other failure: jq's own message is on stderr, and the parent prints the ticket's error line from it
   fi
-  [ -n "$events" ] || events='[]'
-  if [ "$(jq '.comments // 0' <<<"$issue")" -gt 0 ]; then
-    if ! read_ok comments || ! own="$(jq -sc '.' <"$td/comments.out")"; then
-      jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the comments"}'; return 1
+  mapfile -t h <<<"${h//$'\r'/}"
+  if [ "${h[0]}" != ok ]; then jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the comments"}'; return 1; fi
+  unstuck="${h[1]}" claim_run="${h[3]}" removed="${h[4]}" own="${h[5]}"
+  printf '%s' "$own" >"$td/own"
+  if [ -n "${h[2]}" ]; then
+    owner="${repo%%/*}"; name="${repo#*/}"
+    if ! edited="$(ghs api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){lastEditedAt}}}' \
+        -f o="$owner" -f r="$name" -F n="$num" --jq '.data.repository.issue.lastEditedAt // ""' 2>"$errf")"; then
+      jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the last body edit"}'; return 1
     fi
-    defer_re='^[[:space:]]*(Stuck|Not refined|Deferred|Parked)'
-    lastdefer="$(jq -r --arg re "$defer_re" '[.[] | select(.body | test($re; "i")) | .at] | max // ""' <<<"$own")"
-    if [ -n "$lastdefer" ] && jq -e --arg p "$lastdefer" 'any(.[]; .event == "unlabeled" and (.label | IN("stuck", "deferred", "parked")) and .at > $p)' <<<"$events" >/dev/null; then
-      unstuck=true
-    fi
-    last="$(jq -c 'last // empty' <<<"$own")"
-    if [ "$unstuck" = false ] && [ -n "$last" ] && jq -e --arg re "$defer_re" '.body | test($re; "i")' <<<"$last" >/dev/null; then
-      owner="${repo%%/*}"; name="${repo#*/}"
-      if ! edited="$(ghs api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){lastEditedAt}}}' \
-          -f o="$owner" -f r="$name" -F n="$num" --jq '.data.repository.issue.lastEditedAt // ""' 2>"$errf")"; then
-        jq -nc --arg ref "$ref" '{ref: $ref, error: "could not read the last body edit"}'; return 1
-      fi
-      base="$(printf %s "$edited" | tr -d '[:cntrl:]')"; [ -n "$base" ] || base="$(jq -r .created_at <<<"$issue")"
-      jq -e --arg base "$base" '.at > $base' <<<"$last" >/dev/null && restuck=true
-    fi
+    base="${edited//[[:cntrl:]]/}"; [ -n "$base" ] || base="${h[6]}"
+    [[ ! "${h[2]}" > "$base" ]] || restuck=true
   fi
   # The claim's run, asked about early and in the background (optivem/claude-skills#1136): the reads and passes below
   # don't need its answer. The same one alive call as before, for an assigned ticket with an `In run <ref>` comment only.
-  claim_run=""
-  [ "$own" = '[]' ] || claim_run="$(jq -r '[.[] | select(.body | test("^[[:space:]]*In run [^[:space:]/#]+/[^[:space:]/#]+#[0-9]+")) | {at, run: (.body | capture("^[[:space:]]*In run (?<r>[^[:space:]/#]+/[^[:space:]/#]+#[0-9]+)").r)}] | sort_by(.at) | last.run // ""' <<<"$own" | tr -d '\r')"
-  if [ -n "$claim_run" ] && jq -e '(.assignees // []) | length > 0' <<<"$issue" >/dev/null; then
-    { bash "$run_ticket_sh" -C "$dir" alive "$claim_run" >"$td/alive" 2>/dev/null || : >"$td/alive"; } &
-  fi
+  [ -z "$claim_run" ] || { bash "$run_ticket_sh" -C "$dir" alive "$claim_run" >"$td/alive" 2>/dev/null || : >"$td/alive"; } &
 
-  # removed_labels, without the migration's deferred removals (optivem/claude-skills#634): the plugin relabelled `deferred`
-  # to `stuck` with a `Relabelled deferred ...` comment; that removal is not the user's decision.
-  printf '%s' "$own" >"$td/own"
-  removed="$(jq -c --argjson cur "$(jq -c '[.labels[].name]' <<<"$issue")" --slurpfile ownf "$td/own" '
-    ($ownf[0]) as $own |
-    def epoch: capture("^(?<y>[0-9]+)-(?<m>[0-9]+)-(?<d>[0-9]+)T(?<H>[0-9]+):(?<M>[0-9]+):(?<S>[0-9]+)") | map_values(tonumber)
-      | (if .m <= 2 then .y - 1 else .y end) as $y | (if .m <= 2 then .m + 9 else .m - 3 end) as $mp
-      | (($y / 400) | floor) as $era | ($y - $era * 400) as $yoe
-      | ((((153 * $mp + 2) / 5) | floor) + .d - 1) as $doy
-      | ($yoe * 365 + (($yoe / 4) | floor) - (($yoe / 100) | floor) + $doy) as $doe
-      | ($era * 146097 + $doe - 719468) * 86400 + .H * 3600 + .M * 60 + .S;  # no strptime on every jq (Windows)
-    [$own[] | select(.body | test("^[[:space:]]*Relabell?ed (deferred|parked)"; "i")) | {who, t: (.at | epoch)}] as $mig
-    | group_by(.label) | map(max_by(.at))
-    | map(select(.event == "unlabeled" and (.label as $l | $cur | index($l) | not))
-          | select((.label | IN("deferred", "parked")) and (.actor as $a | (.at | epoch) as $t
-              | any($mig[]; .who == $a and ((.t - $t) | fabs) <= 600)) | not)
-          | .label) | sort' <<<"$events")"
-
-  if ! il="$(ignore_labels "$cl" 2>"$errf")"; then
+  # ignoreLabels of the ticket's clone, or of -C's repo when there is none.
+  if [ -z "$sc" ] && ! read_settings "$cl"; then S_ILOK=""; fi
+  if [ "${S_ILOK:-}" != true ]; then
+    if [ "${S_ILOK:-}" = false ]; then echo "optivem: the ignoreLabels setting of $cl is not an array of labels: $S_IL" >>"$errf"
+    else echo "optivem: could not read the ignoreLabels setting of $cl (config.sh failed)" >>"$errf"; fi
     jq -nc --arg ref "$ref" --arg e "$(head -c 300 "$errf" | tr '\n' ' ')" '{ref: $ref, error: ("could not read the ignoreLabels setting: " + $e)}'
     return 1
   fi
+  il="$S_IL"
   fi
   printf '%s' "$removed" >"$td/removed"; printf '%s' "$blockers" >"$td/blockers"; printf '%s' "$bobjs" >"$td/bobjs"
-  line="$(jq -c --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson spiked "$spiked" --slurpfile removedf "$td/removed" --slurpfile blockersf "$td/blockers" --slurpfile bobjsf "$td/bobjs" --argjson th "$th" "$bk_defs$nb_jq$pipeline_bug_jq$headings_jq$gate_jq"'
+  # Line 1 is the ticket's JSON; then the not-before version, its repo, whether a `Not before` is mentioned, and the other
+  # repos the body names, so no later pass reads the ticket again (optivem/claude-skills#1135).
+  line="$(jq -rc --arg ref "$ref" --argjson il "$il" --argjson restuck "$restuck" --argjson unstuck "$unstuck" --argjson spiked "$spiked" --slurpfile removedf "$td/removed" --slurpfile blockersf "$td/blockers" --slurpfile bobjsf "$td/bobjs" --argjson th "$th" "$bk_defs$nb_jq$pipeline_bug_jq$headings_jq$gate_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n") | english_headings($th);
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     # The lines under heading t, up to the next heading.
@@ -462,6 +503,11 @@ one() {
     def bullet: "^[[:space:]]*[-*][[:space:]]+";
     def norm: ascii_downcase | gsub("[*`]"; "") | gsub("^[[:space:]]+|[[:space:]]+$"; "");
     ($removedf[0]) as $removed | ($blockersf[0]) as $blockers | ($bobjsf[0]) as $bobjs
+    # other_repos (optivem/claude-skills#855): every `owner/repo#N` or github.com URL in the body, other than its own repo.
+    | (($ref | sub("#[0-9]+$"; "")) as $me
+       | reduce ((.body // "") | scan("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) as $m
+           ([]; ($m | sub("^github\\.com/"; "") | sub("#.*$"; "")) as $r | if $r == $me or index($r) then . else . + [$r] end)
+       | .[:10]) as $other
     | (lines) as $l
     | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
     | (section($l | unfenced; "open questions")
@@ -564,7 +610,10 @@ one() {
     # The sections pick.sh --one prints in its brief (optivem/claude-skills#1143).
     + (if env.OPTIVEM_PREWORK_SECTIONS == "1" then {body: (.body // ""), decisions_text: section($l; "decisions"),
          done_when_text: ([$l[] | select(heading("done when")) | sub("^(#{2,}[[:space:]]*done when|[*][*][[:space:]]*done when[[:space:]]*:?[[:space:]]*[*][*]:?)[[:space:]:]*"; ""; "i")][:1] + section($l; "done when"))}
-       else {} end)' <<<"$issue")"
+       else {} end)
+    | ., (.nb // ""), (.nbr // ""), (.nbm | tostring), ($other | join(" "))' <<<"$issue")"
+  mapfile -t h <<<"${line//$'\r'/}"
+  line="${h[0]}"
   if $blockers_only; then jq -c '{ref, stale_blockers, unclear_blockers, prose_wait}' <<<"$line"; return; fi
   if [ "${OPTIVEM_PREWORK_SECTIONS:-}" = 1 ]; then  # what the comments say, for pick.sh --one (optivem/claude-skills#1143)
     line="$(jq -c --slurpfile o "$td/own" '($o[0] | sort_by(.at)) as $c | .comments = ($c | length)
@@ -574,48 +623,37 @@ one() {
 
   # stale_claim (optivem/claude-skills#703): one alive call, and only for an assigned ticket with an `In run <ref>` comment.
   stale_claim=""
-  nb="$(jq -r '.nb // ""' <<<"$line")"; nbr="$(jq -r '.nbr // ""' <<<"$line")"
+  nb="${h[1]}" nbr="${h[2]}"
   verdict=none
   # A `Not before` line with no version (prose such as "Not before that release"): the wait can't be read, never `none` (optivem/claude-skills#878).
-  if [ -z "$nb" ] && [ "$(jq -r '.nbm' <<<"$line")" = true ]; then verdict=unknown; fi
+  if [ -z "$nb" ] && [ "${h[3]}" = true ]; then verdict=unknown; fi
   if [ -n "$nb" ] && [ -n "$nbr" ] && [ "$nbr" != "$repo" ]; then
     # Another repo's version: its releases, no clone needed.
     nrc=0; bash "$here/not-before.sh" -C "$dir" "$nbr" "$nb" >/dev/null 2>&1 || nrc=$?
     case "$nrc" in 0) verdict=released ;; 1) verdict=waiting ;; 5) return 5 ;; *) verdict=unknown ;; esac
   elif [ -n "$nb" ]; then
-    clone="$(clone_of "$repo")"
-    if [ -z "$clone" ]; then verdict=unknown
+    if [ -z "$sc" ]; then verdict=unknown
     else
-      nrc=0; bash "$here/not-before.sh" -C "$clone" "$nb" >/dev/null 2>&1 || nrc=$?
+      nrc=0; bash "$here/not-before.sh" -C "$sc" "$nb" >/dev/null 2>&1 || nrc=$?
       case "$nrc" in 0) verdict=released ;; 1) verdict=waiting ;; *) verdict=unknown ;; esac
     fi
   fi
-  shipped=null
-  sc="$(clone_of "$repo")"
-  [ -z "$sc" ] || shipped="$(shipped_shas "$sc" "$ref")"
-  [ -n "$shipped" ] || shipped=null
-  shipped_uncertain=null
-  [ -z "$sc" ] || shipped_uncertain="$(shipped_shas "$sc" "$ref" parked)"
-  [ -n "$shipped_uncertain" ] || shipped_uncertain=null
-  # autonomous (optivem/claude-skills#839): in an `atdd: true` repo a Feature or Bug (a story or bug) belongs to `gh optivem orchestrate`
-  atdd=false
-  [ -z "$sc" ] || [ "$(bash "$here/config.sh" --get atdd "$sc" 2>/dev/null | tr -d '\r')" != true ] || atdd=true
-  # other_repos / archived_repos (optivem/claude-skills#855): the repos the `Touches:` line or the body names as `owner/repo#N` or
-  # a github.com URL, other than the ticket's own; archived ones by one `repos/<x>` read each (an unreadable one is not archived).
-  other_repos="$(jq -r '.body // ""' <<<"$issue" | tr -d '\r' \
-    | grep -oE '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)' | sed -E 's/^github\.com\///; s/#.*$//' \
-    | awk -v own="$repo" '$0 != own && !seen[$0]++' | head -n 10 || true)"
-  archived_repos=""
+  shipped=null shipped_uncertain=null
+  if [ -n "$sc" ]; then shipped_shas "$sc" "$ref"; shipped="$SHIPPED" shipped_uncertain="$SHIPPED_UNC"; fi
+  # autonomous (optivem/claude-skills#839): in an `atdd: true` repo a Feature or Bug (a story or bug) belongs to `gh optivem
+  # orchestrate`; atdd was read with the settings above. archived_repos (optivem/claude-skills#855): one `repos/<x>` read for
+  # each other repo the body names (an unreadable one is not archived).
+  other_repos="${h[4]:-}" orj="" arj=""
   for orp in $other_repos; do
-    [ "$(ghs api "repos/$orp" --jq '.archived' 2>/dev/null | tr -d '\r')" != true ] || archived_repos+="$orp"$'\n'
+    orj+=",\"$orp\""
+    [ "$(ghs api "repos/$orp" --jq '.archived' 2>/dev/null)" != true ] || arj+=",\"$orp\""
   done
+  orj="[${orj#,}]" arj="[${arj#,}]"
   wait
   if [ -f "$td/alive" ]; then
-    alive_out="$(tr -d '\r' <"$td/alive")"
+    alive_out="$(<"$td/alive")"; alive_out="${alive_out//$'\r'/}"
     case "$alive_out" in closed\ *|dead\ *) stale_claim="$claim_run" ;; esac
   fi
-  orj="$(printf '%s' "$other_repos" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
-  arj="$(printf '%s' "$archived_repos" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
   jq -c --argjson orj "$orj" --argjson arj "$arj" --arg v "$verdict" --argjson sh "$shipped" --argjson shu "$shipped_uncertain" --arg sc "$stale_claim" --argjson atdd "$atdd" --arg fix "bash \"$here/issue.sh\" ready $ref${sc:+ -C \"$sc\"}" '(.nb) as $nb | (.nbr) as $nbr | del(.nb, .nbr, .nbm) | .not_before = {version: $nb, repo: $nbr, verdict: $v} | .other_repos = $orj | .archived_repos = $arj | .shipped = $sh | .shipped_uncertain = $shu | .stale_claim = (if $sc == "" then null else $sc end)
     | .autonomous = (if $atdd and (.kind == "Feature" or .kind == "Bug") then "handled by gh optivem orchestrate (ATDD repo): a story/bug" else null end)
     | .leftover_stuck = (if .state == "open" and ((.status // "") | ascii_downcase | IN("ready", "todo")) and .refined and .open_questions == 0 and (.restuck | not) and any(.labels[]; ascii_downcase == "stuck") then $fix else null end)' <<<"$line"
@@ -623,6 +661,8 @@ one() {
 }
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"; rm -f "$errf"' EXIT
+# The repo of -C, once for every ticket's clone_of; a failure is left to clone_of, which says it.
+[ -n "$cur" ] || cur="$(repo_of "$dir" 2>/dev/null)" || cur=""
 pids=()
 [ ${#refs[@]} -le 1 ] || gh_pace   # a per-ticket batch: slowed down when the allowance is low (#1106)
 for i in "${!refs[@]}"; do
@@ -632,7 +672,7 @@ done
 rc_all=0; all=""
 for i in "${!refs[@]}"; do
   rc=0; wait "${pids[$i]}" || rc=$?
-  all+="$(cat "$work/$i.out")"$'\n'; cat "$work/$i.err" >&2
+  all+="$(<"$work/$i.out")"$'\n'; [ ! -s "$work/$i.err" ] || cat "$work/$i.err" >&2
   [ "$rc" -ne 5 ] || exit 5
   # A ticket never vanishes (optivem/claude-skills#862, #892): one with no line, however it failed, gets an `error` line.
   if [ ! -s "$work/$i.out" ]; then
