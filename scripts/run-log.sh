@@ -15,6 +15,9 @@
 # --file defaults to $OPTIVEM_RUN_LOG. Each line of the file: <epoch> TAB start|end TAB <ticket or -> TAB <step>
 # TAB <result> TAB <tokens>[ TAB <agent id>]. An `end` closes the newest open `start` of the same step and ticket; an end with no start
 # counts from the line before it.
+# An agent step (`end worker`, `work` or `review`) needs --agent (optivem/claude-skills#1168: token-budget.sh --split
+# reads the agent's transcript by it): without it nothing is logged, exit 2. `--agent unknown`, for an id that can't be
+# known, logs the row with none, and --split names the step. `-` as <tokens> is no count.
 # start and end also record which session leads the run (optivem/claude-skills#984): before the row, when
 # CLAUDE_CODE_SESSION_ID (a subagent has its leading session's) is not the last one recorded, a line
 # <epoch> TAB session TAB - TAB - TAB <session id> TAB. token-budget.sh --split reads that session's transcript; with no
@@ -177,12 +180,17 @@ summary() {
 case "$cmd" in
   start)
     [ ${#args[@]} -eq 2 ] || usage
+    [ "$agent" != unknown ] || agent=""
     mkdir -p "$(dirname "$file")"
     at="$(now)"; session_row "$at"
     printf '%s\tstart\t%s\t%s\t\t%s\n' "$at" "$(clean "$ticket")" "$(clean "${args[1]}")" "${agent:+$'\t'$(clean "$agent")}" >> "$file" ;;
   end)
     [ ${#args[@]} -ge 3 ] && [ ${#args[@]} -le 4 ] || usage
-    tokens="${args[3]:-}"
+    tokens="${args[3]:-}"; [ "$tokens" != - ] || tokens=""
+    case "${args[1]}" in worker|work|review)
+      [ -n "$agent" ] || { echo "run-log: nothing logged: end ${args[1]} needs --agent <the agent's id>, or --agent unknown when it can't be known" >&2; exit 2; } ;;
+    esac
+    [ "$agent" != unknown ] || agent=""
     case "$tokens" in ''|*[!0-9]*) [ -z "$tokens" ] || { echo "run-log: tokens must be a number: $tokens" >&2; exit 2; } ;; esac
     mkdir -p "$(dirname "$file")"
     if [ -n "$agent" ] && [ -n "$tokens" ] && [ -f "$file" ]; then

@@ -21,7 +21,7 @@ RUN_LOG_NOW=$((t0 + 5)) rl start sonar
 RUN_LOG_NOW=$((t0 + 245)) rl end sonar "21 projects, nothing filed, 140 already tracked"
 RUN_LOG_NOW=$((t0 + 300)) rl start worker --ticket o/r#5
 RUN_LOG_NOW=$((t0 + 300)) rl start worker --ticket o/r#6
-RUN_LOG_NOW=$((t0 + 300 + 3725)) rl end worker "done abc1234" 84000 --ticket o/r#5
+RUN_LOG_NOW=$((t0 + 300 + 3725)) rl end worker "done abc1234" 84000 --ticket o/r#5 --agent unknown
 RUN_LOG_NOW=$((t0 + 4100)) rl start gate --ticket o/r#5
 RUN_LOG_NOW=$((t0 + 4130)) rl end gate "pass" --ticket o/r#5
 
@@ -47,7 +47,7 @@ hasnt "ticket part: no run-wide step" "sonar" "$one"
 
 # an end of a step started twice closes the newest start; tabs in a result are flattened
 RUN_LOG_NOW=$((t0 + 5000)) rl start review --ticket o/r#5
-RUN_LOG_NOW=$((t0 + 5060)) rl end review "$(printf 'ok\twith tab')" --ticket o/r#5
+RUN_LOG_NOW=$((t0 + 5060)) rl end review "$(printf 'ok\twith tab')" --ticket o/r#5 --agent unknown
 has "a tab in a result is flattened" "| review | 1m 00s | ok with tab |" "$(rl render --ticket o/r#5)"
 
 rl end gate pass notanumber >/dev/null 2>&1; ok "tokens must be a number (exit 2)" "$([ $? -eq 2 ] && echo 0 || echo 1)"
@@ -90,7 +90,7 @@ RUN_LOG_NOW=$t0 sl start labels; RUN_LOG_NOW=$((t0 + 12)) sl end labels "3 creat
 RUN_LOG_NOW=$((t0 + 12)) sl start "pipeline-bug check"; RUN_LOG_NOW=$((t0 + 50)) sl end "pipeline-bug check" "7 repos ok"
 RUN_LOG_NOW=$((t0 + 50)) sl start "board read"; RUN_LOG_NOW=$((t0 + 75)) sl end "board read" "40 items"
 RUN_LOG_NOW=$((t0 + 75)) sl start sonar; RUN_LOG_NOW=$((t0 + 80)) sl end sonar ok
-RUN_LOG_NOW=$((t0 + 80)) sl start worker --ticket o/r#5; RUN_LOG_NOW=$((t0 + 130)) sl end worker done --ticket o/r#5
+RUN_LOG_NOW=$((t0 + 80)) sl start worker --ticket o/r#5; RUN_LOG_NOW=$((t0 + 130)) sl end worker done --ticket o/r#5 --agent unknown
 got="$(sl summary)"; ok "summary exits 0" $?
 ok "summary is one line" "$([ "$(printf '%s\n' "$got" | wc -l)" -eq 1 ] && echo 0 || echo 1)"
 has "summary: total and the 3 slowest, slowest first" "Time: 2m 10s; slowest: worker (o/r#5) 50s, pipeline-bug check 38s, board read 25s" "$got"
@@ -108,8 +108,8 @@ sl summary --top x >/dev/null 2>&1; ok "summary --top must be a number (exit 2)"
 # tokens per kind (optivem/claude-skills#674): workers, review agents, read-only subagents, orchestrator
 klog="$tmp/kinds.tsv"
 kl() { bash "$scripts/run-log.sh" --file "$klog" "$@"; }
-kl end worker "done" 84000 --ticket o/r#1; kl end worker "done" 40000 --ticket o/r#2; kl end inline "done" 6000 --ticket o/r#3
-kl end review "ok" 12000 --ticket o/r#1; kl end "subagent research" "3 findings" 9000; kl end gate pass --ticket o/r#1
+kl end worker "done" 84000 --ticket o/r#1 --agent unknown; kl end worker "done" 40000 --ticket o/r#2 --agent unknown; kl end inline "done" 6000 --ticket o/r#3
+kl end review "ok" 12000 --ticket o/r#1 --agent unknown; kl end "subagent research" "3 findings" 9000; kl end gate pass --ticket o/r#1
 got="$(kl tokens)"; ok "tokens exits 0" $?
 has "tokens: per kind, orchestrator not measured" "Tokens by kind: workers 130k (3), review agents 12k (1), read-only subagents 9k (1), orchestrator not measured" "$got"
 has "tokens --total: the orchestrator is the rest" "read-only subagents 9k (1), orchestrator 49k (the session total 200k minus the agents)" "$(kl tokens --total 200000)"
@@ -171,6 +171,21 @@ ok "it comes before its row, with the row's time" "$([ "$(sed -n 1p "$ses")" = "
 got="$(bash "$scripts/run-log.sh" --file "$ses" render)"
 has "render skips it: the step count, an end with no start counts from the row before" "| gate | 55s | pass |" "$got"
 has "render counts no session line" "2 steps, 1m 00s" "$got"
+
+# A worker or review step ends with its agent id (optivem/claude-skills#1168): without one --split has no figure for it.
+ilog="$tmp/ids.tsv"
+il() { bash "$scripts/run-log.sh" --file "$ilog" "$@" 2>&1; }
+for step in worker review; do
+  got="$(il end $step done 100 --ticket o/r#1)"; rc=$?
+  ok "end $step without --agent: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+  has "end $step without --agent: the id is asked for" "nothing logged: end $step needs --agent <the agent's id>, or --agent unknown when it can't be known" "$got"
+done
+ok "a refused step is not logged" "$([ ! -s "$ilog" ]; echo $?)"
+il end worker done 100 --ticket o/r#1 --agent unknown; ok "--agent unknown is taken" $?
+ok "--agent unknown stores no id" "$([ "$(awk -F'\t' '$4 == "worker" { print NF }' "$ilog")" = 6 ]; echo $?)"
+il end inline done 100 --ticket o/r#1; ok "inline has no agent: no id needed" $?
+il end gate pass - --ticket o/r#1; ok "- is no token count: exit 0" $?
+ok "- stores an empty count" "$([ -z "$(awk -F'\t' '$4 == "gate" { print $6 }' "$ilog")" ]; echo $?)"
 
 echo "run-log: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
