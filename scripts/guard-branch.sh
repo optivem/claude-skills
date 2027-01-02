@@ -9,11 +9,30 @@
 # the ruleset's exclude list) lets creating and pushing a matching branch through (optivem/claude-skills#426). Tests: scripts/tests/guard-branch.test.sh.
 set -euo pipefail
 set -f
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-input="$(cat)"
-cmd="$(jq -r '.tool_input.command // empty' <<<"$input" | tr -d '\r')"
+# One jq call reads both fields and passes the input on (optivem/claude-skills#1140); anything unusual takes slow=1.
+fields="$(jq -r -Rs 'def nonul: split("\u0000") | join("");  # $(...) drops a NUL; @sh would turn it into the text \0
+  nonul as $raw
+  | try ($raw | fromjson | [.tool_input.command // "", .cwd // ""]
+      | if all(.[]; type == "string") then map(nonul) | "slow=0 cmd=\(.[0] | @sh) cwd=\(.[1] | @sh) input=\($raw | @sh)" else error("not a string") end)
+    catch "slow=1 input=\($raw | @sh)"')"
+eval "$fields"  # every value is quoted by jq's @sh
+if [ "$slow" = 1 ]; then
+  cmd="$(jq -r '.tool_input.command // empty' <<<"$input" | tr -d '\r')"
+else
+  cmd="${cmd//$'\r'/}"
+  while [[ "$cmd" == *$'\n' ]]; do cmd="${cmd%$'\n'}"; done
+fi
 [ -n "$cmd" ] || exit 0
-cwd="$(jq -r '.cwd // empty' <<<"$input" | tr -d '\r')"; [ -n "$cwd" ] || cwd="$PWD"
+# early exit: begin (scripts/tests/guard-fast.test.sh compares with and without it)
+# A block needs the word git and one of the four subcommands. check_seg's words are pieces of the command with its
+# quotes removed, so a command without them can't be blocked.
+unquoted="${cmd//[\"\']/}"
+[[ "$unquoted" == *git* && ( "$unquoted" == *checkout* || "$unquoted" == *switch* || "$unquoted" == *branch* || "$unquoted" == *push* ) ]] || exit 0
+# early exit: end
+if [ "$slow" = 1 ]; then cwd="$(jq -r '.cwd // empty' <<<"$input" | tr -d '\r')"; else cwd="${cwd//$'\r'/}"; fi
+[ -n "$cwd" ] || cwd="$PWD"
+here="${BASH_SOURCE[0]}"; case "$here" in */*) here="${here%/*}" ;; *) here=. ;; esac
+here="$(cd "$here" && pwd)"
 
 block() { printf '%s' "$input" | bash "$here/session-log.sh" --refused >/dev/null 2>&1 || true; echo "optivem: $1 The branching strategy is trunk-based (setting branchingStrategy): all work goes on the default branch ($2), so no other branch is created or pushed." >&2; exit 2; }
 
@@ -27,7 +46,7 @@ is_allowed() {  # $1 a branch name: does it match an allowedBranches pattern (se
 check_seg() {
   local -a w args=() pos=() pats=()
   local j i n dir="$cwd" sub a top strategy main cur dest
-  read -r -a w <<<"$(tr -d "\"'" <<<"$1")" || true
+  read -r -a w <<<"${1//[\"\']/}" || true
   n=${#w[@]}; i=0
   while [ "$i" -lt "$n" ] && [ "${w[$i]}" != git ] && [ "${w[$i]}" != git.exe ] && [[ "${w[$i]}" != */git ]]; do
     case "${w[$i]}" in *=*|env|command|exec|time|nohup|sudo|'$env:'*|'&') i=$((i + 1)) ;; *) return 0 ;; esac

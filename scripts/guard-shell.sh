@@ -34,19 +34,61 @@ set -euo pipefail
 set -f  # no globbing while splitting words
 export LC_ALL=C  # byte-wise string indexing (fast on long heredocs)
 
-input="$(cat)"
-cmd="$(jq -r '.tool_input.command // empty' <<<"$input" | tr -d '\r')"
-[ -n "$cmd" ] || exit 0
-agent_id="$(jq -r '.agent_id // empty' <<<"$input" | tr -d '\r')"
-session_id="$(jq -r '.session_id // empty' <<<"$input" | tr -d '\r')"
-# Advisory only: stale-hook.sh always exits 0, and an unexpected failure must not stop the guard itself.
-bs='\'; here="$(dirname "${0//"$bs"//}")"  # ${CLAUDE_PLUGIN_ROOT} may expand with backslashes on Windows
-stale="$(bash "$here/stale-hook.sh" "$(cd "$here/.." && pwd)" "$session_id" 2>/dev/null || true)"
-stale_note="" stale_first=0
+# One jq call reads every field and passes the input on (optivem/claude-skills#1140: a process start is slow on Windows).
+# Anything unusual (not one JSON value, a field that is not a string) takes slow=1: one jq call per field.
+fields="$(jq -r -Rs 'def nonul: split("\u0000") | join("");  # $(...) drops a NUL; @sh would turn it into the text \0
+  nonul as $raw
+  | try ($raw | fromjson | [.tool_input.command // "", .agent_id // "", .session_id // ""]
+      | if all(.[]; type == "string") then map(nonul) | "slow=0 cmd=\(.[0] | @sh) agent_id=\(.[1] | @sh) session_id=\(.[2] | @sh) input=\($raw | @sh)"
+        else error("not a string") end)
+    catch "slow=1 input=\($raw | @sh)"')"
+eval "$fields"  # every value is quoted by jq's @sh
+if [ "$slow" = 1 ]; then
+  cmd="$(jq -r '.tool_input.command // empty' <<<"$input" | tr -d '\r')"
+  [ -n "$cmd" ] || exit 0
+  agent_id="$(jq -r '.agent_id // empty' <<<"$input" | tr -d '\r')"
+  session_id="$(jq -r '.session_id // empty' <<<"$input" | tr -d '\r')"
+else
+  cmd="${cmd//$'\r'/}"; agent_id="${agent_id//$'\r'/}"; session_id="${session_id//$'\r'/}"
+  while [[ "$cmd" == *$'\n' ]]; do cmd="${cmd%$'\n'}"; done
+  [ -n "$cmd" ] || exit 0
+fi
+bs='\'; here="${0//"$bs"//}"  # ${CLAUDE_PLUGIN_ROOT} may expand with backslashes on Windows
+case "$here" in */*) here="${here%/*}" ;; *) here=. ;; esac
+case "$here" in /*/scripts|?:/*/scripts) root="${here%/scripts}" ;; *) root="$(cd "$here/.." && pwd)" ;; esac
+# Advisory only: a failure in stale-hook.sh must not stop the guard itself. Sourced, so it costs no process.
+STALE=""
+{ . "$here/stale-hook.sh" && stale_hook "$root" "$session_id"; } 2>/dev/null || true
+stale="$STALE" stale_note="" stale_first=0
 case "$stale" in first$'\t'*) stale_first=1; stale_note="${stale#*$'\t'}" ;; again$'\t'*) stale_note="${stale#*$'\t'}" ;; esac
 
+# The allow path's output: the stale warning (once per session) and the commit-scope note.
+note=""
+finish() {
+  [ "$stale_first" = 0 ] || note="$stale_note${note:+$'\n'$note}"
+  [ -z "$note" ] || jq -n --arg m "$note" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $m}}'
+  exit 0
+}
+
+# early exit: begin (optivem/claude-skills#1140; scripts/tests/guard-fast.test.sh compares with and without it)
+# Only a command made of characters that change nothing below (no quote, backslash, $, backtick, #, <, >, bracket or
+# brace: sanitize() returns it as it is, so every word a rule sees is a piece of it) and without the words any rule
+# needs leaves here. Anything else takes the full path. A new rule adds its word to this list.
+plain_chars=$'A-Za-z0-9 \t\n_./=:,+@%~*?|&;-'
+if [[ "$cmd" != *[!$plain_chars]* ]]; then
+  lc="${cmd,,}"
+  case "$lc" in
+    *iex*|*invoke*|*scriptblock*|*irm*|*iwr*|*curl*|*wget*|*pwsh*|*powershell*) ;;  # download-and-run, -EncodedCommand
+    *)
+      if ! [[ "$lc" == *git* && ( "$lc" == *commit* || "$lc" == *push* || "$lc" == *pull* ) ]] \
+         && ! [[ "$lc" == *gh* && ( "$lc" == *api* || "$lc" == *delete* ) ]]; then finish; fi ;;
+  esac
+fi
+# early exit: end
+
 allow_git=0
-if [ -z "$agent_id" ] && printf '%s' "$cmd" | head -n 1 | grep -Eq '^[[:space:]]*(\$env:)?OPTIVEM_ALLOW_RAW_GIT=["'"'"']?1'; then
+allow_re='^[[:space:]]*(\$env:)?OPTIVEM_ALLOW_RAW_GIT=["'"'"']?1'
+if [ -z "$agent_id" ] && [[ "${cmd%%$'\n'*}" =~ $allow_re ]]; then
   allow_git=1
 fi
 
@@ -241,6 +283,7 @@ sanitize() {
 # $1: git or gh (the text sanitized with keep_quotes=1, so quoted /contents/ paths still count).
 check() {
   local rule="$1" seg i n prog j lw seg_allow
+  local contents_re='/contents([/?"'"'"']|$)'
   local -a w
   while IFS= read -r seg; do
     read -r -a w <<<"$seg" || true
@@ -296,7 +339,7 @@ check() {
           if [ "${w[$j]//[\"\']/}" = graphql ] && [[ "${cmd,,}" == *deleteissue* ]]; then
             block "deleting an issue (a \`gh api graphql\` \`deleteIssue\` mutation) is blocked, with no override: a deleted issue loses its history, comments and links. Close it instead: \`bash \"<plugin>/scripts/close.sh\" <ref> <comment-file> --reason not_planned\` (or \`duplicate\`, or \`completed\`) with an evidence comment."
           fi
-          if printf '%s' "${w[$j]}" | grep -Eq '/contents([/?"'"'"']|$)'; then
+          if [[ "${w[$j]}" =~ $contents_re ]]; then
             block "\`gh api\` on a /contents/ path is blocked. Read the file from a synced clone of the repo (\`git -C <clone> show origin/<branch>:<path>\`) or from a release asset (\`gh release download\`); with no clone, clone the repo locally (gh repo clone into a temp dir, with the user's permission), read the files there, then delete the clone."
           fi
         done
@@ -356,7 +399,7 @@ shopt -u nocasematch
 # If sanitizing fails, fall back to the raw text (fail closed).
 if text="$(keep_quotes=1; sanitize "$cmd")"; then check_download_run "$text"; check gh "$text"; else check_download_run "$cmd"; check gh "$cmd"; fi
 if code="$(sanitize "$cmd")"; then check git "$code"; else check git "$cmd"; fi
-note="" scope_rc=0
+scope_rc=0
 if [[ "$cmd" == *commit* && "$cmd" == *"#"* ]]; then
   note="$(printf '%s' "$input" | bash "$here/commit-scope.sh")" || scope_rc=$?
   case "$scope_rc" in
@@ -365,6 +408,4 @@ if [[ "$cmd" == *commit* && "$cmd" == *"#"* ]]; then
     *) note="optivem: the commit was not compared with its ticket's Touches line: commit-scope.sh failed (exit $scope_rc)" ;;
   esac
 fi
-[ "$stale_first" = 0 ] || note="$stale_note${note:+$'\n'$note}"
-[ -z "$note" ] || jq -n --arg m "$note" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $m}}'
-exit 0
+finish

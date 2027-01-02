@@ -26,8 +26,6 @@
 #        session-log.sh --refused < hook-input.json   log the call as refused (used by the guards)
 #        session-log.sh --log                   print the log path
 #        session-log.sh --session <id>          print that session's lines
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "$here/.." && pwd)"
 log="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/optivem-session.log"
 
 case "${1:-}" in
@@ -43,17 +41,38 @@ case "${1:-}" in
 esac
 command -v jq >/dev/null 2>&1 || exit 0
 
-input="$(cat)"
 heavy="${OPTIVEM_HEAVY_TOKENS:-10000}"
 [[ "$heavy" =~ ^[0-9]+$ ]] || heavy=10000
 # One jq call reads what every branch needs: event, session, tool, command (or path, URL, prompt), result size, error.
-IFS=$'\t' read -r event session tool size <<<"$(jq -r '[
-    (.hook_event_name // ""), (.session_id // "none"), (.tool_name // ""),
-    ((.tool_response // "") | if type == "string" then . else tojson end | length)
-  ] | @tsv' <<<"$input" 2>/dev/null)"
+# It also passes the input on (optivem/claude-skills#1140); anything unusual takes slow=1: one jq call per read.
+event="" session="" tool="" size="" cmd="" slow=1 input=""
+eval "$(jq -r -Rs 'def nonul: split("\u0000") | join("");  # $(...) drops a NUL; @sh would turn it into the text \0
+  nonul as $raw
+  | try ($raw | fromjson | . as $j
+      | [(.hook_event_name // ""), (.session_id // "none"), (.tool_name // ""), ((.tool_input // {}) | .command // "")]
+      | if all(.[]; type == "string") then map(nonul) else error("not a string") end
+      | . as $f | ($j | (.tool_response // "") | if type == "string" then . else tojson end | length) as $size
+      | "slow=0 event=\($f[0] | @sh) session=\($f[1] | @sh) tool=\($f[2] | @sh) size=\($size) cmd=\($f[3] | @sh) input=\($raw | @sh)")
+    catch "slow=1 input=\($raw | @sh)"' 2>/dev/null)"  # every value is quoted by jq's @sh
+if [ "$slow" = 1 ]; then
+  IFS=$'\t' read -r event session tool size <<<"$(jq -r '[
+      (.hook_event_name // ""), (.session_id // "none"), (.tool_name // ""),
+      ((.tool_response // "") | if type == "string" then . else tojson end | length)
+    ] | @tsv' <<<"$input" 2>/dev/null)"
+  cmd="$(jq -r '(.tool_input // {}) | .command // empty' <<<"$input" 2>/dev/null)"
+fi
 [ -n "${event:-}" ] || [ -n "${refused_mode:-}" ] || exit 0
-cmd="$(jq -r '(.tool_input // {}) | .command // empty' <<<"$input" 2>/dev/null)"
-state="${TMPDIR:-/tmp}/optivem-session-$(printf '%s' "$session" | tr -c 'A-Za-z0-9_-' '_').failed"
+while [[ "$cmd" == *$'\n' || "$cmd" == *$'\r' ]]; do cmd="${cmd%?}"; done
+safe="${session//[^A-Za-z0-9_-]/_}"
+state="${TMPDIR:-/tmp}/optivem-session-$safe.failed"
+# The usual call ends here: a result under the limit, no Skill call, and no failed command to compare with.
+if [ -z "${refused_mode:-}" ] && [ "$event" = PostToolUse ] && [ "$tool" != Skill ] \
+   && ! [ "${size:-0}" -ge $((heavy * 4)) ] 2>/dev/null && { [ -z "$cmd" ] || [ ! -f "$state" ]; }; then
+  exit 0
+fi
+here="${BASH_SOURCE[0]}"; case "$here" in */*) here="${here%/*}" ;; *) here=. ;; esac
+here="$(cd "$here" && pwd)"
+root="$(cd "$here/.." && pwd)"
 key() { printf '%s' "$1" | cksum | cut -d' ' -f1; }
 skillfile="${state%.failed}.skill"
 # Remember which plugin skill runs: <name> is "/optivem:implement ..." or a Skill call's "optivem:implement".
@@ -92,7 +111,7 @@ cleandefs='
         | gsub("<user>/[^\\s\"'"'"'`]*"; "<user>/<path>");'
 
 emit() { # <kind> [<tokens> [<more fields as a JSON object>]]
-  mkdir -p "$(dirname "$log")" 2>/dev/null
+  [ -d "${log%/*}" ] || mkdir -p "$(dirname "$log")" 2>/dev/null
   local more="${3:-}"; [ -n "$more" ] || more='{}'
   local line
   line="$(jq -c --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$1" --arg n "${2:-}" --argjson more "$more" --argjson ctx "$(ctx)" "$cleandefs"'
@@ -121,7 +140,7 @@ warn() { # <record-error.sh --entry fields>: show a serious plugin script failur
 
 case "$event" in
   UserPromptSubmit)
-    prompt="$(jq -r '.prompt // ""' <<<"$input" 2>/dev/null | head -n 1 | tr -d '\r')"
+    prompt="$(jq -r '.prompt // ""' <<<"$input" 2>/dev/null)"; prompt="${prompt%%$'\n'*}"; prompt="${prompt//$'\r'/}"
     # A slash command (never a /c/... path) starts another skill or none.
     if [[ "$prompt" =~ ^[[:space:]]*(/[A-Za-z][A-Za-z0-9:_-]*)([[:space:]]|$) ]]; then
       note_skill "${BASH_REMATCH[1]}" || rm -f "$skillfile" 2>/dev/null
