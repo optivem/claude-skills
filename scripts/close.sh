@@ -2,10 +2,11 @@
 # Comment on an issue, then close it (REST). One script call, so a single allow rule covers it: auto mode has
 # denied a raw `gh api -X PATCH ... state=closed` in unattended runs (optivem/claude-skills#122).
 #
-# Usage: close.sh <owner/repo#N> <comment-file> [--reason completed|not_planned|duplicate] [--ready-dependents [--scope <repos>]]
+# Usage: close.sh <owner/repo#N> <comment-file> [--reason completed|not_planned|duplicate] [--commented] [--ready-dependents [--scope <repos>]]
 #   <owner/repo#N>   the issue (#N or N: the current directory's repo)
 #   <comment-file>   the closing comment's body (e.g. "Done in <sha>."); posted first
 #   --reason         the close reason (default completed; /optivem:triage uses not_planned for obsolete and duplicates)
+#   --commented      the comment is already on the issue (a close cut off after it, apply-plan.sh): don't post it again
 #   --ready-dependents  free the tickets it blocked (below); --scope: the run's repos, comma-separated
 # A comment for a public repo that names a private repo of the account is refused and the issue stays open
 # (public-text.sh, optivem/claude-skills#973), exit 1.
@@ -50,15 +51,16 @@ open_questions() {
     oq && /^[[:space:]]*- \[ \] / { sub(/^[[:space:]]*- \[ \] /, ""); print }'
 }
 
-usage() { sed -n '5,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 . "$here/public-text.sh"
 gh_time_limit
 
-ref="" file="" reason=completed ready_deps="" scope=""
+ref="" file="" reason=completed ready_deps="" scope="" commented=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --ready-dependents) ready_deps=1; shift ;;
+    --commented) commented=1; shift ;;
     --scope) [ -n "${2:-}" ] || usage; scope="$2"; shift 2 ;;
     --reason) [ -n "${2:-}" ] || usage; reason="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -96,9 +98,11 @@ else
       exit 3
     fi
   fi
-  check_public_text "$repo" . comment "$(cat "$file")" || exit 1
-  ghs api "repos/$repo/issues/$num/comments" -F "body=@$file" --jq .html_url >/dev/null \
-    || die "could not comment on $repo#$num"
+  if [ -z "$commented" ]; then
+    check_public_text "$repo" . comment "$(cat "$file")" || exit 1
+    ghs api "repos/$repo/issues/$num/comments" -F "body=@$file" --jq .html_url >/dev/null \
+      || die "could not comment on $repo#$num"
+  fi
   ghs api -X PATCH "repos/$repo/issues/$num" -f state=closed -f "state_reason=$reason" --jq .state >/dev/null \
     || die "commented, but could not close $repo#$num"
   echo "closed $repo#$num"

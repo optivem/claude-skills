@@ -299,6 +299,9 @@ outside_jq='def outside: ((. // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLL
 # refined (its body has the run, failing jobs and error tail), optivem/claude-skills#596. Prepend "$pipeline_bug_jq".
 pipeline_bug_jq='def pipeline_bug: ((.user | if type == "object" then .login else . end) // "") == "github-actions[bot]"
   and ((.body // "") | test("<!--[[:space:]]*pipeline-bug[[:space:]]+state=")); '
+# jq: `left_out` is true for a REST issue whose body is never shown: an outside account's, a pipeline Bug excepted.
+# Prepend "$outside_jq$pipeline_bug_jq$left_out_jq".
+left_out_jq='def left_out: (.author_association | outside) and (pipeline_bug | not); '
 # jq: `no_longer_decision` is true for an issue body whose `## Decisions` section has a line saying *No longer a
 # decision*: a `decision`-labelled ticket with a stale label, worked as a normal ticket (optivem/claude-skills#366, #336).
 # (The old `discussion` label and wording still count until a repo is migrated: priority.sh create renames the label, optivem/claude-skills#534.)

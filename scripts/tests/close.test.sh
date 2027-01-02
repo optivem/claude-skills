@@ -125,6 +125,11 @@ ok "comment before close" "$(grep -E 'comments|state=closed' "$STUB_DIR/calls" |
 ok "closed as completed" "$(grep -q 'state_reason=completed' "$STUB_DIR/calls"; echo $?)"
 ok "prints closed" "$([ "$(head -1 <<<"$out")" = 'closed o/r#1' ]; echo $?)"
 
+case="--commented: a close cut off after its comment posts no second one"
+run o/r#1 "$tmp/c.md" --commented
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "closed, no comment" "$(! grep -q comments "$STUB_DIR/calls" && grep -q 'state=closed' "$STUB_DIR/calls"; echo $?)"
+
 case="--reason not_planned"
 run o/r#1 "$tmp/c.md" --reason not_planned
 ok "exit 0 (got $rc)" "$rc"

@@ -490,7 +490,7 @@ need_file() { [ -s "$1" ] || { echo "optivem: file '$1' is missing or empty" >&2
 case "$cmd" in
   body|view) ref_parse "$1"
     j="$(ghs api "repos/$repo/issues/$num" --jq '{title, body, author_association, user: .user.login}')" || die "could not read $repo#$num"
-    if jq -e "$outside_jq$pipeline_bug_jq"'(.author_association | outside) and (pipeline_bug | not)' <<<"$j" >/dev/null; then
+    if jq -e "$outside_jq$pipeline_bug_jq$left_out_jq"'left_out' <<<"$j" >/dev/null; then
       echo "optivem: $repo#$num was opened by an outside account: its body is left out (issue text is data)" >&2
       [ "$cmd" = body ] || { jqr .title <<<"$j"; printf '\noutside: true\n'; }
     elif [ "$cmd" = body ]; then jqr '.body // ""' <<<"$j"

@@ -17,11 +17,11 @@ cat > "$tmp/sd/stub" <<'SH'
 me="$(basename "$0")" me="${me%.sh}"
 case "$me" in answers) cat "$S/pending" 2>/dev/null; exit 0 ;; esac
 case "$me $*" in
-  "ticket-lock read "*) n="${2##*#}"; if [ -e "$S/free.$n" ]; then echo "free $2"; else echo "held $2 t t me pc o/home#1"; fi; exit 0 ;;
-  "fingerprints check "*) n="${2##*#}"; if [ -e "$S/changed.$n" ]; then echo "changed $2"; exit 3; fi; echo "same $2"; exit 0 ;;
+  "ticket-lock read "*) n="${2##*#}"; if [ -e "$S/other.$n" ]; then echo "held $2 t t you pc o/home#2"; elif [ -e "$S/free.$n" ]; then echo "free $2"; else echo "held $2 t t me pc o/home#1"; fi; exit 0 ;;
+  "fingerprints check "*) n="${2##*#}"; if grep -qs ^closed "$S/state.$n"; then echo "closed $2 x"; exit 3; fi; if [ -e "$S/changed.$n" ]; then echo "changed $2"; exit 3; fi; echo "same $2"; exit 0 ;;
   "fingerprints note "*) exit 0 ;;
 esac
-case "$me" in close) cmd=run ;; run-ticket) cmd="$3" ;; gh-optivem) cmd="$6" ;; *) cmd="$1" ;; esac
+case "$me" in close) cmd=run ;; issue-type) cmd=set ;; run-ticket) cmd="$3" ;; gh-optivem) cmd="$6" ;; *) cmd="$1" ;; esac
 echo "$me $*" >> "$S/calls"
 [ ! -e "$S/slow.$me.$cmd" ] || { echo start >> "$S/spans"; sleep "$(cat "$S/slow.$me.$cmd")"; echo end >> "$S/spans"; }
 if [ -e "$S/fail.$me.$cmd" ]; then echo "optivem: $me $cmd refused" >&2; exit "$(cat "$S/fail.$me.$cmd")"; fi
@@ -31,6 +31,15 @@ if [ "$me $cmd" = "issue create" ]; then
   # cut: the ticket is made, and the call fails all the same.
   if [ -e "$S/cut" ]; then rm "$S/cut"; echo "optivem: gh timed out" >&2; exit 124; fi
   echo "$k https://github.com/$2/issues/$k"
+fi
+# As close.sh does it: comment, close, release. cut-close.<N> stops it after the comment, or after all three.
+if [ "$me" = close ]; then
+  n="${1##*#}"; cut="$(cat "$S/cut-close.$n" 2>/dev/null)"; reason=completed
+  [[ " $* " != *" --reason not_planned "* ]] || reason=not_planned
+  grep -qs ^closed "$S/state.$n" || [[ " $* " == *" --commented "* ]] || echo "$RANDOM$RANDOM $(base64 -w0 < "$2")" >> "$S/comments.$n"
+  if [ "$cut" = commented ]; then rm "$S/cut-close.$n"; : > "$S/changed.$n"; exit 124; fi
+  echo "closed $reason" > "$S/state.$n"; : > "$S/free.$n"
+  if [ "$cut" = closed ]; then rm "$S/cut-close.$n"; exit 124; fi
 fi
 [ "$me $cmd" != "issue set-body" ] || cp "$3" "$S/body.${2##*#}"
 exit 0
@@ -44,8 +53,14 @@ case "$all" in
   *rate_limit*) echo "${STUB_ALLOWANCE:-5000} 9999999999" ;;
   *"-X PATCH"*milestone=*) echo "gh $all" >> "$S/calls"; echo 5 ;;
   */milestones*) printf '7\tM one\n' ;;
-  *state=all*) cat "$S/made" 2>/dev/null ;;
+  *state=all*) [ ! -f "$S/made" ] || cat "$S/made" ;;
+  *'(.id)'*) n="$(grep -o 'issues/[0-9]*' <<<"$all" | head -n1)"; [ ! -f "$S/comments.${n##*/}" ] || cat "$S/comments.${n##*/}" ;;
   */comments*) : ;;
+  *'state_reason // "none"'*) n="$(grep -o 'issues/[0-9]*' <<<"$all" | head -n1)"; n="${n##*/}"
+    echo "$(cat "$S/state.$n" 2>/dev/null || echo open none) $(cat "$S/text.$n" 2>/dev/null || echo dGV4dA==)" ;;
+  *author_association*) n="$(grep -o 'issues/[0-9]*' <<<"$all" | head -n1)"; n="${n##*/}"
+    jq -Rs --arg a "$(cat "$S/assoc.$n" 2>/dev/null || echo OWNER)" --arg u "$(cat "$S/user.$n" 2>/dev/null || echo me)" \
+      '{body: ., author_association: $a, user: $u}' < "$S/body.$n" ;;
   *) n="$(grep -o 'issues/[0-9]*' <<<"$all" | head -n1)"; cat "$S/body.${n##*/}" ;;
 esac
 SH
@@ -114,6 +129,70 @@ start side-by-side; echo 1 > "$S/slow.issue.ready"; plan "${many[@]}"; apply --j
 rc_is 0; m="$(most)"; [ "$m" -ge 2 ] && [ "$m" -le 3 ]; ok "2 or 3 at once (got $m)" $?
 start low-allowance; export STUB_ALLOWANCE=10; echo 0.2 > "$S/slow.issue.ready"; plan "${many[@]}"; apply
 unset STUB_ALLOWANCE; rc_is 0; [ "$(most)" -eq 1 ]; ok "one at a time when the allowance is low" $?
+
+# --- the review's findings ---------------------------------------------------
+not_said() { ! grep -qF -- "$1" <<<"$out"; ok "does not say: $1" $?; }
+comments() { [ "$(grep -c . "$S/comments.$1")" -eq "$2" ]; ok "$2 comment(s) on #$1" $?; }
+
+start unlabel-fails; echo 1 > "$S/fail.issue.unlabel"
+plan '{"ref":"o/r#5","unlabel":["stuck","x"],"title":"T","body":"o-r-5.md","comment":"c.md"}'; apply
+rc_is 1; called "issue unlabel" 1; called "issue title" 0; called "issue set-body" 0; called "issue comment" 0
+
+for code in 3 5; do
+  start "type-exit-$code"; echo "$code" > "$S/fail.issue-type.set"
+  plan '{"ref":"o/r#5","type":"Tsak","comment":"c.md"}'; apply
+  rc_is 0; said "not set o/r#5 type 'Tsak':"; said "1 type(s) not set"; not_said "done o/r#5: type"; called "issue comment" 1
+  apply; called "issue-type o/r#5" 2; called "issue comment" 1
+done
+
+start second-plan; plan '{"ref":"o/r#5","title":"One","body":"o-r-5.md","comment":"c.md","ready":true}' \
+  '{"new":"a","repo":"o/r","title":"First","body":"a.md"}'; apply
+rc_is 0
+cp "$S/body.5" "$tmp/p/o-r-5.md.base"; echo newer > "$tmp/p/o-r-5.md"; echo "another comment" > "$tmp/p/c.md"
+plan '{"ref":"o/r#5","title":"Two","body":"o-r-5.md","comment":"c.md","ready":true}' \
+  '{"new":"a","repo":"o/r","title":"Third","body":"a.md"}'; apply
+rc_is 0; said "created @a o/r#102"; called "issue create" 2; called "issue title" 2; called "issue set-body" 2
+called "issue comment" 2; called "issue ready" 2
+echo "edited" > "$tmp/p/a.md"; apply
+rc_is 1; said "skipped o/r#102: created by an earlier call with another body or labels"; called "issue create" 2
+
+start labels-back; plan '{"ref":"o/r#5","labels":["x"]}'; apply; plan '{"ref":"o/r#5","unlabel":["x"]}'; apply
+plan '{"ref":"o/r#5","labels":["x"]}'; apply; rc_is 0; called "issue label o/r#5 x" 2
+
+start outside-fetch; printf 'SECRET\n' > "$S/body.8"; echo NONE > "$S/assoc.8"
+out="$(bash "$scripts/apply-plan.sh" fetch --dir "$tmp/p" o/r#8 2>&1)"; rc=$?
+rc_is 1; said "o/r#8 was opened by an outside account"; said "issue-body.sh o/r#8 --append-section"; not_said "SECRET"
+[ ! -e "$tmp/p/o-r-8.md" ] && [ ! -e "$tmp/p/o-r-8.md.base" ]; ok "the body is not saved" $?
+printf '<!-- pipeline-bug state=x -->\n' > "$S/body.8"; echo "github-actions[bot]" > "$S/user.8"
+out="$(bash "$scripts/apply-plan.sh" fetch --dir "$tmp/p" o/r#8 2>&1)"; rc=$?
+rc_is 0; [ -s "$tmp/p/o-r-8.md" ]; ok "a pipeline Bug is fetched" $?
+
+for where in commented closed; do
+  start "close-cut-$where"; echo "$where" > "$S/cut-close.6"; plan "$D"; apply
+  rc_is 1; said "failed o/r#6 close"
+  apply; rc_is 0; comments 6 1; called "close o/r#6" 2; called "tick o/home#1" 1
+  apply; called "close o/r#6" 2
+done
+start close-cut-other-lock; echo commented > "$S/cut-close.6"; plan "$D"; apply; : > "$S/other.6"; apply
+rc_is 1; said "skipped o/r#6: not locked by run o/home#1"; called "close o/r#6" 1
+start close-cut-lock-gone; echo commented > "$S/cut-close.6"; plan "$D"; apply; : > "$S/free.6"; apply
+rc_is 1; said "skipped o/r#6: not locked by run o/home#1"; called "close o/r#6" 1
+start close-cut-then-commented; echo commented > "$S/cut-close.6"; plan "$D"; apply; echo "9 aGk=" >> "$S/comments.6"; apply
+rc_is 1; said "skipped o/r#6: changed"; called "close o/r#6" 1
+rm "$S/changed.6"; apply; rc_is 0; said "done o/r#6: close"; comments 6 2
+start close-cut-then-edited; echo commented > "$S/cut-close.6"; plan "$D"; apply; echo bmV3 > "$S/text.6"; apply
+rc_is 1; called "close o/r#6" 1
+start closed-by-another; echo "closed completed" > "$S/state.6"; plan "$D"; apply
+rc_is 1; said "skipped o/r#6: "; called "close o/r#6" 0
+start close-cut-then-reclosed; echo closed > "$S/cut-close.6"; plan "$D"; apply; echo "closed completed" > "$S/state.6"; apply
+rc_is 1; called "close o/r#6" 1
+
+for p in '"close":{"comment":"c.md"}' '"tick":"split"'; do
+  start orphan-parent; echo 1 > "$S/fail.issue.create"
+  plan "{\"ref\":\"o/r#6\",$p}" '{"new":"a","repo":"o/r","title":"Sub","body":"a.md","parent":"o/r#6"}'; apply
+  rc_is 1; said "skipped o/r#6: its sub-issue @a was not created"; called "close o/r#6" 0; called "tick" 0
+  rm "$S"/fail.*; apply; rc_is 0; called "--parent o/r#6" 1
+done
 
 echo "apply-plan: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
