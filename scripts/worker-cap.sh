@@ -12,7 +12,8 @@
 # warning then says how overloaded, why, what this run changed and what is suggested (on stderr; with --check on stdout).
 # It never stops a program and never suggests an antivirus change. A load that cannot be read: `workers 2: the computer's
 # load cannot be read (<what>), so 2 is used`, still exit 0.
-# What it knows of other sessions: each run's line in <dir>/runs/<session> and the test jobs running in <dir>/slots
+# What it knows of other sessions: each run's line in <dir>/runs/<session> (a call outside a Claude session, as in CI, writes
+# none: every such call would count as one more run, optivem/claude-skills#1173) and the test jobs running in <dir>/slots
 # (scripts/tests/run.sh), <dir> being OPTIVEM_LOAD_DIR, default ~/.claude/optivem-load.
 # --round <tickets> (an all-day round, optivem/claude-skills#1085): also no more workers than tickets, and the start-up
 # tokens of the extra ones (tokenBudgets.subagent each) stay within 10% of the round's expected tokens (tickets times
@@ -46,9 +47,9 @@ if [ -n "$sizes" ]; then
 fi
 proc="${WORKER_CAP_PROC:-/proc}"
 load_dir="${OPTIVEM_LOAD_DIR:-${HOME:-/tmp}/.claude/optivem-load}"
-session="${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-shell-$PPID}}"
-entry="$load_dir/runs/$session"
-if [ "$mode" = leave ]; then rm -f "$entry"; exit 0; fi
+session="${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}"
+entry="$load_dir/runs/${session:-none}"
+if [ "$mode" = leave ]; then [ -z "$session" ] || rm -f "$entry"; exit 0; fi
 # Prints the line for cap $1 with its why $2, lowered to what an all-day round's token limit allows.
 answer() {
   local n="$1" why="$2" here budget start allowed expected psmall pbig
@@ -85,6 +86,7 @@ answer() {
 limited=-
 record() {
   local workers="$1" repo
+  [ -n "$session" ] || return 0
   repo="$(git -C "$dir" remote get-url origin 2>/dev/null | tr -d '\r')" || repo=""
   [ -n "$repo" ] || repo="$(cd "$dir" 2>/dev/null && pwd)" || repo="$dir"
   repo="${repo%/}"; repo="${repo##*/}"; repo="${repo%.git}"

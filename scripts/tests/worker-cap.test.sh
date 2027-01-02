@@ -97,6 +97,12 @@ run --leave; ok "--leave removes this run's line" "$([ "$rc" -eq 0 ] && [ ! -e "
 
 # Each run from here on gets two fresh samples of an idle computer with no other run.
 load
+# Outside a Claude session (CI) no run is written, so calls never count each other (optivem/claude-skills#1173).
+load; unset CLAUDE_CODE_SESSION_ID; cpu 16 0; run; cpu 16 0; run; cpu 16 0; run --running 5
+ok "no session: no run line, no other runs ($rc $out)" "$([ "$rc" -eq 0 ] && [ -z "$(ls "$tmp/load/runs")" ] && ! grep -q "other runs" <<<"$out"; echo $?)"
+echo x > "$tmp/load/runs/none"; run --leave; ok "no session: --leave removes nothing" "$([ "$rc" -eq 0 ] && [ -f "$tmp/load/runs/none" ]; echo $?)"
+export CLAUDE_CODE_SESSION_ID=me; load
+
 run() { cpu 16 0; out="$(PATH="$bin:$PATH" WORKER_CAP_PROC="$proc" bash "$scripts/worker-cap.sh" "$@" 2>&1)"; rc=$?; }
 
 # An all-day round (optivem/claude-skills#1085): no more workers than tickets, and the start-up token limit.
