@@ -270,7 +270,14 @@ ok "--one with a locked named ticket: held, nothing taken" "$([ "$rc" -eq 1 ] &&
 reset; ticket 1 P1 a.sh; echo o/h#1 > "$LOCKS/1"; ticket 2 P1 a.sh; ticket 3 P1 -; ticket 4 P1 d.sh
 run_b --one
 ok "--one: a clash waits; no known files is picked for you to judge" "$([ "$rc" -eq 0 ] && has "waiting o/r#2 o/r#1 a.sh" && has "pick o/r#3"   && has "clash not known" && has "held o/r#1 o/h#1"; echo $?)"
-rm -f "$LOCKS/3"; run_b --one o/r#2
+rm -f "$LOCKS/3"; run_b --one --from "o/r#2, o/r#4"
+ok "--one --from: a listed ticket that clashes waits, the next of the list is taken" "$([ "$rc" -eq 0 ] && has "waiting o/r#2 o/r#1 a.sh" && has "pick o/r#4" && ! has "o/r#3"; echo $?)"
+echo 2027-01-01T00:00:00Z > "$STUB/updated-4"; jq -c '.updated_at = "2027-01-01T00:00:00Z"' "$STUB/open" > "$tmp/o" && mv "$tmp/o" "$STUB/open"
+run_b --leave o/r#4 --why "not now"; run_b --one --from o/r#4
+ok "--one --from: one just left is not taken again" "$([ "$rc" -eq 1 ] && has "skip o/r#4 not now"; echo $?)"
+run_b --one --from x/y#4; ok "--one --from: a ref of another repo is an error" "$([ "$rc" -eq 3 ] && [ -z "$out" ]; echo $?)"
+run_b --from o/r#4; ok "--from needs --one" "$([ "$rc" -eq 2 ]; echo $?)"
+rm -f "$tmp/b/.git/optivem-round-skips"; run_b --one o/r#2
 ok "--one: a named ticket that clashes is worked, said" "$([ "$rc" -eq 0 ] && has "pick o/r#2" && has "clashes with o/r#1 in progress; named"; echo $?)"
 
 # Two runs at the same moment never get the same ticket.

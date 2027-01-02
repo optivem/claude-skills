@@ -4,7 +4,7 @@
 # queue, leaves what clashes with another run's work (run-clash.sh), locks what it takes and releases the choosing lock.
 #
 # Usage: pick.sh -C <clone>... --run <id> [--count <N>] [--done <refs>]
-#        pick.sh -C <clone>... --one [<ref>...] [--run <id>]
+#        pick.sh -C <clone>... --one [<ref>... | --from <refs>] [--run <id>]
 #        pick.sh -C <clone>... --run <id> --leave <ref> --why <text>
 #        pick.sh -C <clone>... --check
 #   -C <clone>     the clone of each repo of the round, in repoPriority order
@@ -19,6 +19,8 @@
 #   --one [<ref>...] lock one ticket, the next ready one or the first of the named ones that passes, after every check that
 #                  needs no judgment, and print its brief (below). Without --run it makes the run id. A named one may be
 #                  labelled `deferred` or `stuck`; the clash rule is the lane rule, and an `unknown` one is picked for you to judge
+#   --from <refs>  with --one: take it from this list (space or comma separated, in its order; a --label or --started run)
+#                  instead of the ready queue. Not named by the user, so every rule of the queue holds for them
 # Order: the ready queue's; among neighbours of one repo with the same priority, those like a --done ticket first
 # (similar.sh: the same parent, files or labels). Left out: one left by --leave in the last 4 hours and unchanged since, a ticket that
 # shares a code file with another run's (run-clash.sh --any-file), or whose files are not
@@ -51,7 +53,7 @@ usage() { sed -n '/^# Usage:/,/^#  *pick.sh .*--check/s/^# //p' "${BASH_SOURCE[0
 . "$here/claim-rule.sh"
 gh_time_limit
 
-clones=() run="" count="" done_refs="" done_given=0 check=0 leave="" why="" one=0 named=()
+clones=() run="" count="" done_refs="" done_given=0 check=0 leave="" why="" one=0 named=() from="" from_given=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -C) [ -n "${2:-}" ] || usage; clones+=("$2"); shift 2 ;;
@@ -60,6 +62,7 @@ while [ $# -gt 0 ]; do
     --done) [ $# -ge 2 ] || usage; done_refs="${2//,/ }"; done_given=1; shift 2 ;;
     --check) check=1; shift ;;
     --one) one=1; shift; while [ $# -gt 0 ] && [[ "$1" != -* ]]; do named+=("$1"); shift; done ;;
+    --from) [ $# -ge 2 ] || usage; from="${2//,/ }"; from_given=1; shift 2 ;;
     --leave) [ -n "${2:-}" ] || usage; leave="$2"; shift 2 ;;
     --why) [ -n "${2:-}" ] || usage; why="${2//[$'\r\n\t']/ }"; shift 2 ;;
     *) usage ;;
@@ -67,6 +70,7 @@ while [ $# -gt 0 ]; do
 done
 [ ${#clones[@]} -gt 0 ] || usage
 [ "$one" = 0 ] || [ "$check$count$done_given$leave$why" = 00 ] || usage
+[ "$from_given" = 0 ] || { [ "$one" = 1 ] && [ ${#named[@]} -eq 0 ]; } || usage
 [ "$one" = 0 ] || [ -n "$run" ] || run="$(hostname 2>/dev/null || echo host)-$$-$(date +%s)"
 [ "$check" = 1 ] || [ -n "$run" ] || usage
 [ -z "$leave$why" ] || { [ -n "$why" ] && is_ref "$leave" && [ "$check" = 0 ]; } || usage
@@ -114,6 +118,10 @@ for i in "${!named[@]}"; do
   named[$i]="$a"
 done
 [ "$one" = 0 ] || count=1
+for a in $from; do
+  is_ref "$a" || usage
+  [[ " ${repos[*],,} " == *" $(r="${a%%#*}"; echo "${r,,}") "* ]] || fail "--from: $a is in no repo of the -C clones"
+done
 
 if [ -z "$count" ]; then
   count="$(setting implement.roundTickets)"
@@ -171,9 +179,14 @@ for a in ${named[@]+"${named[@]}"}; do printf '%s\t%s\tP2\n' "${a%%#*}" "$a" >>"
 for i in "${!clones[@]}"; do
   [ ${#named[@]} -eq 0 ] || break
   d="${clones[$i]}" r="${repos[$i]}"
+  if [ "$from_given" = 1 ]; then
+    rows="" refs=""
+    for a in $from; do [ "$(r2="${a%%#*}"; echo "${r2,,}")" != "${r,,}" ] || refs+="$a"$'\n'; done
+  else
   rows="$(bash "$gho_sh" tickets -C "$d" list ready --json </dev/null)" || fail "could not list the ready queue of $r (exit $?)"
   refs="$(jq -r --arg r "$r" 'select(.workable == true and .parent != true) | .ref // "\($r)#\(.number)"' <<<"$rows" | tr -d '\r')" \
     || fail "could not read the ready queue of $r (not JSON)"
+  fi
   if [ "$one" = 1 ]; then  # a ready ticket the list itself rules out is reported, never silently gone
     gone="$(jq -r --arg r "$r" 'select((.workable == true and .parent != true) | not)
       | [.labels[]? | .name? // .] as $l | [.assignees[]? | .login? // .] as $a

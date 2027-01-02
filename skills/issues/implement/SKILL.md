@@ -92,7 +92,7 @@ Map each ticket's repo to its local clone with `bash "$S/workspace.sh"`. If ther
 
 ## Pre-work checks (per ticket, before any code change)
 
-The first ticket starts from `pick.sh --one`'s brief. Read [prework.md](prework.md) and follow it for that pick and for checking the rest (optivem/claude-skills#774, #1143).
+The first ticket starts from `pick.sh --one`'s brief (an all-day round: from its own pick). Read [prework.md](prework.md) and follow it for that pick and for checking the rest (optivem/claude-skills#774, #1143).
 
 ## Work
 

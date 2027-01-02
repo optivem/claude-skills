@@ -5,12 +5,12 @@ Read this file at the pre-work step (SKILL.md → **Steps**), for every ticket i
 
 ## First ticket first
 
-The first ticket never waits for the rest (optivem/claude-skills#1108, #1105); one command picks, checks and locks it (#1143). After **Before the checks** (a named parent expanded first), before reading any ticket:
+The first ticket never waits for the rest (optivem/claude-skills#1108, #1105); one command picks, checks and locks it (#1143). After **Before the checks** (a named parent expanded first), before reading any ticket (not in an all-day round: schedule.md → **All-day rounds** has its own pick):
 
-1. **Pick**: `bash "$S/pick.sh" -C <clone dir>... --one [<refs, in the order named>] [--run <run id>]` (clones in `repoPriority` order; `--run`: the run ticket, opened first for more than one ticket; without it the brief names the id to keep; `--label`/`--started`: pass that list's workable refs). It prints `pick`, the brief, `Skipped:`. Exit 1: nothing passes; 3 or 4: stop, its line under **Needs your attention**.
+1. **Pick**, after SKILL.md step 3's **Red gate again**: `bash "$S/pick.sh" -C <clone dir>... --one [<refs, in the order named>] [--run <run id>]` (clones in `repoPriority` order; `--run`: the run ticket, opened first for more than one ticket; without it the brief names the id to keep; `--label`/`--started`: `--from "<that list's refs>"`, never as named refs). It prints `pick`, the brief, `Skipped:`. Exit 1: nothing passes; 3 or 4: stop, its line under **Needs your attention**.
 2. **Say it** in one line, within the first minute: `<N> of <M> ready tickets are workable; starting <ref> <title>` (with refs: `<M> tickets named; ...`).
 3. **Judge** only the brief's **Do first** and **Judge** lines (read a section below only for a line that needs it). Not to be worked: act as that section says, free it (`pick.sh ... --leave <ref> --why "<why>"`) and pick again (named: without that ref).
-4. **Start it**: SKILL.md step 3 (**Red gate again**), then [work.md](work.md): claim it, start its worker in the background (an inline one: after step 5's subagent has started).
+4. **Start it**: [work.md](work.md): claim it, start its worker in the background (an inline one: after step 5's subagent has started). A run that stops before the claim frees it: `bash "$S/ticket-lock.sh" release <ref> --run <run id>`.
 5. **Check the rest while it runs** (SKILL.md → **Inline for 5 or fewer** counts the rest; the subagent with `run_in_background`). Drop every listed line with `workable` not `true` or `parent: true` before `prework.sh` or any body or comment is read, and report it (an outside one: schedule.md → **Outside tickets**); a dropped `stuck` one joins the `prework.sh` call, for its `leftover_stuck`. A `Skipped:` line: as check 2 or 4 says. With the verdicts in: `run-ticket.sh add` the in-scope ones, mark the stuck and close the done ones, group the lanes (one sharing files with the running ticket goes behind it), show the schedule (SKILL.md step 4) and start the other lanes.
 
 ## Rule brief
