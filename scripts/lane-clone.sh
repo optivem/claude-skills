@@ -31,14 +31,21 @@
 #          Before that, checks that the source clone can read its HEAD and these commits with their whole history
 #          (`git fsck --connectivity-only`; a lane's clone can lose old git files, #1026). When it can't: picks nothing,
 #          exit 1, prints git's first error and the fix.
+#        lane-clone.sh pick --resolve -C <main clone> <lane clone> <sha>...
+#          The same, but a conflict is left in place (still exit 6), for resolving it in the main clone.
+#        lane-clone.sh pick --continue -C <main clone>
+#          After the conflicted files are resolved and `git add`ed: commits them and records what the lane's commit
+#          became, which `delete` needs (optivem/claude-skills#1037). A resolution committed any other way is not
+#          recorded, so the lane's clone is kept.
 #        lane-clone.sh delete -C <main clone> [--discard-ignored] <lane clone>
 #          Deletes a clone that `make` made (its marker names this folder and this main clone), and nothing else. Refuses,
 #          exit 3, while it has uncommitted files (whatever git is configured to hide), a stash, a git operation in
 #          progress (a rebase, merge, pick, revert or bisect), or a commit that is not
 #          in the main clone's pushed history (compared by patch, since a picked commit has a new SHA). The commits of
-#          the lane's HEAD reflog count too (one left on a detached HEAD), except one that was replaced: amended away
-#          (`git commit --amend`), or rewritten under the same author, author date and subject (a rebase). A commit
-#          dropped with `git reset` still counts.
+#          A pick that `pick` recorded counts once the commit it became is pushed.
+#          The commits of the lane's HEAD reflog count too (one left on a detached HEAD), except one that was replaced:
+#          amended away (`git commit --amend`), or rewritten (a rebase) into a commit of this lane with the same author,
+#          author date and subject. A commit dropped with `git reset` still counts.
 #          Refuses, exit 3, naming them, while it has ignored files other than what `make` copied there (the dependency
 #          folders, the unchanged .claude/optivem.json). Build output is ignored too: look at the list, and only when all
 #          of it may go, pass --discard-ignored, which prints `discarded <path>` each and deletes. Prints `deleted <path>`.
@@ -229,8 +236,28 @@ reverted() {
   head="$(git -C "$1" rev-parse 'HEAD^{tree}')"
   [ "$rc" -eq 0 ] && [ "${out%%$'\n'*}" != "$head" ]
 }
+# Commits the resolved conflict that `pick --resolve` left, and records it. Only that commit: its state file names it.
+continue_pick() {
+  local into gd state full record files new out
+  [ "${1:-}" = -C ] && [ $# -eq 2 ] || usage
+  into="$(top_of "$2")"; gd="$(git -C "$into" rev-parse --absolute-git-dir)"; state="$gd/optivem-pick"
+  [ -f "$state" ] || die "no pick to continue in $into: pick --resolve left no conflict there"
+  IFS=$'\t' read -r full record <"$state" || die "cannot read $state"
+  [ "$(git -C "$into" rev-parse -q --verify CHERRY_PICK_HEAD)" = "$full" ] ||
+    die "the pick of $full is no longer in progress in $into (aborted, or committed by hand), so nothing is recorded; run pick --resolve again"
+  files="$(git -C "$into" diff --name-only --diff-filter=U | paste -sd ' ' -)"
+  [ -z "$files" ] || die "unresolved files in $into: $files; resolve them and git add them first"
+  out="$(GIT_EDITOR=true git -C "$into" -c rerere.enabled=false cherry-pick --continue 2>&1)" ||
+    die "git cherry-pick --continue failed in $into, so nothing is recorded: $out"
+  new="$(git -C "$into" rev-parse HEAD)"
+  printf '%s\t%s\n' "$full" "$new" >>"$record" || die "picked, but it could not be recorded in $record"
+  rm -f "$state"
+  echo "picked $(git -C "$into" rev-parse --short "$full") $(git -C "$into" rev-parse --short HEAD) $(git -C "$into" log -1 --format=%s)"
+}
 pick() {
-  local into="" from="" gd marker sha full subject files new out record=""
+  local into="" from="" gd marker sha full subject files new out record="" resolve=false
+  if [ "${1:-}" = --continue ]; then shift; continue_pick "$@"; return; fi
+  if [ "${1:-}" = --resolve ]; then resolve=true; shift; fi
   [ "${1:-}" = -C ] && [ $# -ge 4 ] || usage
   into="$(top_of "$2")"; from="$(top_of "$3")"; shift 3
   gd="$(git -C "$into" rev-parse --absolute-git-dir)"
@@ -242,6 +269,7 @@ pick() {
   if [ -f "$marker" ] && [ "$(field "$marker" main)" = "$into" ]; then record="$marker-picked"; fi
   if [ -f "$marker" ]; then beat "$(field "$marker" main)" "$(dirname "$from")"
   elif [ -f "$(marker_of "$into")" ]; then beat "$(field "$(marker_of "$into")" main)" "$(dirname "$into")"; fi
+  ! $resolve || [ -n "$record" ] || die "--resolve is for picking a lane's clone into its main clone; resolve this one in the lane's clone"
   # Every commit is checked before the first one is picked.
   readable "$from" "$into" "$@"
   for sha in "$@"; do
@@ -257,6 +285,12 @@ pick() {
     fi
     if ! out="$(git -C "$into" -c rerere.enabled=false cherry-pick "$full" 2>&1)"; then
       files="$(git -C "$into" diff --name-only --diff-filter=U | paste -sd ' ' -)"
+      if $resolve && [ -n "$files" ]; then
+        printf '%s\t%s\n' "$full" "$record" >"$gd/optivem-pick" || die "cannot write $gd/optivem-pick"
+        echo "conflict $sha $subject: $files"
+        echo "resolve them in $into and git add them, then: lane-clone.sh pick --continue -C $into"
+        exit 6
+      fi
       if [ -e "$gd/CHERRY_PICK_HEAD" ]; then
         git -C "$into" cherry-pick --abort || die "$sha did not apply and git cherry-pick --abort failed in $into; run it there"
       fi
@@ -348,7 +382,7 @@ find_operation() {
 # Reads main, lane, marker. pushed_refs (an array) names what counts as pushed besides the upstream of main.
 # Sets unpushed: the full SHA of each commit that is not in the pushed history, one per line.
 find_unpushed() {
-  local tips sha new list reflog amended live ids
+  local tips sha new list reflog amended live ids own
   up="$(git -C "$main" rev-parse --verify -q '@{u}')" || die "$main has no upstream branch, so what is pushed cannot be told; $lane is not deleted"
   tips="$( { git -C "$lane" rev-parse HEAD && git -C "$lane" for-each-ref --format='%(objectname)' refs/heads; } | sort -u)" || die "cannot read the branches of $lane"
   # the reflog, newest first: the entry after a "commit (amend)" one is the commit that was amended away
@@ -361,8 +395,20 @@ find_unpushed() {
   live="$(git -C "$main" rev-list $tips --not ${pushed_refs[@]+"${pushed_refs[@]}"})" || die "cannot list the commits of $lane"
   # shellcheck disable=SC2086
   list="$(git -C "$main" rev-list $list --not ${pushed_refs[@]+"${pushed_refs[@]}"})" || die "cannot list the commits of $lane"
+  # What may replace a rewritten commit: the lane's own commits, never one that is only on the trunk (a title and a date
+  # prove no pushed work, optivem/claude-skills#1037). A recorded pick stays the lane's own after it is pushed.
   # shellcheck disable=SC2086
-  ids="$(git -C "$main" log --format='%an%x09%ae%x09%at%x09%s' $tips "$up")" || die "cannot list the commits of $lane"
+  own="$(git -C "$main" rev-list $tips --not ${pushed_refs[@]+"${pushed_refs[@]}"} "$up")" || die "cannot list the commits of $lane"
+  if [ -f "$marker-picked" ]; then
+    new="$(K="$list" awk -F '\t' 'BEGIN { n = split(ENVIRON["K"], k, "\n"); for (i = 1; i <= n; i++) mine[k[i]] = 1 } $1 in mine { print $1 }' "$marker-picked")" ||
+      die "cannot read $marker-picked"
+    own="$own"$'\n'"$new"
+  fi
+  ids=""
+  if [ -n "$own" ]; then
+    # shellcheck disable=SC2086
+    ids="$(git -C "$main" log --no-walk --format='%an%x09%ae%x09%at%x09%s' $own)" || die "cannot list the commits of $lane"
+  fi
   unpushed=""
   for sha in $list; do
     if ! grep -qx "$sha" <<<"$live"; then   # only the reflog has it: was it replaced?

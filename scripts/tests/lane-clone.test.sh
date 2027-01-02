@@ -190,4 +190,44 @@ ok "pick: an unreadable source clone: exit 1, nothing picked" "$([ "$rc" -eq 1 ]
 has "pick: and says which clone cannot read its commits" "lane-clone\.sh: $o cannot read its commits"
 has "pick: and names the fix" "copy the missing files from .*/take/\.git/objects into .*/old/\.git/objects.*fsck --connectivity-only"
 
+# delete: a pick whose conflict was resolved counts once recorded and pushed, and nothing else does (#1037)
+git init -q --bare -b main "$tmp/res.git"; git init -q -b main "$tmp/res"; r="$(git -C "$tmp/res" rev-parse --show-toplevel)"
+git -C "$r" config user.name "Ana Test"; git -C "$r" config user.email ana@test; git -C "$r" config core.autocrlf false
+seq 1 9 > "$r/a.txt"; commit "$r" start; git -C "$r" remote add origin "$tmp/res.git"; git -C "$r" push -q -u origin main
+mk_r() { lc make -C "$r" --dir "$tmp/sp" --run res --lane "$1"; n="$tmp/sp/res-$1"; }
+# $1 = the line, $2 = the text, $3 = the clone, $4 = the subject
+line() { sed -i.bak "s/^$1\$/$2/" "$3/a.txt"; rm "$3/a.txt.bak"; commit "$3" "$4"; }
+mk_r 31; p="$n"; mk_r 32; q="$n"; mk_r 33; w="$n"
+line 2 lane "$p" "resolved (o/r#31)"; s="$(git -C "$p" rev-parse --short HEAD)"; line 2 trunk "$r" "trunk (o/r#1)"
+before="$(git -C "$r" rev-parse HEAD)"
+lc pick -C "$r" "$p" "$s"; ok "resolve: without --resolve the conflict is aborted" "$([ "$rc" -eq 6 ] && [ ! -e "$r/.git/CHERRY_PICK_HEAD" ]; echo $?)"
+lc pick --continue -C "$r"; ok "resolve: nothing to continue fails" "$([ "$rc" -eq 1 ]; echo $?)"
+lc pick --resolve -C "$r" "$p" "$s"; ok "resolve: the conflict stays, exit 6" "$([ "$rc" -eq 6 ] && [ -e "$r/.git/CHERRY_PICK_HEAD" ]; echo $?)"
+has "resolve: says how to go on" 'pick --continue -C '
+lc pick --continue -C "$r"; ok "resolve: not while a file is unresolved" "$([ "$rc" -eq 1 ] && [ "$(git -C "$r" rev-parse HEAD)" = "$before" ]; echo $?)"; has "resolve: names it" 'unresolved files.*a.txt'
+sed -i.bak '/^<<<<<<< /,/^>>>>>>> /c\both' "$r/a.txt"; rm "$r/a.txt.bak"; git -C "$r" add a.txt
+lc pick --continue -C "$r"; ok "resolve: committed" "$([ "$rc" -eq 0 ] && [ ! -e "$r/.git/CHERRY_PICK_HEAD" ] && [ "$(git -C "$r" log -1 --format=%s)" = "resolved (o/r#31)" ]; echo $?)"; has "resolve: says so" "^picked $s [0-9a-f]+ resolved"
+lc delete -C "$r" "$p"; kept "resolve: recorded but not pushed keeps it" "$p"
+git -C "$r" push -q
+lc delete -C "$r" "$p"; ok "resolve: recorded and pushed: deleted" "$([ "$rc" -eq 0 ] && [ ! -e "$p" ]; echo $?)"
+
+# resolved by hand, so nothing is recorded: the same title, author and date are on the trunk, and that proves nothing
+line 5 lane "$q" "by hand (o/r#32)"; s="$(git -C "$q" rev-parse HEAD)"; line 5 trunk "$r" "trunk (o/r#2)"
+git -C "$r" fetch -q "$q" "$s"; git -C "$r" cherry-pick "$s" >/dev/null 2>&1
+sed -i.bak '/^<<<<<<< /,/^>>>>>>> /c\by-hand' "$r/a.txt"; rm "$r/a.txt.bak"; git -C "$r" add a.txt; GIT_EDITOR=true git -C "$r" cherry-pick --continue >/dev/null
+git -C "$r" push -q
+lc delete -C "$r" "$q"; kept "no record: kept" "$q"; has "no record: names the commit" 'by hand \(o/r#32\)'
+git -C "$q" reset -q --hard HEAD~1
+lc delete -C "$r" "$q"; kept "no record, reset away: kept" "$q"
+git -C "$q" fetch -q "$r" HEAD; git -C "$q" reset -q --hard FETCH_HEAD
+lc delete -C "$r" "$q"; kept "no record, the lane reset onto the trunk: kept" "$q"
+
+# resolved in the lane's clone by a rebase, then picked: the old commit was replaced by the recorded one
+line 8 lane "$w" "rebased (o/r#33)"; line 8 trunk "$r" "trunk (o/r#3)"
+git -C "$w" fetch -q "$r" HEAD; git -C "$w" rebase -q FETCH_HEAD >/dev/null 2>&1
+sed -i.bak '/^<<<<<<< /,/^>>>>>>> /c\joined' "$w/a.txt"; rm "$w/a.txt.bak"; git -C "$w" add a.txt; GIT_EDITOR=true git -C "$w" rebase --continue >/dev/null 2>&1
+lc pick -C "$r" "$w" "$(git -C "$w" rev-parse HEAD)"; git -C "$r" push -q
+lc delete -C "$r" "$w"; ok "rebased in the lane, picked and pushed: deleted" "$([ "$rc" -eq 0 ] && [ ! -e "$w" ]; echo $?)"
+mk_r 34; p="$n"; mk_r 35; lc pick --resolve -C "$p" "$n" HEAD; ok "resolve: only into the main clone" "$([ "$rc" -eq 1 ]; echo $?)"
+
 echo "lane-clone.test.sh: $pass passed, $fail failed"; [ "$fail" -eq 0 ]
