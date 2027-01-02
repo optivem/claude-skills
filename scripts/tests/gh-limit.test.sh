@@ -72,6 +72,20 @@ reset; FAILS=1 MSG="$hourly" RATE_FAIL=1 run gh_t api repos/o/r
 eq "hourly, reset unreadable: a long wait, so three cover the hour" "1200" "$(naps)"
 ok "hourly, reset unreadable: said and recorded, with the cause" "$(grep -q 'waiting 1200 s (the reset time could not be read from gh api rate_limit: HTTP 502' "$tmp/waits.log"; echo $?)"
 
+# A refusal with allowance left (rate_limit lists no used-up resource, optivem/claude-skills#1141): asked again after a
+# minute and longer, never sooner, then given up; each one logged with its time, script and kind.
+reset; FAILS=1 MSG="$hourly" run gh_t api repos/o/r
+eq "unlisted: a minute, not 20" "0 done 60" "$rc $out $(naps)"
+ok "unlisted: the kind, the script and GitHub's headers are logged" "$(grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]+ GitHub rate limit \(unlisted\): waiting 60 s .*HTTP/2.0 403 Forbidden.*repeating: gh api repos/o/r \[[^]]+\]$' "$tmp/waits.log"; echo $?)"
+reset; FAILS=1 MSG="$hourly" RETRY=200 run gh_t api repos/o/r
+eq "unlisted: Retry-After is honoured" "200" "$(naps)"
+reset; FAILS=99 MSG="$hourly" run gh_t api repos/o/r
+eq "unlisted: longer each time, five times the tries" "1 60 120 240 300 300 300 300 300 300 300 300 300 300 300 300" "$rc $(naps)"
+ok "unlisted: gives up with a clear message, also in the log" "$(grep -q 'rate limit (unlisted): giving up after 15 waits: gh api repos/o/r' "$tmp/err" && grep -q 'giving up after 15 waits' "$tmp/waits.log"; echo $?)"
+eq "unlisted: the headers are asked for once" "1" "$(grep -c '^api -i user' "$tmp/calls")"
+reset; FAILS=99 MSG="$hourly" OPTIVEM_GH_WAIT=0 run gh_t api repos/o/r
+ok "a refusal that is never waited for is logged too" "$(grep -q 'rate limit (hourly): giving up after 0 waits: gh api repos/o/r \[' "$tmp/waits.log"; echo $?)"
+
 # Every GitHub call of the scripts goes through gh_t or ghs: a command in `if`, `$( )`, `&&`, `||`, a group or a
 # subshell, behind `VAR=x`, `timeout`, `limited`, `env` or `xargs`, and a `gh optivem` subcommand that calls GitHub.
 # (`(gh` in the middle of a message is prose, so `(` and `{` count with a space after them or right after a command start.)

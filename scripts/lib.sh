@@ -25,9 +25,10 @@ gh_once() {
 }
 # GitHub's rate limits (optivem/claude-skills#1106). Settings, all optional:
 #   OPTIVEM_GH_WAIT=0     never wait (a hook a person waits on): a limited call fails at once
-#   OPTIVEM_GH_TRIES      waits per call and limit before it counts as failed (default 3)
+#   OPTIVEM_GH_TRIES      waits per call and limit before it counts as failed (default 3; five times that at a limit
+#                         rate_limit does not list)
 #   OPTIVEM_GH_LOW        gh_pace slows down below this remaining allowance (default 500)
-#   OPTIVEM_GH_WAIT_LOG   where each wait is recorded for the hand-back (default ~/.claude/optivem-gh-waits.log)
+#   OPTIVEM_GH_WAIT_LOG   where each refusal and wait is recorded, with the script for the hand-back (default ~/.claude/optivem-gh-waits.log)
 #   OPTIVEM_GH_SLEEP, OPTIVEM_GH_NOW   replace `sleep` and the current epoch second (tests)
 #   OPTIVEM_GH_WAITS      set by a script that limits a command's time (each-repo.sh, preflight.sh): a file gets one line
 #                         of seconds per wait, which that limit does not count (gh_waited)
@@ -55,16 +56,20 @@ gh_limit_kind() { # bash's own matching, no process spawned: this runs on every 
 gh_wait_note() {
   local log="${OPTIVEM_GH_WAIT_LOG:-${HOME:-/tmp}/.claude/optivem-gh-waits.log}"
   echo "optivem: $1" >&2
-  { mkdir -p "$(dirname "$log")" && printf '%s %s\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$1" >>"$log"; } 2>/dev/null \
+  { mkdir -p "$(dirname "$log")" && printf '%s %s [%s]\n' "$(date +%Y-%m-%dT%H:%M:%S%z)" "$1" "${0##*/}" >>"$log"; } 2>/dev/null \
     || echo "optivem: could not record that wait in $log; name it in the hand-back yourself" >&2
 }
 # Seconds to wait at a limit: the hourly one until the reset GitHub gives (rate_limit costs no allowance), the
 # short-term one as long as Retry-After says, else a minute; never over an hour. Prints `<seconds> <note>`: a note only
 # when the reset time could not be read, and then 1200 s, so that the default three waits cover the whole hour.
+# `unlisted` when rate_limit was read and lists no used-up resource: GitHub refuses with the hourly limit's message
+# while most of the allowance is left, for some minutes (optivem/claude-skills#1141); gh_t asks again after a minute.
 gh_limit_seconds() { # <kind> <time limit> <out file> <err file>
   local s="" reset why=""
   if [ "$1" = hourly ]; then
-    reset="$(gh_once "$2" api rate_limit --jq '[.resources[] | select(.remaining == 0) | .reset] | max // empty' 2>"$4.rate" </dev/null | tr -d '\r')" || reset=""
+    if reset="$(set -o pipefail; gh_once "$2" api rate_limit --jq '[.resources[] | select(.remaining == 0) | .reset] | max // empty' 2>"$4.rate" </dev/null | tr -d '\r')"; then
+      [ -n "$reset" ] || { rm -f "$4.rate"; echo unlisted; return 0; }
+    else reset=""; fi
     if [[ "$reset" =~ ^[0-9]+$ ]]; then s=$((reset - $(gh_now) + 1)); [ "$s" -ge 1 ] || s=1
     else
       s=1200
@@ -81,11 +86,17 @@ gh_limit_seconds() { # <kind> <time limit> <out file> <err file>
   [ "$s" -le 3600 ] || s=3600
   echo "$s$why"
 }
+# What GitHub's headers say about a refusal rate_limit does not explain, for the log: one `api -i user`, never repeated.
+# Prints the status line and the x-ratelimit-* and retry-after headers on one line.
+gh_limit_headers() { # <time limit>
+  { gh_once "$1" api -i user 2>/dev/null </dev/null || true; } | tr -d '\r' \
+    | grep -iE '^(HTTP/|retry-after:|x-ratelimit-(resource|remaining|limit|reset):)' | paste -sd ';' - || true
+}
 # gh under the time limit, which waits at a rate limit and repeats the same call. Any other failure is returned as it
 # is. The output of the last try alone is passed on, so a repeated --paginate call never prints a page twice.
 gh_t() {
   local t="${OPTIVEM_GH_TIMEOUT:-0}" tries="${OPTIVEM_GH_TRIES:-3}" pace="${OPTIVEM_GH_PACE:-0}"
-  local d a prev="" stdin="" rc kind secs why hourly=0 short=0 n
+  local d a prev="" stdin="" rc kind secs why hourly=0 short=0 unlisted=0 n max head
   [[ "$t" =~ ^[0-9]+$ ]] || { echo "optivem: OPTIVEM_GH_TIMEOUT '$t' is not a whole number of seconds" >&2; return 2; }
   [[ "$tries" =~ ^[0-9]+$ ]] || { echo "optivem: OPTIVEM_GH_TRIES '$tries' is not a whole number" >&2; return 2; }
   for a in "$@"; do
@@ -108,12 +119,37 @@ gh_t() {
       rm -f "$d.lim"
     fi
     [ -n "$kind" ] || break
-    if [ "$kind" = hourly ]; then hourly=$((hourly + 1)); n=$hourly; else short=$((short + 1)); n=$short; fi
-    if [ "${OPTIVEM_GH_WAIT:-1}" = 0 ] || [ "$n" -gt "$tries" ]; then
-      echo "optivem: GitHub rate limit ($kind): giving up after $((n - 1)) waits: $(gh_call "$@")" >>"$d.err"
+    if [ "${OPTIVEM_GH_WAIT:-1}" = 0 ]; then
+      gh_wait_note "GitHub rate limit ($kind): giving up after 0 waits: $(gh_call "$@")" 2>>"$d.err"
       break
     fi
-    read -r secs why <<<"$(gh_limit_seconds "$kind" "$t" "$d.out" "$d.err")"
+    secs="" why=""
+    if [ "$kind" = hourly ]; then
+      read -r secs why <<<"$(gh_limit_seconds "$kind" "$t" "$d.out" "$d.err")"
+      [ "$secs" != unlisted ] || kind=unlisted secs=""
+    fi
+    max=$tries
+    case "$kind" in
+      hourly) hourly=$((hourly + 1)); n=$hourly ;;
+      short) short=$((short + 1)); n=$short ;;
+      unlisted) unlisted=$((unlisted + 1)); n=$unlisted; max=$((tries * 5)) ;;
+    esac
+    if [ "$n" -gt "$max" ]; then
+      gh_wait_note "GitHub rate limit ($kind): giving up after $((n - 1)) waits: $(gh_call "$@")" 2>>"$d.err"
+      break
+    fi
+    if [ "$kind" = short ]; then read -r secs why <<<"$(gh_limit_seconds "$kind" "$t" "$d.out" "$d.err")"
+    elif [ "$kind" = unlisted ]; then
+      # 1, 2, 4 minutes, then every 5: a refusal seen here ended after 7 to 12 minutes. Never more often than a minute.
+      secs=300; [ "$n" -gt 3 ] || secs=$((30 << n))
+      why="(no used-up limit is listed by gh api rate_limit)"
+      if [ "$n" = 1 ]; then
+        head="$(gh_limit_headers "$t")"
+        why="(no used-up limit is listed by gh api rate_limit; GitHub's headers: ${head:-not read})"
+        # A Retry-After GitHub gives is honoured.
+        if [[ "${head,,}" =~ retry-after:\ *([0-9]+) ]]; then secs=$((10#${BASH_REMATCH[1]})); [ "$secs" -ge 60 ] || secs=60; [ "$secs" -le 3600 ] || secs=3600; fi
+      fi
+    fi
     gh_wait_note "GitHub rate limit ($kind): waiting $secs s${why:+ $why}, then repeating: $(gh_call "$@")"
     gh_sleep "$secs"
   done

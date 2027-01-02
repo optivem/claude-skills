@@ -71,6 +71,16 @@ export STUB_LOCK_CALLS="$tmp/calls"; : > "$STUB_LOCK_CALLS"; lock list o/r; unse
 ok "the held ones only (got $out)" "$([ "$(awk '{print $1, $4, $5, $6}' <<<"$out")" = "$(printf 'o/r#2 me pc1 r1\no/r#10 me pc1 r2')" ]; echo $?)"
 ok "one list call, no read of the released one" "$([ "$(grep -c matching-refs "$tmp/calls")" = 1 ] && [ "$(grep -c 'GET .*commits' "$tmp/calls")" = 2 ]; echo $?)"
 reset; lock list o/r; ok "no locks: nothing (got $rc: $out $err)" "$([ "$rc" = 0 ] && [ -z "$out" ]; echo $?)"
+# A lock's commit never changes, so it is read once (optivem/claude-skills#1141); the references are always read fresh.
+case="list twice"; export OPTIVEM_LOCK_CACHE="$tmp/lock-cache"
+reset; plant ticket-1 1 r1 "$old"; plant ticket-2 1 r2 "$old"; lock list o/r; first="$out"
+export STUB_LOCK_CALLS="$tmp/calls"; : > "$STUB_LOCK_CALLS"; lock list o/r; unset STUB_LOCK_CALLS
+ok "the same lines (got $out)" "$([ "$out" = "$first" ] && [ -n "$out" ]; echo $?)"
+ok "no commit is read again" "$([ "$(grep -c matching-refs "$tmp/calls")" = 1 ] && [ "$(grep -c 'GET .*commits' "$tmp/calls")" = 0 ]; echo $?)"
+lock take o/r#1 --run r9; lock list o/r; ok "a new holder is seen at once (got $out)" "$([[ "$out" == *"o/r#1 "*" r9"* ]]; echo $?)"
+for f in "$OPTIVEM_LOCK_CACHE"/*; do echo broken > "$f"; done
+lock list o/r; ok "a broken kept text is read again (got $rc: $err)" "$([ "$rc" = 0 ] && [[ "$out" == *"o/r#2 "*" r2"* ]]; echo $?)"
+unset OPTIVEM_LOCK_CACHE
 
 # Six processes at the same moment: each waits at its reference create until all six are there, so all of them have
 # read the old state. Exactly one wins.

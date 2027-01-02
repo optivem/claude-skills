@@ -69,10 +69,26 @@ fi
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 refs() { ghs api "repos/$repo/git/matching-refs/$ns/$1" --jq '.[] | "\(.ref) \(.object.sha)"'; }
 
+# The message of the lock commit $1 into `msg`. A commit never changes, so each one is read from GitHub once per
+# computer and kept under OPTIVEM_LOCK_CACHE (optivem/claude-skills#1141: one call per lock at every `list` was most of
+# the calls of run-clash.sh). Which commit holds a ticket is always read fresh from the references.
+cache="${OPTIVEM_LOCK_CACHE:-${HOME:-/tmp}/.claude/optivem-lock-cache}"
+message_of() {
+  local f="$cache/$1"
+  if [[ "$1" =~ ^[0-9a-f]{40}$ ]] && [ -f "$f" ]; then
+    msg="$(<"$f")"
+    [ "${msg%%$'\n'*}" != optivem-lock ] || return 0
+  fi
+  msg="$(ghs api "repos/$repo/git/commits/$1" --jq .message)" || die "could not read the lock of $2 (commit $1)"
+  [[ "$1" =~ ^[0-9a-f]{40}$ ]] && [ "${msg%%$'\n'*}" = optivem-lock ] || return 0
+  { mkdir -p "$cache" && printf '%s\n' "$msg" >"$f.${BASHPID:-$$}" && mv -f "$f.${BASHPID:-$$}" "$f"; } 2>/dev/null \
+    || echo "optivem: could not keep the lock text of $2 in $cache; it is read from GitHub again next time" >&2
+}
+
 # The fields of the lock commit $1 into l_taken, l_renewed, l_login, l_computer, l_run. Never evaluated.
 parse_lock() {
   local msg key val first=1
-  msg="$(ghs api "repos/$repo/git/commits/$1" --jq .message)" || die "could not read the lock of $2 (commit $1)"
+  message_of "$1" "$2"
   l_taken="" l_renewed="" l_login="" l_computer="" l_run=""
   while IFS= read -r line; do
     if [ "$first" = 1 ]; then
@@ -180,6 +196,8 @@ case "$cmd" in
       echo "$t $l_taken $l_renewed $l_login $l_computer $l_run"
     }
     work="$(mktemp -d)"; trap 'rm -rf "$errf" "$derr" "$work"' EXIT
+    # Lock texts of replaced generations pile up in the cache.
+    [ ! -d "$cache" ] || find "$cache" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || echo "optivem: could not prune $cache" >&2
     par_read "$work" lock_line ${rows[@]+"${rows[@]}"}
     for ((i = 0; i < ${#rows[@]}; i++)); do par_out "$work" "$i"; done ;;
   take|renew)
