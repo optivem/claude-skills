@@ -55,7 +55,10 @@ run_json() { # <id> <status> [<conclusion>] [<attempt>] [<name>] [<event>]
 runs() { local IFS=,; printf '{"workflow_runs":[%s]}' "${*:2}" > "$D/$1.runs.json"; }
 reset() { rm -f "$D"/* "$tmp/s"; }
 m() { out="$(bash "$src/scripts/monitor.sh" "$@" 2>&1)"; rc=$?; }
-w() { m watch --repo o/a --state "$tmp/s" --max 5 "$@"; }
+# --max only stops a watch that should have reported: far above what the checks take, so a busy computer never reaches
+# it before the third check (optivem/claude-skills#1132). A watch that reports exits at once, so it costs nothing.
+far=120
+w() { m watch --repo o/a --state "$tmp/s" --max "$far" "$@"; }
 
 # list
 reset
@@ -126,7 +129,7 @@ rm -f "$tmp/bin/sleep"
 reset; run_json 1 in_progress > "$D/run-1.json"
 m watch --run https://github.com/o/a/actions/runs/1 --state "$tmp/s" --max 1
 run_json 1 completed success > "$D/run-1.json"
-m watch --run https://github.com/o/a/actions/runs/1 --state "$tmp/s" --max 5
+m watch --run https://github.com/o/a/actions/runs/1 --state "$tmp/s" --max "$far"
 check "--run: only that run is read and reported" '[ $rc -eq 3 ] && grep -q "^finished: o/a CI: 🟢 passed" <<<"$out" && ! grep -q "runs?" "$D/calls.log"'
 m list --repo o/a --run 1
 check "--run <id>: list shows just that run" '[ $rc -eq 0 ] && grep -q "runs/1 | 🟢 passed" <<<"$out" && [ ! -f "$D/bugs.log" ]'
@@ -157,13 +160,13 @@ check "watch: a run that ran and is queued again has its jobs read" '[ $rc -eq 0
 
 # watch: one unreadable repo is given up alone
 reset; runs a "$(run_json 1 in_progress)"; : > "$D/b.broken"
-m watch --repo o/a --repo o/b --state "$tmp/s" --max 30
+m watch --repo o/a --repo o/b --state "$tmp/s" --max "$far"
 check "watch: an unreadable repo is reported as given up while the others go on" '[ $rc -eq 0 ] && grep -q "^Could not read o/b 3 checks in a row: HTTP 502" <<<"$out" && grep -q "not a green result" <<<"$out"'
 : > "$D/calls.log"
 m watch --repo o/a --repo o/b --state "$tmp/s" --max 1
 check "watch: a restart neither repeats it nor reads it again" '[ $rc -eq 4 ] && ! grep -q "o/b" <<<"$out" && ! grep -q "repos/o/b" "$D/calls.log"'
 runs a "$(run_json 1 completed success)"
-m watch --repo o/a --repo o/b --state "$tmp/s" --max 5
+m watch --repo o/a --repo o/b --state "$tmp/s" --max "$far"
 check "watch: the others finished: never reported as all green" '[ $rc -eq 5 ] && grep -q "^finished: o/a CI: 🟢 passed" <<<"$out" && grep -q "not a green result.*o/b" <<<"$out"'
 
 # arguments
