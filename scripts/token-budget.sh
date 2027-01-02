@@ -4,6 +4,7 @@
 #        token-budget.sh implement <tokens> --state <state file> [--skipped <refs>] [--already-done <refs>]
 #        token-budget.sh --run-tokens <run log>   the run's measured tokens so far (optivem/claude-skills#566)
 #        token-budget.sh --run-budget <run log> [-C <clone>]   may a new ticket start? (optivem/claude-skills#1101)
+#        token-budget.sh --carry <run log> <file>   the log's sessions, for the run that goes on (#1126)
 #        token-budget.sh --split <run log> [--state <state file> [--skipped <refs>] [--already-done <refs>] | --tickets <N>]
 #                                                 an implement run's tokens per kind, checked (#924)
 #   <tokens>: the measured tokens (an `Agent` result's count, a cycle log; `45k` and `45000` both work);
@@ -72,10 +73,16 @@
 #   the log names. Prints one line. Exit 0: under the budget, or no limit; 1: reached, start no new ticket; 3: the
 #   tokens could not all be read and the read part (said as `at least`) is under the budget: a missing figure is named,
 #   never counted as zero; 2: bad arguments, a bad setting or a malformed log.
+# A run that goes on by itself in another session (optivem/claude-skills#1126) counts the earlier ones: the file
+#   $OPTIVEM_BUDGET_CARRY holds one `<session id> TAB <since epoch>` line per session of the run. --run-budget counts
+#   each of them, up to the next line's start (what that session did later is not the run's), and adds its own log's
+#   sessions. A missing file or transcript is a figure that can't be read (exit 3), never zero. Unset (a command the
+#   user typed): the run starts at zero. --carry writes the sessions of <run log> into <file> (made when missing); exit
+#   2 when the log names no session.
 # Without --split or --run-tokens, prints one plain-terms line ending in `within budget`, `over budget` (up to 2x) or `OVER 2x: file a plugin gap`.
 # Exit codes: 0 within 2x, 1 over 2x (the caller proposes or files a plugin-gap ticket), 2 bad arguments.
 set -euo pipefail
-usage() { sed -n '3,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 # The rows of a run log, CR and blank lines dropped, in the format run-log.sh writes: <epoch> TAB start|end TAB <ticket>
 # TAB <step> TAB <result> TAB <tokens or empty>[ TAB <agent id>]; or <epoch> TAB session TAB - TAB - TAB <session id> TAB
 # (which session writes the rows that follow). An unreadable log or any other row: exit 2, never skipped.
@@ -203,6 +210,23 @@ if [ "${1:-}" = --run-tokens ]; then
       printf "%d\n", t
     }' <<<"$log"; exit 0
 fi
+# Adds to the carry file $2 the sessions of the rows $1 that it lacks, each since the log's first line.
+carry_add() {
+  local id from
+  from="$(awk -F'\t' 'min == "" || $1 + 0 < min { min = $1 + 0 } END { print min + 0 }' <<<"$1")"
+  for id in $(awk -F'\t' '$2 == "session" && !seen[$5]++ { print $5 }' <<<"$1"); do
+    [ -f "$2" ] && cut -f1 "$2" | tr -d '\r' | grep -qxF -- "$id" || printf '%s\t%s\n' "$id" "$from" >> "$2" || return 1
+  done
+}
+if [ "${1:-}" = --carry ]; then
+  [ $# -eq 3 ] && [ -n "$3" ] || usage
+  [ -f "$2" ] || { echo "optivem: no run log at $2" >&2; exit 2; }
+  log="$(rows "$2")" || exit 2
+  awk -F'\t' '$2 == "session" { f = 1 } END { exit !f }' <<<"$log" \
+    || { echo "optivem: no session id in the run log $2: the run that goes on cannot count this one" >&2; exit 2; }
+  mkdir -p "$(dirname "$3")" && carry_add "$log" "$3" || { echo "optivem: could not write $3" >&2; exit 2; }
+  echo "carried: $3"; exit 0
+fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 950k, 12.3M, 20M
 human_tokens() { awk -v t="$1" 'BEGIN { if (t >= 999500) { s = sprintf("%.1f", t / 1000000); sub(/\.0$/, "", s); print s "M" } else printf "%.0fk\n", t / 1000 }'; }
@@ -220,31 +244,48 @@ if [ "${1:-}" = --run-budget ]; then
   command -v jq >/dev/null 2>&1 || { echo "optivem: jq is needed to read the transcripts" >&2; exit 2; }
   logs="${OPTIVEM_TRANSCRIPTS:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}"
   from="$(awk -F'\t' 'min == "" || $1 + 0 < min { min = $1 + 0 } END { print min + 0 }' <<<"$log")"
-  files=() gaps="" inside=" " sessions=0
+  files=() gaps="" inside=" " windows=""
+  # the earlier sessions of a run that goes on by itself: `<id> TAB <since> TAB <until or 0>`
+  carry="${OPTIVEM_BUDGET_CARRY:-}" earlier="" own="$(awk -F'\t' '$2 == "session" && !seen[$5]++ { print $5 }' <<<"$log")"
+  if [ -n "$carry" ]; then
+    if [ -f "$carry" ]; then
+      carry_add "$log" "$carry" || { echo "optivem: could not write $carry" >&2; exit 2; }   # first: it ends the one before
+      earlier="$(tr -d '\r' < "$carry" | OWN="$own" awk -F'\t' '
+        BEGIN { m = split(ENVIRON["OWN"], o, "\n"); for (i = 1; i <= m; i++) mine[o[i]] = 1 }
+        NF == 2 && $2 ~ /^[0-9]+$/ { n++; id[n] = $1; since[n] = $2; next }
+        NF { exit 2 }
+        END { for (i = 1; i <= n; i++) if (!(id[i] in mine)) print id[i] "\t" since[i] "\t" (i < n ? since[i + 1] : 0) }')" \
+        || { echo "optivem: $carry is not a budget carry file (<session id> TAB <epoch> per line); fix or remove it" >&2; exit 2; }
+    else gaps="$gaps; the earlier sessions of this run are not counted: no file $carry"; fi
+  fi
   shopt -s nullglob
-  for id in $(awk -F'\t' '$2 == "session" && !seen[$5]++ { print $5 }' <<<"$log"); do
-    sessions=$((sessions + 1))
+  while IFS=$'\t' read -r id since until; do
+    [ -n "$id" ] || continue
     [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { gaps="$gaps; '$id' is not a session id"; continue; }
     main=("$logs"/*/"$id".jsonl)
     [ ${#main[@]} -gt 0 ] || { gaps="$gaps; no transcript for session $id on this computer"; continue; }
-    files+=("${main[@]}")
-    for f in "$logs"/*/"$id"/subagents/agent-*.jsonl; do
-      files+=("$f"); a="${f##*/agent-}"; inside="$inside${a%.jsonl} "
+    for f in "${main[@]}" "$logs"/*/"$id"/subagents/agent-*.jsonl; do
+      files+=("$f"); windows="$windows$f"$'\t'"$since"$'\t'"$until"$'\n'
+      [[ "$f" != */subagents/agent-* ]] || { a="${f##*/agent-}"; inside="$inside${a%.jsonl} "; }
     done
-  done
+  done <<<"$earlier
+$(awk -v from="$from" 'NF { print $0 "\t" from "\t" 0 }' <<<"$own")"
   shopt -u nullglob
-  [ "$sessions" -gt 0 ] || gaps="$gaps; no session id in the run log, so the leading session is not measured"
+  [ -n "$own" ] || gaps="$gaps; no session id in the run log, so the leading session is not measured"
   total=0 requests=0
   if [ ${#files[@]} -gt 0 ]; then
     # one awk and one jq whatever the number of files; a request counts once per file, by its largest figure. In a
     # session's own transcript a sidechain line repeats an agent's and is left out.
-    sums="$(awk 'index($0, "\"usage\"") { print FILENAME "\t" $0 }' "${files[@]}" \
-      | FROM="$from" jq -nrR "$weighted_jq"'
-        (env.FROM | tonumber) as $from
-        | reduce (inputs | index("\t") as $i | .[0:$i] as $f | .[$i + 1:] | fromjson? | objects | [$f, .]) as [$f, $o] ({};
+    sums="$(WINDOWS="$windows" awk '
+      BEGIN { m = split(ENVIRON["WINDOWS"], l, "\n"); for (i = 1; i <= m; i++) if (split(l[i], f, "\t") == 3) w[f[1]] = f[2] "\t" f[3] }
+      index($0, "\"usage\"") { print FILENAME "\t" w[FILENAME] "\t" $0 }' "${files[@]}" \
+      | jq -nrR "$weighted_jq"'
+        reduce (inputs | split("\t") as $p | ($p[3:] | join("\t") | fromjson? | objects) | [$p[0], ($p[1] | tonumber), ($p[2] | tonumber), .])
+            as [$f, $from, $until, $o] ({};
             if $o.type == "assistant" and ($o.message.usage? != null) and $o.message.model != "<synthetic>"
               and ($o.isSidechain != true or ($f | test("/subagents/agent-")))
-              and ($o.timestamp == null or ($o.timestamp[0:19] + "Z" | fromdateiso8601) >= $from)
+              and ($o.timestamp == null
+                or (($o.timestamp[0:19] + "Z" | fromdateiso8601) as $t | $t >= $from and ($until == 0 or $t < $until)))
             then ($o.message.id // $o.requestId // $o.uuid) as $r
               | .["\($f)\t\($r)"] = ([.["\($f)\t\($r)"] // 0, ($o.message.usage | weighted)] | max)
             else . end)

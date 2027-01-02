@@ -10,6 +10,7 @@ pass=0; fail=0
 export HOME="$tmp/home"; mkdir -p "$HOME"   # no user settings
 export STUB_DIR="$tmp/stub"; mkdir -p "$STUB_DIR" "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
+unset OPTIVEM_BUDGET_CARRY
 
 # claude stub: a cycle prints `optivem-cycle: $STUB_OUTCOME`; the push call is logged to $STUB_DIR/push.
 cat > "$tmp/bin/claude" <<'SH'
@@ -17,7 +18,7 @@ cat > "$tmp/bin/claude" <<'SH'
 case "${1:-} ${2:-}" in
   "plugin list") printf '[{"id":"optivem@claude-skills","enabled":true,"installPath":"%s"}]\n' "${STUB_PLUGIN:-}" ;;
   "--help "*) echo "  --permission-prompts <target>"; echo "  --remote-control [name]" ;;
-  "-p /optivem:implement"*) printf '%s|%s
+  "-p /optivem:implement"*) echo "${OPTIVEM_BUDGET_CARRY:-}" >> "$STUB_DIR/carry"; printf '%s|%s
 ' "$2" "${OPTIVEM_RUN:-}" > "$STUB_DIR/prompt"
     text="$(echo "summary"; [ -z "${STUB_TRACKING:-}" ] || echo "optivem-tracking: $STUB_TRACKING"; echo "optivem-cycle: $STUB_OUTCOME")"
     if [ -n "${STUB_RAW:-}" ] || [[ " $* " != *" --output-format json "* ]]; then printf '%s\n' "$text"
@@ -79,6 +80,12 @@ ok "comment posted on o/r#40" "$([ -f "$STUB_DIR/comment-40" ]; echo $?)"
 ok "comment says why" "$(grep -q 'maxCycles (2)' "$STUB_DIR/comment-40"; echo $?)"
 ok "comment lists what is left" "$(grep -qx -- '- o/r#2 Left two' "$STUB_DIR/comment-40" && grep -qx -- '- o/r#3 Left three' "$STUB_DIR/comment-40" && ! grep -q 'Done one' "$STUB_DIR/comment-40"; echo $?)"
 ok "push sent" "$(grep -q 'PushNotification' "$STUB_DIR/push" && grep -q 'o/r#40' "$STUB_DIR/push"; echo $?)"
+
+case="the token budget goes on with the run (optivem/claude-skills#1126)"
+rm -f "$STUB_DIR/carry"; settings; run continue
+ok "the cycle after a continue gets the same carry file" "$([ "$(wc -l < "$STUB_DIR/carry")" -eq 2 ] && [ -n "$(head -n1 "$STUB_DIR/carry")" ] && [ "$(uniq "$STUB_DIR/carry" | wc -l)" -eq 1 ] && [ -f "$(head -n1 "$STUB_DIR/carry")" ]; echo $?)"
+rm -f "$STUB_DIR/carry"; OPTIVEM_BUDGET_CARRY="$tmp/handed.tsv" run continue
+ok "a carry file the caller set is kept" "$([ "$(uniq "$STUB_DIR/carry")" = "$tmp/handed.tsv" ]; echo $?)"
 
 case="no-progress, --tracking"
 settings; run no-progress --tracking o/r#77

@@ -9,7 +9,9 @@
 #                                         launcher with a stable path for cron or Task Scheduler
 #   -C <clone-dir>       the repo to run in (default: the current directory)
 #   --once               run one cycle; without it, cycles repeat until a cycle's last line is
-#                        `optivem-cycle: done`, `no-progress` or `budget` (or is missing), or the maxCycles setting (default 5)
+#                        `optivem-cycle: done`, `no-progress` or `budget` (or is missing), or the maxCycles setting (default 5).
+#                        A cycle after `continue` counts the earlier ones' tokens toward implement.tokenBudget
+#                        ($OPTIVEM_BUDGET_CARRY, see token-budget.sh; one set by the caller is kept; not with --watch)
 #   --watch              all day (optivem/claude-skills#417): no maxCycles; when the ready queue is empty (`done`) it
 #                        waits (watchWaitMinutes setting, default 10), checks the queue with gate.sh implement (a
 #                        script, no model tokens) and starts a cycle once a ticket is ready. Stops at --until, at the
@@ -771,6 +773,9 @@ fi
 
 rc=0 n=0 outcome="" stop="" log="$logdir/implement-$(date +%Y-%m-%d-%H%M%S)-c0.log"
 [ "$job" != implement ] || if $multi; then next_turn || true; else wait_for_work now || true; fi
+# A `continue` hands the same run to the next cycle, which counts the earlier cycles' tokens (optivem/claude-skills#1126):
+# one carry file per repo until another outcome. One the caller set (a session's hand-off) is this run's: kept.
+carried="${OPTIVEM_BUDGET_CARRY:-}" carries=()
 while $watch || [ "$n" -lt "$cycles" ]; do
   if $watch; then stop="$(watch_stop)"; [ -z "$stop" ] || break; fi
   n=$((n + 1)) of="of up to $cycles"
@@ -778,10 +783,18 @@ while $watch || [ "$n" -lt "$cycles" ]; do
   log="$logdir/implement-$(date +%Y-%m-%d-%H%M%S)-c$n.log"
   { echo "# $(date -Iseconds) in $(pwd), cycle $n $of"; printf '# %q ' "${cmd[@]}"; echo; } >"$log"
   [ -z "$job" ] || echo "optivem: cycle $n started; log: $log"
+  if [ -z "$carried" ] && ! $watch; then
+    if [ -z "${carries[cur]:-}" ]; then
+      carries[cur]="$logdir/budget-$(date +%Y-%m-%d-%H%M%S)-c$n.tsv"
+      : >"${carries[cur]}" || { echo "optivem: cannot write ${carries[cur]}" >&2; exit 1; }
+    fi
+    export OPTIVEM_BUDGET_CARRY="${carries[cur]}"
+  fi
   rc=0
   "${cmd[@]}" </dev/null >"$res" 2>>"$log" || rc=$?
   read_result "$res" "$log"
   outcome="$(grep -oE 'optivem-cycle: *(continue|done|no-progress|budget)' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
+  [ "$outcome" = continue ] || carries[cur]=""
   # The run names its tracking issue (optivem/claude-skills#156); an explicit --tracking wins.
   seen="$(grep -oE 'optivem-tracking: *[^/[:space:]]+/[^#[:space:]]+#[0-9]+' "$log" | tail -n1 | sed -E 's/.*: *//' || true)"
   if [ -n "$seen" ] && ! $tracking_given; then tracking="$seen"; fi

@@ -319,6 +319,31 @@ run --run-budget "$tmp/budget.tsv"; ok "one agent unread: at least, exit 3 ($rc,
 cfg 15000000
 run --run-budget "$tmp/budget.tsv"; ok "the read part alone reaches it: exit 1 ($out)" "$([ $rc -eq 1 ] && [[ "$out" == "run budget reached: at least 20M of 15M"* ]]; echo $?)"
 run --run-budget; ok "--run-budget without a log: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+
+# A run that goes on in another session (optivem/claude-skills#1126) counts the earlier ones, from the carry file.
+ask() { printf '%s\tsession\t-\t-\t%s\t\n' "$2" "$1" > "$tmp/$1.tsv"; }
+ses() { req "$2" "m$2" "$3" >> "$OPTIVEM_TRANSCRIPTS/p/$1.jsonl"; }
+cfg 25000000
+ask E1 $t0; ask E2 $((t0 + 100)); ask E3 $((t0 + 200))
+ses E1 $((t0 + 10)) 4000000; ses E1 $((t0 + 150)) 900000000; ses E2 $((t0 + 110)) 2000000; ses E3 $((t0 + 210)) 1000000
+mkdir -p "$OPTIVEM_TRANSCRIPTS/p/E1/subagents"; req $((t0 + 20)) w1 5000000 > "$OPTIVEM_TRANSCRIPTS/p/E1/subagents/agent-w1.jsonl"
+carry="$tmp/carry/run.tsv"
+run --carry "$tmp/E1.tsv" "$carry"; ok "--carry writes the log's session ($out)" "$([ $rc -eq 0 ] && [ "$(cat "$carry")" = "$(printf 'E1\t%s' $t0)" ]; echo $?)"
+export OPTIVEM_BUDGET_CARRY="$carry"
+run --run-budget "$tmp/E2.tsv"; ok "the session that goes on counts the earlier one, its agents too, up to its own start ($rc, $out)" "$([ $rc -eq 0 ] && [ "$out" = "run budget: 11M of 25M tokens used" ]; echo $?)"
+run --run-budget "$tmp/E2.tsv"; ok "asked again: nothing twice ($out)" "$([ "$out" = "run budget: 11M of 25M tokens used" ] && [ "$(wc -l < "$carry")" -eq 2 ]; echo $?)"
+run --run-budget "$tmp/E3.tsv"; ok "the next one counts both ($out)" "$([ "$out" = "run budget: 12M of 25M tokens used" ]; echo $?)"
+cfg 12000000
+run --run-budget "$tmp/E3.tsv"; ok "the run's budget is reached across sessions: exit 1 ($out)" "$([ $rc -eq 1 ]; echo $?)"
+cfg 25000000
+OPTIVEM_BUDGET_CARRY= run --run-budget "$tmp/E2.tsv"; ok "a command the user typed (no carry file) starts at zero ($out)" "$([ "$out" = "run budget: 2M of 25M tokens used" ]; echo $?)"
+rm "$OPTIVEM_TRANSCRIPTS/p/E1.jsonl"
+run --run-budget "$tmp/E2.tsv"; ok "an earlier session unread: at least, exit 3 ($rc, $out)" "$([ $rc -eq 3 ] && [ "$out" = "run budget: tokens used could not all be read: at least 3M of 25M (no transcript for session E1 on this computer)" ]; echo $?)"
+OPTIVEM_BUDGET_CARRY="$tmp/nope.tsv" run --run-budget "$tmp/E2.tsv"; ok "no carry file: said, never zero ($rc, $out)" "$([ $rc -eq 3 ] && [[ "$out" == *"the earlier sessions of this run are not counted: no file $tmp/nope.tsv"* ]]; echo $?)"
+echo junk > "$carry"; run --run-budget "$tmp/E2.tsv"; ok "a broken carry file: exit 2" "$([ $rc -eq 2 ]; echo $?)"
+unset OPTIVEM_BUDGET_CARRY
+printf '1\tend\t-\tpull\tok\t\n' > "$tmp/nosession.tsv"
+run --carry "$tmp/nosession.tsv" "$tmp/x.tsv"; ok "--carry with no session id: exit 2" "$([ $rc -eq 2 ]; echo $?)"
 rm "$tmp/repo/.claude/optivem.json"
 
 printf 'token-budget.test.sh: %d passed, %d failed\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
