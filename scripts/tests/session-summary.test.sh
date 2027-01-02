@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/session-summary.sh (optivem/claude-skills#642): groups the session log into proposed tickets (a fail
-# from one signal, the rest from --min), keeps prompts, paths and command lines out of the proposals, follows the
+# from one signal, the rest from --min; one proposal a signal, at most --max), keeps prompts, paths and command lines out of the proposals, follows the
 # improvementFiling setting (off: no proposals), and --count, --due, --done and --since work. No network.
 # Run: bash scripts/tests/session-summary.test.sh
 set -uo pipefail
@@ -26,22 +26,25 @@ check "no log: not due" '[ "$(bash "$sum" --due)" = no ]'
 
 failed 10 a status 'status.sh: no board' 'bash "<plugin>/scripts/status.sh" -C <user>/<path>'
 failed 3 b issue 'optivem: could not read secret-org/secret-repo#1' 'bash "$S/issue.sh" view secret-org/secret-repo#1'
-line 3 b retry Bash 'npm test'
-line 2 c retry Bash 'CI=1 npm test --grep secret'
+line 3 b retry Bash 'git pull'
+line 2 c retry Bash 'CI=1 git push secret'
 line 2 c retry Bash './deploy-secret.sh'
 line 2 c refused Bash 'rm -rf build'
 line 2 b correction null 'no, the secret-file'
 line 1 c correction null "that's not it"
 line 1 c heavy Read '<user>/<path>'
-out="$(bash "$sum")"
+out="$(bash "$sum" --min 2)"
 kinds() { jq -r '[.proposals[] | "\(.kind):\(.what // .tool // "-"):\(.count)"] | sort | join(" ")' <<<"$out"; }
-check "groups: fail per script (one is enough), retry by first word, corrections together; singles under --min dropped" \
-  '[ "$(kinds)" = "correction:-:2 fail:issue.sh:1 fail:status.sh:1 retry:npm:2" ]'
+check "groups: fail per script (one is enough), retry per tool, corrections together; singles under --min dropped" \
+  '[ "$(kinds)" = "correction:-:2 fail:issue.sh:1 fail:status.sh:1 retry:Bash:3" ]'
 check "titles and bodies" '[ "$(jq -r ".proposals[] | select(.what == \"status.sh\") | .title" <<<"$out")" = "Plugin script status.sh failed 1 times in 1 session" ] && jq -e "all(.proposals[]; (.body | contains(\"## Why\") and contains(\"## Done when\")))" <<<"$out" >/dev/null'
 check "nothing private in the proposals" '! grep -qi "secret\|<user>\|deploy\|that.s not it" <<<"$out"'
-check "--count: entries and proposals" '[ "$(bash "$sum" --count)" = "9 4" ]'
+check "the body splits by command" 'jq -e "any(.proposals[]; .kind == \"retry\" and (.body | contains(\"By command: git 2, other 1.\")))" <<<"$out" >/dev/null'
+check "--count: the smallest count is 5 by default" '[ "$(bash "$sum" --count)" = "9 2" ]'
 out="$(bash "$sum" --min 1)"
-check "--min 1: single signals proposed too" '[ "$(jq ".proposals | length" <<<"$out")" = 7 ]'
+check "--min 1: single signals proposed too" '[ "$(jq ".proposals | length" <<<"$out")" = 6 ]'
+out="$(bash "$sum" --min 1 --max 3)"
+check "--max: the heaviest, and how many were left out" '[ "$(jq -c "[(.proposals | length), .leftOut, .proposals[0].count]" <<<"$out" | tr -d "\r")" = "[3,3,3]" ]'
 out="$(bash "$sum" --since 5)"
 check "--since 5: older entries left out" '[ "$(jq ".entries" <<<"$out")" = 8 ] && ! jq -e "any(.proposals[]; .what == \"status.sh\")" <<<"$out" >/dev/null'
 check "filing defaults to the plugin default" '[ "$(jq -r .filing <<<"$out")" = "$(jq -r .improvementFiling "$root/config/defaults.json")" ]'
@@ -79,32 +82,35 @@ check "fail: the body carries the error line" 'jq -e ".proposals[0].body | conta
 : >"$log"
 line 1 a refused Bash 'cd <user>/<path> && rm -rf build'
 line 1 b refused Bash 'cd "<user>/<path>"; rm -rf dist'
+line 1 a refused Bash 'for x in a b; do made-up-word; done'
+line 1 a refused Bash 'do something'
 line 1 a retry Bash 'cd <user>/<path>'
-line 1 a retry Bash 'cd <user>/<path>'
-out="$(bash "$sum")"
-check "cd is never named: skipped to the next command" '[ "$(kinds)" = "refused:rm:2 retry:Bash:2" ]'
+line 1 a retry Bash 'bash scripts/private-name.sh'
+out="$(bash "$sum" --min 2)"
+check "one proposal a signal, whatever the commands" '[ "$(kinds)" = "refused:Bash:4 retry:Bash:2" ]'
+check "only a program or a plugin script is named" 'jq -e "any(.proposals[]; .body | contains(\"By command: other 2, rm 2.\"))" <<<"$out" >/dev/null && ! grep -q "private-name\|made-up-word\|By command: .*do " <<<"$out"'
 : >"$log"
 for s in a b; do
   line 1 "$s" heavy Read '<user>/<path>'
   tail -n 1 "$log" | jq -c '. + {skill: "implement"}' >"$tmp/l"; sed -i '$d' "$log"; cat "$tmp/l" >>"$log"
 done
-line 1 c heavy Read '<user>/<path>'; line 1 c heavy Read '<user>/<path>'
-out="$(bash "$sum")"
-check "heavy: grouped and named by skill, when the log has it" \
-  '[ "$(jq -r "[.proposals[].title] | sort | join(\"; \")" <<<"$out" | tr -d "\r")" = "Token-heavy Read results (2 times); Token-heavy Read results in /optivem:implement (2 times)" ]'
+line 1 c heavy Read '<user>/<path>'
+out="$(bash "$sum" --min 2)"
+check "heavy: one proposal a tool, the skills in its body" \
+  '[ "$(jq -r "[.proposals[].title] | join(\"; \")" <<<"$out" | tr -d "\r")" = "Token-heavy Read results (3 times)" ] && jq -e ".proposals[0].body | contains(\"By skill: implement 2, no skill 1.\")" <<<"$out" >/dev/null'
 
 # A damaged line (optivem/claude-skills#1066): the valid lines are read, the damaged ones counted, never printed.
 : >"$log"; rm -f "$HOME/.claude/optivem-session-summary.last"
-line 1 a retry Bash 'npm test'
+line 1 a retry Bash 'git pull'
 printf '%s\n' 'made-up-private-tail" "kind": "retry"}' >>"$log"
 printf '%s\n' '{"time":"made-up-private-cut' '' >>"$log"
-line 1 b retry Bash 'npm test'
+line 1 b retry Bash 'git pull'
 err="$tmp/err"
-out="$(bash "$sum" 2>"$err")"; rc=$?
-check "damaged lines: the valid ones are read" '[ $rc -eq 0 ] && [ "$(kinds)" = "retry:npm:2" ] && [ "$(jq .entries <<<"$out")" = 2 ]'
+out="$(bash "$sum" --min 2 2>"$err")"; rc=$?
+check "damaged lines: the valid ones are read" '[ $rc -eq 0 ] && [ "$(kinds)" = "retry:Bash:2" ] && [ "$(jq .entries <<<"$out")" = 2 ]'
 out="$(cat "$err")"
 check "damaged lines: their count and numbers, never their content" 'grep -q "skipped 2 damaged lines (2, 3)" "$err" && ! grep -q made-up-private "$err"'
-out="$(bash "$sum" --count 2>"$err")"
+out="$(bash "$sum" --min 2 --count 2>"$err")"
 check "--count: same line on stdout, the skips on stderr" '[ "$out" = "2 1" ] && grep -q "skipped 2 damaged" "$err"'
 out="$(bash "$sum" --due 2>"$err")"
 check "--due: a damaged line does not answer no" '[ "$out" = yes ] && grep -q "skipped 2 damaged" "$err"'
