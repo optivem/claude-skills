@@ -19,7 +19,7 @@
 #        record-error.sh --log                print the log path
 #        record-error.sh --count              print "<entries> <groups>" (0 0 when there is no log; exit 1 when unreadable)
 #        record-error.sh --report             the entries grouped by error, as a JSON array (count, skill, script,
-#                                             exit, error, version, first, last, command, stderr), most frequent first
+#                                             exit, error, version, first, last, command, stderr), most frequent first (exit 1 when unreadable)
 #        record-error.sh --clear              empty the log (after filing)
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/.." && pwd)"
@@ -38,15 +38,15 @@ report='[ .[] | select(type == "object") ] | group_by([.skill, .script, .exit, .
   | map({count: length, skill: .[0].skill, script: .[0].script, exit: .[0].exit, error: .[0].error,
          version: .[-1].version, first: .[0].time, last: .[-1].time, command: .[-1].command, stderr: .[-1].stderr})
   | sort_by(-.count)'
+unreadable() { echo "record-error.sh: cannot read $log (see above): fix it, or empty it with --clear" >&2; exit 1; }
 case "${1:-}" in
   --count)
     if [ -s "$log" ]; then
-      jq -rs "$report | \"\\(map(.count) | add // 0) \\(length)\"" "$log" \
-        || { echo "record-error.sh: cannot read $log (see above): fix it, or empty it with --clear" >&2; exit 1; }
+      jq -rs "$report | \"\\(map(.count) | add // 0) \\(length)\"" "$log" || unreadable
     else echo "0 0"; fi
     exit 0 ;;
   --report)
-    if [ -s "$log" ]; then jq -s "$report" "$log"; else echo "[]"; fi
+    if [ -s "$log" ]; then jq -s "$report" "$log" || unreadable; else echo "[]"; fi
     exit 0 ;;
   --entry) entry=true ;;
   '') ;;

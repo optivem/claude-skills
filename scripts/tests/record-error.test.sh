@@ -145,6 +145,8 @@ s="$(logged 'bash "$S/sync.sh" .' $'Exit code 1\noptivem: commit-stage-local.sh:
 echo 'damaged' > "$log"
 out="$(bash "$hook" --count 2>"$tmp/count.err")"; rc=$?
 [ "$rc" -ne 0 ] && [ -z "$out" ] && grep -q 'record-error.sh: cannot read' "$tmp/count.err" && ok || no "--count on a damaged log fails with a message: rc=$rc out=$out"
+out="$(bash "$hook" --report 2>"$tmp/report.err")"; rc=$?
+[ "$rc" -ne 0 ] && [ -z "$out" ] && grep -qF "record-error.sh: cannot read $log (see above): fix it, or empty it with --clear" "$tmp/report.err" && ok || no "--report on a damaged log fails with a message: rc=$rc out=$out"
 
 bash "$hook" --clear
 [ "$(bash "$hook" --count)" = "0 0" ] && [ ! -s "$log" ] && ok || no "--clear empties the log"
