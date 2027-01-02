@@ -35,11 +35,14 @@
 #                                            run's claim comment is live, no other login is assigned, no later `In run <ref>` comment names another run, and (with -C)
 #                                            `claimed.sh` finds no uncommitted diff in <clone> naming it, unless the
 #                                            clone's owner marker is this run's (`implement run <id>` or OPTIVEM_OWNER:
-#                                            its own lane workers' diff, #858). A held ticket that is not In progress is set
+#                                            its own lane workers' diff, #858), or the clone is a lane clone of this run
+#                                            (lane-clone.sh's marker, #1127). A held ticket that is not In progress is set
 #                                            so, said on stderr, the only other write (exit 1 when that fails,
 #                                            #1052). Else exit 4
 #                                            `claimed by <who> at <time>` (skip it, never stuck), releasing the lock
-#                                            when this run holds it
+#                                            when this run holds it. Skipped for the clone's diff alone, no one else
+#                                            holds the ticket, so it is handed back whole: In progress goes to Ready and
+#                                            the assignment is removed, so it can be claimed again (#1127)
 #        issue.sh unclaim <ref> [--run <id>]   remove the logged-in user from the assignees and release the ticket's
 #                                            lock. With a run (--run, else OPTIVEM_RUN_ID): only what that run holds,
 #                                            exit 4 with nothing changed when another run holds the ticket's lock.
@@ -100,7 +103,7 @@
 # attached to this session (cloud session).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '3,100p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '3,103p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 . "$here/claim-rule.sh"
 . "$here/public-text.sh"
@@ -144,6 +147,28 @@ set_in_progress() {
 }
 # A verify that makes this run skip the ticket gives back the lock this run holds (verify's `mine` and `run`).
 skip() { [ "$mine" != 1 ] || release_lock "$run"; taken "$1"; }
+# True when clone $1 is a lane clone of run $2 (the marker `lane-clone.sh make` writes): its uncommitted files are that
+# run's own workers' (optivem/claude-skills#1127). No marker, or no run in it: not known, so false.
+own_lane() {
+  local gd
+  gd="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" && [ -f "$gd/optivem-lane" ] || return 1
+  [ "$(awk -F'\t' '$1 == "run" { print $2; exit }' "$gd/optivem-lane" | tr -d '\r')" = "$2" ]
+}
+# Skip a ticket only this run's claim holds, and hand the claim back whole (optivem/claude-skills#1127): In progress goes
+# to Ready and the login is unassigned, so it can be claimed again. Done under the ticket's lock (verify's `mine` and
+# `clone`), so a ticket another run holds by then is never moved. A failed step is named; the ticket is skipped anyway.
+hand_back() { # <run> <status> <login> <assignee count> <reason>
+  local act=renew
+  [ "$mine" = 1 ] || act=take
+  bash "$ticket_lock_sh" "$act" "$repo#$num" --run "$1" -C "${clone:-.}" >/dev/null || taken "$5"
+  if [ "${2,,}" = "in progress" ] && ! bash "$gho_sh" tickets -R "$repo" move "$repo#$num" ready >/dev/null; then
+    echo "optivem: could not move $repo#$num to Ready, so it stays assigned and In progress; retry: bash \"$here/issue.sh\" ready $repo#$num && bash \"$here/issue.sh\" unclaim $repo#$num" >&2
+  elif [ "$4" != 0 ] && ! ghs api -X DELETE "repos/$repo/issues/$num/assignees" -f "assignees[]=$3" --jq .number >/dev/null; then
+    echo "optivem: could not take $3 off $repo#$num; retry: bash \"$here/issue.sh\" unclaim $repo#$num" >&2
+  fi
+  release_lock "$1"
+  taken "$5"
+}
 # claim --verify: see the usage above. Exit 0 when this run's claim holds the ticket, else 4 (taken).
 verify() {
   local run="$1" clone="$2" login j lock legacy mine=0 ct cl cr others marker mt mr loc own st
@@ -175,14 +200,16 @@ verify() {
     [ "$mr" = "$run" ] || skip "claimed by run $mr at $mt"
   fi
   if [ -n "$clone" ]; then
-    loc="$(bash "$here/claimed.sh" "$repo#$num" -C "$clone" | tr -d '\r')" || die "could not check $clone for local work on $repo#$num"
+    loc=free
+    own_lane "$clone" "$run" || loc="$(bash "$here/claimed.sh" "$repo#$num" -C "$clone" | tr -d '\r')" || die "could not check $clone for local work on $repo#$num"
     case "$loc" in taken*)
       # The diff is this run's own work in progress when the clone's owner marker is this run's (`implement run <id>`,
       # or OPTIVEM_OWNER): its lane workers wrote it (optivem/claude-skills#858).
       own="$(bash "$here/claimed.sh" --owner -C "$clone" | tr -d '\r')" || die "could not read the owner of $clone"
       case "$own" in owner\ *|stale\ *) own="${own#* }"; own="${own% (* min ago)}" ;; *) own="" ;; esac
       [ -n "$own" ] && { [ "$own" = "implement run $run" ] || [ "$own" = "${OPTIVEM_OWNER:-}" ]; } \
-        || skip "claimed by another session at $(date -u +%Y-%m-%dT%H:%M:%SZ): ${loc#taken }" ;;
+        || hand_back "$run" "$(jqr .status <<<"$j")" "$login" "$(jqr '.assignees | length' <<<"$j")" \
+          "claimed by another session at $(date -u +%Y-%m-%dT%H:%M:%SZ): ${loc#taken }" ;;
     esac
   fi
   # Renew the lock (a claim by comment only, made before this version, gets one now).

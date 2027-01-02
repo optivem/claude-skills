@@ -50,12 +50,12 @@ esac
 SH
 chmod +x "$tmp/bin/gh"
 
-# gh-optivem.sh, stubbed: `tickets -R o/r move o/r#1 inProgress` sets the status the gh stub reads; STUB_MOVE_FAIL: it fails.
+# gh-optivem.sh, stubbed: `tickets -R o/r move o/r#1 inProgress|ready` sets the status the gh stub reads; STUB_MOVE_FAIL: it fails.
 export OPTIVEM_GHO_SH="$tmp/gho.sh"
 cat > "$OPTIVEM_GHO_SH" <<'SH'
 printf '%s\n' "$*" >> "$STUB_DIR/gho.log"
 [ -z "${STUB_MOVE_FAIL:-}" ] || { echo "board down" >&2; exit 1; }
-echo 'In progress' > "$STUB_DIR/status"
+case "${!#}" in ready) echo Ready > "$STUB_DIR/status" ;; *) echo 'In progress' > "$STUB_DIR/status" ;; esac
 SH
 
 reset() { rm -rf "$STUB_DIR"/* "$LOCK_GIT"; echo '[]' > "$STUB_DIR/assignees"; echo '[]' > "$STUB_DIR/labels"; echo '[]' > "$STUB_DIR/comments"
@@ -69,6 +69,14 @@ mine() { reset; echo '["me"]' > "$STUB_DIR/assignees"; }
 ready() { : > "$STUB_DIR/status"; }   # the hand-back's move to Ready
 moved() { grep -qx "tickets -R o/r move o/r#1 inProgress" "$STUB_DIR/gho.log" 2>/dev/null; }
 not_moved() { [ ! -s "$STUB_DIR/gho.log" ]; }
+status() { cat "$STUB_DIR/status"; }
+unassigned() { [ "$(jq -c . "$STUB_DIR/assignees")" = "[]" ]; }
+# A claim handed back (optivem/claude-skills#1127): out of In progress, unassigned, unlocked, and claimable again.
+handed_back() {
+  ok "moved to Ready (status: $(status))" "$([ "$(status)" = Ready ]; echo $?)"
+  ok "unassigned, lock released" "$(unassigned && [ -z "$(holder)" ]; echo $?)"
+  run --run "$1"; ok "the same run claims it again (got $rc: $err)" "$rc"
+}
 
 # The claim sets In progress itself, and --verify repairs a ticket that is not (optivem/claude-skills#1052).
 case="claim sets In progress"; reset; run --run r1
@@ -268,10 +276,12 @@ echo '["other"]' > "$STUB_DIR/assignees"; verify --run r1
 ok "exit 4, claimed by who at when (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by other (run rX) at $at"* ]]; echo $?)"
 case="verify: another person assigned after the claim"; reset; run --run r1; echo '["me","other"]' > "$STUB_DIR/assignees"; verify --run r1
 ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by other"* ]]; echo $?)"
+ok "another holds it: not moved" "$([ "$(status)" = "In progress" ]; echo $?)"
 ok "the skipped ticket's lock is released" "$([ -z "$(holder)" ]; echo $?)"
 case="verify: a 2.66.0 claim against this run's lock"; reset; run --run r1
 echo '[{"id":5,"user":{"login":"other"},"body":"optivem-claim: run rX","created_at":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'"}]' > "$STUB_DIR/comments"
 verify --run r1; ok "exit 4, lock released (got $rc: $err)" "$([ "$rc" = 4 ] && [ -z "$(holder)" ]; echo $?)"
+ok "another run holds it: not moved" "$([ "$(status)" = "In progress" ]; echo $?)"
 case="verify: a later In run marker of another run"; reset; run --run o/home#9
 jq -c '. + [{id: 900, user: {login: "me"}, body: "In run o/home#8", created_at: "2999-01-01T00:00:00Z"}]' "$STUB_DIR/comments" > "$tmp/c" && mv "$tmp/c" "$STUB_DIR/comments"
 verify --run o/home#9; ok "exit 4, names the other run (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by run o/home#8 at 2999-01-01T00:00:00Z"* ]]; echo $?)"
@@ -290,7 +300,7 @@ case="verify: another session's uncommitted diff names it"; reset; run --run r1
 git init -q "$tmp/clone" && git -C "$tmp/clone" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 echo "work on o/r#1" > "$tmp/clone/notes.md"; git -C "$tmp/clone" -c core.autocrlf=false add notes.md
 verify --run r1 -C "$tmp/clone"; ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another session at "* ]]; echo $?)"
-ok "lock released" "$([ -z "$(holder)" ]; echo $?)"; ready; run --run r1
+handed_back r1
 # optivem/claude-skills#858: the diff of this run's own lane workers (the clone's owner marker is this run's) is no claim.
 case="verify: this run's own uncommitted diff"
 bash "$scripts/claimed.sh" --own "implement run r1" -C "$tmp/clone" >/dev/null
@@ -310,6 +320,32 @@ case="verify: own diff, but another run's later In run marker"; reset; run --run
 jq '. + [{"id":99,"body":"In run o/home#8","created_at":"2999-01-01T00:00:00Z","user":{"login":"me"}}]' "$STUB_DIR/comments" > "$tmp/c" && mv "$tmp/c" "$STUB_DIR/comments"
 verify --run r1 -C "$tmp/clone"; ok "exit 4, names the other run (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by run o/home#8"* ]]; echo $?)"
 bash "$scripts/claimed.sh" --release "implement run r1" -C "$tmp/clone" >/dev/null
+rm -f "$tmp/clone/notes.md"; git -C "$tmp/clone" rm -q --cached notes.md
+# optivem/claude-skills#1127: a lane clone (lane-clone.sh's marker) of this run holds its own workers' files.
+echo "work on o/r#1" > "$tmp/clone/notes.md"; git -C "$tmp/clone" -c core.autocrlf=false add notes.md
+lane_of() { printf 'path\t%s\nrun\t%s\nheartbeat\t1\n' "$tmp/clone" "$1" > "$tmp/clone/.git/optivem-lane"; }
+case="verify: uncommitted files in this run's lane clone"; reset; run --run o/home#9; lane_of o/home#9; : > "$STUB_DIR/gho.log"
+verify --run o/home#9 -C "$tmp/clone"; ok "exit 0 (got $rc: $err)" "$([ "$rc" = 0 ] && [ "$out" = "holds o/r#1 (run o/home#9)" ]; echo $?)"
+ok "the claim is kept" "$(not_moved && [ "$(holder)" = o/home#9 ] && ! unassigned; echo $?)"
+for who in "another run's lane clone:o/home#90" "a lane clone whose run cannot be read:"; do
+  case="verify: uncommitted files in ${who%%:*}"; reset; run --run r1; lane_of "${who#*:}"
+  verify --run r1 -C "$tmp/clone"; ok "exit 4 (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"claimed by another session at "* ]]; echo $?)"
+  handed_back r1
+done
+rm -f "$tmp/clone/.git/optivem-lane"
+case="verify: hand-back, the move fails"; reset; run --run r1; STUB_MOVE_FAIL=1 verify --run r1 -C "$tmp/clone"
+ok "exit 4, names the failed move (got $rc: $err)" "$([ "$rc" = 4 ] && [[ "$err" == *"could not move o/r#1 to Ready"* ]]; echo $?)"
+ok "still assigned, lock released" "$(! unassigned && [ -z "$(holder)" ]; echo $?)"
+case="verify: hand-back of a ticket that is not In progress"; reset; run --run r1; echo 'In review' > "$STUB_DIR/status"; : > "$STUB_DIR/gho.log"
+verify --run r1 -C "$tmp/clone"; ok "exit 4, status kept (got $rc: $err)" "$([ "$rc" = 4 ] && not_moved && unassigned; echo $?)"
+# Another run takes the lock after verify read it: the ticket is its own by then.
+cat > "$tmp/lock.sh" <<SH
+[ "\$1" != renew ] || { echo "held by another run" >&2; exit 4; }
+exec bash "$scripts/ticket-lock.sh" "\$@"
+SH
+case="verify: hand-back, another run holds the lock by then"; reset; run --run r1; : > "$STUB_DIR/gho.log"
+OPTIVEM_TICKET_LOCK_SH="$tmp/lock.sh" verify --run r1 -C "$tmp/clone"
+ok "exit 4, nothing moved (got $rc: $err)" "$([ "$rc" = 4 ] && not_moved && ! unassigned; echo $?)"
 rm -f "$tmp/clone/notes.md"; git -C "$tmp/clone" rm -q --cached notes.md
 case="verify: clean clone"; reset; run --run r1; verify --run r1 -C "$tmp/clone"; ok "clean clone: exit 0 (got $rc: $err)" "$rc"
 case="verify: no run id"; reset; OPTIVEM_RUN_ID="" verify; ok "exit 2 (got $rc)" "$([ "$rc" = 2 ]; echo $?)"
