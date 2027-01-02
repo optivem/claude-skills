@@ -78,15 +78,15 @@
 #   speed-up check due: <what changed>   the tickets whose status, commit or lane changed, joined or left (the first 5),
 #                                        or `speedup.sh has not run on this state file`
 # --counts (optivem/claude-skills#728): the hand-back's status line, the run's counts in one line, a count of 0 left out:
-#   Status: <N> processed · <I> implemented and closed · <U> re-run, still open · <A> already done · <S> split-closed · <K> skipped · <B> blocked
+#   Status: <N> processed · <I> implemented and closed · <V> in review · <U> re-run, still open · <A> already done · <S> split-closed · <K> skipped · <B> blocked
 #           · <T> stuck · <R> left in the ready queue
 #   (nothing processed: `Status: nothing processed`, then ` · <R> left in the ready queue` when R is not 0). From the state
-#   file: done and committed rows are implemented and closed, a rerun row is re-run and still open (never counted as
+#   file: a row in review (above) is in review, other done, committed and reviewing rows are implemented and closed, a rerun row is re-run and still open (never counted as
 #   closed), blocked and stuck rows as named, a queued or running row is
 #   left in the ready queue. A <list> is the run's own list (the skip list, the already-done and split-closed closes): refs
 #   separated by commas or spaces, or a bare count; a ref also in the state file counts once, under its list. --queue-left:
-#   the ready tickets the run did not take (e.g. past --top). processed = implemented + re-run + already done +
-#   split-closed + skipped + blocked + stuck.
+#   the ready tickets the run did not take (e.g. past --top). processed = implemented + in review + re-run +
+#   already done + split-closed + skipped + blocked + stuck.
 # Exit codes: 0 ok, 1 the state file is malformed, 2 bad arguments.
 set -euo pipefail
 usage() { sed -n '4,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -114,26 +114,34 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -f "$f" ] || usage
+# The one rule for a ticket in review (optivem/claude-skills#1038, #1134), for --counts and the report: both awk programs
+# start with it. It reads the review lines of <state-file>.activity (ACTIVITY).
+activity=""
+[ ! -e "$f.activity" ] || activity="$(tr -d '\r' <"$f.activity")"
+review_awk='
+BEGIN { na = split(ENVIRON["ACTIVITY"], al, "\n"); for (i = 1; i <= na; i++) if (split(al[i], af, "\t") == 3 && af[1] == "review") review[af[2]] = af[3] }
+function in_review(ref, status) { return review[ref] != "passed" && (status == "reviewing" || (status == "committed" && review[ref] ~ /^(started|fixes|fixing)$/)) }'
 if [ "$counts" -eq 1 ]; then
   # A list: a bare count, or refs separated by commas or spaces (one per line out).
   refs() { [[ "$1" =~ ^[0-9]+$ ]] && return 0; tr ', ' '\n\n' <<<"$1" | sed '/^$/d' | sort -u; }
   cnt() { if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$1"; else refs "$1" | grep -c . || true; fi; }
   listed="$( { refs "$c_skip"; refs "$c_already"; refs "$c_split"; } | sort -u)"
-  read -r impl blk stk left rer <<<"$(tr -d '\r' <"$f" | awk -F'\t' -v listed="$listed" '
+  read -r impl blk stk left rer rvw <<<"$(tr -d '\r' <"$f" | ACTIVITY="$activity" awk -F'\t' -v listed="$listed" "$review_awk"'
     BEGIN { n = split(listed, l, "\n"); for (i = 1; i <= n; i++) if (l[i] != "") skip[l[i]] = 1 }
     /^#/ || /^[ \t]*$/ { next }
     NF < 10 { printf "optivem: progress.sh: line %d has %d fields, expected 10 or 11\n", NR, NF > "/dev/stderr"; bad = 1; exit 1 }
     ($2 in skip) { next }
+    in_review($2, $6) { rv++; next }
     $6 == "done" || $6 == "committed" || $6 == "reviewing" { im++ } $6 == "blocked" { b++ } $6 == "stuck" { s++ } $6 == "queued" || $6 == "running" { q++ }
     $6 == "rerun" { r++ }
-    END { if (!bad) print im + 0, b + 0, s + 0, q + 0, r + 0 }')" || exit 1
+    END { if (!bad) print im + 0, b + 0, s + 0, q + 0, r + 0, rv + 0 }')" || exit 1
   [ -n "${impl:-}" ] || exit 1
   ad="$(cnt "$c_already")" sc="$(cnt "$c_split")" sk="$(cnt "$c_skip")"
-  ql=$((left + c_qleft)); proc=$((impl + rer + ad + sc + sk + blk + stk))
+  ql=$((left + c_qleft)); proc=$((impl + rvw + rer + ad + sc + sk + blk + stk))
   line=""
   add() { [ "$1" -eq 0 ] || line+="${line:+ · }$1 $2"; }
   if [ "$proc" -eq 0 ]; then line="nothing processed"; else
-    add "$proc" processed; add "$impl" "implemented and closed"; add "$rer" "re-run, still open"; add "$ad" "already done"; add "$sc" split-closed
+    add "$proc" processed; add "$impl" "implemented and closed"; add "$rvw" "in review"; add "$rer" "re-run, still open"; add "$ad" "already done"; add "$sc" split-closed
     add "$sk" skipped; add "$blk" blocked; add "$stk" stuck
   fi
   add "$ql" "left in the ready queue"
@@ -184,18 +192,15 @@ if [ "$summary$workers$schedule" = 000 ]; then
     [ "$src" -le 1 ] || split="Tokens by kind: could not be read (${split//$'\n'/ })"
   fi
 fi
-activity=""
-[ ! -e "$f.activity" ] || activity="$(tr -d '\r' <"$f.activity")"
-tr -d '\r' <"$f" | ACTIVITY="$activity" TOKEN_SPLIT="$split" SPEEDUP_DUE="$due" SPEEDUP_AT="$checked_at" SPEEDUP_RESULT="$checked_result" STATE_WRITTEN="$written" awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v schedule="$schedule" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" '
+tr -d '\r' <"$f" | ACTIVITY="$activity" TOKEN_SPLIT="$split" SPEEDUP_DUE="$due" SPEEDUP_AT="$checked_at" SPEEDUP_RESULT="$checked_result" STATE_WRITTEN="$written" awk -F'\t' -v now="$now" -v summary="$summary" -v workers="$workers" -v schedule="$schedule" -v estimates="$estimates" -v source="$source" -v tracking="$tracking" -v budget="$budget" -v tail="$tail" "$review_awk"'
 function dur(s) { s = int(s); if (s < 0) s = 0; return s >= 3600 ? int(s / 3600) "h " int((s % 3600) / 60) "m" : int(s / 60) "m" }
 function k(t) { return t >= 1000 ? int(t / 1000 + 0.5) "k" : t }
-BEGIN { na = split(ENVIRON["ACTIVITY"], al, "\n"); for (i = 1; i <= na; i++) if (split(al[i], af, "\t") == 3 && af[1] == "review") review[af[2]] = af[3] }
 /^#/ || /^[ \t]*$/ { next }
 {
   if (NF < 10) { printf "optivem: progress.sh: line %d has %d fields, expected 10 or 11\n", NR, NF > "/dev/stderr"; bad = 1; exit 1 }
   n++; lane[n] = ($1 != "" || n == 1) ? $1 : lane[n - 1]; ref[n] = $2; title[n] = $3; model[n] = $4; st[n] = $6; sha[n] = $10
   if ($6 == "reviewing") st[n] = "committed"
-  if (review[$2] != "passed" && ($6 == "reviewing" || ($6 == "committed" && review[$2] ~ /^(started|fixes|fixing)$/))) { rev[n] = 1; inrev++ }
+  if (in_review($2, $6)) { rev[n] = 1; inrev++ }
   wt[n] = $12; t0s[n] = ($7 ~ /^[0-9]+$/) ? $7 + 0 : ""; t1s[n] = ($8 ~ /^[0-9]+$/) ? $8 + 0 : ""
   bat[n] = ($11 ~ /^[0-9]+$/) ? $11 + 0 : (n == 1 ? 1 : bat[n - 1])
   psh[n] = ($13 ~ /^[1-9][0-9]*$/) ? $13 + 0 : ((lane[n] in lpush) ? lpush[lane[n]] : 1); lpush[lane[n]] = psh[n]; if (psh[n] != psh[1]) pushes = 1

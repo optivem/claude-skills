@@ -179,6 +179,15 @@ for s in reviewing committed; do
   out="$(rv "$s" passed)"
   check "--summary: a $s ticket that passed review is done" '[ "$out" = "Progress · Verdict: finished, 2 of 2 done (100%)" ]'
 done
+# --counts uses the same rule as the Verdict (optivem/claude-skills#1134): in review or being fixed is not done.
+for c in "reviewing:" "reviewing:fixing" "committed:started" "committed:fixes" "committed:fixing"; do
+  rv "${c%%:*}" "${c#*:}" >/dev/null; out="$(bash "$scripts/progress.sh" "$tmp/rv" --counts)"
+  check "--counts: $c is in review, not closed" '[ "$out" = "Status: 2 processed · 1 implemented and closed · 1 in review" ]'
+done
+for c in "reviewing:passed" "committed:passed" "committed:"; do
+  rv "${c%%:*}" "${c#*:}" >/dev/null; out="$(bash "$scripts/progress.sh" "$tmp/rv" --counts)"
+  check "--counts: $c is implemented and closed" '[ "$out" = "Status: 2 processed · 2 implemented and closed" ]'
+done
 out="$(bash "$scripts/progress.sh" "$tmp/empty" --workers | nodue)"
 check "workers: no tickets" '[ "$out" = "Progress · Workers: no run in progress" ]'
 grep -qF 'progress.sh" <state file> --workers' "$skills/implement/SKILL.md" && grep -qF 'progress.sh" <state file> --workers' "$skills/implement/work.md"
