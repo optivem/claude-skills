@@ -212,6 +212,14 @@ reset; body 2 "scripts/b.sh"; lock 10 2026-x1; body 10 "scripts/b.sh"
 clash o/r#2
 ok "an id that names no kind counts" "$(is 0 "clash${T}o/r#2${T}o/r#10${T}scripts/b.sh")"
 
+# A triage run changes no code either (optivem/claude-skills#1133).
+reset; kind 5 triage; body 2 "scripts/b.sh"; lock 10 o/h#5; body 10 "scripts/b.sh"
+clash o/r#2
+ok "a ticket locked by a triage run: clear, none held" "$([ "$(is 0 "clear${T}o/r#2")" -eq 0 ] && [ -z "$held" ]; echo $?)"
+reset; body 2 "scripts/b.sh"; lock 10 triage-abc; body 10 "scripts/b.sh"
+clash o/r#2
+ok "a triage run without a run ticket is known by its id" "$(is 0 "clear${T}o/r#2")"
+
 # This run's own tickets.
 reset; t 10 > "$STUB/inProgress"; body 10 "scripts/b.sh"; body 2 "scripts/b.sh"
 echo '[{"author_association":"OWNER","body":"In run o/h#7"}]' > "$STUB/comments-10"

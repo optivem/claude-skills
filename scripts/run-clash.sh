@@ -22,9 +22,9 @@
 # parents apart, that another live run holds: the latest run marker names a run other than --run that `run-ticket.sh
 # alive` calls live (or paused); no marker, a dead or a closed run holds nothing. A run that is no issue ref (homeRepo
 # none) holds while the marker comment is younger than the runStaleHours setting. Held too: a ticket another run has
-# locked (ticket-lock.sh, claim-rule.sh lock_holds), still in Ready included (optivem/claude-skills#1085), a refine
-# run's lock apart: refining changes ticket texts, not code, so a ticket only a refine run locked is never held and its
-# text and commits are not read (optivem/claude-skills#1123). The run's kind is the `Run kind:` line of its run ticket,
+# locked (ticket-lock.sh, claim-rule.sh lock_holds), still in Ready included (optivem/claude-skills#1085), a refine or
+# triage run's lock apart: they change no code, so a ticket only such a run locked is never held and its
+# text and commits are not read (optivem/claude-skills#1123, optivem/claude-skills#1133). The run's kind is the `Run kind:` line of its run ticket,
 # else the start of its id (`refine-<session id>`); a ticket In progress, and a run whose kind cannot be
 # read, still count. Files that
 # match the implement.overlapIgnorePaths setting never count as overlap. A held ticket's files: its `Touches:`
@@ -181,7 +181,7 @@ run_of() {
 }
 
 work="$(mktemp -d)"; trap 'rm -rf "$errf" "$work"' EXIT
-# The kind of run $1 (implement, refine, ...), empty when it cannot be read: such a run's locks count.
+# The kind of run $1 (implement, refine, triage, ...), empty when it cannot be read: such a run's locks count.
 kind_of() {
   local body
   if ! is_ref "$1"; then echo "${1%%-*}"; return 0; fi
@@ -236,7 +236,7 @@ for i in "${!clones[@]}"; do
     [[ "${held,,}" != *$'\t'"${ref,,}"$'\t'* ]] || continue
     if [[ "$statused" != *" $(lower "$ref") "* ]]; then
       [ -n "${kinds[$theirs]+set}" ] || kinds[$theirs]="$(kind_of "$theirs")"
-      [ "${kinds[$theirs]}" != refine ] || continue
+      case "${kinds[$theirs]}" in refine|triage) continue ;; esac
     fi
     if [[ "$live" != *" $theirs "* ]]; then
       if is_ref "$theirs" && [ -z "${states[$theirs]:-}" ]; then
