@@ -27,6 +27,10 @@
 #                        scope.json, else the clone's repo; it says which and from where at its start. Each job takes
 #                        them in turn, each round in one repo (`--repo <owner/repo>` added to its command); a failed
 #                        repo is named and skipped until its next turn, and the daily cap counts all repos together
+#                        A newer installed plugin version (optivem/claude-skills#1162): no new round starts, the running
+#                        rounds finish, and the window goes on with the new version (same jobs, repos, --until, spend,
+#                        locks). One that cannot start (checked by its dry run) is said once and by push; the old one
+#                        goes on. The pluginAutoUpdate setting false: never
 #   --repo <x>           with --jobs or --job (repeatable): a repo of the window (--job: a clone path); without them it is passed to implement
 #   --job <job>          with --watch: one job's loop. It asks gate.sh before every round, the first too, so an empty
 #                        queue costs no tokens, and re-checks every watchWaitMinutes. triage and prepare run
@@ -81,7 +85,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() { sed -n '5,53p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,57p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 if [ "${1:-}" = --install ]; then
   bin="${2:-$HOME/.local/bin}"
@@ -103,6 +107,7 @@ OPTIVEM_GH_LIB_ONLY=1 . "$here/lib.sh"
 
 dir=. turns=300 budget=25 logdir="$HOME/.claude/optivem-runs" dry=false once=false tracking="" tracking_given=false args=()
 watch=false until= after_release=false job="" jobs="" given=() repos=() windowed=false
+orig=("$@")   # what a restart on a new plugin version gets again
 # With --jobs or --job, --repo names the window's repos; else it is an implement arg.
 for a in "$@"; do case "$a" in --job|--jobs) windowed=true ;; esac; done
 while [ $# -gt 0 ]; do
@@ -131,13 +136,19 @@ if [ -n "$job$jobs" ] && ! $watch; then echo "optivem: --job and --jobs need --w
 if [ -n "$job" ] && [ -n "$jobs" ]; then echo "optivem: --job and --jobs don't go together" >&2; exit 2; fi
 command -v claude >/dev/null 2>&1 || { echo "optivem: claude is not on PATH (a scheduled task may have a shorter PATH; use its full path)" >&2; exit 1; }
 cd "$dir" || { echo "optivem: cannot cd to $dir" >&2; exit 1; }
+window_dir="$(pwd)"   # its settings (cap, waits) hold for all its repos
+case "$logdir" in /*|[A-Za-z]:*) ;; *) logdir="$window_dir/$logdir" ;; esac   # a round runs in its repo's folder
 
 daydir="$HOME/.claude/optivem-day"
 started="${OPTIVEM_STARTED:-$(date +%s)}"   # a `day.sh stop` after this moment ends the watch loop
 # The window hands these to its job loops only: taken here and unset, so no claude (or test it runs) sees them.
 spend_file="${OPTIVEM_SPEND_FILE:-}"
 repos_from="${OPTIVEM_REPOS_FROM:-}"
-unset OPTIVEM_SPEND_FILE OPTIVEM_STARTED OPTIVEM_REPOS_FROM
+# The same for a restart on a new version (optivem/claude-skills#1162): the window's pid, its end time, and for the new
+# window the jobs still to run and how many had failed.
+handover="${OPTIVEM_HANDOVER:-}" deadline_kept="${OPTIVEM_DEADLINE:-}"
+restart_jobs="${OPTIVEM_RESTART_JOBS:-}" failed_before="${OPTIVEM_FAILED:-0}"
+unset OPTIVEM_SPEND_FILE OPTIVEM_STARTED OPTIVEM_REPOS_FROM OPTIVEM_HANDOVER OPTIVEM_DEADLINE OPTIVEM_RESTART_JOBS OPTIVEM_FAILED
 . "$here/loop-lock.sh"
 
 # Which plugin version the cycles run (optivem/claude-skills#168); never stops the run.
@@ -156,6 +167,72 @@ if { $after_release || $tracking_given; } && { { [ -n "$job" ] && [ "$job" != im
   echo "optivem: --after-release and --tracking apply to the implement job only, which is not among the jobs: add implement to --jobs or drop the option" >&2
   exit 2
 fi
+
+# One phone push through a short claude run, where the PushNotification tool is available. $1: the text; $2: the log.
+push() (
+  set +e
+  local_cmd=(claude -p "Send exactly one push notification with the PushNotification tool, text: \"$1\" If that tool is not available, do nothing. Do nothing else." --permission-mode auto --max-turns 3 --max-budget-usd 0.5)
+  if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then local_cmd+=(--permission-prompts none); fi
+  plog="${2:-$logdir/notify.log}"; mkdir -p "$logdir"
+  { echo "# $(date -Iseconds) push notification"; "${local_cmd[@]}" </dev/null; } >>"$plog" 2>&1 \
+    || echo "optivem: push notification failed (see $plog)"
+)
+
+# The end time of --until as an epoch.
+deadline_of() {
+  local nh nm ns delta
+  # OPTIVEM_MORNING_NOW (HH:MM:SS) stands in for the time of day in the tests.
+  IFS=: read -r nh nm ns <<<"${OPTIVEM_MORNING_NOW:-$(date +%H:%M:%S)}"
+  delta=$(( ( (10#${until%:*} * 60 + 10#${until#*:}) - (10#$nh * 60 + 10#$nm) + 1440 ) % 1440 * 60 - 10#$ns ))
+  echo $(( $(date +%s) + delta ))
+}
+
+# Restart on a new plugin version (optivem/claude-skills#1162).
+my_version="$(jq -r '.version // empty' "$here/../.claude-plugin/plugin.json" 2>/dev/null | tr -d '\r')" || my_version=""
+# Prints "<version> <its morning.sh>" when the installed plugin is newer than this copy.
+newer_installed() {
+  local v p
+  # An unreadable registry (being written) is asked again at the next check.
+  read -r v p <<<"$(jq -r '.plugins["optivem@claude-skills"][0] | "\(.version // "") \(.installPath // "")"' \
+    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json" 2>/dev/null | tr -d '\r' | tr '\\' '/')" || return 1
+  [ -n "$my_version" ] && [ -n "$v" ] && [ -n "$p" ] && [ "$v" != "$my_version" ] \
+    && [ "$(printf '%s\n%s\n' "$my_version" "$v" | sort -V | tail -n1)" = "$v" ] || return 1
+  echo "$v $p/scripts/morning.sh"
+}
+# Can the copy $1 start? The syntax of what it loads, then its dry run with this process's arguments ($2...).
+can_start() {
+  local new="$1" f limit=(); shift
+  ! command -v timeout >/dev/null 2>&1 || limit=(timeout 300)
+  mkdir -p "$logdir"
+  { echo "# $(date -Iseconds) can $new start?"
+    for f in "$new" "${new%/*}/loop-lock.sh" "${new%/*}/lib.sh"; do bash -n "$f" || return 1; done
+    (cd "$window_dir" && ${limit[@]+"${limit[@]}"} bash "$new" "$@" -C . --dry-run </dev/null)
+  } >>"$logdir/restart.log" 2>&1
+}
+# Says once, in the window and by push, that version $1 cannot start; it is not tried again.
+refuse_version() {
+  (set -C; : >"$spend_file.bad-$1") 2>/dev/null || return 0
+  echo "optivem: the new plugin version $1 cannot start: the window goes on with $my_version (see $logdir/restart.log)"
+  push "optivem: the new plugin version $1 cannot start; the window goes on with $my_version." "$logdir/restart.log"
+}
+# In a job of the window: 0 when the job is to end now, so the window can restart.
+restart_wanted() {
+  local got v new auto
+  [ -n "$job" ] && [ -n "$spend_file" ] || return 1
+  [ ! -s "$spend_file.to" ] || return 0   # another job found it
+  [ ! -e "$spend_file.hold" ] || return 1   # the implement job waits for a release: no round to wait for, so stay
+  got="$(newer_installed)" || return 1
+  read -r v new <<<"$got"
+  [ ! -e "$spend_file.bad-$v" ] || return 1
+  if ! auto="$(bash "$here/config.sh" --get pluginAutoUpdate "$window_dir" 2>/dev/null)"; then
+    ! (set -C; : >"$spend_file.bad-$v") 2>/dev/null \
+      || echo "optivem: cannot read the pluginAutoUpdate setting: not restarting on $v"
+    return 1
+  fi
+  [ "$(tr -d '\r' <<<"$auto")" != false ] || return 1
+  can_start "$new" ${orig[@]+"${orig[@]}"} || { refuse_version "$v"; return 1; }
+  echo "$got" >"$spend_file.to.$BASHPID" && mv -f "$spend_file.to.$BASHPID" "$spend_file.to"
+}
 
 # The autonomous window (optivem/claude-skills#1083): one child loop per job, side by side, each line with its job.
 if [ -n "$jobs" ]; then
@@ -196,33 +273,60 @@ if [ -n "$jobs" ]; then
     exit 0
   fi
   mkdir -p "$daydir" || { echo "optivem: cannot create $daydir" >&2; exit 1; }
-  lrc=0; pid="$(take_lock "$daydir/window.pid")" || lrc=$?
+  lrc=0; pid="$(take_lock "$daydir/window.pid" "$handover")" || lrc=$?
   if [ "$lrc" -ne 0 ]; then
     covered="$(cat "$daydir/window.repos" 2>/dev/null || true)"
     [ "$lrc" -ne 1 ] || echo "optivem: an autonomous window is already running on this computer (pid $pid)${covered:+ and covers $covered}: only one per computer; stop it with: optivem-day stop" >&2
     exit 1
   fi
-  spend="$(mktemp "${TMPDIR:-/tmp}/optivem-spend-XXXXXX")" || exit 1
-  trap 'rm -f "$spend" "$daydir/window.pid" "$daydir/window.repos"' EXIT
+  if [ -n "$handover" ] && [ -f "$spend_file" ]; then spend="$spend_file"   # what is spent today stays spent
+  else spend="$(mktemp "${TMPDIR:-/tmp}/optivem-spend-XXXXXX")" || exit 1; spend_file="$spend"; fi
+  trap 'rm -f "$spend" "$spend".* "$daydir/window.pid" "$daydir/window.repos"' EXIT
   echo "$names" >"$daydir/window.repos" || exit 1
   trap 'trap - INT TERM HUP; kill 0' INT TERM HUP
   show_version
   echo "optivem: autonomous window for $names (from $repos_from): ${list[*]} side by side; stop with: optivem-day stop"
-  pids=()
-  for j in "${list[@]}"; do
-    extra=(); [ "$j" != implement ] || extra=(${impl[@]+"${impl[@]}"})
-    (
-      set +e
-      OPTIVEM_SPEND_FILE="$spend" OPTIVEM_STARTED="$started" bash "$here/morning.sh" -C . --watch --job "$j" ${pass[@]+"${pass[@]}"} ${extra[@]+"${extra[@]}"} 2>&1 </dev/null \
-        | while IFS= read -r line; do printf '[%s] %s\n' "$j" "$line"; done
-      jrc=${PIPESTATUS[0]}
-      echo "[$j] the $j job ended (exit $jrc)"
-      exit "$jrc"
-    ) &
-    pids+=($!)
+  deadline="$deadline_kept"
+  [ -n "$deadline" ] || [ -z "$until" ] || deadline="$(deadline_of)"
+  run=("${list[@]}")
+  [ -z "$restart_jobs" ] || IFS=, read -r -a run <<<"$restart_jobs"
+  failed="$failed_before"
+  # Once; again only when the jobs ended for a new version that then could not start.
+  while :; do
+    : >"$spend.restart"; rm -f "$spend.to" "$spend.hold"
+    ! $after_release || [[ " ${run[*]} " != *" implement "* ]] || : >"$spend.hold"
+    pids=()
+    for j in "${run[@]}"; do
+      extra=(); [ "$j" != implement ] || extra=(${impl[@]+"${impl[@]}"})
+      (
+        set +e
+        OPTIVEM_SPEND_FILE="$spend" OPTIVEM_STARTED="$started" OPTIVEM_HANDOVER="$$" OPTIVEM_DEADLINE="$deadline" \
+          bash "$here/morning.sh" -C . --watch --job "$j" ${pass[@]+"${pass[@]}"} ${extra[@]+"${extra[@]}"} 2>&1 </dev/null \
+          | while IFS= read -r line; do printf '[%s] %s\n' "$j" "$line"; done
+        jrc=${PIPESTATUS[0]}
+        grep -qx "$j" "$spend.restart" || echo "[$j] the $j job ended (exit $jrc)"
+        exit "$jrc"
+      ) &
+      pids+=($!)
+    done
+    for p in "${pids[@]}"; do wait "$p" || failed=$((failed + 1)); done
+    [ -s "$spend.restart" ] || break
+    # A job ended so the window can go on with the new version; the window lock stays this process's.
+    read -r v new <"$spend.to"
+    run=(); while read -r j; do run+=("$j"); done <"$spend.restart"
+    next=(${orig[@]+"${orig[@]}"})
+    # The same repos, even when scope.json changed since.
+    if [ ${#repos[@]} -eq 0 ] && [ "$kind" != current ]; then
+      while read -r name path; do next+=(--repo "$path"); done <<<"$(tail -n +2 <<<"$scoped")"
+    fi
+    if can_start "$new" ${next[@]+"${next[@]}"}; then
+      echo "optivem: restarting the window on the new plugin version: $my_version -> $v"
+      export OPTIVEM_HANDOVER="$$" OPTIVEM_SPEND_FILE="$spend" OPTIVEM_STARTED="$started" OPTIVEM_DEADLINE="$deadline" \
+        OPTIVEM_REPOS_FROM="$repos_from" OPTIVEM_RESTART_JOBS="$(IFS=,; echo "${run[*]}")" OPTIVEM_FAILED="$failed"
+      exec bash "$new" ${next[@]+"${next[@]}"} -C .   # the same pid, so the locks stay held
+    fi
+    refuse_version "$v"
   done
-  failed=0
-  for p in "${pids[@]}"; do wait "$p" || failed=$((failed + 1)); done
   if [ "$failed" -gt 0 ]; then
     echo "optivem: every job of the autonomous window has ended; $failed with an error (see above)"
     exit 1
@@ -251,7 +355,6 @@ for r in ${repos[@]+"${repos[@]}"}; do
 done
 if [ ${#rdirs[@]} -eq 0 ]; then rdirs=("$(pwd)") rnames=("$(basename "$(pwd)")"); fi
 multi=false; [ ${#rdirs[@]} -eq 1 ] || multi=true
-case "$logdir" in /*|[A-Za-z]:*) ;; *) logdir="$(pwd)/$logdir" ;; esac   # a round runs in its repo's folder
 claude_help="$(claude --help 2>/dev/null || true)"
 # Remote control (optivem/claude-skills#691): the run shows in the Claude app and a stuck question can be answered from a
 # phone; the remoteControl setting (default true) switches it off per computer.
@@ -277,7 +380,6 @@ use_repo() {
     own_repo=true
   fi
 }
-window_dir="$(pwd)"   # its settings (cap, waits) hold for all its repos
 use_repo 0
 
 [ -n "$spend_file" ] || show_version   # a window said it once for all its jobs
@@ -290,13 +392,8 @@ wait_min="$(bash "$here/config.sh" --get watchWaitMinutes "$window_dir" 2>/dev/n
 [[ "$wait_min" =~ ^[0-9]+$ ]] || wait_min=10
 cap="$(bash "$here/config.sh" --get dailyBudgetUsd "$window_dir" 2>/dev/null || true)"
 [[ "$cap" =~ ^[0-9]+(\.[0-9]+)?$ ]] || cap=100
-deadline=""
-if [ -n "$until" ]; then
-  # OPTIVEM_MORNING_NOW (HH:MM:SS) stands in for the time of day in the tests.
-  IFS=: read -r nh nm ns <<<"${OPTIVEM_MORNING_NOW:-$(date +%H:%M:%S)}"
-  delta=$(( ( (10#${until%:*} * 60 + 10#${until#*:}) - (10#$nh * 60 + 10#$nm) + 1440 ) % 1440 * 60 - 10#$ns ))
-  deadline=$(( $(date +%s) + delta ))
-fi
+deadline="$deadline_kept"
+[ -n "$deadline" ] || [ -z "$until" ] || deadline="$(deadline_of)"
 spent=0
 # Adds a cycle's cost to the day's spend; $1: dollars.
 add_spent() {
@@ -304,6 +401,7 @@ add_spent() {
   [ -z "$spend_file" ] || echo "$1" >>"$spend_file"   # the jobs of one window share the cap
 }
 stopped_by_user="optivem-day stop was run"
+restarting="the window restarts on a new plugin version"
 # Prints why watch mode must stop now, or nothing.
 watch_stop() {
   local asked spent="$spent"
@@ -313,6 +411,8 @@ watch_stop() {
   if [ -n "$deadline" ] && [ "$(date +%s)" -ge "$deadline" ]; then echo "it reached the end time ($until)"; return; fi
   if awk -v a="$spent" -v b="$cap" 'BEGIN { exit !(a >= b) }'; then
     echo "it reached the daily cap (spent $spent of $cap USD, dailyBudgetUsd)"
+  elif restart_wanted >&2; then
+    echo "$restarting"
   fi
 }
 
@@ -333,21 +433,12 @@ if $dry; then
   exit 0
 fi
 
-# One phone push through a short claude run, where the PushNotification tool is available. $1: the text; $2: the log.
-push() (
-  set +e
-  local_cmd=(claude -p "Send exactly one push notification with the PushNotification tool, text: \"$1\" If that tool is not available, do nothing. Do nothing else." --permission-mode auto --max-turns 3 --max-budget-usd 0.5)
-  if claude --help 2>/dev/null | grep -q -- '--permission-prompts'; then local_cmd+=(--permission-prompts none); fi
-  plog="${2:-$logdir/notify.log}"; mkdir -p "$logdir"
-  { echo "# $(date -Iseconds) push notification"; "${local_cmd[@]}" </dev/null; } >>"$plog" 2>&1 \
-    || echo "optivem: push notification failed (see $plog)"
-)
-
 # The clone's lock for this loop, shared with loop.sh: never two runs of one loop on one clone.
 res="" lockfs=() ended=false
 on_exit() {
   local rc=$?
   [ -z "$res" ] || rm -f "$res"
+  [ "$job" != implement ] || [ -z "$spend_file" ] || rm -f "$spend_file.hold"   # a failed wait holds nobody
   [ ${#lockfs[@]} -eq 0 ] || rm -f "${lockfs[@]}"
   # A job that dies unexpectedly must not just go quiet.
   if [ -n "$job" ] && ! $ended; then
@@ -360,7 +451,7 @@ if $watch; then
   for i in "${!rdirs[@]}"; do
     use_repo "$i"
     gd="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd)" || { echo "optivem: $(pwd) is not a git clone" >&2; ended=true; exit 1; }
-    lrc=0; pid="$(take_lock "$gd/optivem-loop-$gate_loop.pid")" || lrc=$?
+    lrc=0; pid="$(take_lock "$gd/optivem-loop-$gate_loop.pid" "$handover")" || lrc=$?
     if [ "$lrc" -ne 0 ]; then
       held="this repo"; ! $multi || held="${rnames[cur]}"
       [ "$lrc" -ne 1 ] || echo "optivem: the $gate_loop loop of $held already runs on this computer (pid $pid): not started" >&2
@@ -390,6 +481,7 @@ if $after_release; then
     [ "$wrc" -eq 0 ] || { echo "optivem: --after-release: $r: ${wout:-stopped (not-before.sh exit $wrc)}" >&2; exit "$wrc"; }
     echo "optivem: --after-release: $r: ${wout:-no Not before: line, nothing to wait for}"
   done
+  [ -z "$spend_file" ] || rm -f "$spend_file.hold"
 fi
 
 # The stop notice (see the header). $1: why it stopped; $2: the last cycle's log; $3 (optional): what the cycle left
@@ -525,7 +617,7 @@ pause() {
   if [ -z "$job" ]; then sleep "$left"; return; fi
   while [ "$left" -gt 0 ]; do
     step=$((left < 15 ? left : 15)); sleep "$step"; left=$((left - step))
-    [ "$(watch_stop)" != "$stopped_by_user" ] || return 0
+    case "$(watch_stop)" in "$stopped_by_user"|"$restarting") return 0 ;; esac
   done
 }
 # Asks gate.sh (no model tokens) whether the current repo has work for this loop. A job's triage or prepare round starts
@@ -627,6 +719,18 @@ announce_questions() {
   push "$msg" "$log"
 }
 
+# Ends a job for the restart: its loop locks go to the window, which hands them to the new jobs.
+end_for_restart() {
+  local f
+  ended=true
+  for f in ${lockfs[@]+"${lockfs[@]}"}; do
+    hand_lock "$f" "$handover" || echo "optivem: could not hand over the lock $f"
+  done
+  lockfs=()
+  echo "optivem: no new round: $restarting"
+  echo "$job" >>"$spend_file.restart"
+}
+
 mkdir -p "$logdir"
 res="$(mktemp "${TMPDIR:-/tmp}/optivem-cycle-XXXXXX")" || exit 1
 $watch || trap 'rm -f "$res"' EXIT
@@ -656,6 +760,7 @@ if [ "$gate_loop" != implement ]; then
   done
   ended=true
   why="${fail:-$stop}"
+  if [ "$why" = "$restarting" ]; then end_for_restart; exit 0; fi
   echo "optivem: stopped: $why"
   [ "$why" = "$stopped_by_user" ] || push "optivem $job loop stopped: $why. Log: $log" "$log"
   bad="$(still_failing)"
@@ -716,7 +821,9 @@ while $watch || [ "$n" -lt "$cycles" ]; do
   update_plugin
 done
 ended=true
-if [ -n "$stop" ]; then
+if [ "$stop" = "$restarting" ]; then
+  end_for_restart
+elif [ -n "$stop" ]; then
   echo "optivem: stopped: $stop"
   [ "$stop" = "$stopped_by_user" ] || notify "$stop" "$log"
 elif ! $watch && [ "$outcome" = continue ] && [ "$n" -ge "$cycles" ]; then
@@ -747,6 +854,7 @@ if [ "$n" -gt 0 ]; then
   unk=$((n - costed))
   echo "optivem: run cost: \$$run_cost over $n cycle(s)${per}$([ "$unk" -eq 0 ] || echo "; $unk cycle(s) gave no cost")"
 fi
+[ "$stop" != "$restarting" ] || exit 0
 if $multi; then
   bad="$(still_failing)"
   [ -z "$bad" ] || { echo "optivem: still failing at the end: $bad"; exit 1; }
