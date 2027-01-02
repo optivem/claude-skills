@@ -55,6 +55,8 @@ has "shared rules: only the user defers" "**Only the user defers**" "$src/skills
 has "create: deferred only when the user says so" "Add \`deferred\` only when the user says so in that same request" "$src/skills/issues/create/SKILL.md"
 has "refine applies in one call (#1138)" "apply-plan.sh\" --run <run ref>" "$refine/SKILL.md"
 has "refine times the sitting and the apply step (#1138)" "step 5's question sitting as \`sitting\`" "$refine/SKILL.md"
+has "a high-risk ticket gets the full gate before its review (#1170)" "First run the repo's full verification gate on its commits" "$impl/rare-paths.md"
+has "its stuck comment says which checks ran (#1170)" "each check run on the branch with its result" "$impl/rare-paths.md"
 has "refine takes stuck tickets" "**Stuck tickets**" "$refine/SKILL.md"
 has "refine files and links a spike a decision names" "**A decision that names a spike**" "$refine/SKILL.md"
 has "refine writes Not before for a released blocker" "**A blocker that ships in a release**" "$refine/SKILL.md"
