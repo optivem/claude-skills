@@ -81,7 +81,9 @@ for n in never followup undone; do
 done
 says "changed: uncommitted files beside a match keep it doubtful" /dirtied 'kept: possibly unsaved work'
 says "changed: and the match is still named" /dirtied 'on main as [0-9a-f]+ \(same title only\)'
-has "changed: the one command for the group" '^to delete the changed-form group.*--changed-ok .*/later" .*/resolved" .*/titled"$'
+# The clones come in the order the file system lists them.
+for n in later resolved titled; do has "changed: the one command for the group names $n" "^to delete the changed-form group.*--changed-ok .*/$n\"( |\$)"; done
+has "changed: and nothing else" '^to delete the changed-form group.*--changed-ok( "[^"]+"){3}$'
 lc run -C "$c"; says "changed: remembered, still in the group" /titled 'remembered: '
 has "changed: remembered ones are counted in the group" ' 3 on main in a changed form, 4 doubtful'
 lc delete -C "$c" --changed-ok "$pads/never" "$pads/dirtied" "$pads/titled" "$pads/resolved"

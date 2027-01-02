@@ -382,13 +382,14 @@ find_operation() {
 # Reads main, lane, marker. pushed_refs (an array) names what counts as pushed besides the upstream of main.
 # Sets unpushed: the full SHA of each commit that is not in the pushed history, one per line.
 find_unpushed() {
-  local tips sha new list reflog amended live ids own
+  local tips sha new list seen reflog amended live ids own
   up="$(git -C "$main" rev-parse --verify -q '@{u}')" || die "$main has no upstream branch, so what is pushed cannot be told; $lane is not deleted"
   tips="$( { git -C "$lane" rev-parse HEAD && git -C "$lane" for-each-ref --format='%(objectname)' refs/heads; } | sort -u)" || die "cannot read the branches of $lane"
   # the reflog, newest first: the entry after a "commit (amend)" one is the commit that was amended away
   reflog="$(git -C "$lane" log -g --format='%H %gs' HEAD)" || die "cannot read the reflog of $lane"
   amended="$(awk 'drop { print $1 } { drop = /^[0-9a-f]+ commit \(amend\)/ }' <<<"$reflog")"
   list="$( { echo "$tips"; cut -d ' ' -f 1 <<<"$reflog"; } | sort -u)"
+  seen="$list"
   # shellcheck disable=SC2086  # one word per commit
   git -C "$main" fetch -q --no-tags "$lane" $list || die "cannot read the commits of $lane"
   # shellcheck disable=SC2086
@@ -398,10 +399,11 @@ find_unpushed() {
   # What may replace a rewritten commit: the lane's own commits, never one that is only on the trunk (a title and a date
   # prove no pushed work, optivem/claude-skills#1037). A recorded pick stays the lane's own after it is pushed; one whose
   # commit is not pushed replaces nothing: it may be the only copy, also of itself when only the reflog still has it.
+  # A pick made in the same second can be the very same commit, which is then pushed itself, so not in $list but in $seen.
   # shellcheck disable=SC2086
   own="$(git -C "$main" rev-list $tips --not ${pushed_refs[@]+"${pushed_refs[@]}"} "$up")" || die "cannot list the commits of $lane"
   if [ -f "$marker-picked" ]; then
-    new="$(K="$list" awk -F '\t' 'BEGIN { n = split(ENVIRON["K"], k, "\n"); for (i = 1; i <= n; i++) mine[k[i]] = 1 }
+    new="$(K="$list"$'\n'"$seen" awk -F '\t' 'BEGIN { n = split(ENVIRON["K"], k, "\n"); for (i = 1; i <= n; i++) mine[k[i]] = 1 }
       $1 in mine { became[$1] = $2 } END { for (s in became) print s "\t" became[s] }' "$marker-picked")" || die "cannot read $marker-picked"
     while IFS=$'\t' read -r sha new; do
       if [ -n "$new" ] && pushed "$new"; then own="$own"$'\n'"$sha"; fi

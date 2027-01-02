@@ -73,10 +73,12 @@ git -C "$q" fetch -q "$r" HEAD; git -C "$q" reset -q --hard FETCH_HEAD
 lc delete -C "$r" "$q"; kept "no record, the lane reset onto the trunk: kept" "$q"
 
 # resolved in the lane's clone by a rebase, then picked: the old commit was replaced by the recorded one
-line 8 lane "$w" "rebased (o/r#33)"; line 8 trunk "$r" "trunk (o/r#3)"
+# (within one second the pick of a commit already on top of the trunk is that same commit, as on a fast computer)
+line 8 lane "$w" "rebased (o/r#33)"; line 8 trunk "$r" "trunk (o/r#3)"; export GIT_COMMITTER_DATE="2030-01-01T00:00:00Z"
 git -C "$w" fetch -q "$r" HEAD; git -C "$w" rebase -q FETCH_HEAD >/dev/null 2>&1
 sed -i.bak '/^<<<<<<< /,/^>>>>>>> /c\joined' "$w/a.txt"; rm "$w/a.txt.bak"; git -C "$w" add a.txt; GIT_EDITOR=true git -C "$w" rebase --continue >/dev/null 2>&1
-lc pick -C "$r" "$w" "$(git -C "$w" rev-parse HEAD)"; git -C "$r" push -q
+lc pick -C "$r" "$w" "$(git -C "$w" rev-parse HEAD)"; git -C "$r" push -q; unset GIT_COMMITTER_DATE
+ok "rebased: the pick is the same commit" "$([ "$(git -C "$w" rev-parse HEAD)" = "$(git -C "$r" rev-parse HEAD)" ]; echo $?)"
 lc delete -C "$r" "$w"; ok "rebased in the lane, picked and pushed: deleted" "$([ "$rc" -eq 0 ] && [ ! -e "$w" ]; echo $?)"
 mk_r 34; p="$n"; mk_r 35; lc pick --resolve -C "$p" "$n" HEAD; ok "resolve: only into the main clone" "$([ "$rc" -eq 1 ]; echo $?)"
 

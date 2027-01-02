@@ -23,7 +23,8 @@ case "${!#}" in o/home#1) echo "live o/home#1 x" ;; o/home#2) echo "closed o/hom
 SH
 
 lock() { out="$(bash "$scripts/ticket-lock.sh" "$@" 2>"$tmp/err")"; rc=$?; err="$(cat "$tmp/err")"; }
-reset() { rm -rf "$LOCK_GIT"; git init -q --bare "$LOCK_GIT"; }
+# The kept lock texts go too: two locks of one run in the same second are the same commit, so one would not be read.
+reset() { rm -rf "$LOCK_GIT" "$HOME/.claude/optivem-lock-cache"; git init -q --bare "$LOCK_GIT"; }
 lrefs() { git --git-dir="$LOCK_GIT" for-each-ref --format='%(refname)'; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # A lock written by hand: <name> <generation> <run> <renewed> [<text>]
