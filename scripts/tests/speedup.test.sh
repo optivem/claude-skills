@@ -332,15 +332,16 @@ run; no "unknown files: no split" 'speedup split'
 files 'o/r#1|a.sh|-' 'o/r#2|b.sh|-' 'o/r#3|a.sh b.sh|-' 'o/r#4|c.sh|-' 'o/r#5|c.sh|-'
 run; yes "a ticket sharing files with both stays, and waits" '^speedup split-queued o/r#2: .*; o/r#3 then waits for o/r#2$'
 
-# The cap comes from worker-cap.sh: running lanes plus the measured room, none running with --start; unreadable: 4.
+# The cap comes from worker-cap.sh: running lanes plus the measured room, none running with --start; unreadable: 2.
 mkdir -p "$tmp/bin" "$tmp/proc"
+export OPTIVEM_LOAD_DIR="$tmp/load"
 printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/bin/uname"; printf '#!/usr/bin/env bash\ncp "%s/stat2" "%s/stat"\n' "$tmp/proc" "$tmp/proc" > "$tmp/bin/sleep"; chmod +x "$tmp/bin/"*
 probe() { printf 'cpu 0 0 0 0\ncpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\n' > "$tmp/proc/stat"; printf 'cpu 50 0 0 50\ncpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\n' > "$tmp/proc/stat2"
   out="$(PATH="$tmp/bin:$PATH" WORKER_CAP_PROC="$tmp/proc" bash "$scripts/speedup.sh" "$tmp/state" --tickets "$tmp/tickets" "$@" 2>&1)"; rc=$?; }
 echo 'MemAvailable: 33554432 kB' > "$tmp/proc/meminfo"
-probe; yes "the cap: 2 lanes at work plus room for 2" '^workers 4: 2 running and room for 2 more '
-probe --start; yes "the cap with --start: nobody works yet" '^workers 2: 0 running and room for 2 more '
-rm "$tmp/proc/meminfo"; probe; yes "an unreadable load is said, and 4 is used" "^workers 4: the computer's load cannot be read"
+probe; yes "the cap: 2 lanes at work plus room for 2" '^workers 3: 2 running and room for 1 more '
+probe --start; yes "the cap with --start: nobody works yet" '^workers 1: 0 running and room for 1 more '
+rm "$tmp/proc/meminfo"; probe; yes "an unreadable load is said, and 2 is used" "^workers 2: the computer's load cannot be read"
 run --workers 0; ok "a bad --workers: exit 2" "$([ "$rc" -eq 2 ]; echo $?)"
 
 # A later batch: its new workers start now, so nothing unfinished anywhere may hold their tickets, and they count

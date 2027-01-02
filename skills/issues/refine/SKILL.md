@@ -43,6 +43,8 @@ Each decision is its own question in an `AskUserQuestion`, with its full context
 
 ## Steps
 
+**Load check** (optivem/claude-skills#1139), at the start: `bash "$S/worker-cap.sh" --check`; show what it prints.
+
 **Pull first** (every mode, refs and `--unattended` included; [shared-rules.md](../shared-rules.md) → **Pull first**): before step 1 and before any code or issue is read (the topics' research and the pre-flight's "already done" check included), bring every clone in scope up to date as that rule says, one sync per clone. Run it for the whole scope in **one** call (**Per-repo steps** below), never a loop: `bash "$S/each-repo.sh" -C <clone dir> <scope flags> --jobs 4 --timeout 300 -- bash "$S/gh-optivem.sh" sync {dir}` (it runs `gh optivem sync`, or the `syncCommand` setting, inside each clone), never a raw `git pull` (the guard blocks it).
 
 **Replay** (every mode, before any ticket is read): `bash "$S/answers.sh" send` writes the answers an earlier run stored and never got onto their tickets (optivem/claude-skills#1008); say what it prints under FYI. One it can't write (exit 1) goes under **Needs your attention**; its question (`bash "$S/answers.sh" pending`) is answered and never asked again (`changed since it was read`: read the ticket, run the `fingerprints.sh note` command the line names, `send` again). One that can never be written (a wrong question text): store it again corrected, then `answers.sh drop <id>` the old one.

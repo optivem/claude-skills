@@ -130,12 +130,13 @@ cfg '{}'; w 'a#1\tsmall\na#2\t\n'
 check "workers: an unknown size: exit 2, names the ticket, prints no split" '[ $rc -eq 2 ] && [ -z "$out" ] && grep -q "a#2: size" "$tmp/err"'
 printf 'a#1\tsmall\tf1\n' | bash "$scripts/brief.sh" groups >/dev/null 2>&1
 check "groups without --workers: exit 2" '[ $? -eq 2 ]'
-# --workers auto (optivem/claude-skills#944): the cap of worker-cap.sh, on stubbed /proc files: 6 idle cores
+# --workers auto (optivem/claude-skills#944): the cap of worker-cap.sh, on stubbed /proc files: 12 idle cores
 mkdir -p "$tmp/capbin" "$tmp/proc"
 printf '#!/usr/bin/env bash\necho Linux\n' > "$tmp/capbin/uname"
 printf '#!/usr/bin/env bash\ncp "%s/stat2" "%s/stat"\n' "$tmp/proc" "$tmp/proc" > "$tmp/capbin/sleep"; chmod +x "$tmp/capbin/"*
 echo 'MemAvailable: 33554432 kB' > "$tmp/proc/meminfo"
-ga() { local c='cpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\ncpu4 1\ncpu5 1\n' in="$1"; shift
+export OPTIVEM_LOAD_DIR="$tmp/load"
+ga() { local c='cpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\ncpu4 1\ncpu5 1\ncpu6 1\ncpu7 1\ncpu8 1\ncpu9 1\ncpu10 1\ncpu11 1\n' in="$1"; shift
   printf "cpu 0 0 0 0\n$c" > "$tmp/proc/stat"; printf "cpu 0 0 0 100\n$c" > "$tmp/proc/stat2"
   out="$(printf "$in" | PATH="$tmp/capbin:$PATH" WORKER_CAP_PROC="$tmp/proc" bash "$scripts/brief.sh" groups --workers auto "$@" 2>&1)"; rc=$?; }
 six='a#1\tmedium\tf1\na#2\tmedium\tf2\na#3\tmedium\tf3\na#4\tmedium\tf4\na#5\tmedium\tf5\na#6\tmedium\tf6\n'
@@ -144,7 +145,7 @@ ga 'a#1\tbig\tf1\na#2\tsmall\tf2\na#3\tsmall\tf3\na#4\tsmall\tf4\n'
 check "groups auto: no worker that shortens nothing" '[ "$(grep -c "^group" <<<"$out")" -eq 2 ] && grep -q "^group 2 ~30 min: a#2 a#3 a#4$" <<<"$out"'
 ga "$six" --used 5; check "groups auto: --used leaves the rest of the cap of 8" '[ "$(grep -c "^group" <<<"$out")" -eq 3 ]'
 ga "$six" --used 8; check "groups auto: no worker left: one group, and it waits" '[ "$(grep -c "^group" <<<"$out")" -eq 1 ] && grep -q "^workers 8: .*; no worker is free: this clone.s lane waits for one$" <<<"$out"'
-rm "$tmp/proc/meminfo"; ga "$six"; check "groups auto: an unreadable load is said, 4 is used" 'grep -q "^workers 4: .*cannot be read" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -le 4 ]'
+rm "$tmp/proc/meminfo"; ga "$six"; check "groups auto: an unreadable load is said, 2 is used" 'grep -q "^workers 2: .*cannot be read" <<<"$out" && [ "$(grep -c "^group" <<<"$out")" -le 2 ]'
 g "$six" 4x; check "groups: a bad --workers: exit 2" '[ $rc -eq 2 ]'
 
 # optivem/claude-skills#1027: the usage is the header's Usage lines, and every mode of the dispatch has one

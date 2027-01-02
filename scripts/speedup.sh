@@ -26,7 +26,7 @@
 #                 whole repo is one build unit, so split-units only comes from the unit column
 #   --start       no worker runs yet (the check before the first one starts): the tickets the state file already has
 #                 `running` are not part of the measured load
-#   --workers     the worker cap, instead of the one worker-cap.sh reads from the computer (free memory, CPU load, at most 8)
+#   --workers     the worker cap, instead of the one worker-cap.sh reads from the computer (free memory, CPU load, other sessions, at most 8)
 #   <state-file>.activity  (optional, read when it exists; optivem/claude-skills#925) what the state file can't say, one
 #                 tab-separated line each, `<ref>` a ticket of the state file; an unknown kind or ref fails:
 #                   review <ref> started|passed|fixes|fixing   its review (no line: not started; fixes: its fix is not
@@ -47,7 +47,7 @@
 # (`<epoch><tab><result>`: what was split or could move and the minutes saved, or `none, <why>`;
 # optivem/claude-skills#972), which progress.sh's `Speed-up:` line shows.
 # Prints `critical-path ~<total>: <lane> (batch <b>, ~<min>) -> ...` (the longest lane of each batch, batches in order)
-# and `workers <cap>: <why>` (worker-cap.sh's line, also when the load cannot be read and 4 is used), then one `speedup <move> <refs>: <why>[, saves ~<min>]` line per move (the first three only when they shorten the total;
+# and `workers <cap>: <why>` (worker-cap.sh's line, also when the load cannot be read and 2 is used), then one `speedup <move> <refs>: <why>[, saves ~<min>]` line per move (the first three only when they shorten the total;
 # the others say `saves` when they do), `held <move> <refs>: <why>` for a move the computer has no room for now, or one
 # `speedup none: <why>` line, and last, while a ticket is open, one result line (optivem/claude-skills#944):
 #   split-result: split <what>; saves ~<min> (~<before> -> ~<after>); the critical path (or the worker cap) limits the gain: <its tickets>
@@ -150,7 +150,7 @@ else
       { n++; l = ($1 != "" || n == 1) ? $1 : l; if (($6 == "running" || (($6 == "committed" || $6 == "reviewing") && fix[$2])) && !(l in seen)) { seen[l] = 1; c++ } }
       END { print c + 0 }' "$act" "$rows")"
   fi
-  capline="$(bash "$here/worker-cap.sh" --running "$running")" || { echo "optivem: speedup.sh: worker-cap.sh failed (see above)" >&2; exit 1; }
+  capline="$(bash "$here/worker-cap.sh" --running "$running" ${dir:+-C "$dir"})" || { echo "optivem: speedup.sh: worker-cap.sh failed (see above)" >&2; exit 1; }
   workers="${capline#workers }"; workers="${workers%%:*}"
   [[ "$workers" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: speedup.sh: worker-cap.sh printed no cap: $capline" >&2; exit 1; }
 fi

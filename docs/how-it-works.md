@@ -34,6 +34,10 @@ A worker runs in the foreground unless the session has other work on separate fi
 `/optivem:implement` coding lanes run on `opus`; the restart after two failed gate runs runs on `opus`.
 ```
 
+## Computer load
+
+`scripts/worker-cap.sh` measures the processor and memory and counts the workers and test jobs of every session on the computer (each run keeps a line in `~/.claude/optivem-load/`). Implement, refine and triage run it at their start, implement also before each new worker. On an overloaded computer it says how overloaded, why and what to do; the run lowers its own new workers and test jobs and raises them again later. It only suggests changes to other runs and programs. Outside CI, `scripts/tests/run.sh` runs 4 jobs by default, and all its runs together never start more test jobs than the computer has processors. Tests of other repos are not counted or limited.
+
 ## Layout
 
 Skills are grouped in folders by area under `skills/` (`issues/`: `create`, `triage`, `refine`, `implement`, `unblock`, `plugin-feedback`, `kickoff`, `characterize`, `ux-review`; `git/`: `commit`, `sync`, `wrap-up`; `maintenance/`: `setup`, `version`, `cleanup`); the folder doesn't change the command name (`/optivem:<name>`). Each skill keeps the text of a mode or step that not every run needs in a supporting file beside it (e.g. `implement/pipelines.md`, `implement/stuck.md`), read only at that step, so it costs no context otherwise.

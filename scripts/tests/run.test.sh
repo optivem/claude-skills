@@ -8,6 +8,8 @@ src="$(cd "$(dirname "$0")" && pwd)/run.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 unset CI GITHUB_ACTIONS  # the cases below say when they run as CI
+unset OPTIVEM_TEST_SLOT  # so the runs below take slots, from a folder of their own
+export OPTIVEM_LOAD_DIR="$tmp/load" CLAUDE_CODE_SESSION_ID=me
 pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; printf '%s\n' "$out" | sed 's/^/  | /'; fi; }
 
@@ -93,6 +95,38 @@ check "a skipped file in CI: failed" '[ "$rc" -eq 1 ] && grep -q "^FAIL .*gone.t
 printf '#!/usr/bin/env bash\necho "SKIP: one case here"\necho "x-SKIP skipped SKIP_ALL"\nexit 0\n' >"$r/scripts/tests/gone.test.sh"
 out="$(CI=true bash "$run" --for scripts/tests/gone.test.sh)"; rc=$?
 check "one skipped case or the word in other output: still passed" '[ "$rc" -eq 0 ] && grep -q "^pass .*gone.test.sh" <<<"$out" && ! grep -q "skipped" <<<"$(tail -n 1 <<<"$out")"'
+
+# The computer's test slots (optivem/claude-skills#1139): a fake 2-CPU computer; each test notes how many run with it.
+rm -f "$r"/scripts/tests/*.test.sh; mkdir -p "$tmp/cpu2" "$tmp/now"
+printf '#!/usr/bin/env bash\necho 2\n' >"$tmp/cpu2/nproc"; chmod +x "$tmp/cpu2/nproc"
+export NOW="$tmp/now" SEEN="$tmp/seen"
+for t in one two three; do cat >"$r/scripts/tests/$t.test.sh" <<'SH'
+#!/usr/bin/env bash
+touch "$NOW/$$"; ls "$NOW" | wc -l >>"$SEEN"; sleep 1; ls "$NOW" | wc -l >>"$SEEN"; rm "$NOW/$$"
+SH
+done
+most() { sort -rn "$SEEN" | head -1 | tr -d ' '; }
+both() {  # two run.sh started at the same moment
+  : >"$SEEN"
+  PATH="$tmp/cpu2:$PATH" bash "$run" --jobs 3 >"$tmp/first" 2>&1 & local a=$!
+  PATH="$tmp/cpu2:$PATH" bash "$run" --jobs 3 >"$tmp/second" 2>&1; rc=$?
+  wait "$a" || rc=1; out="$(cat "$tmp/first" "$tmp/second")"
+}
+both
+check "two runs at once: never more test jobs than processors, all pass ($(most))" '[ "$rc" -eq 0 ] && [ "$(most)" -le 2 ] && [ "$(grep -c "^3 of 3 test files passed" <<<"$out")" -eq 2 ] && [ -z "$(ls "$tmp/load/slots")" ]'
+( exit 0 ) & gone=$!; wait "$gone"
+printf '%s\tx\n' "$gone" >"$tmp/load/slots/0"; printf '%s\tx\n' "$gone" >"$tmp/load/slots/1"
+out="$(PATH="$tmp/cpu2:$PATH" RUN_TEST_TIMEOUT=30 bash "$run" 2>&1)"; rc=$?
+check "the slots of a dead process are taken over" '[ "$rc" -eq 0 ] && [ -z "$(ls "$tmp/load/slots")" ]'
+mkdir -p "$tmp/load/runs"; printf 'x\t1\t1\t-\t1\n' >"$tmp/load/runs/me"; : >"$SEEN"
+out="$(PATH="$tmp/cpu2:$PATH" bash "$run" --jobs 2 2>&1)"
+check "the load check's lower job number wins" '[ "$(most)" -eq 1 ] && grep -q "^run.sh: 1 jobs instead of 2" <<<"$out" && grep -q " 1 jobs$" <<<"$out"'
+rm -f "$tmp/load/runs/me"
+printf '#!/usr/bin/env bash\necho 16\n' >"$tmp/cpu2/nproc"
+out="$(PATH="$tmp/cpu2:$PATH" bash "$run" 2>&1)"
+check "a user's computer: 4 jobs by default" 'grep -q " 4 jobs$" <<<"$out"'
+out="$(PATH="$tmp/cpu2:$PATH" CI=true bash "$run" 2>&1)"
+check "CI: one job per processor" 'grep -q " 16 jobs$" <<<"$out"'
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
