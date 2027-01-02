@@ -94,8 +94,11 @@ lc list -C "$m"
 ok "list: exit 0" "$rc"
 says "list: clean would be deleted" /s/1/scratchpad/clean 'would delete: nothing unsaved'
 ok "list: deletes nothing" "$([ -d "$e/clean" ] && [ -d "$e/shop-1" ]; echo $?)"
-says "session and age" /s/1/scratchpad/clean 'session: ended1, ended'
-says "age" /s/1/scratchpad/clean 'age: [0-9]+ hours'
+says "session and age" /unpushed 'session: ended1, ended'
+says "age" /unpushed 'age: [0-9]+ hours'
+ok "a deleted clone is short" "$(! block x /s/1/scratchpad/clean | grep -q 'session:'; echo $?)"
+has "the report starts with the counts" '^clones: [0-9]+ found, [0-9]+ would be deleted, 0 on main in a changed form, [0-9]+ doubtful, [0-9]+ of a running session$'
+ok "the counts come first" "$(head -n 1 <<<"$out" | grep -q '^clones: '; echo $?)"
 says "unpushed commit, ticket and session" /unpushed 'commit not pushed: [0-9a-f]+ Add the thing \(o/shop#3\) \(ticket o/shop#3, session ended\)'
 says "reworked: the lines missing on main" /reworked 'missing on main: r.txt: only in the clone'
 says "uncommitted files" /dirty 'uncommitted: scrap.txt'
@@ -235,7 +238,7 @@ d="$tmp/win/s/6/scratchpad/d"; mkdir -p "${d%/d}" "$tmp/cfg/projects/p/winmain/s
 printf '{"scratchpadDirectory":"C:\\\\Temp\\\\claude\\\\s\\\\6\\\\scratchpad"}\n' >"$tmp/cfg/projects/p/winmain.jsonl"
 cp "$tmp/cfg/projects/p/winmain.jsonl" "$tmp/cfg/projects/p/winmain/subagents/agent-a.jsonl"
 touch -d '3 days ago' "$tmp/cfg/projects/p/winmain.jsonl" "$tmp/cfg/projects/p/winmain/subagents/agent-a.jsonl"
-lc list -C "$m"; says "a Windows scratchpad path names its session, once" /scratchpad/d 'session: winmain, ended'
+echo x >"$d/scrap.txt"; lc list -C "$m"; says "a Windows scratchpad path names its session, once" /scratchpad/d 'session: winmain, ended'
 export OPTIVEM_SCRATCH_ROOT="$tmp/claude"
 
 # branches (only the running session's clone stays: the clone cases are done)

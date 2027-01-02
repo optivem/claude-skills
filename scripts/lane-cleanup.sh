@@ -3,6 +3,9 @@
 # (optivem/claude-skills#991). The default is to keep: a check that fails or cannot be read keeps, and says why.
 # Usage: lane-cleanup.sh list -C <main clone>    report only: what would be deleted, what is kept and why
 #        lane-cleanup.sh run -C <main clone>     delete what is safe, report the rest
+#        lane-cleanup.sh delete -C <main clone> --changed-ok <clone>...
+#          Only on the user's yes for the group `list` and `run` name as on the default branch in a changed form: deletes
+#          each that is still only that; any other is kept (exit 3).
 #        lane-cleanup.sh delete -C <main clone> --unsaved-ok <clone>
 #          Only on the user's yes for that clone: deletes it although it has possibly unsaved work, and names that work.
 #          Still refused (exit 3): a running session's clone, the main clone, a folder outside the scratchpads or reached
@@ -19,6 +22,10 @@
 #   session can own it: the transcripts and the open sessions were read, and each open one has a known scratchpad.
 #   An ended session's clone is deleted when it has nothing unsaved (the checks of lane-clone.sh delete), marker or not.
 #   A known tool cache (lane-clone.sh) is not unsaved work: it is named as discarded.
+#   Changed form (optivem/claude-skills#1104): an ended session's clone whose only unsaved work is commits that each have a
+#   commit on the default branch with the same title (and the same author date, or a later one). That proves nothing, so
+#   `run` keeps them, as one group for the user's yes. Proof is only a pick `lane-clone.sh` recorded.
+#   The report starts with the counts; running, changed and deleted clones are short.
 #   A kept clone (possibly unsaved work, or its transcript gone) is remembered under <claude dir>/optivem/lane-cleanup
 #   (optivem/claude-skills#1105): while nothing in it changed, trunk has not moved, its session reads the same and these
 #   scripts are the same, `list` and `run` repeat that answer, marked `remembered:`, and do not examine it again.
@@ -236,10 +243,42 @@ missing_lines() {
   if $merge; then echo "    a merge commit: its conflict resolution could not be compared (look: git show --cc)"
   elif [ "$n" -eq 0 ]; then echo "    its added lines are all on $default (removed lines are not compared)"; fi
 }
-# Reads lane, state. Prints the possibly unsaved work, `item<TAB>text` each, and a `cache<TAB>path` line per ignored tool
-# cache. Run in a subshell.
+# Reads lane, marker, unpushed. Sets matches: `<lane sha> <trunk sha> <how>` per unpushed commit that has a counterpart on
+# the default branch. Never one for a merge, for a title the trunk reverted, or a trunk commit that already stands for
+# another commit of the lane (a recorded pick, the same patch, an earlier match): a follow-up under the same title as
+# its first commit is work of its own.
+find_counterparts() {
+  local pass sha at subject rows words found used="" head
+  matches=""
+  [ -n "$unpushed" ] || return 0
+  [ ! -f "$marker-picked" ] || used="$(cut -f 2 "$marker-picked")" || die "cannot read $marker-picked"
+  head="$(git -C "$lane" rev-parse HEAD)" || die "cannot read the HEAD of $lane"
+  found="$(git -C "$main" cherry "$head" "$default_ref")" || die "cannot compare $lane with $default"
+  used="$used"$'\n'"$(sed -n 's/^- //p' <<<"$found")"
+  for pass in date title; do   # the surer match first, so a title alone never takes its commit
+    for sha in $unpushed; do
+      ! grep -q "^$sha " <<<"$matches" || continue
+      words="$(git -C "$main" rev-list --parents -n 1 "$sha" | wc -w)" || die "cannot read commit $sha"
+      [ "$words" -eq 2 ] || continue
+      at="$(git -C "$main" log -1 --format=%at "$sha")" || die "cannot read commit $sha"
+      subject="$(git -C "$main" log -1 --format=%s "$sha")" || die "cannot read commit $sha"
+      [ -n "$subject" ] || continue
+      rows="$(git -C "$main" log --format='%H%x09%at%x09%s' "$default_ref" "^$sha")" || die "cannot list the commits of $default"
+      found="$(U="$used" T="$subject" A="$at" P="$pass" awk -F '\t' '
+        BEGIN { n = split(ENVIRON["U"], u, "\n"); for (i = 1; i <= n; i++) x[u[i]] = 1 }
+        $3 == "Revert \"" ENVIRON["T"] "\"" { reverted = 1 }
+        hit == "" && $3 == ENVIRON["T"] && !($1 in x) && (ENVIRON["P"] == "date" ? $2 == ENVIRON["A"] : $2 + 0 >= ENVIRON["A"] + 0) { hit = $1 }
+        END { if (!reverted) print hit }' <<<"$rows")" || die "cannot search the commits of $default"
+      [ -n "$found" ] || continue
+      used="$used"$'\n'"$found"
+      matches="$matches$sha $found $pass"$'\n'
+    done
+  done
+}
+# Reads lane, state. Prints the possibly unsaved work, `item<TAB>text` each, or `soft<TAB>text` for a commit that has a
+# counterpart (with a `pair<TAB>text` line), and a `cache<TAB>path` line per ignored tool cache. Run in a subshell.
 inspect() {
-  local marker="$lane/.git/optivem-lane" sha s t hidden refs name obj ops compared
+  local marker="$lane/.git/optivem-lane" sha s t hidden refs name obj ops compared matches m c how tag note
   $origin_ok || die "origin cannot be read, so what is pushed cannot be told"
   find_changed
   if [ -n "$changed" ]; then printf 'item\tuncommitted: %s\n' "$(join_some <<<"$changed")"; fi
@@ -251,12 +290,20 @@ inspect() {
   find_stashes
   if [ -n "$stashes" ]; then printf 'item\tstash: %s\n' "$(join_some <<<"$stashes")"; fi
   find_unpushed
+  find_counterparts
   for sha in $unpushed; do
     s="$(git -C "$main" log -1 --format='%h %s' "$sha")" || die "cannot read $sha"
     t="$(ticket_in "$s" | paste -sd ' ' -)"
-    printf 'item\tcommit not pushed: %s (ticket %s, session %s)\n' "$s" "${t:-none}" "${state/gone/transcript gone}"
+    m="$(sed -n "s/^$sha //p" <<<"$matches")"
+    if [ -n "$m" ]; then
+      c="$(git -C "$main" rev-parse --short "${m% *}")" || die "cannot read ${m% *}"
+      how="same title only"; [ "${m#* }" != date ] || how="same title and author date"
+      tag=soft; note="on $default as $c ($how)"
+      printf 'pair\t%s as %s (%s): %s\n' "${s%% *}" "$c" "$how" "${s#* }"
+    else tag=item; note="no counterpart on $default"; fi
+    printf '%s\tcommit not pushed: %s (ticket %s, session %s); %s\n' "$tag" "$s" "${t:-none}" "${state/gone/transcript gone}" "$note"
     compared="$(missing_lines "$sha")" || die "$s could not be compared with $default"
-    sed 's/^/item\t/' <<<"$compared"
+    sed "s/^/$tag\t/" <<<"$compared"
   done
   refs="$(git -C "$lane" for-each-ref --format='%(refname) %(objectname)')" || die "cannot read the refs of $lane"
   while read -r name obj; do
@@ -305,10 +352,12 @@ remember() {
     echo "  note: this answer could not be remembered, so the clone is examined again next time"
   rm -f "$2.look" "$2.new"
 }
-# $1 = index, $2 = list|run|delete
+# $1 = index, $2 = list|run|delete. Sets class (deleted, changed, doubtful, running) and prints the clone's block: short
+# in `list` and `run` unless doubtful. With only_changed, deletes nothing but a clone of the changed-form group.
 do_clone() {
   local lane="${clones[$1]}" pad="${pads[$1]}" ids state why since out rc age blocks items cache ops lost
-  local mem="" key="" remembered report verdict
+  local mem="" key="" remembered report verdict head hard pairs failed="" changed_form=false
+  class=doubtful
   session_of "$lane" "$pad"
   age=$((($(date +%s) - $(mtime "$lane/.git/config" || mtime "$lane/.git")) / 3600))
   if [ "$age" -ge 48 ]; then age="$((age / 24)) days"; else age="$age hours"; fi
@@ -320,11 +369,15 @@ do_clone() {
       out="$out, nothing in it changed since $since" ;;
     *) out="running ($why)" ;;
   esac
-  echo "  session: $(paste -sd ' ' - <<<"${ids:-unknown}"), $out"
-  echo "  age: $age"
-  if [ ! -d "$lane/.git" ]; then echo "  kept: a worktree of the main clone, not a clone"; [ "$2" != delete ] || return 3; return 0; fi
+  head="  session: $(paste -sd ' ' - <<<"${ids:-unknown}"), $out"$'\n'"  age: $age"
+  [ "$2" != delete ] || echo "$head"
+  if [ ! -d "$lane/.git" ]; then
+    [ "$2" = delete ] || echo "$head"
+    echo "  kept: a worktree of the main clone, not a clone"; [ "$2" != delete ] || return 3; return 0
+  fi
   if [ "$2" != delete ] && [ "$state" != running ] && key="$(memory_key "$state")" && mem="$(memory_of "$lane")"; then
     if recall "$lane" "$mem" "$key"; then
+      if grep -q '^  kept: its commits are on ' <<<"$remembered"; then class=changed; else echo "$head"; fi
       printf '%s\n' "$remembered"
       echo "  remembered: nothing in it changed since the last look and trunk has not moved, so it was not examined again"
       return 0
@@ -336,37 +389,56 @@ do_clone() {
   blocks="$(sed -n 's/^block\t//p' <<<"$out")"
   [ "$rc" -eq 0 ] || blocks="${blocks:+$blocks$'\n'}check failed: $(grep -v '^block	' <<<"$out" | paste -sd ' ' -)"
   out="$(inspect 2>&1)"; rc=$?
-  items="$(sed -n 's/^item\t//p' <<<"$out")"
-  [ -z "$items" ] || sed 's/^/  /' <<<"$items"
+  items="$(sed -nE 's/^(item|soft)\t//p' <<<"$out")"
+  hard="$(sed -n 's/^item\t//p' <<<"$out")"
+  pairs="$(sed -n 's/^pair\t//p' <<<"$out")"
   cache="$(sed -n 's/^cache\t//p' <<<"$out")"
-  [ -z "$blocks" ] || sed 's/^/  /' <<<"$blocks"
-  if [ "$rc" -ne 0 ]; then echo "  check failed: $(grep -vE '^(item|cache)	' <<<"$out" | paste -sd ' ' -)"; fi
+  [ "$rc" -eq 0 ] || failed="  check failed: $(grep -vE '^(item|soft|pair|cache)	' <<<"$out" | paste -sd ' ' -)"
   ops=""; [ "$state" != gone ] || find_operation
-  if [ "$state" = running ]; then echo "  kept: its session is running"
-  elif [ -n "$blocks" ]; then echo "  kept: deleting could reach outside it; remove what is named above first"
-  elif [ "$rc" -ne 0 ]; then echo "  kept: a check failed"
+  if [ "$state" = ended ] && [ "$rc" -eq 0 ] && [ -z "$blocks" ] && [ -n "$pairs" ] && [ -z "$hard" ]; then changed_form=true; fi
+  # everything about the clone; `delete` has its head already
+  details() {
+    [ "$mode" = delete ] || echo "$head"
+    [ -z "$items" ] || sed 's/^/  /' <<<"$items"
+    [ -z "$blocks" ] || sed 's/^/  /' <<<"$blocks"
+    [ -z "$failed" ] || echo "$failed"
+  }
+  if [ "$state" = running ]; then class=running
+    if [ "$2" = delete ]; then details; else echo "$head"; fi
+    echo "  kept: its session is running"
+  elif [ -n "$blocks" ]; then details; echo "  kept: deleting could reach outside it; remove what is named above first"
+  elif [ "$rc" -ne 0 ]; then details; echo "  kept: a check failed"
   # no transcript says nothing about the session's end: never without the user's yes
-  elif [ -n "$ops" ]; then echo "  kept: $lost and a git operation is in progress, so it is not deleted, yes or not"
+  elif [ -n "$ops" ]; then details; echo "  kept: $lost and a git operation is in progress, so it is not deleted, yes or not"
+  elif $only_changed && ! $changed_form; then details; echo "  kept: it is not only commits on $default in a changed form"
   elif { [ "$state" = gone ] || [ -n "$items" ]; } && [ "$2" != delete ]; then
-    if [ "$state" = gone ]; then
-      verdict="  kept: $lost; only the user's yes deletes it"
-      [ -z "$cache" ] || verdict="$(sed 's/^/  would discard cache: /' <<<"$cache")"$'\n'"$verdict"
-    else verdict="  kept: possibly unsaved work"; fi
-    echo "$verdict"
-    if [ -n "$mem" ]; then
+    if $changed_form; then
+      class=changed
+      report="$(sed 's/^/  /' <<<"$pairs")"$'\n'"  kept: its commits are on $default in a changed form; only the user's yes deletes it"
+      echo "$report"
+    else
+      if [ "$state" = gone ]; then
+        verdict="  kept: $lost; only the user's yes deletes it"
+        [ -z "$cache" ] || verdict="$(sed 's/^/  would discard cache: /' <<<"$cache")"$'\n'"$verdict"
+      else verdict="  kept: possibly unsaved work"; fi
+      details; echo "$verdict"
       report="$verdict"
       [ -z "$items" ] || report="$(sed 's/^/  /' <<<"$items")"$'\n'"$report"
-      remember "$lane" "$mem" "$key" "$report"
     fi
+    [ -z "$mem" ] || remember "$lane" "$mem" "$key" "$report"
     return 0
-  elif [ "$2" = list ]; then
+  elif [ "$2" = list ]; then class=deleted
     [ -z "$cache" ] || sed 's/^/  would discard cache: /' <<<"$cache"
     echo "  would delete: nothing unsaved"; [ -z "$mem" ] || rm -f "$mem.look"; return 0
-  elif remove_clone "$lane" "$pad"; then
-    [ -z "$cache" ] || sed 's/^/  discarded cache: /' <<<"$cache"
-    echo "  deleted$([ -z "$items" ] || echo ", with the work named above, on the user's yes")"; deleted=$((deleted + 1))
-    rm -f "$(memory_of "$lane")" "$(memory_of "$lane").look"; return 0
-  else echo "  kept: it could not be deleted completely (is a program still using it?)"; fi
+  else
+    [ "$2" != delete ] || details
+    if remove_clone "$lane" "$pad"; then
+      class=deleted
+      [ -z "$cache" ] || sed 's/^/  discarded cache: /' <<<"$cache"
+      echo "  deleted$([ -z "$items" ] || echo ", with the work named above, on the user's yes")"; deleted=$((deleted + 1))
+      rm -f "$(memory_of "$lane")" "$(memory_of "$lane").look"; return 0
+    else [ "$2" = delete ] || details; echo "  kept: it could not be deleted completely (is a program still using it?)"; fi
+  fi
   [ -z "$mem" ] || rm -f "$mem" "$mem.look"
   [ "$2" != delete ] || return 3
 }
@@ -509,10 +581,14 @@ main_commits() {
 mode="${1:-}"; case "$mode" in list|run|delete) shift ;; *) usage ;; esac
 [ "${1:-}" = -C ] && [ $# -ge 2 ] || usage
 main="$2"; shift 2
-target=""
+targets=(); only_changed=false
 if [ "$mode" = delete ]; then
-  [ $# -eq 2 ] && [ "$1" = --unsaved-ok ] || usage
-  target="$2"
+  case "${1:-}" in
+    --unsaved-ok) [ $# -eq 2 ] || usage ;;
+    --changed-ok) [ $# -ge 2 ] || usage; only_changed=true ;;
+    *) usage ;;
+  esac
+  shift; targets=("$@")
 else [ $# -eq 0 ] || usage; fi
 main="$(top_of "$main")" || exit 1
 [ ! -f "$(marker_of "$main")" ] || die "$main is a lane's clone itself; name the main clone"
@@ -527,13 +603,43 @@ load_owners
 read_origin
 deleted=0
 if [ "$mode" = delete ]; then
-  t="$(resolve "$target")" || die "no folder $target" 3
-  for i in ${clones[@]+"${!clones[@]}"}; do
-    if [ "${clones[$i]}" = "$t" ]; then do_clone "$i" delete; exit $?; fi
+  status=0
+  for target in "${targets[@]}"; do
+    t="$(resolve "$target")" || { echo "optivem: lane-cleanup.sh: no folder $target" >&2; status=3; continue; }
+    found=false
+    for i in ${clones[@]+"${!clones[@]}"}; do
+      [ "${clones[$i]}" = "$t" ] || continue
+      found=true; do_clone "$i" delete || status=$?; break
+    done
+    $found || { echo "optivem: lane-cleanup.sh: $target is not a clone of this repo in a scratchpad, so it is not deleted" >&2; status=3; }
   done
-  die "$target is not a clone of this repo in a scratchpad, so it is not deleted" 3
+  exit "$status"
 fi
-do_branches
-main_commits
-for i in ${clones[@]+"${!clones[@]}"}; do do_clone "$i" "$mode"; done
-echo "clones: ${#clones[@]} found, $deleted deleted"
+# The report starts with the counts, so it is held back until every clone is judged; printed also when the run is cut off.
+held="$(mktemp -d)" || die "cannot make a temporary folder"
+total=0; n_deleted=0; n_changed=0; n_doubtful=0; n_running=0; group=""; complete=false
+report() {
+  local word="deleted"
+  [ "$mode" = run ] || word="would be deleted"
+  $complete || echo "note: the run stopped before every clone was judged"
+  echo "clones: ${#clones[@]} found, $n_deleted $word, $n_changed on ${default:-the default branch} in a changed form, $n_doubtful doubtful, $n_running of a running session"
+  cat "$held/branches" "$held/doubtful" "$held/changed" 2>/dev/null
+  [ -z "$group" ] || echo "to delete the changed-form group, on the user's one yes: lane-cleanup.sh delete -C \"$main\" --changed-ok$group"
+  cat "$held/deleted" "$held/running" 2>/dev/null
+  $complete || cat "$held/one" 2>/dev/null
+  rm -rf "$held"
+}
+exec 3>&1
+trap 'report >&3' EXIT   # a `die` inside a held-back call ends with its output still redirected
+{ do_branches; main_commits; } >"$held/branches"
+for i in ${clones[@]+"${!clones[@]}"}; do
+  do_clone "$i" "$mode" >"$held/one"
+  cat "$held/one" >>"$held/$class"; : >"$held/one"
+  case "$class" in
+    deleted) n_deleted=$((n_deleted + 1)) ;;
+    changed) n_changed=$((n_changed + 1)); group="$group \"${clones[$i]}\"" ;;
+    running) n_running=$((n_running + 1)) ;;
+    *) n_doubtful=$((n_doubtful + 1)) ;;
+  esac
+done
+complete=true
