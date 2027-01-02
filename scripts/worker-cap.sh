@@ -80,22 +80,30 @@ answer() {
   fi
   final=$n
 }
-# This run's line for the other sessions and for run.sh: repo, workers, test jobs per worker, the session's process, when.
+# This run's line for the other sessions and for run.sh: repo, workers, test jobs per worker, the session's process, when,
+# and `lowered` when run.sh must keep to that job number (`-`: it is only its usual one).
+limited=-
 record() {
   local workers="$1" repo
   repo="$(git -C "$dir" remote get-url origin 2>/dev/null | tr -d '\r')" || repo=""
   [ -n "$repo" ] || repo="$(cd "$dir" 2>/dev/null && pwd)" || repo="$dir"
   repo="${repo%/}"; repo="${repo##*/}"; repo="${repo%.git}"
-  mkdir -p "$load_dir/runs" && printf '%s\t%s\t%s\t%s\t%s\n' "$repo" "$workers" "$jobs" "${CLAUDE_PID:--}" "$(date +%s)" >"$entry" \
+  mkdir -p "$load_dir/runs" && printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$repo" "$workers" "$jobs" "${CLAUDE_PID:--}" "$(date +%s)" "$limited" >"$entry" \
     || echo "optivem: worker-cap.sh: cannot write $entry, so other sessions do not see this run" >&2
 }
 # The warning, to stdout with --check and to stderr otherwise (callers read the `workers` line from stdout).
 warn() { if [ "$mode" = check ]; then printf '%s\n' "$@"; else printf '%s\n' "$@" >&2; fi; }
 plural() { if [ "$1" -eq 1 ]; then echo "$1 $2"; else echo "$1 ${2}s"; fi; }
+# --check without --running keeps the number of workers this run wrote before.
+record_check() {
+  local n
+  if ! $given && [ -r "$entry" ]; then IFS=$'\t' read -r _ n _ <"$entry" || n=0; [[ "$n" =~ ^[0-9]+$ ]] && running=$n; fi
+  record "$running"
+}
 unreadable() {
-  jobs=2
+  jobs=2; limited=lowered
   warn "⚠ The computer's load cannot be measured ($1)." "  Now:  this run starts with $(plural "$fallback" worker), tests with $jobs jobs"
-  if [ "$mode" = check ]; then record "$running"; else answer "$fallback" "the computer's load cannot be read ($1), so $fallback is used"; fi
+  if [ "$mode" = check ]; then record_check; else answer "$fallback" "the computer's load cannot be read ($1), so $fallback is used"; fi
   exit 0
 }
 
@@ -140,7 +148,7 @@ probe
 jobs=4; [ "$cores" -ge 4 ] || jobs=$cores
 overloaded=false
 if [ "$busy" -ge "$busy_over" ] || [ "$free_mb" -lt "$free_under" ]; then
-  overloaded=true
+  overloaded=true; limited=lowered
   jobs=$((cores / 4)); [ "$jobs" -le 3 ] || jobs=3; [ "$jobs" -ge 1 ] || jobs=1
 fi
 
@@ -159,7 +167,7 @@ others=0 runs=() names=() counts=()
 now="$(date +%s)"
 for f in "$load_dir"/runs/*; do
   [ -f "$f" ] && [ "$f" != "$entry" ] || continue
-  IFS=$'\t' read -r repo n j pid at <"$f" || continue
+  IFS=$'\t' read -r repo n j pid at _ <"$f" || continue
   [[ "$n" =~ ^[0-9]+$ && "$at" =~ ^[0-9]+$ ]] || continue
   if [ $((now - at)) -gt "$stale_s" ] || { [[ "$pid" =~ ^[0-9]+$ ]] && ! alive "$pid"; }; then rm -f "$f"; continue; fi
   [ "$n" -gt 0 ] || continue
@@ -188,10 +196,7 @@ if [ "$cap" -gt "$max" ]; then cap=$max; note=", at most $max on this computer";
 if [ "$cap" -lt 1 ]; then cap=1; note+=", at least 1"; fi
 [ "$others" -eq 0 ] || note+="; other runs have $(plural "$others" worker)"
 answer "$cap" "$running running and room for $room more ($((free_mb / 1024)) GB memory free, CPU $busy% busy on $cores cores)$note"
-if [ "$mode" = check ]; then
-  if ! $given && [ -r "$entry" ]; then IFS=$'\t' read -r _ n _ <"$entry" || n=0; [[ "$n" =~ ^[0-9]+$ ]] && running=$n; fi
-  record "$running"
-fi
+[ "$mode" != check ] || record_check
 $overloaded || exit 0
 
 # Overloaded: only now the dearer questions, which programs use the processor and how many processes wait.

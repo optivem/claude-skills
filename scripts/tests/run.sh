@@ -105,13 +105,15 @@ slots=false; ! $ci && [ -z "${OPTIVEM_TEST_SLOT:-}" ] && slots=true
 if $slots; then
   mkdir -p "$load_dir/slots" && [ -w "$load_dir/slots" ] || { echo "run.sh: cannot write $load_dir/slots (set OPTIVEM_LOAD_DIR)" >&2; exit 2; }
   run_line="$load_dir/runs/${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-shell-$PPID}}"
-  lower=""; [ ! -r "$run_line" ] || IFS=$'\t' read -r _ _ lower _ <"$run_line" || true
-  if [[ "$lower" =~ ^[1-9][0-9]*$ ]] && [ "$lower" -lt "$jobs" ]; then
+  lower="" limited=""; [ ! -r "$run_line" ] || IFS=$'\t' read -r _ _ lower _ _ limited <"$run_line" || true
+  if [ "$limited" = lowered ] && [[ "$lower" =~ ^[1-9][0-9]*$ ]] && [ "$lower" -lt "$jobs" ]; then
     echo "run.sh: $lower jobs instead of $jobs: the load check lowered this run's test jobs"; jobs=$lower
   fi
 fi
 
-# A slot whose process is gone (or that was left empty for a minute) is removed, by one process at a time.
+# A slot whose process is gone, that was left empty for a minute, or that is older than any test file may run (its
+# process id then belongs to another program) is removed, by one process at a time.
+slot_age=$((limit / 60 + 5)); [ "$slot_age" -ge 60 ] || slot_age=60; [ "$limit" -gt 0 ] || slot_age=1440
 slot_drop() {  # $1 slot file
   local p="" lock="$load_dir/slots/.drop"
   if ! mkdir "$lock" 2>/dev/null; then
@@ -119,24 +121,25 @@ slot_drop() {  # $1 slot file
     return 0
   fi
   { read -r p _ <"$1"; } 2>/dev/null
-  if [ -n "$p" ]; then kill -0 "$p" 2>/dev/null || rm -f "$1"
+  if [ -n "$p" ]; then { kill -0 "$p" 2>/dev/null && [ -z "$(find "$1" -mmin "+$slot_age" 2>/dev/null)" ]; } || rm -f "$1"
   elif [ -n "$(find "$1" -mmin +1 2>/dev/null)" ]; then rm -f "$1"; fi
   rmdir "$lock"
 }
 slot_take() {  # $1 test file; sets $slot
-  local n f p told=false
-  while :; do
+  local n f p told=false tries=0
+  while [ -d "$out" ]; do  # gone: this run.sh was stopped
     for ((n = 0; n < cpus; n++)); do
       f="$load_dir/slots/$n"
       set -C
       if { printf '%s\t%s\n' "$BASHPID" "$repo" >"$f"; } 2>/dev/null; then set +C; slot="$f"; return 0; fi
       set +C
       p=""; { read -r p _ <"$f"; } 2>/dev/null
-      if [ -z "$p" ] || ! kill -0 "$p" 2>/dev/null; then slot_drop "$f"; fi
+      if [ -z "$p" ] || [ $((tries % 60)) -eq 0 ] || ! kill -0 "$p" 2>/dev/null; then slot_drop "$f"; fi
     done
     $told || echo "run.sh: $1 waits for a free test slot (all $cpus are in use on this computer)"
-    told=true; sleep 1
+    told=true; tries=$((tries + 1)); sleep 1
   done
+  exit 130
 }
 
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT

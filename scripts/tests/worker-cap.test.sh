@@ -54,6 +54,8 @@ stub uname 'echo Plan9'; run; is "an unknown system" '^workers 2: .*\(unknown sy
 
 run --check; is "unreadable with --check: said, never silent" "cannot be measured \(unknown system Plan9\)"
 is "unreadable: this run's low numbers" 'starts with 2 workers, tests with 2 jobs'
+printf 'shop\t3\t4\t-\t1\t-\n' > "$tmp/load/runs/me"; run --check
+ok "unreadable with --check: keeps the run's 3 workers, jobs lowered" "$([ "$(cut -f2,3,6 "$tmp/load/runs/me" | tr '\t' ' ')" = '3 2 lowered' ]; echo $?)"
 
 # Other sessions, the overload warning and --leave (optivem/claude-skills#1139): Linux, 16 processors, 32 GB free.
 stub uname 'echo Linux'
@@ -67,7 +69,7 @@ mine() { cut -f2,3 "$tmp/load/runs/me" | tr '\t' ' '; }
 load; cpu 16 10; run --check; ok "fine: prints nothing ($rc $out)" "$([ "$rc" -eq 0 ] && [ -z "$out" ]; echo $?)"
 load; cpu 16 0; other a shop 6; run --running 0
 is "another run's workers count against the computer's 8" '^workers 2: 0 running and room for 2 more .*; other runs have 6 workers$'
-ok "the run's line: 1 worker, 4 jobs" "$([ "$(mine)" = '1 4' ]; echo $?)"
+ok "the run's line: 1 worker, 4 jobs, no limit" "$([ "$(mine)" = '1 4' ] && [ "$(cut -f6 "$tmp/load/runs/me")" = - ]; echo $?)"
 load; cpu 16 100; other a shop 6; printf '%s\tshop\n' $$ > "$tmp/load/slots/0"; run --running 0
 is "overloaded by another run: one worker" '^workers 1: '
 is "overloaded: how" 'Computer overloaded: processor 100%'
@@ -75,7 +77,7 @@ is "overloaded: why, the run" 'Why:  implement run in shop: 6 workers, tests wit
 is "overloaded: the test jobs running" '1 test job running now'
 is "overloaded: now" 'Now:  this run starts with 1 worker, tests with 3 jobs'
 is "overloaded: suggested" 'Suggested: bring the shop run down from 6 workers to 3'
-ok "overloaded: this run's jobs are lowered" "$([ "$(mine)" = '1 3' ]; echo $?)"
+ok "overloaded: this run's jobs are lowered" "$([ "$(mine)" = '1 3' ] && [ "$(cut -f6 "$tmp/load/runs/me")" = lowered ]; echo $?)"
 cpu 16 10; run --running 1; ok "the load drops: the jobs are raised again ($out)" "$([ "$(mine)" = '2 4' ] && ! grep -q overloaded <<<"$out"; echo $?)"
 
 load; echo 1 > "$tmp/load/probe"; cpu 16 100; run --check

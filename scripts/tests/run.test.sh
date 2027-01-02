@@ -118,10 +118,16 @@ check "two runs at once: never more test jobs than processors, all pass ($(most)
 printf '%s\tx\n' "$gone" >"$tmp/load/slots/0"; printf '%s\tx\n' "$gone" >"$tmp/load/slots/1"
 out="$(PATH="$tmp/cpu2:$PATH" RUN_TEST_TIMEOUT=30 bash "$run" 2>&1)"; rc=$?
 check "the slots of a dead process are taken over" '[ "$rc" -eq 0 ] && [ -z "$(ls "$tmp/load/slots")" ]'
-mkdir -p "$tmp/load/runs"; printf 'x\t1\t1\t-\t1\n' >"$tmp/load/runs/me"; : >"$SEEN"
+mkdir -p "$tmp/load/runs"; printf 'x\t1\t1\t-\t1\tlowered\n' >"$tmp/load/runs/me"; : >"$SEEN"
 out="$(PATH="$tmp/cpu2:$PATH" bash "$run" --jobs 2 2>&1)"
 check "the load check's lower job number wins" '[ "$(most)" -eq 1 ] && grep -q "^run.sh: 1 jobs instead of 2" <<<"$out" && grep -q " 1 jobs$" <<<"$out"'
+printf 'x\t1\t1\t-\t1\t-\n' >"$tmp/load/runs/me"
+out="$(PATH="$tmp/cpu2:$PATH" bash "$run" --jobs 2 2>&1)"
+check "a fine computer's job number never lowers --jobs" 'grep -q " 2 jobs$" <<<"$out" && ! grep -q "jobs instead of" <<<"$out"'
 rm -f "$tmp/load/runs/me"
+printf '%s\tx\n' $$ >"$tmp/load/slots/0"; cp "$tmp/load/slots/0" "$tmp/load/slots/1"; touch -d '3 hours ago' "$tmp/load/slots/"[01]
+out="$(PATH="$tmp/cpu2:$PATH" timeout 60 bash "$run" 2>&1)"; rc=$?
+check "an old slot is taken over although its process id is in use again" '[ "$rc" -eq 0 ] && [ -z "$(ls "$tmp/load/slots")" ]'
 printf '#!/usr/bin/env bash\necho 16\n' >"$tmp/cpu2/nproc"
 out="$(PATH="$tmp/cpu2:$PATH" bash "$run" 2>&1)"
 check "a user's computer: 4 jobs by default" 'grep -q " 4 jobs$" <<<"$out"'
