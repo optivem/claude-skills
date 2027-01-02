@@ -211,6 +211,12 @@ lc delete -C "$r" "$p"; kept "resolve: recorded but not pushed keeps it" "$p"
 git -C "$r" push -q
 lc delete -C "$r" "$p"; ok "resolve: recorded and pushed: deleted" "$([ "$rc" -eq 0 ] && [ ! -e "$p" ]; echo $?)"
 
+# recorded, but the pick was dropped before any push and the lane was reset: only the lane's reflog has the work
+mk_r 36; d="$n"; line 4 lane "$d" "dropped (o/r#36)"; s="$(git -C "$d" rev-parse HEAD)"
+lc pick -C "$r" "$d" "$s"; ok "dropped pick: recorded" "$([ "$rc" -eq 0 ] && grep -q "^$s" "$d/.git/optivem-lane-picked"; echo $?)"
+git -C "$r" reset -q --hard HEAD~1; git -C "$d" reset -q --hard HEAD~1
+lc delete -C "$r" "$d"; kept "dropped pick, reset away: kept" "$d"; has "dropped pick: names the commit" 'dropped \(o/r#36\)'
+
 # resolved by hand, so nothing is recorded: the same title, author and date are on the trunk, and that proves nothing
 line 5 lane "$q" "by hand (o/r#32)"; s="$(git -C "$q" rev-parse HEAD)"; line 5 trunk "$r" "trunk (o/r#2)"
 git -C "$r" fetch -q "$q" "$s"; git -C "$r" cherry-pick "$s" >/dev/null 2>&1

@@ -396,13 +396,16 @@ find_unpushed() {
   # shellcheck disable=SC2086
   list="$(git -C "$main" rev-list $list --not ${pushed_refs[@]+"${pushed_refs[@]}"})" || die "cannot list the commits of $lane"
   # What may replace a rewritten commit: the lane's own commits, never one that is only on the trunk (a title and a date
-  # prove no pushed work, optivem/claude-skills#1037). A recorded pick stays the lane's own after it is pushed.
+  # prove no pushed work, optivem/claude-skills#1037). A recorded pick stays the lane's own after it is pushed; one whose
+  # commit is not pushed replaces nothing: it may be the only copy, also of itself when only the reflog still has it.
   # shellcheck disable=SC2086
   own="$(git -C "$main" rev-list $tips --not ${pushed_refs[@]+"${pushed_refs[@]}"} "$up")" || die "cannot list the commits of $lane"
   if [ -f "$marker-picked" ]; then
-    new="$(K="$list" awk -F '\t' 'BEGIN { n = split(ENVIRON["K"], k, "\n"); for (i = 1; i <= n; i++) mine[k[i]] = 1 } $1 in mine { print $1 }' "$marker-picked")" ||
-      die "cannot read $marker-picked"
-    own="$own"$'\n'"$new"
+    new="$(K="$list" awk -F '\t' 'BEGIN { n = split(ENVIRON["K"], k, "\n"); for (i = 1; i <= n; i++) mine[k[i]] = 1 }
+      $1 in mine { became[$1] = $2 } END { for (s in became) print s "\t" became[s] }' "$marker-picked")" || die "cannot read $marker-picked"
+    while IFS=$'\t' read -r sha new; do
+      if [ -n "$new" ] && pushed "$new"; then own="$own"$'\n'"$sha"; fi
+    done <<<"$new"
   fi
   ids=""
   if [ -n "$own" ]; then
