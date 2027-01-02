@@ -53,6 +53,8 @@ has "stuck.md: a one-off flaky Bug is worked, not set aside to wait for a recurr
 has "stuck.md: an unproven cause is no reason to be stuck" '"The cause isn'"'"'t proven yet" is never a reason' "$impl/stuck.md"
 has "shared rules: only the user defers" "**Only the user defers**" "$src/skills/issues/shared-rules.md"
 has "create: deferred only when the user says so" "Add \`deferred\` only when the user says so in that same request" "$src/skills/issues/create/SKILL.md"
+has "refine applies in one call (#1138)" "apply-plan.sh\" --run <run ref>" "$refine/SKILL.md"
+has "refine times the sitting and the apply step (#1138)" "step 5's question sitting as \`sitting\`" "$refine/SKILL.md"
 has "refine takes stuck tickets" "**Stuck tickets**" "$refine/SKILL.md"
 has "refine files and links a spike a decision names" "**A decision that names a spike**" "$refine/SKILL.md"
 has "refine writes Not before for a released blocker" "**A blocker that ships in a release**" "$refine/SKILL.md"

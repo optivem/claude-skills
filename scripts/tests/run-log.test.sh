@@ -99,6 +99,9 @@ has "summary --top" "Time: 2m 10s; slowest: worker (o/r#5) 50s" "$(sl summary --
 hasnt "summary --top 1 lists one" "pipeline-bug" "$(sl summary --top 1)"
 RUN_LOG_NOW=$((t0 + 200)) sl start "still going"
 has "summary: an open step is not slowest but counts in the total" "Time: 3m 20s; slowest: worker" "$(sl summary)"
+# refine's sitting and apply step are named even when not among the slowest (optivem/claude-skills#1138)
+printf '100\tstart\t-\tsitting\t\t\n105\tend\t-\tsitting\tx\t\n105\tstart\t-\tpre-flight\t\t\n165\tend\t-\tpre-flight\tx\t\n165\tstart\t-\tapply\t\t\n168\tend\t-\tapply\tx\t\n' > "$tmp/refine.tsv"
+has "summary names sitting and apply" "Time: 1m 08s; slowest: pre-flight 1m 00s; sitting 5s; apply 3s" "$(bash "$scripts/run-log.sh" --file "$tmp/refine.tsv" summary --top 1)"
 bash "$scripts/run-log.sh" --file "$tmp/none.tsv" summary >/dev/null 2>&1; ok "summary of a missing log: exit 1" "$([ $? -eq 1 ] && echo 0 || echo 1)"
 sl summary --top x >/dev/null 2>&1; ok "summary --top must be a number (exit 2)" "$([ $? -eq 2 ] && echo 0 || echo 1)"
 
