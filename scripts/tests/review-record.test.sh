@@ -3,59 +3,9 @@
 # its recorded review, one with no record or with a later commit naming it is not; only the repo's own people's comments
 # count, a rebased commit is recognised, a changed Done when leaves its line open. No network.
 # Run: bash scripts/tests/review-record.test.sh
+# More cases: review-record-criteria.test.sh; the shared set-up: review-record-lib.sh.
 set -uo pipefail
-scripts="$(cd "$(dirname "$0")/.." && pwd)"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-pass=0; fail=0; out="" rc=0
-export HOME="$tmp/home" STUB="$tmp" PATH="$tmp/bin:$PATH"; mkdir -p "$HOME" "$tmp/bin"
-# gh stub: an issue's comments are $STUB/comments-<N> (none: []), its body $STUB/body-<N>; every call is logged.
-cat > "$tmp/bin/gh" <<'SH2'
-#!/usr/bin/env bash
-filter="" path=""
-while [ $# -gt 0 ]; do case "$1" in --jq) filter="$2"; shift 2 ;; api|--paginate) shift ;; *) path="$1"; shift ;; esac; done
-echo "$path" >> "$STUB/calls"
-case "$path" in
-  repos/o/r/issues/*/comments) n="${path%/comments}"; n="${n##*/}"; [ ! -f "$STUB/down-$n" ] || { echo "HTTP 500" >&2; exit 1; }
-    jq -c "$filter" <<<"$(cat "$STUB/comments-$n" 2>/dev/null || echo '[]')" ;;
-  repos/o/r/issues/*) jq -r "$filter" <<<"$(jq -n --rawfile b "$STUB/body-${path##*/}" '{body: $b}')" ;;
-  *) echo "gh stub: unexpected: $path" >&2; exit 1 ;;
-esac
-SH2
-chmod +x "$tmp/bin/gh"
-ok() { if [ "$2" -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL: %s (exit %s, out: %s, err: %s)\n' "$1" "$rc" "$out" "$(cat "$tmp/err")"; fi; }
-
-# A clone whose origin is a local bare repo behind a github.com URL.
-git init -q --bare "$tmp/origin.git"; git -C "$tmp/origin.git" symbolic-ref HEAD refs/heads/main
-c="$tmp/clone"; git init -q "$c"; git -C "$c" checkout -q -b main
-git -C "$c" config user.name t; git -C "$c" config user.email t@t; git -C "$c" config commit.gpgsign false
-git -C "$c" remote add origin https://github.com/o/r.git
-fetched() { git -C "$c" push -q "$tmp/origin.git" +main:main; }   # pushed: the script's own fetch gets it
-# That fetch reads the local bare repo, through a git wrapper, so `git remote get-url` still gives the github.com URL.
-# $STUB/offline: it fails.
-export REAL_GIT="$(command -v git)" ORIGIN="$tmp/origin.git" GIT_ALLOW_PROTOCOL=file
-cat > "$tmp/bin/git" <<'SH2'
-#!/usr/bin/env bash
-if [[ " $* " == *" fetch "* ]]; then
-  [ ! -f "$STUB/offline" ] || { echo "fatal: unable to access origin" >&2; exit 128; }
-  exec "$REAL_GIT" -c "url.$ORIGIN.insteadOf=https://github.com/o/r.git" "$@"
-fi
-exec "$REAL_GIT" "$@"
-SH2
-chmod +x "$tmp/bin/git"
-commit() { printf '%s\n' "$2" >> "$c/$1"; git -C "$c" add -A; git -C "$c" commit -q -m "$3"; git -C "$c" rev-parse HEAD; }
-
-commit base.txt base "base" >/dev/null
-s9="$(commit a.sh one "Add retry (o/r#9)")"
-printf '## Why\n\n- not this\n\n## Done when\n\n- [ ] The export retries\n  3 times.\n- A test covers it | both ways.\n\n## Decisions\n- none\n' > "$tmp/body-9"
-review() { cat > "$tmp/review.md"; }
-write() { out="$(bash "$scripts/review-record.sh" write -C "$c" "$@" --review "$tmp/review.md" --out "$tmp/comment.md" 2>"$tmp/err")"; rc=$?; }
-# post <N> <association> [<file>]: add the comment to the ticket
-post() { local f="$tmp/comments-$1"; [ -f "$f" ] || echo '[]' > "$f"
-  jq --arg a "$2" --rawfile b "${3:-$tmp/comment.md}" '. + [{user: {login: "u"}, author_association: $a, body: $b}]' "$f" > "$f.new" && mv "$f.new" "$f"; }
-issues() { : > "$tmp/list"; for n in "$@"; do jq -nc --argjson n "$n" --rawfile b "$tmp/body-$n" \
-  --argjson k "$(jq length "$tmp/comments-$n" 2>/dev/null || echo 0)" '{number: $n, body: $b, comments: $k, outside: false}' >> "$tmp/list"; done; }
-check() { : > "$tmp/calls"; out="$(bash "$scripts/review-record.sh" check -C "$c" --list "$tmp/list" "$@" 2>"$tmp/err")"; rc=$?; }
-is() { [ "$rc" -eq "$1" ] && [ "$out" = "$2" ]; echo $?; }
+. "$(dirname "$0")/review-record-lib.sh"
 
 review <<'R'
 o/r#9 review: 0 important, 1 minor, x/o-r-9.review.md
@@ -119,61 +69,6 @@ cp "$tmp/good.md" "$tmp/comment.md"; commit z.sh z "Unrelated" >/dev/null; fetch
 ok "a later commit that does not name it changes nothing" "$([ "$rc" -eq 0 ] && [[ "$out" == "reviewed #9 "* ]]; echo $?)"
 l9="$(commit a.sh later "Retry less (o/r#9)")"; fetched; check
 ok "a later commit naming it: unreviewed" "$(is 0 "unreviewed #9 a commit naming it was not reviewed: ${l9:0:7}")"
-
-# Review of #946: a wrong close must not be possible.
-# try <N> <body> <review>: a new ticket with one reviewed commit, its record posted; the check's output in $out
-try() { printf '%b' "$2" > "$tmp/body-$1"; local s; s="$(commit "f$1" x "Work (o/r#$1)")"; fetched; rm -f "$tmp/comment.md" "$tmp/comments-$1"
-  printf '%b' "$3" > "$tmp/review.md"; write "o/r#$1" --commits "$s"; wrc=$rc; [ "$wrc" -ne 0 ] || post "$1" OWNER; issues "$1"; check; }
-has() { grep -qxF -- "$1" <<<"$out"; echo $?; }
-unrev() { [ "$rc" -eq 0 ] && [[ "$out" == "unreviewed #$1 "*"$2"* ]]; echo $?; }
-one='Done when:\n- met: A | evidence: f:1\nFindings: none\n'
-try 20 '## Done when\n- A\n\n### API\n- B\n' "$one"; ok "criteria under a sub-heading are read" "$(has "open #20 B | not in the review")"
-try 21 '## Done when\n- A\n\n**Tests**\n- B\n\n**Also:** C\n' "$one"
-ok "criteria after a bold label are read" "$([ "$(has "open #21 B | not in the review")" = 0 ] && grep -q '^open #21 .*C' <<<"$out"; echo $?)"
-try 22 '## Done when\n- A\n\n## Notes\nx\n\n## Done when (round 2)\n- B\n' "$one"; ok "a second Done when section is read" "$(has "open #22 B | not in the review")"
-try 23 '**Done when**\n- A\n**The CLI**\n- B\n**Steps**\n- not a criterion\n' "$one"
-ok "a bold Done when: read past a bold label, up to a section it knows" "$([ "$(has "open #23 B | not in the review")" = 0 ] && ! grep -q 'not a criterion' <<<"$out"; echo $?)"
-try 24 '## Done when\n- A\n```\nB\n```\n' "$one"; ok "text in a code block of the section is not dropped" "$(grep -q '^open #24 .*B' <<<"$out"; echo $?)"
-try 25 '## Done when\n- A\n\n## Decisions\n- Done when: also B\n' "$one"; ok "a Done when stated elsewhere: unreviewed" "$(unrev 25 "outside its Done when section")"
-try 26 '## Done when\n- A\n' 'Done when:\n- met: A | evidence: f:1\n- not met: B | evidence: no code\nFindings: none\n'
-ok "a line not met that matches no Done-when line: unreviewed" "$(unrev 26 "B")"
-try 27 '## Done when\n- A\n' 'Done when:\n- not met: A | evidence: no\n- met: A | evidence: f:1\nFindings: none\n'
-ok "the same line met and not met: open" "$([ "$(grep -c '^met' <<<"$out")" -eq 0 ] && grep -q '^open #27 A' <<<"$out"; echo $?)"
-for f in '  important f:1 x - y' '- **important** f:1 x - y' 'Important f:1 x - y' '* important: f:1 x - y'; do
-  try 28 '## Done when\n- A\n' "Done when:\\n- met: A | evidence: f:1\\nFindings:\\n$f\\n"
-  ok "an important finding is counted however it is written: $f" "$([ "$wrc" -eq 0 ] && [ "$(unrev 28 "1 important")" = 0 ]; echo $?)"
-done
-# badly <what> <review>: write fails and writes nothing
-badly() { printf '%b' "$2" > "$tmp/review.md"; rm -f "$tmp/comment.md"; write o/r#28 --commits HEAD; ok "write fails: $1" "$([ "$rc" -eq 1 ] && [ ! -f "$tmp/comment.md" ] && [ -s "$tmp/err" ]; echo $?)"; }
-m='Done when:\n- met: A | evidence: f:1\n'
-badly "a finding that does not parse" "${m}Findings:\\nf:1 swallows an error\\n"
-badly "text on the Findings line that is not none" "${m}Findings: 1 important, see above\\n"
-badly "none, then a finding" "${m}Findings: none\\nimportant f:1 x - y\\n"
-badly "two findings on one line" "${m}Findings:\\nminor f:1 x - y; important g:2 z - w\\n"
-badly "an empty Findings" "${m}Findings:\\n"
-badly "a Done-when line that does not parse" "Done when:\\n- met: A | evidence: f:1\\n- **not met**: B\\nFindings: none\\n"
-badly "the count line names an important finding the list lacks" "o/r#28 review: 1 important, 0 minor, x\\n${m}Findings: none\\n"
-printf 'no criteria\n' > "$tmp/body-28"; printf '%b' "$one" > "$tmp/review.md"; write o/r#28 --commits HEAD
-ok "write: a ticket without a Done when: exit 1, says to post the plain summary" "$([ "$rc" -eq 1 ] && grep -q 'plain' "$tmp/err"; echo $?)"
-try 29 '## Done when\n- A\n\nTouches: o/other#3\n' "$one"; ok "a ticket naming another repo: unreviewed" "$(unrev 29 "o/other")"
-touch "$tmp/offline"; cp "$tmp/body-29" "$tmp/body-30"; issues 9 30; check; rm "$tmp/offline"
-ok "a failed fetch: no record is used, a ticket no known commit names is said too, exit 1" "$([ "$rc" -eq 1 ] && [ "$(grep -c '^unreviewed ' <<<"$out")" -eq 2 ] && ! grep -q '^reviewed\|^met' <<<"$out"; echo $?)"
-
-# A trailing related-tickets paragraph is not a condition (optivem/claude-skills#951).
-n=30
-for r in 'Повезано: #757.' 'Related: #757.' '**Related:** #757, o/r#758 and #759' 'See also:\n#757' '#757.'; do
-  n=$((n + 1)); try $n "## Done when\n\n- A\n\n$r\n" "$one"; ok "a related-tickets paragraph after bullets is left out: $r" "$(is 0 "reviewed #$n $(git -C "$c" rev-parse --short=7 HEAD) 1/1"$'\n'"met #$n A | evidence: f:1")"
-done
-for r in 'It logs each retry.' 'Related: #757 is closed.' 'Also fix: #757.' 'Related: the export of #757.' '- Related: #757.'; do
-  n=$((n + 1)); try $n "## Done when\n\n- A\n\n$r\n" "$one"; ok "anything else after bullets is still checked: $r" "$(has "open #$n ${r#- } | not in the review")"
-done
-try 50 '## Done when\nA\n\nRelated: #757.\n' "$one"; ok "no bullets: every paragraph is checked" "$(has "open #50 Related: #757. | not in the review")"
-
-# Lines behind the Done-when list are no items (optivem/claude-skills#1039).
-meta='Skill: implement. Plugin version: 1.0.0. Fallback taken: none.\n\nLayer: script - parsing\nof the ticket\n\nTouches: scripts/a.sh\n'
-try 51 "## Done when\n\n- [ ] A\n\n$meta" "$one"; ok "metadata paragraphs after the list are no items" "$(is 0 "reviewed #51 $(git -C "$c" rev-parse --short=7 HEAD) 1/1"$'\n'"met #51 A | evidence: f:1")"
-try 52 '## Done when\n- A\nTouches: scripts/a.sh\n**Source:** a run\n' "$one"; ok "a metadata line right under the list is not joined to it" "$(is 0 "reviewed #52 $(git -C "$c" rev-parse --short=7 HEAD) 1/1"$'\n'"met #52 A | evidence: f:1")"
-try 53 '## Done when\n- A\n\nTouches: x\n\n- B\n' "$one"; ok "a bullet behind a metadata line is still an item" "$(has "open #53 B | not in the review")"
 
 # save: the reviewer's hand-back as one review file per ticket (optivem/claude-skills#956).
 r="$tmp/results"
