@@ -27,7 +27,7 @@
 #                the line). stuck.md uses it, so a stuck ticket's commit is saved and dropped before anything pushes.
 #   A --release that would push refuses (exit 4, the hold kept, nothing pulled or pushed) while a commit not on origin
 #   is a stuck ticket's (its subject names a ref recorded with --stuck, or it exactly reverts such a commit; lib.sh
-#   ticket_commit), or, with --accepted, whose subject does not name accepted refs only. After the `refused` line, one line per kind
+#   ticket_commit), or, with --accepted, whose subject does not name accepted refs only (a short `#N`: this repo's). After the `refused` line, one line per kind
 #   names each such commit (`<sha> <subject>`) and what to do: a stuck ticket's (save it, revert it,
 #   `stuck-branch.sh drop-commit`), one naming a stuck ticket with other tickets (never reverted or dropped), and those
 #   of another session or a not-accepted ticket (never dropped as stuck; optivem/claude-skills#1002).

@@ -86,6 +86,38 @@ git commit -q --allow-empty -m "Bump to 1.2.0 (o/r#1, o/r#4)" -m "Leaves o/r#9 o
 out="$(bash "$scripts/sync.sh" --release --who "implement run R" --accepted "o/r#1 o/r#4" "$tmp/w" 2>&1)"; rc=$?
 check "release --accepted: a bump commit of accepted refs pushes" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] || { echo "$out"; false; }'
 
+# A short ref `#N` is a ticket of the commit's own repo (optivem/claude-skills#1169). The clone's origin is a path, so
+# gh names the repo: STUB_REPO, empty for a repo that can't be resolved.
+mv "$tmp/bin/gh" "$tmp/bin/gh-gho"
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-} ${2:-}" = "repo view" ] || exec "$(dirname "$0")/gh-gho" "$@"
+[ -n "${STUB_REPO-o/r}" ] || exit 1
+echo "${STUB_REPO-o/r}"
+STUB
+chmod +x "$tmp/bin/gh"
+release() { bash "$scripts/sync.sh" --release --who "implement run R" "$@" "$tmp/w" 2>&1; }
+hold() { bash "$scripts/sync.sh" --hold "implement run R" "$tmp/w" >/dev/null 2>&1; }
+hold
+git commit -q --allow-empty -m "Two tickets (o/r#1, #4)"
+out="$(release --accepted "o/r#1 o/r#4")"; rc=$?
+check "release --accepted: a short ref of an accepted ticket pushes" '[ "$rc" -eq 0 ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 0 ] || { echo "$out"; false; }'
+git reset -q --hard @{u}; hold
+git commit -q --allow-empty -m "Short of another (o/r#1, #9)"
+git commit -q --allow-empty -m "Other repo, short name (o/r#1, lib#4)"
+git commit -q --allow-empty -m "Other repo, full name (o/r#1, o/x#4)"
+git commit -q --allow-empty -m "Short alone #9"
+out="$(release --accepted "o/r#1 o/r#4")"; rc=$?
+check "release --accepted: any not-accepted ticket in a subject still refuses" '[ "$rc" -eq 4 ] && [[ "$out" == *"Short of another"* ]] && [[ "$out" == *"short name"* ]] && [[ "$out" == *"full name"* ]] && [[ "$out" == *"Short alone"* ]] && [ "$(git rev-list --count @{u}..HEAD)" -eq 4 ] || { echo "$out"; false; }'
+git reset -q --hard @{u}
+bash "$scripts/sync.sh" --stuck "o/r#2" --who "implement run R" "$tmp/w" >/dev/null 2>&1
+git commit -q --allow-empty -m "Mixed with stuck (o/r#1, #2)"
+out="$(release)"; rc=$?
+check "release: a stuck ticket named in short form refuses" '[ "$rc" -eq 4 ] && [[ "$out" == *"together with other tickets"* ]] && [ "$(git rev-list --count @{u}..HEAD)" -eq 1 ] || { echo "$out"; false; }'
+out="$(STUB_REPO='' release)"; rc=$?
+check "release: a short ref with an unknown repo fails, hold kept, nothing pushed" '[ "$rc" -eq 1 ] && [[ "$out" == *"short ref #2"* ]] && [ -e .git/optivem-push-hold ] && [ "$(git rev-list --count @{u}..HEAD)" -eq 1 ] || { echo "$out"; false; }'
+git reset -q --hard @{u}; rm -f .git/optivem-push-hold
+
 # The release integrates through the clone's sync (optivem/claude-skills#896).
 hold() { bash "$scripts/sync.sh" --hold "implement run R" "$tmp/w" >/dev/null 2>&1; }
 git commit -q --allow-empty -m "Later (o/r#5)"; hold

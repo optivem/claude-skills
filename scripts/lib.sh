@@ -309,13 +309,22 @@ headings_jq='def english_headings($h):
   | if $names == [] then . else map(. as $x | (first($names[] | . as $n | select($x | test($n.re; "i"))
       | $x | sub($n.re; "\(.p)" + $n.en; "i")) // $x)) end;
   def english_body($h): (. // "") | gsub("\r"; "") | split("\n") | english_headings($h) | join("\n"); '
-# subject_refs <clone> <sha>: the tickets the commit's subject names, one `[owner/repo]#N` per line (none: no output).
-# Returns 1 when the commit can't be read.
+# subject_refs <clone> <sha>: the tickets the commit's subject names, one per line (none: no output). A short `#N` is
+# the clone's own repo's ticket (optivem/claude-skills#1169); one glued to a word (`lib#5`) stays as written, so it
+# matches no owner/repo#N. Returns 1 when the commit, or the repo a short ref needs, can't be read.
 subject_refs() {
-  local subject rc=0
+  local subject refs ref repo="" rc=0
   subject="$(git -C "$1" log -1 --format=%s "$2")" || return 1
-  grep -oE '([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[0-9]+' <<<"$subject" || rc=$?
-  [ "$rc" -le 1 ]  # 1: the subject names no ticket
+  refs="$(grep -oE '[A-Za-z0-9_./-]*#[0-9]+' <<<"$subject")" || rc=$?
+  [ "$rc" -le 1 ] || return 1  # 1: the subject names no ticket
+  for ref in $refs; do
+    if [[ "$ref" == "#"* ]]; then
+      [ -n "$repo" ] || repo="$(repo_of "$1")" && [ -n "$repo" ] \
+        || { echo "optivem: can't resolve the GitHub repo of $1, so the short ref $ref in commit $2 can't be read" >&2; return 1; }
+      ref="$repo$ref"
+    fi
+    echo "$ref"
+  done
 }
 # body_defs (optivem/claude-skills#565, #1112): the sections of a ticket body, and `unanswered($l)`, the unticked
 # `## Open questions` items no `## Decisions` line answers: the one rule of next-refine.sh and waiting-limit.sh for a
