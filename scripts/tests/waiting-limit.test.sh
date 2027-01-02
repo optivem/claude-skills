@@ -32,7 +32,8 @@ git -C "$repo" remote add origin https://github.com/o/r.git
 limit() { printf '{"implement": {"waitingLimit": %s}}\n' "$1" > "$repo/.claude/optivem.json"; }
 
 # Waiting: #1 In review (also with a question: once), #2 In review, #3 an unanswered question. Not waiting: #4 answered
-# under Decisions, #5 ticked, #6 deferred, #7 an outside account's, #8 a PR, #9 a run ticket, #10 no question.
+# under Decisions, #5 ticked, #6 deferred, #7 an outside account's, #8 a PR, #9 a run ticket, #10 no question, #11 a box
+# in a code block (optivem/claude-skills#1130).
 issues() {
   cat > "$STUB_DIR/issues.json" <<'JSON'
 [
@@ -45,7 +46,8 @@ issues() {
  {"number": 7, "author_association": "NONE", "labels": [], "body": "## Open questions\n- [ ] Spam?"},
  {"number": 8, "pull_request": {}, "status": {"name": "In review"}, "author_association": "OWNER", "labels": [], "body": ""},
  {"number": 9, "status": {"name": "In review"}, "author_association": "OWNER", "labels": [{"name": "run"}], "body": ""},
- {"number": 10, "status": {"name": "Todo"}, "author_association": "OWNER", "labels": [], "body": "text"}
+ {"number": 10, "status": {"name": "Todo"}, "author_association": "OWNER", "labels": [], "body": "text"},
+ {"number": 11, "author_association": "OWNER", "labels": [], "body": "## Open questions\n```\n- [ ] Example?\n```"}
 ]
 JSON
 }

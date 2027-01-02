@@ -247,9 +247,9 @@ nb_jq='def not_before_line: [(. // "") | gsub("\r"; "") | split("\n")[]
 # the fenced code blocks and trailing spaces from a body's lines; `gate($w)`, on those lines, is the status of the
 # `## <w>` section from its first line: "approved" or "cleared" (`<w> status: approved (YYYY-MM-DD)`), "draft" (any other
 # `<w> status` line), "unmarked" (a section without one), null (no section). Prepend "$gate_jq".
-gate_jq='def unfenced: reduce .[] as $x ({f: false, o: []}; if ($x | test("^ {0,3}(```|~~~)")) then .f |= not elif .f then . else .o += [$x | sub("[[:space:]]+$"; "")] end)
-    | .o;
-  def gate($w): index("## " + $w) as $i
+unfenced_jq='def unfenced: reduce .[] as $x ({f: false, o: []}; if ($x | test("^ {0,3}(```|~~~)")) then .f |= not elif .f then . else .o += [$x | sub("[[:space:]]+$"; "")] end)
+    | .o; '
+gate_jq="$unfenced_jq"'def gate($w): index("## " + $w) as $i
     | if $i == null then null
       else ([.[($i + 1):][] | select(. != "")] | .[0] // "")
         | if test("^" + $w + " status: approved \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\)$") then "approved"
@@ -321,7 +321,7 @@ subject_refs() {
 # `## Open questions` items no `## Decisions` line answers: the one rule of next-refine.sh and waiting-limit.sh for a
 # question that waits on the user. A question the user put off ends in `(later <date>)` (`issue-body.sh --later`,
 # optivem/claude-skills#1073): still unanswered, and `unanswered_items($l)` gives it with `later: true`. `lines` needs --argjson th (ticket_headings).
-body_defs="$headings_jq"'
+body_defs="$headings_jq$unfenced_jq"'
     def lines: (.body // "") | gsub("\r"; "") | split("\n") | english_headings($th);
     def heading(t): test("^(#{2,}[[:space:]]*" + t + "|[*][*][[:space:]]*" + t + "[[:space:]]*:?[[:space:]]*[*][*]:?)"; "i");
     def section($l; t): ([$l | to_entries[] | select(.value | heading(t)) | .key] | .[0]) as $i
@@ -333,7 +333,7 @@ body_defs="$headings_jq"'
     def norm: ascii_downcase | gsub("[*`]"; "") | gsub("^[[:space:]]+|[[:space:]]+$"; "");
     def later_mark: "[[:space:]]*[(]later [0-9]{4}-[0-9]{2}-[0-9]{2}[)][[:space:]]*$";
     def unanswered_items($l): (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
-      | section($l; "open questions")
+      | section($l | unfenced; "open questions")  # a box in a code block is an example (#1130)
       | map(select(test(bullet + "\\[ \\]"))
             | sub(bullet + "\\[ \\][[:space:]]*"; "")
             | {later: test(later_mark), t: (sub(later_mark; "") | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; ""))}

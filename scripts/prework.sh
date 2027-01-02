@@ -55,7 +55,7 @@
 #    on the bold line itself, optivem/claude-skills#633), "done_when_in_decisions":bool (no such section, but a
 #    `- Done when: ...` line under `## Decisions`: not where implement looks; refine moves it into a `## Done when` section),
 #    "open_questions":N (unticked `- [ ]` under `## Open questions` or a bold `**Open questions**` line, up to the next
-#    heading, that no `## Decisions` line answers: a decision line starting with the question's text up to its first `?`
+#    heading, code blocks left out, that no `## Decisions` line answers: a decision line starting with the question's text up to its first `?`
 #    or `:`; a `- (draft) ...` line answers nothing), "decisions":bool (a `## Decisions` heading or bold `**Decisions**`
 #    line), "refined":bool (done_when and open_questions 0, and neither design nor mockup "draft")
 #    "unticked_elsewhere":[{"heading","line"}] (optivem/claude-skills#1072: unticked `- [ ]` outside `Steps`, `Done when`
@@ -464,7 +464,7 @@ one() {
     ($removedf[0]) as $removed | ($blockersf[0]) as $blockers | ($bobjsf[0]) as $bobjs
     | (lines) as $l
     | (section($l; "decisions") | map(select(test(bullet)) | sub(bullet; "") | norm | select(startswith("(draft)") | not))) as $dec
-    | (section($l; "open questions")
+    | (section($l | unfenced; "open questions")
        | map(select(test(bullet + "\\[ \\]"))
              | sub(bullet + "\\[ \\][[:space:]]*"; "") | sub("[[:space:]]*[(]later [0-9]{4}-[0-9]{2}-[0-9]{2}[)][[:space:]]*$"; "")
              | sub("[[:space:]]+(—|–|-)[[:space:]]+Recommended.*$"; "") | norm

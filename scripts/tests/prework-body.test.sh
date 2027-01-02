@@ -105,4 +105,9 @@ ok "unticked_elsewhere: empty with no such box, and never an outside account's t
 run 303
 ok "a new high-risk change is asked although an earlier one was approved (got $(field 1 .open_questions))" "$([ "$(field 1 .open_questions)" = 1 ]; echo $?)"
 
+# A box in a fenced code block is an example, not an open question (optivem/claude-skills#1130).
+run 310 311
+ok "#310 only a fenced box: no open question, refined (got $(field 1 '[.open_questions,.refined]|join("|")'))" "$([ "$(field 1 '[.open_questions,.refined]|join("|")')" = '0|true' ]; echo $?)"
+ok "#311 the question after a fenced block with a heading is counted (got $(field 2 .open_questions))" "$([ "$(field 2 .open_questions)" = 1 ]; echo $?)"
+
 finish
