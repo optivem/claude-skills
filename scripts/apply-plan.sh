@@ -3,10 +3,11 @@
 # independent tickets side by side. Every check of a write by hand still runs: a ticket this run does not hold, one that
 # changed since it was read and a refused close or move are left as they are.
 # <plan>.journal records each step done with what it wrote, so a second call after a failure goes on and never creates,
-# comments or closes twice, and another plan at the same path does all its work. A step is left out only when this same
-# value was the last one written: an edited comment file is a new comment (the earlier one stays), an edited body is
+# comments or closes twice, and another plan or another run at the same path does all its work (a step on a ticket that
+# exists counts for its run only; a create counts for every run). A step is left out only when this same value was the last one written: an edited comment file is a new comment (the earlier one stays), an edited body is
 # written again. A ticket is created once per repo and title: another body or labels for it later are refused, not lost.
-# A close cut off half way is finished without a second comment; a change by anyone else, or another run's lock, stops it.
+# A close cut off half way is finished without a second comment; a change by anyone else, a reopen or another run's lock
+# stops it.
 #
 # Usage: apply-plan.sh fetch --dir <dir> <ref>...
 #          save each ticket's body as <dir>/<owner>-<repo>-<N>.md, to edit, and .md.base, what it was read as; prints
@@ -31,7 +32,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 sd="${OPTIVEM_APPLY_SCRIPTS:-$here}"
-usage() { sed -n '11,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '12,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 . "$here/lib.sh"
 gh_time_limit
 
@@ -128,7 +129,7 @@ for ((i = 0; i < n; i++)); do
   if [ -n "${ref[i]}" ] && [ -z "${new[i]}" ]; then
     is_ref "${ref[i]}" || err "'${ref[i]}' is not owner/repo#N"
     case "$refs" in *" ${ref[i]} "*) err "${ref[i]} is on two lines" ;; esac
-    refs+="${ref[i]} " key[i]="${ref[i]}"
+    refs+="${ref[i]} " key[i]="$run|${ref[i]}"
   elif [ -n "${new[i]}" ] && [ -z "${ref[i]}" ]; then
     repo="$(field $i .repo)" title="$(field $i .title)"
     key[i]="new:$(printf '%s\n%s' "$repo" "$title" | hash_)" named[@${new[i]}]="${key[i]}"
@@ -367,7 +368,7 @@ issue_now() {
   is_comments="${c//$'\r'/}"
 }
 close_one() {
-  local i="$1" r f v reason was="" text="" ids="" id b want ours=0 others=0 same="" flag=()
+  local i="$1" r f v reason was="" text="" before="" ids="" id b want ours=0 others=0 same="" flag=()
   [ -n "$(field $i .close)" ] || return 0
   reason="$(field $i .close.reason)" f="$(path "$(field $i .close.comment)")"
   v="$( { echo "$reason"; text_of "$(field $i .close.comment)"; } | hash_)"
@@ -376,7 +377,7 @@ close_one() {
   r="$(ref_of $i)"; [ -n "$r" ] || return 0
   issue_now "$r" || { skip "$i" "could not read it before the close; run this again"; return 0; }
   # A close of this plan cut off before: what is on it beyond what was there then?
-  read -r was text ids <<<"$(jot_of "${key[i]}" trying-close)"
+  read -r was text before ids <<<"$(jot_of "${key[i]}" trying-close)"
   if [ "$was" = "$v" ]; then
     want="$(norm "$(cat "$f")")"
     while read -r id b; do
@@ -385,18 +386,22 @@ close_one() {
     done <<<"$is_comments"
     [ "$others" -ne 0 ] || [ "$is_text" != "$text" ] || same=1
   fi
+  if [ "$is_state" != closed ] && [ "$ours" -gt 0 ] && [ "$is_reason" != "$before" ]; then
+    skip "$i" "it was reopened after this plan closed it: nothing done; close it by hand when it should be closed after all"; return 0
+  fi
   if [ "$is_state" = closed ]; then
     [ "$ours" -gt 0 ] && [ -n "$same" ] && [ "$is_reason" = "${reason:-completed}" ] \
       || { skip "$i" "it is closed, and not as a cut-off close of this plan left it: nothing done"; return 0; }
     locked "$i" free || return 0
-  elif [ "$ours" -gt 0 ] && [ -n "$same" ]; then
+  # One that had been reopened before looks the same when it is reopened again: then the usual check decides.
+  elif [ "$ours" -gt 0 ] && [ -n "$same" ] && [ "$before" != reopened ]; then
     locked "$i" || return 0
     flag=(--commented)
   else
     gate "$i" || return 0
     [ "$ours" -eq 0 ] || flag=(--commented)   # changed since, read and noted again
   fi
-  [ "$ours" -gt 0 ] || jot "${key[i]}" trying-close "$v $is_text $(awk '{ print $1 }' <<<"$is_comments" | paste -sd, -)"
+  [ "$ours" -gt 0 ] || jot "${key[i]}" trying-close "$v $is_text $is_reason $(awk '{ print $1 }' <<<"$is_comments" | paste -sd, -)"
   step $i close "$v" in_clone "$(clone_of $i)" bash "$sd/close.sh" "$r" "$f" ${flag[@]+"${flag[@]}"} ${reason:+--reason "$reason"} || true
 }
 ready_one() {

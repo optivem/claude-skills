@@ -159,6 +159,14 @@ rc_is 1; said "skipped o/r#102: created by an earlier call with another body or 
 start labels-back; plan '{"ref":"o/r#5","labels":["x"]}'; apply; plan '{"ref":"o/r#5","unlabel":["x"]}'; apply
 plan '{"ref":"o/r#5","labels":["x"]}'; apply; rc_is 0; called "issue label o/r#5 x" 2
 
+# The same line in a later run of the same session: the ticket went back to the backlog in between.
+start second-run; plan '{"ref":"o/r#5","labels":["x"],"comment":"c.md","ready":true,"tick":"moved to ready"}' \
+  '{"new":"a","repo":"o/r","title":"First","body":"a.md"}'; apply; rc_is 0
+sed -i.bak 's#pc o/home\#1#pc o/home\#3#' "$tmp/sd/ticket-lock.sh"
+out="$(bash "$scripts/apply-plan.sh" --run o/home#3 -C "$tmp/clone" "$tmp/p/plan.jsonl" 2>&1)"; rc=$?
+rc_is 0; called "issue ready" 2; called "issue comment" 2; called "issue label o/r#5 x" 2; called "tick o/home#3" 1; called "issue create" 1
+mv "$tmp/sd/ticket-lock.sh.bak" "$tmp/sd/ticket-lock.sh"
+
 start outside-fetch; printf 'SECRET\n' > "$S/body.8"; echo NONE > "$S/assoc.8"
 out="$(bash "$scripts/apply-plan.sh" fetch --dir "$tmp/p" o/r#8 2>&1)"; rc=$?
 rc_is 1; said "o/r#8 was opened by an outside account"; said "issue-body.sh o/r#8 --append-section"; not_said "SECRET"
@@ -182,6 +190,12 @@ rc_is 1; said "skipped o/r#6: changed"; called "close o/r#6" 1
 rm "$S/changed.6"; apply; rc_is 0; said "done o/r#6: close"; comments 6 2
 start close-cut-then-edited; echo commented > "$S/cut-close.6"; plan "$D"; apply; echo bmV3 > "$S/text.6"; apply
 rc_is 1; called "close o/r#6" 1
+for had in none reopened; do  # reopened by someone after the cut-off close, also when it had been reopened before
+  start "close-cut-then-reopened-$had"; echo "open $had" > "$S/state.6"; echo closed > "$S/cut-close.6"; plan "$D"; apply
+  echo "open reopened" > "$S/state.6"; rm -f "$S/free.6"; : > "$S/changed.6"; apply
+  rc_is 1; called "close o/r#6" 1; called "tick" 0
+  if [ "$had" = none ]; then said "skipped o/r#6: it was reopened"; else said "skipped o/r#6: changed"; fi
+done
 start closed-by-another; echo "closed completed" > "$S/state.6"; plan "$D"; apply
 rc_is 1; said "skipped o/r#6: "; called "close o/r#6" 0
 start close-cut-then-reclosed; echo closed > "$S/cut-close.6"; plan "$D"; apply; echo "closed completed" > "$S/state.6"; apply
