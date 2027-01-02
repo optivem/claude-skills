@@ -5,15 +5,13 @@ Read this file at the pre-work step (SKILL.md → **Steps**), for every ticket i
 
 ## First ticket first
 
-A ready-queue run (optivem/claude-skills#1108) and a run with named refs (optivem/claude-skills#1105): the first ticket never waits for the rest to be checked.
+The first ticket never waits for the rest (optivem/claude-skills#1108, #1105); one command picks, checks and locks it (#1143). After **Before the checks** (a named parent expanded first), before reading any ticket:
 
-**Named refs**: the same steps, with no list to drop from (skip 1). Step 2 takes the refs in the order named (a named parent expanded first; one with an open blocker in its `prework.sh` line is not first), and reads no other ref's line, body or comments before the first has started. Step 3's line is `<M> tickets named; starting <ref> <title>`, step 5 checks the other refs (in **Solve order**).
-
-1. **Drop from the list**, after SKILL.md's **Before the checks** and before `prework.sh` or any body or comment is read: every line of the ready queue (or open list) with `workable` not `true` or `parent: true` (its labels, assignee or sub-issues rule it out). Report each from its line as check 2 says (an outside one: schedule.md → **Outside tickets**).
-2. **Find the first**: take the rest in solve order, one at a time, here and never in the subagent: `prework.sh` for that ref alone, the checks below and **Other runs' work in progress**, until one passes. A chained ticket is never first.
-3. **Say it** in one line of your message, within the first minute of the run: `<N> of <M> ready tickets are workable; starting <ref> <title>` (none passed yet at one minute: the same line with `checking <ref>`).
-4. **Start it at once**: SKILL.md step 3 (**Red gate again**, the run ticket when `<N>` is more than 1), then [work.md](work.md): claim it and start its worker in the background. An inline one is worked after step 5's subagent has started.
-5. **Check the rest while it runs** (SKILL.md → **Inline for 5 or fewer** counts the rest; the subagent with `run_in_background`). A dropped `stuck` ticket joins this `prework.sh` call, only to report its `leftover_stuck`. With the verdicts in: `run-ticket.sh add` the in-scope ones, mark the stuck and close the done ones, group the lanes (one sharing files with the running ticket goes behind it, in a later batch), show the schedule (SKILL.md step 4) and start the other lanes.
+1. **Pick**: `bash "$S/pick.sh" -C <clone dir>... --one [<refs, in the order named>] [--run <run id>]` (clones in `repoPriority` order; `--run`: the run ticket, opened first for more than one ticket; without it the brief names the id to keep; `--label`/`--started`: pass that list's workable refs). It prints `pick`, the brief, `Skipped:`. Exit 1: nothing passes; 3 or 4: stop, its line under **Needs your attention**.
+2. **Say it** in one line, within the first minute: `<N> of <M> ready tickets are workable; starting <ref> <title>` (with refs: `<M> tickets named; ...`).
+3. **Judge** only the brief's **Do first** and **Judge** lines (read a section below only for a line that needs it). Not to be worked: act as that section says, free it (`pick.sh ... --leave <ref> --why "<why>"`) and pick again (named: without that ref).
+4. **Start it**: SKILL.md step 3 (**Red gate again**), then [work.md](work.md): claim it, start its worker in the background (an inline one: after step 5's subagent has started).
+5. **Check the rest while it runs** (SKILL.md → **Inline for 5 or fewer** counts the rest; the subagent with `run_in_background`). Drop every listed line with `workable` not `true` or `parent: true` before `prework.sh` or any body or comment is read, and report it (an outside one: schedule.md → **Outside tickets**); a dropped `stuck` one joins the `prework.sh` call, for its `leftover_stuck`. A `Skipped:` line: as check 2 or 4 says. With the verdicts in: `run-ticket.sh add` the in-scope ones, mark the stuck and close the done ones, group the lanes (one sharing files with the running ticket goes behind it), show the schedule (SKILL.md step 4) and start the other lanes.
 
 ## Rule brief
 

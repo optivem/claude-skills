@@ -589,5 +589,16 @@ has "large context: implement says why" '`/clear` (everything is saved; it costs
 has "large context: refine says why" '`/clear` (everything is saved, and it leaves less context than `/compact`), then `/optivem:refine --run' "$refine/SKILL.md"
 has "large context: refine, never mid-mockup" "never mid-question or mid-mockup review" "$refine/SKILL.md"
 
+# optivem/claude-skills#1143: every check of the first ticket has its place, in the table of docs/how-it-works.md.
+table="$(sed -n '/^## Where each pre-work check is done/,$p' "$src/docs/how-it-works.md" | tr -d '\r' | grep '^| ' | tail -n +2)"
+while IFS='|' read -r _ check file text _; do
+  check="${check# }"; check="${check% }"; file="${file# \`}"; file="${file%\` }"; text="${text# \`}"; text="${text%\` }"
+  has "check '$check' is where the table says" "$text" "$src/$file"
+done <<<"$table"
+for check in "status: only Ready, or the named ticket" "closed" "a parent" "ignored label" "ATDD story or bug" "deferred, stuck, human, decision, pending-verification labels" "assigned to someone" "another session's local work" "another run's lock" "a comment saying another session picked it up" "stale claim" "open blockers" "a blocker a decision dropped" "unlinked spike" "Not before: a release" "Not before: no version named" "a wait on a release in prose" "came back stuck and unchanged" "open questions, Done when, design and mockup" "Done when is testable" "already done" "not code, or blocked on an outside input" "size and a legacy plan" "work in other or archived repos" "clash with running work" "the repo's stricter clash rule" "outside account" "resume notes and saved stuck work" "repo rules and verification gate" "duplicate tickets (needs two tickets: the check of the rest)"; do
+  if grep -qF -- "| $check |" <<<"$table"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: the check table of docs/how-it-works.md lacks '$check'"; fi
+done
+has "the first ticket is picked by one command" '--one [<refs, in the order named>] [--run <run id>]' "$impl/prework.md"
+
 echo "implement-rules: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

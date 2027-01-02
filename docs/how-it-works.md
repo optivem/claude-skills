@@ -228,3 +228,40 @@ When a skill hits a gap in the plugin (a fallback such as no board, a script err
 ## The workspace repo list
 
 The default scope can come from a git-tracked `scope.json` at the top of one repo, the **home repo**: `{"repos": ["home", "claude-skills", ...]}`, bare repo names that match folders under the workspace root, in priority order. With `--scope` (and no issue refs, `--repo` or `--workspace`), `/optivem:implement`, `refine`, `triage` and `unblock` work exactly the repos it lists, in its order, from any repo (`--repo` still narrows it); without the flag the scope is the current repo (optivem/claude-skills#810), except in the home repo itself: a plain run there works its own scope.json (optivem/claude-skills#833). `--workspace` is unchanged: the `.code-workspace` folders (else every git subfolder), in `repoPriority` order, and it never reads the file. `workspace.sh --scope` lists the repos (it finds the file in the root's direct git subfolders; two files are an error; a listed repo that is not cloned is reported, never skipped silently); `--source` names the file the run used, and `--generate-code-workspace` prints a `.code-workspace` file generated from it. A repo not listed is worked only when named with `--repo`.
+
+## Where each pre-work check is done
+
+The first ticket of a run is picked, checked and locked by `scripts/pick.sh --one`; the rest are checked while it runs, from their `prework.sh` lines ([prework.md](../skills/issues/implement/prework.md)). Where each check of the first ticket is done, and the text there that does it or asks for it (a rule test reads this table):
+
+| Check | File | Text there |
+|---|---|---|
+| status: only Ready, or the named ticket | `scripts/pick.sh` | `list ready --json` |
+| closed | `scripts/pick.sh` | `then "closed"` |
+| a parent | `scripts/pick.sh` | `a parent: follows its sub-issues` |
+| ignored label | `scripts/pick.sh` | `carries ignored label` |
+| ATDD story or bug | `scripts/pick.sh` | `.autonomous != null` |
+| deferred, stuck, human, decision, pending-verification labels | `scripts/pick.sh` | `held($l; $b)` |
+| assigned to someone | `scripts/pick.sh` | `assigned to \(.assignees` |
+| another session's local work | `scripts/pick.sh` | `claimed.sh` |
+| another run's lock | `scripts/pick.sh` | `take "$ref" --run` |
+| a comment saying another session picked it up | `scripts/pick.sh` | `another session picked it up` |
+| stale claim | `scripts/pick.sh` | `its claim is dead` |
+| open blockers | `scripts/pick.sh` | `say blocked` |
+| a blocker a decision dropped | `scripts/pick.sh` | `unlink it and comment that line` |
+| unlinked spike | `scripts/pick.sh` | `unlinked spike` |
+| Not before: a release | `scripts/pick.sh` | `waiting on release` |
+| Not before: no version named | `scripts/pick.sh` | `names no version` |
+| a wait on a release in prose | `scripts/pick.sh` | `a line waits on a release` |
+| came back stuck and unchanged | `scripts/pick.sh` | `came back unchanged` |
+| open questions, Done when, design and mockup | `scripts/pick.sh` | `not refined: ` |
+| Done when is testable | `scripts/pick.sh` | `is the Done when testable` |
+| already done | `scripts/pick.sh` | `already done` |
+| not code, or blocked on an outside input | `scripts/pick.sh` | `needs no outside input` |
+| size and a legacy plan | `scripts/pick.sh` | `size: big and not split` |
+| work in other or archived repos | `scripts/pick.sh` | `is its work in the archived` |
+| clash with running work | `scripts/pick.sh` | `bash "$clash_sh"` |
+| the repo's stricter clash rule | `scripts/pick.sh` | `keep it from running beside` |
+| outside account | `scripts/pick.sh` | `opened by an outside account` |
+| resume notes and saved stuck work | `scripts/pick.sh` | `stuck-branch.sh resume` |
+| repo rules and verification gate | `scripts/pick.sh` | `repo-rules.sh` |
+| duplicate tickets (needs two tickets: the check of the rest) | `skills/issues/implement/prework.md` | `**Duplicate**` |

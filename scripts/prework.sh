@@ -560,8 +560,17 @@ one() {
        unlinked_spike: $us,
        stale_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "stale") | del(.k)] end),
        unclear_blockers: (if $ext and ($pb | not) then [] else [$bl[] | select(.k == "unclear") | del(.k)] end),
-       prose_wait: (if (.body | not_before) == null then $pw else null end)}' <<<"$issue")"
+       prose_wait: (if (.body | not_before) == null then $pw else null end)}
+    # The sections pick.sh --one prints in its brief (optivem/claude-skills#1143).
+    + (if env.OPTIVEM_PREWORK_SECTIONS == "1" then {body: (.body // ""), decisions_text: section($l; "decisions"),
+         done_when_text: ([$l[] | select(heading("done when")) | sub("^(#{2,}[[:space:]]*done when|[*][*][[:space:]]*done when[[:space:]]*:?[[:space:]]*[*][*]:?)[[:space:]:]*"; ""; "i")][:1] + section($l; "done when"))}
+       else {} end)' <<<"$issue")"
   if $blockers_only; then jq -c '{ref, stale_blockers, unclear_blockers, prose_wait}' <<<"$line"; return; fi
+  if [ "${OPTIVEM_PREWORK_SECTIONS:-}" = 1 ]; then  # what the comments say, for pick.sh --one (optivem/claude-skills#1143)
+    line="$(jq -c --slurpfile o "$td/own" '($o[0] | sort_by(.at)) as $c | .comments = ($c | length)
+      | .resume_notes = any($c[]; .body | test("^[[:space:]*]*Resume notes"; "i"))
+      | .stuck_branch = ([$c[] | select(.body | test("^[[:space:]]*Stuck"; "i")) | .body] | last // "" | [scan("stuck/[A-Za-z0-9_.-]+-[0-9]+")] | .[0])' <<<"$line")"
+  fi
 
   # stale_claim (optivem/claude-skills#703): one alive call, and only for an assigned ticket with an `In run <ref>` comment.
   stale_claim=""

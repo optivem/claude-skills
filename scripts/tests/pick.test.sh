@@ -3,7 +3,8 @@
 # similar.sh real and GitHub stubbed: `gh`, gh-optivem.sh, priority.sh, prework.sh, run-ticket.sh, and ticket-lock.sh
 # by one file per lock (its own atomicity: ticket-lock.test.sh). Cases: no overlap, a shared file, a blocker, a missing
 # `Touches:` line, an ignored path, a ticket added between two rounds, similar ones first, --check, the choosing lock
-# held and released on a failure.
+# held and released on a failure. --one (optivem/claude-skills#1143): the next and a named ticket, its brief, each skip
+# reason, two runs at the same moment and a failed read.
 # Local git repos only, no network. Run: bash scripts/tests/pick.test.sh
 set -uo pipefail
 scripts="$(cd "$(dirname "$0")/.." && pwd)"
@@ -61,8 +62,8 @@ cmd="$1" t="$2" run=""; shift 2
 while [ $# -gt 0 ]; do case "$1" in --run) run="$2"; shift 2 ;; *) shift ;; esac; done
 f="$LOCKS/${t##*#}"; now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 case "$cmd" in
-  take) [ ! -f "$f" ] || [ "$(cat "$f")" = "$run" ] || { echo "optivem: $t is locked by run $(cat "$f")" >&2; exit 4; }
-    echo "$run" > "$f"; [ ! -f "$STUB/takefail-${t##*#}" ] || exit 1 ;;
+  take) (set -C; echo "$run" > "$f") 2>/dev/null || [ "$(cat "$f")" = "$run" ] || { echo "optivem: $t is locked by run $(cat "$f")" >&2; exit 4; }
+    [ ! -f "$STUB/takefail-${t##*#}" ] || exit 1 ;;
   release) [ ! -f "$f" ] || [ "$(cat "$f")" != "$run" ] || rm -f "$f" ;;
   list) for f in "$LOCKS"/*; do [ -f "$f" ] || continue; echo "$t#${f##*/} $now $now me pc $(cat "$f")"; done ;;
   read) if [ -f "$f" ]; then echo "held $t $now $now me pc $(cat "$f")"; else echo "free $t"; fi ;;
@@ -188,6 +189,105 @@ reset; ticket 1 P1 a.sh
 printf '#!/usr/bin/env bash\nprintf "warn\\to/r#1\\to/r#9\\ta.sh\\n"\n' > "$tmp/bin/clash.sh"
 OPTIVEM_CLASH_SH="$tmp/bin/clash.sh" run_a
 ok "warn waits like a clash" "$([ "$rc" -eq 1 ] && grep -qx "waiting o/r#1 o/r#9 a.sh" <<<"$out"; echo $?)"
+
+# --one (optivem/claude-skills#1143): one ticket, its brief, every skipped one with its reason.
+# pre <N> <JSON of the fields that differ>: the ticket's prework.sh line.
+pre() {
+  jq -nc --arg r "o/r#$1" --argjson o "$2" '{ref: $r, title: "T", state: "open", kind: "Feature", status: "Todo", labels: [], assignees: [],
+    parent: false, ignored: null, autonomous: null, not_before: {version: null, verdict: "none"}, blocker_kinds: [], refined: true,
+    done_when: true, open_questions: 0, decisions: true, design: null, mockup: null, done_when_text: ["- the check passes"],
+    decisions_text: ["- Which?: this one"], touches: "a.sh", shipped: [], body: "## Why"} + $o' > "$STUB/pre-$1"
+}
+has() { grep -qF -- "$1" <<<"$out"; }
+reset; ticket 1 P1 a.sh; ticket 2 P1 b.sh; pre 1 '{}'
+run_a --one
+ok "--one locks the next ready ticket alone" "$([ "$rc" -eq 0 ] && [ "$(head -n1 <<<"$out")" = "pick o/r#1" ] && [ "$(locks)" = 1 ] && has "left 1"; echo $?)"
+ok "--one prints the brief: run, files, Done when, decisions, the judgment checks and the claim"   "$(has "Run: o/h#1" && has "Files: a.sh" && has "- the check passes" && has "- Which?: this one" && has "already done? grep"     && has "is the Done when testable?" && has "issue.sh claim o/r#1 --run o/h#1" && ! has "Do first:" && ! has "Skipped:" || has "Skipped:"; echo $?)"
+ok "--one keeps no last round" "$([ ! -f "$tmp/a/.git/optivem-last-round" ]; echo $?)"
+
+reset; ticket 1 P1 a.sh; pre 1 '{}'
+pick a --one
+ok "--one without --run makes a run id and locks with it" "$([ "$rc" -eq 0 ] && has "Run: $(cat "$LOCKS/1")"; echo $?)"
+
+# One queue holds a ticket per skip reason and a last one that passes: one call lists them all.
+# skipped <JSON of the ticket's line> <reason> [blocked]
+n=0 wanted=()
+reset
+skipped() { n=$((n + 1)); ticket "$n" P1 "f$n.sh"; pre "$n" "$1"; wanted+=("${3:-skip} o/r#$n $2"); }
+skipped '{"state":"closed"}' "closed"
+skipped '{"parent":true}' "a parent"
+skipped '{"ignored":"later"}' "carries ignored label later"
+skipped '{"autonomous":"handled by gh optivem orchestrate"}' "handled by gh optivem orchestrate"
+skipped '{"not_before":{"version":"1.2.0","verdict":"waiting"}}' "waiting on release 1.2.0"
+skipped '{"not_before":{"version":"1.2.0","verdict":"unknown"}}' "its Not before: wait can not be read"
+skipped '{"blocker_kinds":[{"ref":"o/r#9","kind":"needs-you"}],"blocked_kind":"needs-you"}' "o/r#9 needs-you" blocked
+skipped '{"labels":["stuck"]}' "labelled stuck"
+skipped '{"labels":["deferred"]}' "labelled deferred"
+skipped '{"labels":["human"]}' "labelled human"
+skipped '{"labels":["decision"]}' "labelled decision"
+skipped '{"labels":["pending-verification"]}' "labelled pending-verification: waits for its reporter"
+skipped '{"assignees":["you"]}' "assigned to you"
+skipped '{"outside":true}' "opened by an outside account"
+skipped '{"unlinked_spike":"a spike first"}' "unlinked spike"
+skipped '{"restuck":true}' "came back unchanged"
+skipped '{"refined":false,"done_when":false}' "not refined: no Done when"
+skipped '{"refined":false,"open_questions":2,"decisions":false}' "not refined: 2 open questions"
+skipped '{"refined":false,"design":"draft"}' "not refined: design not approved"
+skipped '{"refined":false,"mockup":"draft"}' "not refined: mockup not accepted"
+ticket $((n + 1)) P1 last.sh
+run_a --one
+ok "--one picks and locks only the one that passes" "$([ "$rc" -eq 0 ] && has "pick o/r#$((n + 1))" && [ "$(locks)" = "$((n + 1))" ]; echo $?)"
+for w in "${wanted[@]}"; do ok "--one skips: $w" "$(grep -qF -- "$w" <<<"$out"; echo $?)"; done
+
+reset; ticket 1 P1 a.sh
+pre 1 '{"refined":false,"open_questions":1,"not_before":{"version":null,"verdict":"unknown"},"assignees":["me"],"own_free":true,"kind":"Bug","shipped":["abc123"],"stale_blockers":[{"blocker":"o/r#9","line":"no longer waits on #9"}],"blocker_kinds":[{"ref":"o/r#9","kind":"needs-you"}],"stale_claim":"o/h#9","comments":3,"resume_notes":true,"stuck_branch":"stuck/r-1","other_repos":["o/s"]}'
+run_a --one
+ok "--one: what needs judgment or work first is in the brief, not a skip" "$([ "$rc" -eq 0 ] && has "pick o/r#1" && has "Do first:"   && has "in-progress.sh" && has "unlink it" && has "Resume notes" && has "stuck-branch.sh resume" && has "commits name it (abc123)"   && has "1 unticked open questions" && has "names no version" && has "a Bug also needs What happens" && has "3 comments" && has "it names o/s"; echo $?)"
+
+reset; ticket 1 P1 a.sh; ticket 2 P1 b.sh; pre 1 '{}'
+echo "fix for o/r#1" >> "$tmp/a/seed"
+run_a --one
+ok "--one skips a ticket another session works on locally" "$([ "$rc" -eq 0 ] && has "pick o/r#2" && grep -q "^held o/r#1 " <<<"$out" && [ "$(locks)" = 2 ]; echo $?)"
+git -C "$tmp/a" checkout -q -- seed
+
+# The list's own rules are reported, never silently gone.
+reset; ticket 1 P1 a.sh; ticket 2 P1 b.sh
+sed -i '1s/"workable":true,"labels":\[\]/"workable":false,"labels":["stuck"]/' "$STUB/ready"
+run_a --one
+ok "--one lists a ready ticket the list rules out, with its reason" "$([ "$rc" -eq 0 ] && has "pick o/r#2" && has "skip o/r#1 labelled stuck"; echo $?)"
+sed -i 's/"workable":true/"workable":false/' "$STUB/ready"; rm -f "$LOCKS/2"
+run_a --one
+ok "--one: nothing workable still lists the skipped" "$([ "$rc" -eq 1 ] && has "skip o/r#1 labelled stuck" && grep -q "^none " <<<"$out" && [ -z "$(locks)" ]; echo $?)"
+
+# A named ticket: no queue, a deferred or stuck one is worked, the first that passes.
+reset; ticket 1 P1 a.sh; ticket 2 P1 b.sh; ticket 3 P1 c.sh; pre 3 '{"labels":["deferred","stuck"]}'; pre 2 '{"labels":["human"]}'; touch "$STUB/down"
+run_a --one 'r#2' '#3'
+ok "--one with refs takes the first that passes, never reading the queue"   "$([ "$rc" -eq 0 ] && has "pick o/r#3" && has "skip o/r#2 labelled human" && has "labelled deferred" && [ "$(locks)" = 3 ]; echo $?)"
+run_b --one o/r#3
+ok "--one with a locked named ticket: held, nothing taken" "$([ "$rc" -eq 1 ] && grep -q "^held o/r#3 " <<<"$out" && grep -q "no named ticket passes" <<<"$out"; echo $?)"
+
+# Clashes: the lane rule; unknown is picked for judgment, a named clash is worked.
+reset; ticket 1 P1 a.sh; echo o/h#1 > "$LOCKS/1"; ticket 2 P1 a.sh; ticket 3 P1 -; ticket 4 P1 d.sh
+run_b --one
+ok "--one: a clash waits; no known files is picked for you to judge" "$([ "$rc" -eq 0 ] && has "waiting o/r#2 o/r#1 a.sh" && has "pick o/r#3"   && has "clash not known" && has "held o/r#1 o/h#1"; echo $?)"
+rm -f "$LOCKS/3"; run_b --one o/r#2
+ok "--one: a named ticket that clashes is worked, said" "$([ "$rc" -eq 0 ] && has "pick o/r#2" && has "clashes with o/r#1 in progress; named"; echo $?)"
+
+# Two runs at the same moment never get the same ticket.
+reset; ticket 1 P1 a.sh; ticket 2 P1 b.sh
+for c in a b; do
+  OPTIVEM_PICK_WAIT_SECONDS=200 OPTIVEM_PICK_RETRY_SECONDS=1 bash "$scripts/pick.sh" -C "$tmp/$c" --run "o/h#$c" --one >"$tmp/out-$c" 2>&1 &
+done
+wait
+got="$(grep -h '^pick' "$tmp/out-a" "$tmp/out-b" | tr '\t' ' ' | sort | paste -sd , -)"
+ok "two runs at the same moment take different tickets ($got)" "$([ "$got" = "pick o/r#1,pick o/r#2" ] && [ "$(locks)" = "1 2" ]; echo $?)"
+
+reset; ticket 1 P1 a.sh; touch "$STUB/down"
+run_a --one
+ok "--one: a queue that can't be read is an error, never empty" "$([ "$rc" -eq 3 ] && [ -z "$out" ] && [ -z "$(locks)" ]; echo $?)"
+rm -f "$STUB/down"; printf '{"ref":"o/r#1","error":"HTTP 502"}\n' > "$STUB/pre-1"
+run_a --one
+ok "--one: a ticket that can't be read is an error" "$([ "$rc" -eq 3 ] && [ -z "$(locks)" ]; echo $?)"
 
 echo "pick: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
