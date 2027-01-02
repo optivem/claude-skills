@@ -8,10 +8,18 @@
 #
 # Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"]... [--tick "<question text>"]...
 #                      [--later "<question text>"]... [--append-section <file>]
+#                      [--mockup-comment "<text>"]... [--mockup-result "<text>" --mockup-note "<outcome>: <what>"]...
 #   --later "<text>"     the user answered "later" (repeatable; optivem/claude-skills#1073): mark the one open `- [ ]` item
 #                        under `## Open questions` that contains <text> with `(later <date>)`, or add `- [ ] <text> (later
 #                        <date>)` there (the section added when missing). It stays open, nothing goes under `## Decisions`:
 #                        next-refine.sh lists the ticket as waiting. An item already ticked: `already decided elsewhere`
+#   --mockup-comment "<text>"  the user's comment on a mockup (repeatable; optivem/claude-skills#1144): add the line
+#                        `- [ ] Mockup comment (<date>): <text>` under `## Mockup` (added when missing), status `draft`.
+#                        A `## Mockup` section written by --append-section with a draft status keeps these lines
+#   --mockup-result "<comment text>" --mockup-note "<changed|not done|failed>: <what>"   (pairs, repeatable) what the
+#                        revision did with the one open comment containing the text: `changed` and `not done` tick it and
+#                        append `- Changed: <what>` / `- Not done: <why>`; `failed` leaves it open, to be tried again, and
+#                        appends `- Revision failed (<date>): <why>`
 #   --draft "<text>"     first remove every draft decision line (`- (draft) ...`) that contains <text>: a debate's
 #                        current leaning is written as `--draft <q> --decision "- (draft) <q>: <leaning>"` and replaced
 #                        the same way by the next leaning or the final answer (optivem/claude-skills#529)
@@ -36,10 +44,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 . "$here/public-text.sh"
 gh_time_limit
-usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"]... [--tick "<question text>"]... [--later "<question text>"]... [--append-section <file>]' >&2; exit 2; }
+usage() { echo 'Usage: issue-body.sh <owner/repo#N> [--draft "<question text>"] [--decision "<line>"]... [--tick "<question text>"]... [--later "<question text>"]... [--append-section <file>] [--mockup-comment "<text>"]... [--mockup-result "<text>" --mockup-note "<changed|not done|failed>: <what>"]...' >&2; exit 2; }
 die() { echo "optivem: $*" >&2; exit 1; }
 
-ref="" decisions=() draft="" section="" ticks=() laters=()
+ref="" decisions=() draft="" section="" ticks=() laters=() comments=() results=() notes=()
+one_line() { printf '%s' "$1" | tr -d '\r' | tr '\n' ' '; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --decision) [ -n "${2:-}" ] || usage; decision="$(printf '%s' "$2" | tr -d '\r')"
@@ -48,13 +57,18 @@ while [ $# -gt 0 ]; do
     --tick) [ -n "${2:-}" ] || usage; ticks+=("$2"); shift 2 ;;
     --later) [ -n "${2:-}" ] || usage; laters+=("$(printf '%s' "$2" | tr -d '\r')"); shift 2 ;;
     --draft) [ -n "${2:-}" ] || usage; draft="$2"; shift 2 ;;
+    --mockup-comment) [ -n "${2:-}" ] || usage; comments+=("$(one_line "$2")"); shift 2 ;;
+    --mockup-result) [ -n "${2:-}" ] || usage; results+=("$(one_line "$2")"); shift 2 ;;
+    --mockup-note) [[ "${2:-}" =~ ^(changed|not\ done|failed):[[:space:]]*[^[:space:]] ]] || usage; notes+=("$(one_line "$2")"); shift 2 ;;
     --append-section) [ -n "${2:-}" ] || usage; section="$2"; shift 2 ;;
     -h|--help|-*) usage ;;
     *) if [ -z "$ref" ]; then ref="$1"; else usage; fi; shift ;;
   esac
 done
 [ -n "$ref" ] || usage
-[ "${#decisions[@]}" -gt 0 ] || [ -n "$draft" ] || [ -n "$section" ] || [ "${#ticks[@]}" -gt 0 ] || [ "${#laters[@]}" -gt 0 ] || usage
+[ "${#results[@]}" -eq "${#notes[@]}" ] || usage
+[ "${#decisions[@]}" -gt 0 ] || [ -n "$draft" ] || [ -n "$section" ] || [ "${#ticks[@]}" -gt 0 ] || [ "${#laters[@]}" -gt 0 ] \
+  || [ "${#comments[@]}" -gt 0 ] || [ "${#results[@]}" -gt 0 ] || usage
 case "$ref" in
   */*#[0-9]*) repo="${ref%#*}"; num="${ref##*#}" ;;
   *) die "'$ref' is not <owner/repo>#<N>" ;;
@@ -82,6 +96,7 @@ check_moved
 added=()
 for decision in ${decisions[@]+"${decisions[@]}"}; do added+=("decision line" "$decision"); done
 for t in ${laters[@]+"${laters[@]}"}; do added+=("question" "$t"); done
+for t in ${comments[@]+"${comments[@]}"} ${notes[@]+"${notes[@]}"}; do added+=("mockup comment" "$t"); done
 [ -z "$section" ] || added+=("section" "$(cat "$tmp/section")")
 [ "${#added[@]}" -eq 0 ] || check_public_text "$repo" . "${added[@]}" || exit 1
 
@@ -147,6 +162,64 @@ mark_later() {
     }' "$tmp/new" > "$tmp/new2"
 }
 
+# The mockup comments (optivem/claude-skills#1144): $tmp/new with the `## Mockup` section changed. $1 = add | result | keep.
+# C = the comment's text, O = the outcome and note, D = today, K = the file of comment lines a draft section must keep.
+# Exit 3: several open comments contain the text, 4: none does.
+mockup_edit() {
+  LC_ALL=C.UTF-8 M="$1" C="${2:-}" O="${3:-}" D="$today" K="$tmp/comments" awk '
+    function open_(s) { return s ~ /^- \[ \] Mockup comment \(/ }
+    function stem(s) { sub(/^- \[[ xX]\] /, "", s); sub(/ - (Changed|Not done|Revision failed \([0-9-]+\)): .*$/, "", s); return s }
+    function said(s) { s = stem(s); sub(/^Mockup comment \([0-9-]+\): /, "", s); return s }
+    { a[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        t = a[i]; sub(/[ \t]+$/, "", t)
+        if (!h && t == "## Mockup") { h = i; e = NR + 1; continue }
+        if (h && e > NR && i > h && t ~ /^## /) e = i
+      }
+      m = ENVIRON["M"]; c = ENVIRON["C"]
+      if (h) for (i = h + 1; i < e; i++) {
+        if (a[i] !~ /^[ \t]*$/) { last = i; if (!first) first = i }
+        if (m == "result" && index(a[i], "Mockup comment (") && index(said(a[i]), c)) {
+          if (open_(a[i])) { n++; at = i } else if (a[i] ~ /^- \[[xX]\]/) ticked = 1
+        }
+        if (m == "add" && open_(a[i]) && said(a[i]) == c) have = 1
+      }
+      if (m == "result") {
+        if (n > 1) exit 3
+        if (!n) { if (!ticked) exit 4 }
+        else {
+          o = ENVIRON["O"]; why = o; sub(/^[^:]*:[ \t]*/, "", why)
+          s = stem(a[at])
+          if (o ~ /^changed:/) a[at] = "- [x] " s " - Changed: " why
+          else if (o ~ /^not done:/) a[at] = "- [x] " s " - Not done: " why
+          else a[at] = "- [ ] " s " - Revision failed (" ENVIRON["D"] "): " why
+        }
+      }
+      if (m == "add" && !have) {
+        line = "- [ ] Mockup comment (" ENVIRON["D"] "): " c
+        if (h && first && a[first] ~ /^Mockup status:/) a[first] = "Mockup status: draft"
+        else if (h) { a[h] = a[h] "\n\nMockup status: draft" }
+      }
+      for (i = 1; i <= NR; i++) {
+        print a[i]
+        if (m == "add" && !have && h && i == (last ? last : h)) print line
+      }
+      if (m == "add" && !have && !h) { if (NR && a[NR] != "") print ""; print "## Mockup\n\nMockup status: draft\n" line }
+    }' "$tmp/new" > "$tmp/new2"
+}
+
+# A draft `## Mockup` section about to replace the old one takes the old comment lines it does not hold.
+keep_comments() {
+  [ "$heading" = "## Mockup" ] && grep -q '^Mockup status: draft' "$tmp/section" || return 0
+  cp "$tmp/section" "$tmp/section.new"
+  local l stem
+  while IFS= read -r l; do
+    stem="${l#- \[?\] }"; stem="${stem%% - Changed: *}"; stem="${stem%% - Not done: *}"; stem="${stem%% - Revision failed (*}"
+    grep -qF -- "$stem" "$tmp/section.new" || printf '%s\n' "$l" >> "$tmp/section.new"
+  done < <(awk '{ t = $0; sub(/[ \t]+$/, "", t) } t == "## Mockup" { s = 1; next } s && /^## / { exit } s && /^- \[[ xX]\] Mockup comment \(/' "$tmp/new")
+}
+
 # Build $tmp/new from $tmp/body; $skipped names what another session already did.
 apply() {
   skipped="" theirs=""
@@ -179,7 +252,9 @@ apply() {
   done
   if [ -n "$section" ]; then
     # Replace the section with the same heading (up to the next `## ` heading), else append it after a blank line.
-    awk -v h="$heading" -v f="$tmp/section" '
+    cp "$tmp/section" "$tmp/section.new"
+    keep_comments
+    awk -v h="$heading" -v f="$tmp/section.new" '
       function emit(  l) { while ((getline l < f) > 0) print l; close(f) }
       { a[NR] = $0 }
       END {
@@ -202,6 +277,20 @@ apply() {
     # The lines outside the replaced section, to check after the write that nothing else was dropped.
     awk -v h="$heading" '{ t = $0; sub(/[[:space:]]+$/, "", t) } t == h { in_s = 1; next } in_s && /^## / { in_s = 0 } !in_s && NF { print }' "$tmp/body" > "$tmp/keep"
   fi
+  local k crc
+  for t in ${comments[@]+"${comments[@]}"}; do
+    mockup_edit add "$t" || die "could not add the mockup comment to $ref (awk failed)"
+    mv "$tmp/new2" "$tmp/new"
+  done
+  for k in ${results[@]+"${!results[@]}"}; do
+    crc=0; mockup_edit result "${results[k]}" "${notes[k]}" || crc=$?
+    case "$crc" in
+      0) mv "$tmp/new2" "$tmp/new" ;;
+      3) die "several open mockup comments of $ref contain '${results[k]}': use more of the comment's text" ;;
+      4) die "no mockup comment of $ref contains '${results[k]}'" ;;
+      *) die "could not record the revision on $ref (awk exit $crc)" ;;
+    esac
+  done
   # A question another session settled (a ticked --tick item) gets no second answer: none of the lines is added.
   local decision settled="$skipped" present=""
   for decision in ${decisions[@]+"${decisions[@]}"}; do
@@ -242,6 +331,12 @@ verify() {  # the change is in the re-read body
     grep -qxF -- "$heading" "$tmp/body" || return 1
     while IFS= read -r t; do grep -qxF -- "$t" "$tmp/body" || return 1; done < "$tmp/keep"
   fi
+  for t in ${comments[@]+"${comments[@]}"} ${results[@]+"${results[@]}"}; do
+    grep -F -- "Mockup comment (" "$tmp/body" | grep -qF -- "$t" || return 1
+  done
+  for t in ${notes[@]+"${notes[@]}"}; do
+    grep -F -- "Mockup comment (" "$tmp/body" | grep -qF -- ": ${t#*: }" || return 1
+  done
   local keep=0
   for t in ${decisions[@]+"${decisions[@]}"}; do
     grep -qxF -- "$t" "$tmp/body" || return 1

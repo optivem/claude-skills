@@ -53,6 +53,10 @@ patches() { [ "$(cat "$STUB_DIR/patches" 2>/dev/null | wc -l | tr -d ' ')" -eq "
 pending() { [ "$(bash "$scripts/answers.sh" pending | wc -l | tr -d ' ')" -eq "$1" ]; ok "$1 pending" $?; }
 A="- Pick A or B?: A (d)"
 
+start mockup-comment
+run add o/r#5 --mockup-comment "bigger"; run send
+ok "sent (rc $rc)" "$rc"; lines "- [ ] Mockup comment ($(date +%F)): bigger" 1; pending 0
+
 start no-wait; unset OPTIVEM_ANSWERS_NO_BACKGROUND; touch "$STUB_DIR/hold"
 run add o/r#5 --decision "$A" --tick "Pick A or B?"
 ok "add returns while GitHub hangs (rc $rc)" "$rc"; said "stored: o/r#5"; patches 0; pending 1

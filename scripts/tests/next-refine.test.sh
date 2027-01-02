@@ -302,6 +302,23 @@ rm "$repo/.claude/optivem.json"
 mv "$STUB_DIR/open-list.keep" "$STUB_DIR/open-list.jsonl"
 rm -f "$STUB_DIR/unchanged.jsonl"
 
+# An open mockup comment (optivem/claude-skills#1144): first, never cut, dropped or set aside; also on a full queue.
+cat > "$STUB_DIR/open-list.jsonl" <<'J'
+{"number":1,"priority":"P2","title":"one","body":"## Open questions\n\n- [ ] Accept the mockup page? x\n- [ ] Which scope?\n\n## Mockup\n\nMockup status: draft\n- [ ] Mockup comment (2027-01-01): bigger - Revision failed (2027-01-01): timeout"}
+{"number":2,"priority":"P0","title":"two","body":"## Mockup\n\nMockup status: draft\nNot built: x\n- [x] Mockup comment (2027-01-01): red - Changed: red\n\n## Open questions\n\n- [ ] Which scope?"}
+{"number":4,"priority":"P0","title":"four","body":"## Done when\n\n- x"}
+J
+echo '{"number":1,"questions":[]}' > "$STUB_DIR/unchanged.jsonl"
+c1="o/r#1${tab}P2${tab}one"
+echo '{"readyTarget": 5}' > "$repo/.claude/optivem.json"
+run --to-target --skip-unchanged --top 1; rc_is 0 "open mockup comment, unattended"
+want "unattended: a failed revision is picked up, past the cut; a revised one is not" "$c1
+o/r#4${tab}P0${tab}four"
+run --skip-unchanged --top 1; want "plain run: shown too" "$c1
+o/r#4${tab}P0${tab}four"
+echo '{"readyTarget": 4}' > "$repo/.claude/optivem.json"
+run --to-target; rc_is 0 "open mockup comment, full queue"; want "a full queue still prints it" "$c1"
+rm -f "$STUB_DIR/unchanged.jsonl" "$repo/.claude/optivem.json"
 # stuck (optivem/claude-skills#624): implement couldn't work it, so refine takes it (not workable for implement); a stuck
 # ticket that is also deferred, assigned or outside is not a candidate.
 cat > "$STUB_DIR/board.jsonl" <<'J'

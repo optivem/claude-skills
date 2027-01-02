@@ -5,6 +5,7 @@
 # once issue-body.sh has it on the ticket. A replay writes nothing twice: issue-body.sh skips what is already there.
 #
 # Usage: answers.sh add <owner/repo#N> [--draft "<text>"] [--decision "<line>"] [--tick "<text>"]... [--later "<text>"]... [--append-section <file>]
+#                        [--mockup-comment "<text>"]... [--mockup-result "<text>" --mockup-note "<outcome>: <what>"]...
 #          store the answer (issue-body.sh's options; the section file is copied), start the background write and return
 #          at once. Prints `stored: <ref>`, then what earlier background writes reported since the last call.
 #        answers.sh send
@@ -34,7 +35,7 @@ lock="$dir/lock"
 scope="${OPTIVEM_SEEN_SCOPE-${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}}"
 scope="${scope//[^A-Za-z0-9._-]/_}"
 usage() {
-  echo 'Usage: answers.sh add <owner/repo#N> [--draft "<text>"] [--decision "<line>"] [--tick "<text>"]... [--later "<text>"]... [--append-section <file>]
+  echo 'Usage: answers.sh add <owner/repo#N> [--draft "<text>"] [--decision "<line>"] [--tick "<text>"]... [--later "<text>"]... [--append-section <file>] [--mockup-comment "<text>"]... [--mockup-result "<text>" --mockup-note "<outcome>: <what>"]...
        answers.sh send | pending | drop <id>' >&2
   exit 2
 }
@@ -43,7 +44,7 @@ die() { echo "optivem: $*" >&2; exit 1; }
 # The record's arguments (NUL-separated): the folder it was answered in, the ref, then issue-body.sh's options.
 load() { rec=(); local a; while IFS= read -r -d '' a; do rec+=("$a"); done < "$1"; }
 option() { local i; for ((i = 2; i + 1 < ${#rec[@]}; i += 2)); do [ "${rec[i]}" != "$1" ] || printf '%s\n' "${rec[i+1]}"; done; }
-label() { local l; l="$(option --decision)"; [ -n "$l" ] || l="$(option --tick | head -n1)"; [ -n "$l" ] || l="$(option --later | head -n1)"; printf '%s' "${l:-section}"; }
+label() { local l; l="$(option --decision)"; [ -n "$l" ] || l="$(option --mockup-comment | head -n1)"; [ -n "$l" ] || l="$(option --mockup-result | head -n1)"; [ -n "$l" ] || l="$(option --tick | head -n1)"; [ -n "$l" ] || l="$(option --later | head -n1)"; printf '%s' "${l:-section}"; }
 
 # The report of session $1 (empty: of no known session).
 report_of() { echo "$dir/report${1:+-$1}"; }
@@ -185,7 +186,7 @@ case "$cmd" in
     args=() section=""
     while [ $# -gt 0 ]; do
       case "$1" in
-        --draft|--decision|--tick|--later) [ -n "${2:-}" ] || usage; args+=("$1" "$2"); shift 2 ;;
+        --draft|--decision|--tick|--later|--mockup-comment|--mockup-result|--mockup-note) [ -n "${2:-}" ] || usage; args+=("$1" "$2"); shift 2 ;;
         --append-section) [ -n "${2:-}" ] || usage; [ -s "$2" ] || die "the section file '$2' is missing or empty"; section="$2"; shift 2 ;;
         *) usage ;;
       esac

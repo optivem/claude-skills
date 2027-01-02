@@ -15,6 +15,6 @@ While it is on, in every skill, these rules win over the skill's own way of aski
 - **One picture per turn**, the newest version only, and the turn ends after it: the app lists all files of a turn together. Slow work, such as building the next mockups, is done before the picture is sent.
 - **No `AskUserQuestion`**: everything to say stands in the picture (the `--note` text): number and total, the ticket, what is wrong today, the proposal and the reason. The user answers "ok" or writes a comment.
 - **What is new is highlighted**: put `data-new="<short reason>"` on the changed element in the mockup page; the picture frames it and shows the reason.
-- **A comment comes first**: apply it to that picture and to every later one it affects before anything else is shown. Only a clear yes or no to the picture counts; no answer is never a yes.
+- **A comment comes first**: apply it to that picture and to every later one it affects before anything else is shown (in a refine sitting instead: [mockups.md](../kickoff/mockups.md) → **Comments on a mockup**, then the next question). Only a clear yes or no to the picture counts; no answer is never a yes.
 - **A question without a picture** is one short line in the chat with the recommendation and its reason, one at a time.
 - **Messages** are a few lines, with no wide tables, and never ask for a local page, a file path or a terminal command: collect the steps that need the computer and give them when the user is back.

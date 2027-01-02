@@ -43,6 +43,9 @@
 # that names such a page) stays a candidate: never dropped or set aside. Not with --to-target (nobody there to accept).
 # With --to-target (an unattended prepare run) a mockup still to be prepared (`Mockup status: draft`, no page line, no
 # `Not built:` line in the section) stays a candidate despite its open questions (the optivem/claude-skills#1009 review).
+# A ticket with an open mockup comment (`Mockup status: draft` and an unticked `- [ ] Mockup comment (...)` line in the
+# section, optivem/claude-skills#1144) is printed first, in every mode: never cut, dropped or set aside, and printed also
+# when the ready queue is full.
 # Source: `gh-optivem.sh tickets list intake --json` (optivem/claude-skills#387: the Backlog issues plus the open issues with no
 # native status); when it exits 5 (repo not attached), `priority.sh open-list` instead, which has no status, so tickets
 # already refined are not dropped here. A ticket with unticked `## Open questions` items that no `## Decisions` line
@@ -88,6 +91,17 @@ if [ -z "$top" ]; then
 fi
 [ -z "$top" ] || [[ "$top" =~ ^[1-9][0-9]*$ ]] || { echo "optivem: '$top' is not a count of tickets (a whole number, 1 or more)" >&2; exit 2; }
 
+# The open mockup comments of an `open-list --body` file $1, one candidate line each (optivem/claude-skills#1144).
+comment_lines() {
+  local th
+  th="$(ticket_headings "$dir")" || die "could not read the headings setting"
+  jq -r -s --argjson th "$th" --arg r "$repo" "$body_defs"'
+    .[] | select(.body != null and ((.labels // []) | map(ascii_downcase) | any(IN("deferred", "parked", "human", "run")) | not))
+    | lines as $l | (section($l; "mockup") | map(norm | select(. != ""))) as $m
+    | select((($m[0] // "") | test("^mockup status:[[:space:]]*draft")) and any($m[]; test("^- \\[ \\] mockup comment [(]")))
+    | [(.ref // "\($r)#\(.number)"), .priority, .title] | @tsv' "$1" | tr -d '\r'
+}
+
 # --to-target: the room left in the ready queue caps the cut; a full queue stops here, before any ticket is read.
 if $totarget; then
   target="$(bash "$here/config.sh" --get readyTarget "$dir" | tr -d '\r')" || die "could not read the readyTarget setting (config.sh failed)"
@@ -99,7 +113,14 @@ if $totarget; then
     *) die "could not count the ready queue (gh optivem tickets exit $rc)" ;;
   esac
   room=$((target - n))
-  if [ "$room" -le 0 ]; then echo "ready queue full ($n of $target)" >&2; exit 0; fi
+  if [ "$room" -le 0 ]; then
+    echo "ready queue full ($n of $target)" >&2
+    lst="$(mktemp)"; trap 'rm -f "$lst"' EXIT
+    bash "$priority_sh" -C "$dir" open-list --body --out "$lst" >/dev/null || die "could not read the open issues (priority.sh open-list failed)"
+    repo="$(repo_of "$dir")" || die "could not resolve the repo of '$dir' from its origin remote"
+    comment_lines "$lst" || die "could not read the ticket bodies (jq failed)"
+    exit 0
+  fi
   [ -n "$top" ] && [ "$top" -le "$room" ] || top="$room"
 fi
 
@@ -142,6 +163,19 @@ fi
 
 haslist=false
 wait "$lpid" && haslist=true
+
+# Open mockup comments go first and leave the candidates: no cut, no drop (optivem/claude-skills#1144).
+if $haslist; then
+  commented="$(comment_lines "$lst")" || die "could not read the ticket bodies (jq failed)"
+  if [ -n "$commented" ]; then
+    refs_c="$(cut -f1 <<<"$commented")"
+    first="$(jq -r -s --arg c "$refs_c" '($c | split("\n")) as $c | .[] | select(.ref as $r | any($c[]; . == $r)) | [.ref, .priority, .title] | @tsv' <<<"$cands" | tr -d '\r')" \
+      || die "could not read the ticket list (jq failed)"
+    [ -z "$first" ] || printf '%s\n' "$first"
+    cands="$(jq -c -s --arg c "$refs_c" '($c | split("\n")) as $c | .[] | select(.ref as $r | any($c[]; . == $r) | not)' <<<"$cands" | tr -d '\r')" \
+      || die "could not read the ticket list (jq failed)"
+  fi
+fi
 
 # How a ticket body is read: its lines, a section under a heading, and the bullet forms.
 # The repo's own heading names (the `headings` setting, optivem/claude-skills#1071) are read as the English ones.
