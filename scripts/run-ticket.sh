@@ -64,7 +64,8 @@
 # --stale-hours (default: runStaleHours) is a run that died without closing. Every run kind runs it at its start.
 # Per dead run `dead <run> <last write>`, then per unticked ticket of it one line:
 #   return <run> <ticket> <ready|backlog>   in progress, nothing shipped: back to ready (its body has a Done when) or backlog
-#                                           (a `stuck` one always: it keeps its label and never comes back to ready, #1095)
+#                                           (a `deferred`, `stuck`, `human` or `decision` one always: it keeps its label and
+#                                           never comes back to ready, #1131, #1095, #1103)
 #   shipped <run> <ticket> <sha>            a commit on the upstream default branch names it: left for implement to verify
 #   left <run> <ticket> - <why>             closed, not in progress, or no clone of its repo to check for a shipped commit
 # --apply: each `return` ticket is unassigned from the current account, moved (gh optivem tickets) and commented `Run <run> ended
@@ -814,9 +815,9 @@ case "$cmd" in
           echo "shipped $run $ref $sha"; left_list+="${left_list:+, }$ref (shipped in $sha, for implement to verify)"; continue
         fi
         if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(jqr .body <<<"$issue")"; then to=ready; else to=backlog; fi
-        # implement skips a stuck ticket, so in ready it would be skipped on every run (optivem/claude-skills#1095).
-        # A human or decision ticket waits for a person, so it is never Ready either (optivem/claude-skills#1103).
-        if jq -e 'any(.labels[]; ascii_downcase | IN("stuck", "human", "decision"))' <<<"$issue" >/dev/null; then to=backlog; fi
+        # Labels that keep it out of Ready, as in in-progress.sh (optivem/claude-skills#1131).
+        why="$(never_ready "$(jqr '.labels | join(",")' <<<"$issue")")"
+        [ -z "$why" ] || to=backlog
         # Nor is a ticket that stays assigned to another person.
         if jq -e '.assignees | length > 0' <<<"$issue" >/dev/null; then
           [ -n "$me" ] || me="$(ghs api user --jq .login | tr -d '\r')" || die "could not read the current account (gh api user)"

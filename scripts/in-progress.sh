@@ -379,12 +379,8 @@ for i in ${lines[@]+"${!lines[@]}"}; do
   got "b$i" || exit "$?"
   body="$(<"$reads/b$i.out")"
   if grep -qiE '^[[:space:]]*(#+[[:space:]]*|\*\*)Done when' <<<"$(tr -d '\r' <<<"$body")"; then to=ready; else to=backlog; fi
-  # A deferred ticket is parked on purpose: never ready, whatever its body (optivem/claude-skills#838).
-  if [[ ",$labels," == *,deferred,* ]]; then to=backlog; reason="$reason; it is deferred"; fi
-  # implement skips a stuck ticket, so in ready it would be skipped on every run (optivem/claude-skills#1095).
-  if [[ ",$labels," == *,stuck,* ]]; then to=backlog; reason="$reason; it is stuck"; fi
-  # A ticket that waits for a person is never Ready (optivem/claude-skills#1103).
-  if [[ ",$labels," == *,human,* || ",$labels," == *,decision,* ]]; then to=backlog; reason="$reason; it waits for a person"; fi
+  why="$(never_ready "$labels")"
+  if [ -n "$why" ]; then to=backlog; reason="$reason; ${why//$'\n'/; }"; fi
   # Nor is a ticket that stays assigned to another person once $me is unassigned.
   others="$(tr ',' '\n' <<<"$who" | awk -v me="$me" 'NF && tolower($0) != tolower(me)' | paste -sd, -)"
   if [ -n "$others" ]; then to=backlog; reason="$reason; it is also assigned to $others"; fi

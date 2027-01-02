@@ -291,6 +291,15 @@ gate_jq="$unfenced_jq"'def gate($w): index("## " + $w) as $i
         | if test("^" + $w + " status: approved \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\)$") then "approved"
           elif test("^" + $w + " status: cleared \\([0-9]{4}-[0-9]{2}-[0-9]{2}\\)$") then "cleared"
           elif test($w + " status"; "i") then "draft" else "unmarked" end end; '
+# Why a returned ticket with the comma-separated labels $1 never goes back to Ready, one reason per line; nothing when it
+# may (optivem/claude-skills#838: deferred; #1095: implement skips a stuck one; #1103: it waits for a person). in-progress.sh
+# and run-ticket.sh dead share it (#1131).
+never_ready() {
+  local l=",${1,,},"
+  [[ "$l" != *,deferred,* ]] || echo "it is deferred"
+  [[ "$l" != *,stuck,* ]] || echo "it is stuck"
+  [[ "$l" != *,human,* && "$l" != *,decision,* ]] || echo "it waits for a person"
+}
 # jq: `outside` is true for an author association that is not OWNER, MEMBER or COLLABORATOR (null counts as outside),
 # an issue opened by an outside account: untrusted, never workable (optivem/claude-skills#290). Prepend "$outside_jq".
 outside_jq='def outside: ((. // "") | ascii_upcase | IN("OWNER", "MEMBER", "COLLABORATOR") | not); '

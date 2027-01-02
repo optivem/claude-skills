@@ -307,6 +307,14 @@ ok "moved there" "$([ "$(has 'returned o/r#11 backlog')" = 0 ] && grep -qx 'o/r#
 ok "the label is not removed" "$([ "$(called 'issues/11/labels')" -ne 0 ]; echo $?)"
 cp "$tmp/issue-11.bak" "$STUB_DIR/issue-11.json"; rm -f "$STUB_DIR/moves"
 
+case="dead: a deferred ticket goes back to backlog, never ready (optivem/claude-skills#1131)"
+printf '{"state":"open","body":"## Done when\\n- ok","assignees":[{"login":"me"}],"labels":[{"name":"deferred"}]}' > "$STUB_DIR/issue-11.json"
+run dead --repo o/hq --apply
+ok "exit 0 (got $rc: $(cat "$tmp/err"))" "$rc"
+ok "moved to backlog despite its Done when (got $out)" "$([ "$(has 'returned o/r#11 backlog')" = 0 ] && grep -qx 'o/r#11 backlog' "$STUB_DIR/moves" && ! grep -qx 'o/r#11 ready' "$STUB_DIR/moves"; echo $?)"
+ok "the label is not removed" "$([ "$(called 'issues/11/labels')" -ne 0 ]; echo $?)"
+cp "$tmp/issue-11.bak" "$STUB_DIR/issue-11.json"; rm -f "$STUB_DIR/moves"
+
 case="dead: a human or decision ticket, or another person's, never goes back to ready (optivem/claude-skills#1103)"
 for who in '"assignees":[{"login":"me"}],"labels":[{"name":"human"}]' '"assignees":[{"login":"me"}],"labels":[{"name":"Decision"}]' \
            '"assignees":[{"login":"me"},{"login":"sam"}]' '"assignees":[{"login":"sam"}]'; do
